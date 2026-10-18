@@ -24,7 +24,8 @@ data class LanguageOption(val code: String, val displayName: String)
 // keeps its legacy values-iw name (that is what Android requires) and the
 // test maps the two.
 private val appLanguageCodes =
-    listOf("ar", "de", "en", "es", "fa", "fi", "fr", "he", "hi", "it", "nl", "pl", "pt-BR", "ru", "tr", "uk", "zh")
+    // TASK-1110: ja and zh-CN join (the union with ar from the RTL lineage).
+    listOf("ar", "de", "en", "es", "fa", "fi", "fr", "he", "hi", "it", "ja", "nl", "pl", "pt-BR", "ru", "tr", "uk", "zh", "zh-CN")
 
 private fun optionsFor(
     sentinelCodes: List<String>,

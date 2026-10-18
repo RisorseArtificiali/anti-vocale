@@ -97,9 +97,10 @@ class LanguageOptionsOrderTest {
 
     @Test
     fun `all entries survive sorting`() {
-        // 17 shipped app languages + the system sentinel (nl joined at 16,
-        // ar at 17 with the Arabic locale TASK-769, fi at 18 TASK-876).
-        assertEquals(18, languageOptionsFor(Locale.ENGLISH).size)
+        // 19 shipped app languages + the system sentinel (nl joined at 16,
+        // ar at 17 with the Arabic locale TASK-769, fi at 18 TASK-876,
+        // ja and zh-CN at 19 and 20 TASK-1110).
+        assertEquals(20, languageOptionsFor(Locale.ENGLISH).size)
         // TASK-547 (review round 2): the phone sentinel is offered only when
         // its resolved code is IN the offered set (AC#2: hidden otherwise);
         // "auto" + every offered entry always survive the picker build.
