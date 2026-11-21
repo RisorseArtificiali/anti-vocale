@@ -99,6 +99,8 @@ interface TranscriptionListener {
          * cannot express this (decode failures ride INFERENCE_ERROR like
          * every other inference failure), and the Open Transcribe contract
          * needs DECODE_FAILED separated from UNEXPECTED. */
-        isDecodeError: Boolean = false
+        isDecodeError: Boolean = false,
+        /** TASK-1105: the run had conclusive no-speech evidence; the notification picks the honest title. */
+        noSpeech: Boolean = false,
     )
 }

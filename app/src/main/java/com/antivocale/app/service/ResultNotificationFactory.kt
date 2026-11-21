@@ -128,14 +128,21 @@ class ResultNotificationFactory(private val context: Context) {
      * row; the request codes mirror the services' launch band (same intent
      * shapes must stay one PendingIntent).
      */
-    fun errorNotification(errorMessage: String, memoryAction: Boolean): Notification {
+    fun errorNotification(
+        errorMessage: String,
+        memoryAction: Boolean,
+        noSpeech: Boolean = false,
+    ): Notification {
         val launch = if (memoryAction) {
             settingsRowPendingIntent(AppNavigation.ROW_KEY_MEMORY_PROTECTION)
         } else {
             plainLaunchPendingIntent()
         }
         val builder = NotificationCompat.Builder(context, AppNotificationChannel.TRANSCRIPTION_RESULT.id)
-            .setContentTitle(context.getString(R.string.transcription_failed))
+            // TASK-1105: the honest title rides the classification boolean,
+            // the same seam the memory action uses, not a resource id.
+            .setContentTitle(context.getString(
+                if (noSpeech) R.string.no_speech_detected_title else R.string.transcription_failed))
             .setContentText(errorMessage)
             .setSmallIcon(android.R.drawable.ic_dialog_alert)
             .setPriority(NotificationCompat.PRIORITY_HIGH)

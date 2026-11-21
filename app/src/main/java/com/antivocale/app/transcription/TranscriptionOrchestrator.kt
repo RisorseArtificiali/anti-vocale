@@ -155,6 +155,9 @@ class TranscriptionOrchestrator @Inject constructor(
                 error is TranscriptionException.ExternalModelUnavailable
         }
 
+        internal fun blankDecodeErrorMessageRes(error: TranscriptionException.NoTranscriptionProduced): Int =
+            if (error.noSpeech) R.string.no_speech_detected_message else R.string.transcription_failed
+
         /**
          * Maps a [TranscriptionException] to a user-facing localized message via the given [context].
          * Non-TranscriptionException errors fall back to the generic [R.string.transcription_failed].
@@ -205,7 +208,7 @@ class TranscriptionOrchestrator @Inject constructor(
                     // message; the user just needs to pick another model (TASK-342).
                     context.getString(R.string.error_model_unavailable)
                 is TranscriptionException.NoTranscriptionProduced ->
-                    context.getString(R.string.transcription_failed)
+                    context.getString(blankDecodeErrorMessageRes(error))
                 // TASK-681: the LAN-offload failure classes; each carries its
                 // own advice (budget tripped, box unreachable, server said no)
                 // instead of the generic failure string.
@@ -1094,8 +1097,9 @@ class TranscriptionOrchestrator @Inject constructor(
                             requestBackendId = backendOverride
                                 ?: backendManager.activeBackendId.value)
                     }
-                    logError(taskId, logMsg)
+                    val blankError = error as? TranscriptionException.NoTranscriptionProduced
                     var userMsg = userFacingErrorMessage(context, error)
+                    logError(taskId, if (blankError?.noSpeech == true) userMsg else logMsg)
                     if (error is PipelineFailure) {
                         DecodedOfTotalFormat.format(context, error.decodedSeconds, error.totalSeconds)
                             ?.let { userMsg += " $it" }
@@ -1103,7 +1107,8 @@ class TranscriptionOrchestrator @Inject constructor(
                     val isNoModel = isNoModelConfiguredError(error)
                     listener.onError(taskId, "INFERENCE_ERROR", userMsg, isShareRequest, isNoModel, duration,
                         isMemoryFailure = isMemoryClassFailure(error),
-                        isDecodeError = isDecodeFamilyError(error))
+                        isDecodeError = isDecodeFamilyError(error),
+                        noSpeech = blankError?.noSpeech == true)
                 }
             )
 
@@ -3495,6 +3500,8 @@ class TranscriptionOrchestrator @Inject constructor(
                 context = context,
                 coroutineScope = coroutineScope,
                 listener = listener,
+                threadCount = threadCount,
+                resolvedProvider = resolvedProvider,
                 prompt = promptPlan.perChunk,
                 progressiveEnabled = progressiveEnabled,
                 earlyPreviewActive = earlyPreviewActive,
@@ -3651,6 +3658,14 @@ class TranscriptionOrchestrator @Inject constructor(
             ladderResult?.exceptionOrNull()?.let {
                 return Result.failure(WedgeAbortException(it, ladderRetried))
             }
+            // TASK-1105: the whole-file arm's verdict, shared by its
+            // success-shaped and failure-shaped blank arms (same inputs,
+            // one copy). A call, not a val, so the probe only runs on the
+            // blank arms that reach it.
+            suspend fun wholeFileNoSpeech(): Boolean =
+                preprocessingResult.vadFoundNoSpeech ||
+                    (!effectiveVad && isSpeechlessAfterBlankDecode(
+                        context, preprocessingResult.chunks.first(), threadCount, resolvedProvider))
             return when {
                 result.isSuccess -> {
                     val tr = ladderResult?.getOrNull() ?: result.getOrThrow()
@@ -3706,7 +3721,8 @@ class TranscriptionOrchestrator @Inject constructor(
                             vadEnabled && preprocessingResult.totalDurationSeconds > 0.0,
                             // TASK-664: the ladder count rides the failure
                             // context too (the run reached here after it).
-                            retriedChunks = ladderRetried)
+                            retriedChunks = ladderRetried,
+                            noSpeech = wholeFileNoSpeech())
                     }
                 }
                 else -> {
@@ -3718,7 +3734,8 @@ class TranscriptionOrchestrator @Inject constructor(
                     if (failure is TranscriptionException.NoTranscriptionProduced) {
                         silentDecodeFailure<TranscriptionResult>(
                             backend, failure.blankChunks ?: 1,
-                            vadEnabled && preprocessingResult.totalDurationSeconds > 0.0)
+                            vadEnabled && preprocessingResult.totalDurationSeconds > 0.0,
+                            noSpeech = wholeFileNoSpeech())
                     } else {
                         Result.failure(failure)
                     }
@@ -3764,6 +3781,7 @@ class TranscriptionOrchestrator @Inject constructor(
                 availableRamBytes = availableRamBytes,
                 vadRequested = vadRequested,
                 vadSegmented = preprocessingResult.isVadSegmented,
+                vadFoundNoSpeech = preprocessingResult.vadFoundNoSpeech,
                 chunks = preprocessingResult.chunks,
                 sampleRate = preprocessingResult.sampleRate,
                 segmentRangesMs = preprocessingResult.chunkRangesMs,
@@ -3906,11 +3924,33 @@ class TranscriptionOrchestrator @Inject constructor(
         backend: TranscriptionBackend,
         blankChunks: Int,
         speechPresent: Boolean,
+        noSpeech: Boolean,
         retriedChunks: Int? = null,
     ): Result<T> {
         if (blankChunks > 0) recordSilentDecodeForDemotion(backend, speechPresent)
         return Result.failure(TranscriptionException.NoTranscriptionProduced(
-            blankChunks = blankChunks, retriedChunks = retriedChunks))
+            blankChunks = blankChunks, retriedChunks = retriedChunks, noSpeech = noSpeech))
+    }
+
+    // Without VAD, only digital silence is conclusive. Nonzero PCM might contain speech.
+    private fun FloatArray.isDigitalSilence(): Boolean = all { it == 0f }
+
+    /**
+     * TASK-1105: the pipeline's blank-decode probe. The VAD itself and its
+     * failure tolerance live in [AudioPreprocessor.containsSpeech] (the one
+     * speech-presence owner); this wrapper owns the verdict's polarity and
+     * the cancellation check (a cancelled run must not pay for a VAD pass).
+     */
+    private suspend fun isSpeechlessAfterBlankDecode(
+        context: Context,
+        samples: FloatArray,
+        threadCount: Int,
+        onnxProvider: String,
+    ): Boolean {
+        if (samples.isEmpty()) return false
+        if (samples.isDigitalSilence()) return true
+        currentCoroutineContext().ensureActive()
+        return !audioPreprocessor.containsSpeech(context, samples, threadCount, onnxProvider)
     }
 
     private suspend fun recordSilentDecodeForDemotion(
@@ -4116,6 +4156,7 @@ class TranscriptionOrchestrator @Inject constructor(
         availableRamBytes: Long?,
         vadRequested: Boolean,
         vadSegmented: Boolean,
+        vadFoundNoSpeech: Boolean,
         chunks: List<FloatArray>,
         sampleRate: Int,
         /** GH #92: per-chunk offsets aligned with the chunks; empty when no timing exists. */
@@ -4368,9 +4409,13 @@ class TranscriptionOrchestrator @Inject constructor(
         // rides to the ERROR row's FailureContext (and demotion is
         // considered before the raise, per the shared helper).
         return if (combinedResult.isBlank()) {
+            // VAD-off runs never reach this arm with more than one chunk (a
+            // chunk cap streams; no cap keeps one whole-file chunk), so only
+            // the preprocessing VAD verdict can say "no speech" here.
             silentDecodeFailure(backend, blankChunks,
                 vadSegmented && audioDurationSeconds > 0,
-                retriedChunks = retriedChunks.get().takeIf { it > 0 })
+                retriedChunks = retriedChunks.get().takeIf { it > 0 },
+                noSpeech = blankChunks > 0 && failedChunks == 0 && vadFoundNoSpeech)
         } else {
             if (failedChunks > 0) {
                 Log.w(TAG, "Parallel completed with $failedChunks/$chunkCount failed chunks")
@@ -4419,6 +4464,9 @@ class TranscriptionOrchestrator @Inject constructor(
         context: Context,
         coroutineScope: CoroutineScope,
         listener: TranscriptionListener,
+        /** The blank-chunk speech probe's VAD settings (the run's thread count and provider). */
+        threadCount: Int,
+        resolvedProvider: String,
         prompt: String = "",
         progressiveEnabled: Boolean = false,
         /** TASK-186: the conjoined preview gate (flag plus interim emission);
@@ -4512,6 +4560,16 @@ class TranscriptionOrchestrator @Inject constructor(
         var decodedSeconds = 0.0
         var expectedChunkCount = 0
         var processedChunks = 0
+        // "Every blank chunk so far was conclusively speechless": digital
+        // silence, or the VAD probe found no speech in it. Only consulted at
+        // the all-blank raise, where every counted chunk is blank.
+        var blankChunksSpeechless = true
+        // How many blanks THIS stint actually probed: the latch starts true,
+        // so without a probe witness the raise would assert the verdict on
+        // evidence that never ran (a resumed stint seeds blankChunks from
+        // the prefix without its PCM, and a stint with no blanks at all
+        // must stay vacuous).
+        var probedBlankChunks = 0
         var firstChunkDecodeMs = 0L
         var firstChunkInferStartMs = 0L
         var failedChunks = 0
@@ -4564,6 +4622,9 @@ class TranscriptionOrchestrator @Inject constructor(
         // A crash-loop tombstone is an empty row too and cannot be told
         // apart, hence the cap at the stored blank count.
         var prefixBlankRows = 0
+        // TASK-1105 review: true when this stint continued a paused run
+        // (prefix PCM gone, its blanks unprobed here).
+        val resumedStint = resumeSession != null
         if (resumeSession != null) {
             val prefillRows = resumePrefixRows
             val prefixEnd = prefillRows.lastOrNull()?.endSample ?: 0L
@@ -4650,11 +4711,38 @@ class TranscriptionOrchestrator @Inject constructor(
          * majority-failure park relies on a resume re-decoding failures with
          * a fresh engine (TASK-1077).
          */
-        suspend fun recordBlankChunk(startSample: Long, endSample: Long, tr: TranscriptionResult? = null) {
+        /**
+         * TASK-1105 (Daniel-OS01 c6f68716): probes [samples] (this chunk's
+         * own PCM, alive here, decoded inline on this collector) for speech,
+         * while the run is still all-blank. Probing stops once a blank chunk
+         * may hold speech or any chunk produced text: either way the run can
+         * no longer end as "No speech detected".
+         */
+        suspend fun probeBlankChunk(samples: FloatArray) {
+            if (blankChunksSpeechless && accumulatedText.isEmpty()) {
+                blankChunksSpeechless = isSpeechlessAfterBlankDecode(
+                    context, samples, threadCount, resolvedProvider)
+                probedBlankChunks++
+            }
+        }
+
+        /**
+         * TASK-1065 + TASK-1105: the blank chunk is counted, checkpointed
+         * with an empty row (the crash-loop tombstone shape, so the
+         * contiguous-prefix walk continues past it), and fed to the
+         * speechless probe, so the two blank bookkeepings cannot drift.
+         */
+        suspend fun recordBlankChunk(
+            startSample: Long,
+            endSample: Long,
+            samples: FloatArray,
+            tr: TranscriptionResult? = null,
+        ) {
             blankChunks++
             checkpointChunk(SessionChunkEntity(
                 taskId = taskId, startSample = startSample, endSample = endSample, text = "",
                 confidence = tr?.confidence?.toDouble(), detectedLanguage = tr?.detectedLanguage))
+            probeBlankChunk(samples)
         }
 
         /**
@@ -4751,7 +4839,7 @@ class TranscriptionOrchestrator @Inject constructor(
                 return
             }
             outcome?.exceptionOrNull()?.let { throw WedgeAbortException(it, retriedChunks) }
-            recordBlankChunk(held.startSample, held.endSample)
+            recordBlankChunk(held.startSample, held.endSample, held.samples)
             Log.i(TAG, "Pipeline chunk ${held.index + 1} stayed empty after the recovery ladder")
         }
 
@@ -5080,7 +5168,7 @@ class TranscriptionOrchestrator @Inject constructor(
                                         startSample = chunkStartSample,
                                         endSample = chunkEndSample)
                                 } else {
-                                    recordBlankChunk(chunkStartSample, chunkEndSample, tr)
+                                    recordBlankChunk(chunkStartSample, chunkEndSample, chunk.samples, tr)
                                 }
                                 minConfidence = aggregateConfidence(minConfidence, tr.confidence)
                                 if (detectedLang == null) detectedLang = tr.detectedLanguage
@@ -5104,7 +5192,10 @@ class TranscriptionOrchestrator @Inject constructor(
                                             // degraded engine, not proven silence. No row,
                                             // like a failure, so a resume re-decodes the
                                             // range with a fresh engine (TASK-1065 review).
+                                            // TASK-1105: still probed, because a retry that
+                                            // stays blank on speechless PCM is evidence too.
                                             blankChunks++
+                                            probeBlankChunk(chunk.samples)
                                         }
                                         minConfidence = aggregateConfidence(minConfidence, tr.confidence)
                                         if (detectedLang == null) detectedLang = tr.detectedLanguage
@@ -5330,7 +5421,14 @@ class TranscriptionOrchestrator @Inject constructor(
             // reached the model, not that speech was in it. The design note's
             // confirm-gate rule wins over coverage: no demotion here.
             silentDecodeFailure(backend, blankChunks, false,
-                retriedChunks = retriedChunks.takeIf { it > 0 })
+                retriedChunks = retriedChunks.takeIf { it > 0 },
+                // TASK-1105 review: the verdict needs THIS stint's probe
+                // evidence. blankChunks is seeded from the prefix on a
+                // resume (its PCM is gone), so a resumed all-blank run
+                // keeps the generic failure rather than claim no speech
+                // over chunks it never probed here.
+                noSpeech = !resumedStint &&
+                    probedBlankChunks > 0 && failedChunks == 0 && blankChunksSpeechless)
         } else {
             // TASK-1043: the reported counts describe what the FINAL pass
             // delivered. A resumed stint re-runs every chunk past the

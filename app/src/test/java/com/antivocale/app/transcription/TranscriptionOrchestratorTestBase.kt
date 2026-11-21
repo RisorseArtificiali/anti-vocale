@@ -58,6 +58,7 @@ abstract class TranscriptionOrchestratorTestBase {
         importedAt = System.currentTimeMillis(),
     )
 
+
     @Before
     open fun baseSetUp() {
         // Managers/downloaders resolve model metadata through BundledCatalog; seed it
@@ -74,6 +75,9 @@ abstract class TranscriptionOrchestratorTestBase {
         transcriptionCalibrator = mockk(relaxed = true)
         backendManager = mockk(relaxed = true)
         audioPreprocessor = mockk(relaxed = true)
+        // TASK-1105: the speech-presence probe answers "speech present" by
+        // default, so no suite sees a no-speech verdict it did not stub.
+        every { audioPreprocessor.containsSpeech(any(), any(), any(), any()) } returns true
         listener = mockk(relaxed = true)
         llmManager = mockk(relaxed = true)
 
@@ -102,7 +106,6 @@ abstract class TranscriptionOrchestratorTestBase {
                 io.mockk.coEvery { getSession(any()) } returns null
             },
         )
-
         // Default the opt-in memory protection to off in tests so it does not interfere with
         // orchestrator behaviour assertions. (The check itself is fail-open on a mock Context
         // anyway, but stubbing the preference keeps the intent explicit.)
@@ -235,7 +238,9 @@ abstract class TranscriptionOrchestratorTestBase {
         chunks: List<FloatArray>,
         totalDurationSeconds: Double = 30.0,
         isVadSegmented: Boolean = false,
-        chunkRangesMs: List<Pair<Long, Long>> = emptyList()
+        chunkRangesMs: List<Pair<Long, Long>> = emptyList(),
+        vadFoundNoSpeech: Boolean = false,
+
     ) {
         every {
             audioPreprocessor.prepareAudioForMediaPipe(
@@ -254,7 +259,9 @@ abstract class TranscriptionOrchestratorTestBase {
             totalDurationSeconds = totalDurationSeconds,
             chunkCount = chunks.size,
             isVadSegmented = isVadSegmented,
-            chunkRangesMs = chunkRangesMs
+            chunkRangesMs = chunkRangesMs,
+            vadFoundNoSpeech = vadFoundNoSpeech,
+
         )
     }
 

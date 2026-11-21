@@ -32,6 +32,34 @@ import javax.inject.Singleton
 @Singleton
 class AudioPreprocessor @Inject constructor() {
 
+    /**
+     * TASK-1105 (Daniel-OS01 c6f68716): does [samples] contain speech, per
+     * the same VAD the preprocessing path runs (no second model)? The one
+     * owner of the speech-presence question: the whole-file no-speech
+     * verdict ([PreprocessingResult.vadFoundNoSpeech]) and the pipeline's
+     * blank-decode probe both route through here. Conservative on failure:
+     * a VAD that cannot run (native load or inference errors) answers
+     * false, "may hold speech", so the honest-no-speech verdict is never
+     * claimed on inconclusive evidence.
+     */
+    fun containsSpeech(
+        context: Context,
+        samples: FloatArray,
+        threadCount: Int,
+        onnxProvider: String,
+    ): Boolean = try {
+        VadProcessor.detectSpeech(context, samples, threadCount, onnxProvider)
+            .mergedRanges.isNotEmpty()
+    } catch (e: Exception) {
+        Log.w(TAG, "VAD speech check failed", e)
+        false
+    } catch (e: Error) {
+        // Native load/init failures (UnsatisfiedLinkError etc.) match the
+        // backend guards' tolerance: inconclusive, never a crash.
+        Log.w(TAG, "VAD unavailable for speech check", e)
+        false
+    }
+
     companion object {
         private const val TAG = "AudioPreprocessor"
 
@@ -137,6 +165,8 @@ class AudioPreprocessor @Inject constructor() {
          * SentenceCueBuilder maps token times through them to the
          * ORIGINAL timeline, closing the merged-chunk cue drift. */
         val chunkAnchorsMs: List<List<Pair<Long, Long>>> = emptyList(),
+        /** True when VAD completed with no segments and kept the full audio as a fallback. */
+        val vadFoundNoSpeech: Boolean = false,
     )
 
     /**
@@ -251,6 +281,7 @@ class AudioPreprocessor @Inject constructor() {
         // decoded audio; the VAD single-segment path strips to one speech span, so
         // its buffer starts at that span's offset instead.
         var originMs = 0L
+        var vadFoundNoSpeech = false
         if (enableVad && context != null) {
             try {
                 val floatSamples = audioData.samples
@@ -306,6 +337,7 @@ class AudioPreprocessor @Inject constructor() {
                 // The stripped buffer starts at the (single) speech span's offset, so
                 // window slices below stay in original-clip coordinates.
                 originMs = rangesMs.firstOrNull()?.first ?: 0L
+                vadFoundNoSpeech = rangesMs.isEmpty()
             } catch (e: Exception) {
                 Log.e(TAG, "VAD processing failed, using full audio", e)
                 samplesToProcess = audioData.samples
@@ -325,7 +357,8 @@ class AudioPreprocessor @Inject constructor() {
                 chunkCount = 1,
                 chunkRangesMs = listOf(
                     originMs to originMs + (processedDuration * 1000).toLong()
-                )
+                ),
+                vadFoundNoSpeech = vadFoundNoSpeech,
             )
         } else {
             // TASK-410 prototype A: place the fixed-window cuts on silence
@@ -333,6 +366,7 @@ class AudioPreprocessor @Inject constructor() {
             // silence sits within the placer's search window).
             val cuts = SilenceAwareCutPlacer.cutOffsets(samplesToProcess, audioData.sampleRate, maxChunkDurationSeconds)
             return chunkFloatAudio(samplesToProcess, audioData.sampleRate, processedDuration, maxChunkDurationSeconds, originMs, cuts)
+                .copy(vadFoundNoSpeech = vadFoundNoSpeech)
         }
     }
 
