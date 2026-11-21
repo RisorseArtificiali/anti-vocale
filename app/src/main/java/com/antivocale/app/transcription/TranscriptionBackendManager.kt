@@ -68,11 +68,6 @@ class TranscriptionBackendManager @Inject constructor(
      * @param config Configuration for the backend
      * @return Result indicating success or failure
      */
-    /** True when the id is external AND the provider snapshot holds its record ("known" = store resolution, not engine state). */
-    private fun isKnownExternal(backendId: String): Boolean =
-        backendId.startsWith(ExternalModelRecord.BACKEND_ID_PREFIX) &&
-            externalRecordsProvider.records.value.any { it.backendId == backendId }
-
     suspend fun setActiveBackend(
         backendId: String,
         context: Context,
@@ -81,12 +76,22 @@ class TranscriptionBackendManager @Inject constructor(
         val backend: TranscriptionBackend
         val effectiveConfig: BackendConfig
         if (backendId.startsWith(ExternalModelRecord.BACKEND_ID_PREFIX)) {
-            if (!isKnownExternal(backendId)) {
+            // An ExternalConfig must name the id it activates. Callers build it from one
+            // ExternalModelStore.byId read (quarantine and dir checks applied there), so
+            // the config is store-resolved BY CONTRACT, not something this manager
+            // re-verifies; the provider snapshot may not have emitted yet at cold start.
+            // A config-less request falls back to the snapshot as its only witness.
+            val externalConfig = config as? BackendConfig.ExternalConfig
+            val recordIsKnown = when (externalConfig) {
+                null -> isKnownExternal(backendId)
+                else -> externalConfig.record.backendId == backendId
+            }
+            if (!recordIsKnown) {
                 return Result.failure(IllegalArgumentException("Unknown backend: $backendId"))
             }
             // Threads/provider are resolved by the orchestrator; inventing defaults here
             // would silently ignore the user's inference preferences.
-            effectiveConfig = config as? BackendConfig.ExternalConfig
+            effectiveConfig = externalConfig
                 ?: return Result.failure(IllegalArgumentException(
                     "External backend requires ExternalConfig (threads/provider are resolved by the orchestrator): $backendId"))
             backend = externalEngine
@@ -125,6 +130,11 @@ class TranscriptionBackendManager @Inject constructor(
 
         return result
     }
+
+    /** True when the id is external AND the provider snapshot holds its record ("known" = store resolution, not engine state). */
+    private fun isKnownExternal(backendId: String): Boolean =
+        backendId.startsWith(ExternalModelRecord.BACKEND_ID_PREFIX) &&
+            externalRecordsProvider.records.value.any { it.backendId == backendId }
 
     /**
      * Gets the currently active backend.
