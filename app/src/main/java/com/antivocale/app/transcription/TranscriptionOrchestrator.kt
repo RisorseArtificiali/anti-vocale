@@ -4433,6 +4433,11 @@ class TranscriptionOrchestrator @Inject constructor(
         // [SessionDao.contiguousPrefixRows]; the simplify round removed the
         // orchestrator's second copy and the duplicate read it caused).
         var resumeOffsetSamples = 0L
+        // TASK-1065: blanks inside the prefix have rows now, so the resume
+        // never re-runs them; they stay in the reported stint counts below.
+        // A crash-loop tombstone is an empty row too and cannot be told
+        // apart, hence the cap at the stored blank count.
+        var prefixBlankRows = 0
         if (resumeSession != null) {
             val prefillRows = resumePrefixRows
             val prefixEnd = prefillRows.lastOrNull()?.endSample ?: 0L
@@ -4450,6 +4455,7 @@ class TranscriptionOrchestrator @Inject constructor(
             processedChunks += prefillRows.size
             failedChunks += resumeSession.failedChunkCount
             blankChunks += resumeSession.blankChunkCount
+            prefixBlankRows = minOf(prefillRows.count { it.text.isBlank() }, resumeSession.blankChunkCount)
             retriedChunks += resumeSession.retriedChunkCount
             decodedSamplesGlobal = prefixEnd
             decodedSeconds = prefixEnd / SESSION_SAMPLE_RATE.toDouble()
@@ -4483,8 +4489,47 @@ class TranscriptionOrchestrator @Inject constructor(
         // missing audio) but never in the majority-failed park ratio: a
         // tombstone is a deliberate skip, not engine poisoning.
         var stintTombstonedChunks = 0
-        val stintBlankBase = blankChunks
+        val stintBlankBase = blankChunks - prefixBlankRows
         val stintRetriedBase = retriedChunks
+
+        /** TASK-1037: one chunk-row insert plus the session counters IS the checkpoint. */
+        suspend fun checkpointChunk(row: SessionChunkEntity) {
+            val session = activeSession ?: return
+            runCatching {
+                sessionDao.insertChunk(row)
+                val now = System.currentTimeMillis()
+                sessionDao.upsertSession(session.copy(
+                    state = TranscriptionSessionEntity.STATE_ACTIVE,
+                    totalOutputSamples = session.totalOutputSamples ?: row.endSample,
+                    accumulatedComputeMs = sessionBaseComputeMs + (now - pipelineStartMs),
+                    failedChunkCount = failedChunks,
+                    blankChunkCount = blankChunks,
+                    retriedChunkCount = retriedChunks,
+                    crashAtOffsetCount = 0,
+                    updatedAtMs = now,
+                ).also { activeSession = it })
+            }.onFailure {
+                if (it is kotlinx.coroutines.CancellationException) throw it
+                // A failed checkpoint degrades to today's behavior (the
+                // chunk is in memory; the final result is unaffected; a
+                // later resume simply re-decodes this chunk's range).
+                Log.w(TAG, "Session checkpoint failed for chunk starting at ${row.startSample}", it)
+            }
+        }
+
+        /**
+         * TASK-1065: a blank chunk is counted AND checkpointed with an empty
+         * row (the crash-loop tombstone shape), so the contiguous-prefix walk
+         * continues past it. A FAILED chunk keeps no row on purpose: the
+         * majority-failure park relies on a resume re-decoding failures with
+         * a fresh engine (TASK-1077).
+         */
+        suspend fun recordBlankChunk(startSample: Long, endSample: Long, tr: TranscriptionResult? = null) {
+            blankChunks++
+            checkpointChunk(SessionChunkEntity(
+                taskId = taskId, startSample = startSample, endSample = endSample, text = "",
+                confidence = tr?.confidence?.toDouble(), detectedLanguage = tr?.detectedLanguage))
+        }
 
         /**
          * The one delivery of a decoded non-blank chunk into the stream
@@ -4525,38 +4570,16 @@ class TranscriptionOrchestrator @Inject constructor(
             // the offset proves the offset is not engine-poisoned (the
             // counter counts consecutive deaths without a landing chunk,
             // which is exactly "deaths at the same contiguousPrefixEnd").
-            val session = activeSession
-            if (session != null) {
-                runCatching {
-                    sessionDao.insertChunk(SessionChunkEntity(
-                        taskId = taskId,
-                        startSample = startSample,
-                        endSample = endSample,
-                        text = trimmed,
-                        cuesJson = chunkCues.takeIf { it.isNotEmpty() }
-                            ?.let { TimedSegmentsConverter.toJson(it) },
-                        confidence = tr.confidence?.toDouble(),
-                        detectedLanguage = tr.detectedLanguage,
-                    ))
-                    val now = System.currentTimeMillis()
-                    sessionDao.upsertSession(session.copy(
-                        state = TranscriptionSessionEntity.STATE_ACTIVE,
-                        totalOutputSamples = session.totalOutputSamples ?: endSample,
-                        accumulatedComputeMs = sessionBaseComputeMs + (now - pipelineStartMs),
-                        failedChunkCount = failedChunks,
-                        blankChunkCount = blankChunks,
-                        retriedChunkCount = retriedChunks,
-                        crashAtOffsetCount = 0,
-                        updatedAtMs = now,
-                    ).also { activeSession = it })
-                }.onFailure {
-                    if (it is kotlinx.coroutines.CancellationException) throw it
-                    // A failed checkpoint degrades to today's behavior (the
-                    // chunk is in memory; the final result is unaffected; a
-                    // later resume simply re-decodes this chunk's range).
-                    Log.w(TAG, "Session checkpoint failed for chunk starting at $startSample", it)
-                }
-            }
+            checkpointChunk(SessionChunkEntity(
+                taskId = taskId,
+                startSample = startSample,
+                endSample = endSample,
+                text = trimmed,
+                cuesJson = chunkCues.takeIf { it.isNotEmpty() }
+                    ?.let { TimedSegmentsConverter.toJson(it) },
+                confidence = tr.confidence?.toDouble(),
+                detectedLanguage = tr.detectedLanguage,
+            ))
             updateInterimResult(taskId, accumulatedText.toString(), writeRow = emitInterim)
             if (interimSubText != null && progressiveEnabled && emitInterim) {
                 listener.onInterimResult(
@@ -4602,7 +4625,7 @@ class TranscriptionOrchestrator @Inject constructor(
                 return
             }
             outcome?.exceptionOrNull()?.let { throw WedgeAbortException(it, retriedChunks) }
-            blankChunks++
+            recordBlankChunk(held.startSample, held.endSample)
             Log.i(TAG, "Pipeline chunk ${held.index + 1} stayed empty after the recovery ladder")
         }
 
@@ -4907,7 +4930,7 @@ class TranscriptionOrchestrator @Inject constructor(
                                         startSample = chunkStartSample,
                                         endSample = chunkEndSample)
                                 } else {
-                                    blankChunks++
+                                    recordBlankChunk(chunkStartSample, chunkEndSample, tr)
                                 }
                                 minConfidence = aggregateConfidence(minConfidence, tr.confidence)
                                 if (detectedLang == null) detectedLang = tr.detectedLanguage
@@ -4927,6 +4950,10 @@ class TranscriptionOrchestrator @Inject constructor(
                                         if (tr.text.isNotBlank()) {
                                             deliverDecodedChunk(tr, chunk.chunkIndex, chunkStartMs, chunkEndMs, chunkStartSample, chunkEndSample, "$chunkLabel (retry)")
                                         } else {
+                                            // Blank only after a FAILED first decode: a
+                                            // degraded engine, not proven silence. No row,
+                                            // like a failure, so a resume re-decodes the
+                                            // range with a fresh engine (TASK-1065 review).
                                             blankChunks++
                                         }
                                         minConfidence = aggregateConfidence(minConfidence, tr.confidence)
@@ -5453,6 +5480,17 @@ class TranscriptionOrchestrator @Inject constructor(
         prefixRows: List<SessionChunkEntity>,
         context: Context,
     ): Result<TranscriptionResult> {
+        // TASK-1065: blank chunks now checkpoint, so an all-blank file can
+        // reach this path; it fails like the live all-blank arm, before any
+        // backend load (nothing left to decode). The live stint usually did
+        // not reach the silent-model demoter (it died between the COMPLETING
+        // write and its verdict); skipping it here is safe because the
+        // pipeline arm passes speechPresent = false, which never demotes.
+        if (assembledSessionText(prefixRows).isBlank()) {
+            return Result.failure(TranscriptionException.NoTranscriptionProduced(
+                blankChunks = session.blankChunkCount,
+                retriedChunks = session.retriedChunkCount.takeIf { it > 0 }))
+        }
         // TASK-1048: the session's FROZEN backend, never the ambient active
         // one. The transcript text in the store came from the frozen model;
         // the user may have switched the active backend between the stint

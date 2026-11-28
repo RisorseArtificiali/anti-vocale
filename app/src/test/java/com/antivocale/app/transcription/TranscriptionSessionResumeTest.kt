@@ -140,7 +140,7 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
         return sharedChunkSamples
     }
 
-    private fun stubStream() {
+    private fun stubStream(samplesOf: (Int) -> FloatArray = ::chunkAt) {
         every {
             audioPreprocessor.prepareAudioStream(
                 any(), any(), any(), any(), any(), any(), any(), any(), any())
@@ -160,7 +160,7 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
                 val firstKept = (offset / chunkSamples).toInt()
                 for (i in firstKept until chunkCount) {
                     emit(AudioPreprocessor.StreamEvent.Chunk(AudioPreprocessor.StreamChunk(
-                        samples = chunkAt(i),
+                        samples = samplesOf(i),
                         sampleRate = 16000,
                         chunkIndex = i - firstKept,
                         isLast = i == chunkCount - 1,
@@ -185,10 +185,12 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
         stubDecode { index -> Result.success(TranscriptionResult(text = "w$index")) }
     }
 
-    private fun stubDecode(answer: (Int) -> Result<TranscriptionResult>) {
-        io.mockk.coEvery { backend.transcribeAudio(any(), any(), any()) } answers {
-            answer(firstArg<FloatArray>()[0].toInt())
-        }
+    private fun stubDecode(answer: (Int) -> Result<TranscriptionResult>) =
+        stubDecodeFeed { samples -> answer(samples[0].toInt()) }
+
+    /** [stubDecode] seeing the whole fed array (ladder feeds shift a chunk's marker off index 0). */
+    private fun stubDecodeFeed(answer: (FloatArray) -> Result<TranscriptionResult>) {
+        io.mockk.coEvery { backend.transcribeAudio(any(), any(), any()) } answers { answer(firstArg()) }
     }
 
     /** The cues a token-less chunk of word i contributes (the positional cue). */
@@ -617,6 +619,61 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
         io.mockk.coVerify(atLeast = 1) { logDao.parkProcessingAsPaused(taskId, any()) }
     }
 
+    /**
+     * Parks the stint after chunk [parkAt] with chunk [blank] decoding blank.
+     * Fresh arrays per chunk: the shared fixture array is overwritten by the
+     * next emission, so a held chunk's ladder would decode the NEXT chunk's
+     * marker. Any feed containing [blank]'s marker (the chunk itself or a
+     * ladder feed around it) decodes blank.
+     */
+    private suspend fun parkWithBlankChunk(blank: Int, parkAt: Int): TranscriptionSessionEntity {
+        stubStream { i -> FloatArray(chunkSamples.toInt()).also { it[0] = i.toFloat() } }
+        stubDecodeFeed { samples ->
+            val index = samples[0].toInt()
+            if (index == parkAt) {
+                assertTrue("a mid-stint pause must arm", orchestrator.requestSessionPause(taskId))
+            }
+            if (samples.any { it == blank.toFloat() }) Result.success(TranscriptionResult(text = ""))
+            else Result.success(TranscriptionResult(text = "w$index"))
+        }
+        assertTrue(request().isFailure)
+        return sessionDao.sessions[taskId]!!
+    }
+
+    @Test
+    fun `a blank chunk keeps the checkpoint prefix walking past it`() = runTest {
+        // TASK-1065: a blank chunk wrote no row, so the prefix stopped there
+        // and a resume re-decoded everything after it (58 of 60 min on device).
+        orchestrator.emptyChunkRecoveryEnabled = false
+        val parked = parkWithBlankChunk(blank = 1, parkAt = 4)
+        assertEquals(5 * chunkSamples, sessionDao.contiguousPrefixEnd(taskId))
+        assertEquals("", sessionDao.getChunks(taskId).single { it.startSample == chunkSamples }.text)
+        assertEquals(1, parked.blankChunkCount)
+        sessionDao.upsertSession(parked.copy(state = TranscriptionSessionEntity.STATE_PAUSED_SYSTEM))
+
+        stubStream()
+        stubDecode { index -> Result.success(TranscriptionResult(text = "w$index")) }
+        stubRow(taskId, status = "PROCESSING")
+        val written = io.mockk.slot<com.antivocale.app.data.local.LogEntity>()
+        io.mockk.coEvery { logDao.update(capture(written)) } returns Unit
+        val resumed = request()
+        assertEquals("the resume starts past the blank chunk", 5 * chunkSamples, lastStreamOffset)
+        assertEquals(expectedText(setOf(1)), resumed.getOrNull())
+        assertEquals("the prefix blank still counts in the delivered run", 1,
+            com.antivocale.app.data.local.ProcessingContextConverter
+                .fromJson(written.captured.processingContext)?.blankChunks)
+    }
+
+    @Test
+    fun `a chunk the empty-chunk ladder leaves blank keeps the prefix walking too`() = runTest {
+        // The held arm: the ladder resolves the blank when the next chunk
+        // arrives, before that chunk decodes; its empty row must land.
+        val parked = parkWithBlankChunk(blank = 1, parkAt = 4)
+        assertEquals(5 * chunkSamples, sessionDao.contiguousPrefixEnd(taskId))
+        assertEquals("", sessionDao.getChunks(taskId).single { it.startSample == chunkSamples }.text)
+        assertEquals(1, parked.blankChunkCount)
+    }
+
     @Test
     fun `a minority-failed stint still completes partial success`() = runTest {
         // The tolerance arm: two failed chunks of 60 (3%) stay the per-chunk
@@ -779,6 +836,50 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
         assertEquals((0 until chunkCount).map { expectedCue(it) }, lastSegments)
         assertEquals("no decode may run for a completing resume", -1L, lastStreamOffset)
         assertNull(sessionDao.sessions["completing"])
+    }
+
+    @Test
+    fun `a completing resume of an all-blank store fails like the live all-blank run`() = runTest {
+        // TASK-1065 review: blank chunks now checkpoint, so a silent file
+        // killed before its terminal handling reaches the completing resume
+        // with only empty rows; it must not deliver an empty success.
+        stubStream()
+        for (i in 0 until chunkCount) {
+            sessionDao.insertChunk(SessionChunkEntity(
+                taskId = "silent", startSample = i * chunkSamples, endSample = (i + 1) * chunkSamples, text = ""))
+        }
+        sessionDao.upsertSession(TranscriptionSessionEntity(
+            taskId = "silent",
+            filePath = sessionFile.absolutePath,
+            fileSizeBytes = sessionFile.length(), fileMtimeMs = sessionFile.lastModified(),
+            backendId = "whisper", modelPath = "/models/whisper",
+            source = "share", state = TranscriptionSessionEntity.STATE_PAUSED_SYSTEM,
+            totalOutputSamples = chunkCount * chunkSamples, blankChunkCount = chunkCount,
+            createdAtMs = 1L, updatedAtMs = 1L,
+        ))
+        val result = request("silent")
+        assertTrue(result.exceptionOrNull() is TranscriptionException.NoTranscriptionProduced)
+        assertNull("the failed resume closes its session", sessionDao.sessions["silent"])
+        assertTrue(sessionDao.getChunks("silent").isEmpty())
+    }
+
+    @Test
+    fun `a blank after a failed decode keeps no row so a resume retries it fresh`() = runTest {
+        // A failure then a blank retry is a degraded engine, not proven
+        // silence: the range stays out of the prefix like a failure.
+        orchestrator.emptyChunkRecoveryEnabled = false
+        stubStream()
+        val failedOnce = mutableSetOf<Int>()
+        stubDecode { index ->
+            if (index == 4) assertTrue(orchestrator.requestSessionPause(taskId))
+            when {
+                index == 1 && failedOnce.add(1) -> Result.failure(IllegalStateException("transient"))
+                index == 1 -> Result.success(TranscriptionResult(text = ""))
+                else -> Result.success(TranscriptionResult(text = "w$index"))
+            }
+        }
+        assertTrue(request().isFailure)
+        assertEquals("the prefix stops at the degraded chunk", chunkSamples, sessionDao.contiguousPrefixEnd(taskId))
     }
 
     @Test

@@ -11,9 +11,11 @@ import androidx.room.Entity
  * Offsets are 16 kHz OUTPUT samples, never chunk indexes:
  * TranscriptionMemoryPolicy may tighten the chunk size differently on
  * each resume, and sample offsets keep that law irrelevant to stitching.
- * A held empty chunk (the TASK-664 ladder) is never checkpointed, so the
- * prefix ends at the earliest unresolved chunk and that chunk decodes
- * again on resume.
+ * A chunk that decodes blank gets an empty-text row (TASK-1065), like the
+ * crash-loop tombstone, so the prefix walks past it. A failed chunk, a
+ * blank after a failed decode, and a held chunk never resolved (pause
+ * boundary, stream error) get no row: the prefix ends there and that
+ * chunk decodes again on resume.
  */
 @Entity(tableName = "session_chunks", primaryKeys = ["taskId", "startSample"])
 data class SessionChunkEntity(
