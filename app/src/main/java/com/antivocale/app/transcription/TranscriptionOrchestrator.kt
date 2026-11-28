@@ -103,6 +103,11 @@ class TranscriptionOrchestrator @Inject constructor(
 ) {
     companion object {
         private const val TAG = "TranscriptionOrchestrator"
+
+        /** Row states a user cancel may give the chunks' text: in flight, or
+         *  already closed by the service's own "Cancelled" write. Never a
+         *  PAUSED or SUCCESS row. */
+        private val CANCEL_TEXT_STATUSES = setOf("QUEUED", "PROCESSING", "PENDING", "ERROR")
         /**
          * TASK-631 part 2: fixed id (reserved-range table, below the result
          * allocator's 3000 base) for the default path's dismissable
@@ -1091,7 +1096,6 @@ class TranscriptionOrchestrator @Inject constructor(
             return delivered.map { it.text }
 
         } catch (e: CancellationException) {
-            val duration = System.currentTimeMillis() - startTime
             cancelIfPending(taskId, "Transcription cancelled", durationMs = 0, context = context)
             throw e
         } catch (e: OutOfMemoryError) {
@@ -5222,8 +5226,7 @@ class TranscriptionOrchestrator @Inject constructor(
         // with an armed seed would raise the interrupted-run dialog
         // beside the paused notification (runs are serialized; the slot
         // is this run's, the logError discipline).
-        seedSaveMutex.withLock { preferencesManager.clearPartialTranscriptionState() }
-        lastPartialSaveMs = 0L
+        clearRecoverySeed()
         val session = runCatching { sessionDao.getSession(taskId) }.getOrNull()
         if (session == null) {
             Log.w(TAG, "SessionPaused without a session row for $taskId; only the row was parked")
@@ -5389,6 +5392,16 @@ class TranscriptionOrchestrator @Inject constructor(
     private fun assembledSessionText(rows: List<SessionChunkEntity>): String =
         rows.mapNotNull { it.text.trim().takeIf { t -> t.isNotEmpty() } }.joinToString(" ")
 
+    /** [assembledSessionText] of the stored prefix; empty when the store read fails. */
+    private suspend fun assembledSessionTextOf(taskId: String): String =
+        assembledSessionText(runCatching { sessionDao.contiguousPrefixRows(taskId) }.getOrDefault(emptyList()))
+
+    /** The terminal recovery-seed clear every close site shares (TASK-699: one mutex for every seed write). */
+    private suspend fun clearRecoverySeed() {
+        seedSaveMutex.withLock { preferencesManager.clearPartialTranscriptionState() }
+        lastPartialSaveMs = 0L
+    }
+
     /**
      * The one terminal session-cleanup write shared by every close site
      * (success, error, cancel, close-as-partial): contained, and a no-op
@@ -5410,10 +5423,8 @@ class TranscriptionOrchestrator @Inject constructor(
         // Phase 4 review: same terminal seed clear as logError (this arm
         // also bypasses it; a closed-as-partial session must not leave a
         // recovery offer behind).
-        seedSaveMutex.withLock { preferencesManager.clearPartialTranscriptionState() }
-        lastPartialSaveMs = 0L
-        val text = assembledSessionText(
-            runCatching { sessionDao.contiguousPrefixRows(taskId) }.getOrDefault(emptyList()))
+        clearRecoverySeed()
+        val text = assembledSessionTextOf(taskId)
         runCatching {
             if (text.isNotEmpty()) logDao.updateInterimResult(taskId, text, isPartial = true)
             logDao.closePausedAsError(taskId, reason)
@@ -5806,8 +5817,7 @@ class TranscriptionOrchestrator @Inject constructor(
         // before the clear (mutex) or starts after it (the seed is already
         // null, the isNullOrBlank guard no-ops). No join, no field, no
         // ordering hazard - and no resurrection window (TASK-692 class).
-        seedSaveMutex.withLock { preferencesManager.clearPartialTranscriptionState() }
-        lastPartialSaveMs = 0L
+        clearRecoverySeed()
         lastInterimRoomWriteMs.remove(taskId)
         // TASK-1037: terminal transition of the state machine ("COMPLETING +
         // logSuccess -> session rows deleted"). Unconditional and no-op when
@@ -5842,8 +5852,7 @@ class TranscriptionOrchestrator @Inject constructor(
         // TASK-699: same mutex discipline as logSuccess (see there); the
         // error path is the WORSE resurrection case (persistPipelineFailure
         // writes the seed right before this clear on mid-stream failures).
-        seedSaveMutex.withLock { preferencesManager.clearPartialTranscriptionState() }
-        lastPartialSaveMs = 0L
+        clearRecoverySeed()
         lastInterimRoomWriteMs.remove(taskId)
         // TASK-1037: the close-as-partial arm of the state machine ("any +
         // error -> session rows deleted, assembled text kept as partial").
@@ -5864,6 +5873,14 @@ class TranscriptionOrchestrator @Inject constructor(
         ).toEntity())
     }
 
+    /**
+     * Settles a cancelled or failed run. A user cancel ([markUserCancel])
+     * settles everything under NonCancellable, because its callers sit in
+     * the cancelled run's catch where Room writes throw (TASK-1071): the
+     * session goes, then the recovery seed, then the row closes with the
+     * chunks' text when it extends the row's interim. A scope teardown
+     * leaves the session and the row to the cold-start recovery.
+     */
     internal suspend fun cancelIfPending(
         taskId: String,
         errorMessage: String,
@@ -5884,14 +5901,34 @@ class TranscriptionOrchestrator @Inject constructor(
         // (the job the service cancels for the user is inactive on this
         // path too), so the marker is the one signal.
         if (userCancelRequested.remove(taskId)) {
-            deleteSessionQuietly(taskId, "cancel")
+            withContext(NonCancellable) {
+                val sessionText = assembledSessionTextOf(taskId)
+                // Session first: a death between the writes leaves a PROCESSING
+                // row for the cold-start sweep, never a resumable cancelled run.
+                deleteSessionQuietly(taskId, "cancel")
+                clearRecoverySeed()
+                runCatching {
+                    val row = logDao.getByTaskId(taskId)
+                    val rowText = row?.result.orEmpty().trim()
+                    if (row?.status in CANCEL_TEXT_STATUSES &&
+                        sessionText.length > rowText.length && sessionText.startsWith(rowText)) {
+                        logDao.updateInterimResult(taskId, sessionText, isPartial = true)
+                    }
+                    logDao.failNonTerminal(taskId, errorMessage, durationMs)
+                }.onFailure { Log.w(TAG, "Cancel row close failed for $taskId", it) }
+                if (context != null) {
+                    runCatching { PausedSessionNotifier.post(context, sessionDao) }
+                }
+            }
         } else {
             Log.i(TAG, "Session left ACTIVE for cold-start recovery (scope teardown, not user cancel)")
+            // A cancelled caller leaves the row PROCESSING for that recovery;
+            // a live one (the Open Transcribe failure arm) closes it.
+            if (currentCoroutineContext().isActive) {
+                runCatching { logDao.failNonTerminal(taskId, errorMessage, durationMs) }
+                    .onFailure { Log.w(TAG, "Row close failed for $taskId", it) }
+            }
         }
-        if (context != null) {
-            runCatching { com.antivocale.app.service.PausedSessionNotifier.post(context, sessionDao) }
-        }
-        logDao.failNonTerminal(taskId, errorMessage, durationMs)
     }
 
     private suspend fun updateInterimResult(

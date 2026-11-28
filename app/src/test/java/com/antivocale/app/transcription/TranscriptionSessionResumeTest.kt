@@ -6,6 +6,11 @@ import com.antivocale.app.data.local.SessionDao
 import com.antivocale.app.data.local.TranscriptionSessionEntity
 import com.antivocale.app.service.TranscriptionListener
 import com.antivocale.app.ui.viewmodel.LogEntry
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
@@ -16,6 +21,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 
@@ -43,41 +49,62 @@ import io.mockk.mockk
  */
 class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
 
-    /** In-memory SessionDao: the interface's walk helpers run over the maps. */
+    /**
+     * In-memory SessionDao: the interface's walk helpers run over the maps.
+     * Every operation checks cancellation first, as a real Room suspend DAO
+     * does at its dispatcher switch: a write from a cancelled coroutine
+     * throws CancellationException instead of landing (TASK-1071).
+     */
     private class FakeSessionDao : SessionDao {
         val sessions = mutableMapOf<String, TranscriptionSessionEntity>()
         val chunks = mutableMapOf<String, MutableList<SessionChunkEntity>>()
 
+        private suspend fun room() = currentCoroutineContext().ensureActive()
+
         override suspend fun upsertSession(session: TranscriptionSessionEntity) {
+            room()
             sessions[session.taskId] = session
         }
 
-        override suspend fun getSession(taskId: String): TranscriptionSessionEntity? =
-            sessions[taskId]
+        override suspend fun getSession(taskId: String): TranscriptionSessionEntity? {
+            room()
+            return sessions[taskId]
+        }
 
-        override suspend fun getActiveSessions(): List<TranscriptionSessionEntity> =
-            sessions.values.filter { it.state in setOf("ACTIVE", "COMPLETING") }
+        override suspend fun getActiveSessions(): List<TranscriptionSessionEntity> {
+            room()
+            return sessions.values.filter { it.state in setOf("ACTIVE", "COMPLETING") }
+        }
 
-        override suspend fun getPausedSessions(): List<TranscriptionSessionEntity> =
-            sessions.values.filter { it.state.startsWith("PAUSED") }
+        override suspend fun getPausedSessions(): List<TranscriptionSessionEntity> {
+            room()
+            return sessions.values.filter { it.state.startsWith("PAUSED") }
+        }
 
-        override suspend fun getLiveSourcePaths(): List<String> =
-            sessions.values.map { it.filePath }
+        override suspend fun getLiveSourcePaths(): List<String> {
+            room()
+            return sessions.values.map { it.filePath }
+        }
 
         override suspend fun deleteSessionRow(taskId: String) {
+            room()
             sessions.remove(taskId)
         }
 
         override suspend fun deleteChunksOf(taskId: String) {
+            room()
             chunks.remove(taskId)
         }
 
         override suspend fun insertChunk(chunk: SessionChunkEntity) {
+            room()
             chunks.getOrPut(chunk.taskId) { mutableListOf() }.add(chunk)
         }
 
-        override suspend fun getChunks(taskId: String): List<SessionChunkEntity> =
-            chunks[taskId]?.sortedBy { it.startSample } ?: emptyList()
+        override suspend fun getChunks(taskId: String): List<SessionChunkEntity> {
+            room()
+            return chunks[taskId]?.sortedBy { it.startSample } ?: emptyList()
+        }
     }
 
     private val sessionDao = FakeSessionDao()
@@ -228,10 +255,10 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
 
     /** prepareSessionResume requires the History row to exist (the base's
      *  logDao stub answers null, which reads as a deleted row). */
-    private fun stubRow(taskId: String) {
+    private fun stubRow(taskId: String, status: String = "PAUSED", result: String = "") {
         io.mockk.coEvery { logDao.getByTaskId(taskId) } returns com.antivocale.app.data.local.LogEntity(
             id = "id-$taskId", timestamp = 1L, taskId = taskId,
-            type = "AUDIO", status = "PAUSED", filePath = sessionFile.absolutePath)
+            type = "AUDIO", status = status, filePath = sessionFile.absolutePath, result = result)
     }
 
     private suspend fun request(id: String = taskId) = orchestrator.processRequest(
@@ -333,6 +360,168 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
             sessionDao.sessions["scope-teardown"])
         assertEquals(TranscriptionSessionEntity.STATE_ACTIVE,
             sessionDao.sessions["scope-teardown"]!!.state)
+    }
+
+    /** Runs [cancelIfPending] from the catch of a really cancelled run, as the orchestrator does; returns what escaped it. */
+    private suspend fun kotlinx.coroutines.test.TestScope.cancelFromCancelledRun(taskId: String): Throwable? {
+        var escaped: Throwable? = null
+        val run = launch {
+            try {
+                awaitCancellation()
+            } catch (e: CancellationException) {
+                try {
+                    orchestrator.cancelIfPending(taskId, errorMessage = "Transcription cancelled", durationMs = 0)
+                } catch (t: Throwable) {
+                    escaped = t
+                }
+                throw e
+            }
+        }
+        testScheduler.runCurrent()
+        run.cancel()
+        run.join()
+        return escaped
+    }
+
+    /** Row closes that survive a Room-like cancellation check. */
+    private fun recordLandedRowCloses(): MutableList<String> {
+        val landed = mutableListOf<String>()
+        coEvery { logDao.failNonTerminal(any(), any(), any()) } coAnswers {
+            currentCoroutineContext().ensureActive()
+            landed += firstArg<String>()
+        }
+        return landed
+    }
+
+    private fun sessionIn(taskId: String, state: String) = TranscriptionSessionEntity(
+        taskId = taskId,
+        filePath = sessionFile.absolutePath, fileSizeBytes = 10L, fileMtimeMs = 42L,
+        backendId = "whisper", modelPath = "/models/whisper",
+        source = "share", state = state,
+        createdAtMs = 1L, updatedAtMs = 1L,
+    )
+
+    @Test
+    fun `a user cancel settles the session and the row from the cancelled run`() = runTest {
+        // TASK-1071: from the cancelled run's catch, Room writes throw unless NonCancellable.
+        stubRow("cancelled-run")
+        val landed = recordLandedRowCloses()
+        sessionDao.upsertSession(sessionIn("cancelled-run", TranscriptionSessionEntity.STATE_COMPLETING))
+        orchestrator.markUserCancel("cancelled-run")
+
+        cancelFromCancelledRun("cancelled-run")
+
+        assertNull("the user cancel must delete the session", sessionDao.sessions["cancelled-run"])
+        assertEquals(listOf("cancelled-run"), landed)
+    }
+
+    private suspend fun chunks(taskId: String, vararg texts: String) {
+        texts.forEachIndexed { i, text ->
+            sessionDao.insertChunk(SessionChunkEntity(
+                taskId = taskId, startSample = i * 100L, endSample = (i + 1) * 100L, text = text))
+        }
+    }
+
+    @Test
+    fun `a user cancel after the decode keeps the whole transcript the chunks hold`() = runTest {
+        // Post-pass cancel: the chunks hold the full decode, the row lags a throttle window.
+        stubRow("post-pass", status = "PROCESSING", result = "alpha")
+        sessionDao.upsertSession(sessionIn("post-pass", TranscriptionSessionEntity.STATE_COMPLETING))
+        chunks("post-pass", "alpha", "beta", "gamma")
+        orchestrator.markUserCancel("post-pass")
+
+        cancelFromCancelledRun("post-pass")
+
+        io.mockk.coVerify { logDao.updateInterimResult("post-pass", "alpha beta gamma", isPartial = true) }
+        assertNull(sessionDao.sessions["post-pass"])
+    }
+
+    @Test
+    fun `a user cancel never shortens the row text to a shorter chunk prefix`() = runTest {
+        // A gap cuts the prefix short; all rows joined would extend the row, the prefix does not.
+        stubRow("gapped", status = "PROCESSING", result = "alpha beta")
+        sessionDao.upsertSession(sessionIn("gapped", TranscriptionSessionEntity.STATE_COMPLETING))
+        sessionDao.insertChunk(SessionChunkEntity(
+            taskId = "gapped", startSample = 0L, endSample = 100L, text = "alpha"))
+        sessionDao.insertChunk(SessionChunkEntity(
+            taskId = "gapped", startSample = 200L, endSample = 300L, text = "beta gamma delta"))
+        orchestrator.markUserCancel("gapped")
+
+        cancelFromCancelledRun("gapped")
+
+        io.mockk.coVerify(exactly = 0) { logDao.updateInterimResult("gapped", any(), any()) }
+        assertNull(sessionDao.sessions["gapped"])
+    }
+
+    @Test
+    fun `a user cancel keeps row text the chunks do not extend`() = runTest {
+        // Text of another provenance (a two-pass first pass) is not replaced on length alone.
+        stubRow("other-text", status = "PROCESSING", result = "first pass words")
+        sessionDao.upsertSession(sessionIn("other-text", TranscriptionSessionEntity.STATE_COMPLETING))
+        chunks("other-text", "second", "pass", "words", "and", "more")
+        orchestrator.markUserCancel("other-text")
+
+        cancelFromCancelledRun("other-text")
+
+        io.mockk.coVerify(exactly = 0) { logDao.updateInterimResult("other-text", any(), any()) }
+    }
+
+    @Test
+    fun `a user cancel deletes the session before the row closes and clears the recovery seed`() = runTest {
+        // A death between the writes must never leave a resumable cancelled run or a stale seed.
+        stubRow("ordered", status = "PROCESSING")
+        var sessionAtRowClose: TranscriptionSessionEntity? = null
+        coEvery { logDao.failNonTerminal("ordered", any(), any()) } coAnswers {
+            sessionAtRowClose = sessionDao.sessions["ordered"]
+        }
+        sessionDao.upsertSession(sessionIn("ordered", TranscriptionSessionEntity.STATE_ACTIVE))
+        orchestrator.markUserCancel("ordered")
+
+        cancelFromCancelledRun("ordered")
+
+        io.mockk.coVerify { logDao.failNonTerminal("ordered", any(), any()) }
+        assertNull("the session must be gone when the row closes", sessionAtRowClose)
+        io.mockk.coVerify { preferencesManager.clearPartialTranscriptionState() }
+    }
+
+    @Test
+    fun `a user cancel never rewrites a paused row`() = runTest {
+        // A stale marker can land on a parked row; its text and partial flag stay as the pause left them.
+        stubRow("parked", status = "PAUSED", result = "alpha")
+        sessionDao.upsertSession(sessionIn("parked", TranscriptionSessionEntity.STATE_ACTIVE))
+        chunks("parked", "alpha", "beta")
+        orchestrator.markUserCancel("parked")
+
+        cancelFromCancelledRun("parked")
+
+        io.mockk.coVerify(exactly = 0) { logDao.updateInterimResult("parked", any(), any()) }
+    }
+
+    @Test
+    fun `a failing row write on a user cancel neither escapes nor keeps the session`() = runTest {
+        // An escaping Room failure would replace the CancellationException and fail the queue.
+        stubRow("db-full")
+        coEvery { logDao.failNonTerminal("db-full", any(), any()) } throws IllegalStateException("disk full")
+        sessionDao.upsertSession(sessionIn("db-full", TranscriptionSessionEntity.STATE_ACTIVE))
+        orchestrator.markUserCancel("db-full")
+
+        val escaped = cancelFromCancelledRun("db-full")
+
+        assertNull("a row-write failure must not escape cancelIfPending", escaped)
+        assertNull(sessionDao.sessions["db-full"])
+    }
+
+    @Test
+    fun `a scope teardown leaves the session and the row to the cold-start recovery`() = runTest {
+        // The recovery parks the session and labels the PROCESSING row; a closed row would contradict it.
+        stubRow("torn-down")
+        val landed = recordLandedRowCloses()
+        sessionDao.upsertSession(sessionIn("torn-down", TranscriptionSessionEntity.STATE_ACTIVE))
+
+        cancelFromCancelledRun("torn-down")
+
+        assertEquals(TranscriptionSessionEntity.STATE_ACTIVE, sessionDao.sessions["torn-down"]?.state)
+        assertEquals(emptyList<String>(), landed)
     }
 
     @Test
