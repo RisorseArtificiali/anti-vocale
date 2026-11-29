@@ -87,6 +87,37 @@ class HistoryWordTapChainTest {
         }
     }
 
+    // TASK-1079: the diarized chain. The History tab shows the annotated
+    // rendering; its SPEAKER/UNKNOWN prefixes used to break the plain
+    // word-count alignment, leaving diarized rows read-only.
+    @Test
+    fun `every word and prefix of the annotated rendering taps its start on a diarized row`() {
+        val cues = listOf(
+            TimedSegment(0, 6_000, "prima frase lunga", speaker = 0, words = listOf(
+                TimedWord(100, 200), TimedWord(300, 400), TimedWord(500, 600))),
+            TimedSegment(6_000, 12_000, "poi tocca qui", speaker = null, words = listOf(
+                TimedWord(6_100, 6_200), TimedWord(6_300, 6_400), TimedWord(6_500, 6_600))),
+            TimedSegment(12_000, 18_000, "e la voce torna", speaker = 1, words = listOf(
+                TimedWord(12_100, 12_200), TimedWord(12_300, 12_400), TimedWord(12_500, 12_600), TimedWord(12_700, 12_800))),
+        )
+        val stored = cues.joinToString(" ") { it.text } // the un-polished shape a run stores
+        val annotated = SubtitleFormatter.annotatedWithTaps(stored, cues)
+        assertNotNull("the diarized row gains taps", annotated)
+        val rendered = annotated!!.text
+        assertEquals("SPEAKER 1: prima frase lunga\nUNKNOWN SPEAKER: poi tocca qui\nSPEAKER 2: e la voce torna", rendered)
+        assertEquals("the rendering is what the History tab displays",
+            SubtitleFormatter.nullableAnnotated(stored, cues), rendered)
+        val taps = TranscriptWordTaps.of(rendered, annotated.startsMs)
+        // word tokens tap their own start...
+        assertEquals(300L, taps!!.startMsAt(rendered.indexOf("frase")))
+        assertEquals(6_500L, taps.startMsAt(rendered.indexOf("qui")))
+        assertEquals(12_500L, taps.startMsAt(rendered.indexOf("voce")))
+        // ...and prefix tokens seek the turn's first word.
+        assertEquals(100L, taps.startMsAt(rendered.indexOf("SPEAKER 1")))
+        assertEquals(6_100L, taps.startMsAt(rendered.indexOf("UNKNOWN")))
+        assertEquals(12_100L, taps.startMsAt(rendered.indexOf("SPEAKER 2")))
+    }
+
     @Test
     fun `the probe-5 capitalization polish does not shift the mapping`() {
         // The same row shape where the polish pass changed case only

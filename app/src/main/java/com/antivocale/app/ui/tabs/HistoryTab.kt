@@ -2066,12 +2066,24 @@ fun LogEntryItem(
                                 if (cues.isEmpty() || cues.any { it.words.isEmpty() }) {
                                     return@withContext null
                                 }
-                                val aligned = SubtitleFormatter.alignPolishedText(displayResult, cues)
-                                    ?: return@withContext null
-                                TranscriptWordTaps.of(
-                                    displayResult,
-                                    aligned.flatMap { cue -> cue.words.map { it.startMs } },
-                                )
+                                // TASK-1079: on a diarized row the displayed text
+                                // is the annotated rendering, whose turn prefixes
+                                // break that word-count alignment; the taps come from
+                                // the same rendering instead, paired with per-token
+                                // start times. The equality gate keeps the start
+                                // pairing honest: a rendering
+                                // that drifted from what is on screen gets no taps.
+                                val annotated = SubtitleFormatter.annotatedWithTaps(log.result, cues)
+                                if (annotated != null && annotated.text == displayResult) {
+                                    TranscriptWordTaps.of(annotated.text, annotated.startsMs)
+                                } else {
+                                    val aligned = SubtitleFormatter.alignPolishedText(displayResult, cues)
+                                        ?: return@withContext null
+                                    TranscriptWordTaps.of(
+                                        displayResult,
+                                        aligned.flatMap { cue -> cue.words.map { it.startMs } },
+                                    )
+                                }
                             }
                         }
                         CappedTranscriptText(
