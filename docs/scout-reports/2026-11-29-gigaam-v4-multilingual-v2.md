@@ -51,3 +51,5 @@ Both models stream natively at 160ms with the FORMATTED e2e text arriving increm
 ## Addendum (maintainer, same evening)
 
 - Multilingual-v2 ONNX quantization exists already: ai-babai/gigaam-multilingual-v2-onnx ("only onnx quant so far": not yet in a sherpa layout, so the eval bench waits for the transducer packaging or our own export with the v4 scripts).
+
+- Maintainer live check #2: English spoken by a PERSIAN speaker, v3 vs v4: v4 (the regular bilingual, not the multilingual) understands accented English where v3 does not. Accented/L2 English is our known pain axis (the Parakeet auto-LID latches English on accented audio, GH #146 class), so the bilingual head is a quality gain beyond the RU WER table.
