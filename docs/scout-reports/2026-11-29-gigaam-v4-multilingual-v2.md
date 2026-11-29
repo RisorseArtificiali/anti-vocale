@@ -45,11 +45,46 @@ Both models stream natively at 160ms with the FORMATTED e2e text arriving increm
 
 ## Watch list additions
 
-- GigaAM-Multilingual-v2 quantizations (9): is one an ONNX/sherpa export? If yes, the eval bench can run next session.
-- k2-fsa/sherpa-onnx: any issue/PR for GigaAM streaming or Multilingual-v2 support (the is_giga_am flag's version requirements vs our .sherpa-version pin also needs a check before the catalog work).
+- RESOLVED (same evening, see second addendum): a sherpa-onnx conversion of Multilingual-v2 exists and works in-app on our sherpa 2.0.2 pin.
+- k2-fsa/sherpa-onnx: any issue/PR for GigaAM streaming support. Notable: the Zapformer encoder itself comes FROM k2-fsa (icefall PR #2082, per the Habr article), so first-party sherpa support for the streaming mode is plausible; watch for it.
 
 ## Addendum (maintainer, same evening)
 
 - Multilingual-v2 ONNX quantization exists already: ai-babai/gigaam-multilingual-v2-onnx ("only onnx quant so far": not yet in a sherpa layout, so the eval bench waits for the transducer packaging or our own export with the v4 scripts).
 
 - Maintainer live check #2: English spoken by a PERSIAN speaker, v3 vs v4: v4 (the regular bilingual, not the multilingual) understands accented English where v3 does not. Accented/L2 English is our known pain axis (the Parakeet auto-LID latches English on accented audio, GH #146 class), so the bilingual head is a quality gain beyond the RU WER table.
+
+## Second addendum (same evening: the Habr article, a working Multilingual-v2 conversion, an in-app trial)
+
+### The official article
+
+Sber's engineering post (Habr, 2026-11-27, bolotovdm): https://habr.com/ru/companies/sberbank/articles/1112846/ . Facts beyond the model cards:
+
+- Zapformer is FROM k2-fsa: the encoder architecture is icefall PR #2082. First-party sherpa-onnx support for GigaAM streaming later is therefore plausible, not speculative.
+- Optimizer switched AdamW -> ScaledMuon (also from icefall); pretrain 10M+ hours VAD-filtered unlabeled audio, teachers = GigaChat3.5 Omni + OmniASR LLM 1B audio encoders (2000 clusters each), streaming-mode distillation DURING pretraining (full-context and chunked modes alternated per batch).
+- Language conditioning in Multilingual-v2: FiLM at encoder blocks 4/8/12/16/20/24 plus late fusion before both heads. Hints: one language (ru), several (ru-en), or auto.
+- Their own GigaAM VAD (1.33M params, 5 Conformer blocks) replaces pyannote for long-recording segmentation: speech prob every 40ms over 10s windows, pauses up to 700ms merged, 200ms edge padding, ASR segments capped at 30s.
+- Their benchmark table (their bench, macro): RU avg GigaAM-v4 5.99, GigaAM-Multilingual-v2 5.57 (the MULTILINGUAL beats the RU specialist on RU), Nemotron 30B-A4B 14.48, Parakeet Ultra 627M 12.84, Whisper large-v3 16.01. EN avg: v4 7.28, M-v2 7.35, Nemotron 5.55, Parakeet Ultra 6.03, Whisper 7.70. Radar claim: lowest WER of the compared open-weight set (Whisper large-v3, Qwen3-ASR 1.7B, Omnilingual LLM 7B, Nemotron 30B-A4B, Kimbie-2-Fast, Parakeet Ultra) on 18 of 21 languages.
+- Multilingual-v2 supervised data: 62.6M recordings, 155.9k hours, 21 languages. BPE vocab: raw 2026 tokens, e2e 4026 (+blank).
+
+### mercxry/sherpa-onnx-gigaam-multilingual-v2-e2e-int8 (verified via HF API + card)
+
+The "no sherpa conversion yet" blocker is GONE. Independent conversion of the rnnt revision:
+
+- Files (HF tree API, exact): encoder.int8.onnx 777,709,751 B (741.6 MB, dynamic QUInt8), decoder.onnx 8.4 MB (fp32), joiner.onnx 6.6 MB (fp32), tokens.txt 40 KB, export-onnx.py included. Total ~757 MB.
+- e2e head (formatted output: casing, punctuation, digits). Raw head in the sibling repo sherpa-onnx-gigaam-multilingual-v2-raw-int8 (same encoder weights).
+- Language conditioning is FIXED to auto inside the encoder graph: no language pin is possible in this conversion.
+- Upstream full-context limit 30s; longer audio must be VAD-split (our external Transducer path already does exactly that).
+- encoder metadata is_giga_am=1 -> 64-bin log-mel, no normalisation. Card says tested with sherpa-onnx 2.0.3 and outputs match PyTorch on ru/en/de/es/fr/it clips.
+- License MIT (from ai-sage). Zero downloads tracked so far (brand new).
+
+### Maintainer live trial #3: imported and run IN ANTI-VALE
+
+External Transducer import of the mercxry package on the RMX3853, long Russian conversational voice memo. Result: WORKS on our shipped sherpa-onnx 2.0.2 AAR (device proof beats the card's 2.0.3 note; no sherpa bump needed for the import path). Output quality on conversational Russian is strong: native casing, punctuation and digits from the e2e head visible in the transcript. Two expected rough edges, both inherent to this conversion, not app bugs:
+
+- Text arrives split by chunks: the 30s full-context cap plus our VAD segmentation means each chunk is its own cue; there is no cross-chunk context in this offline conversion (the official streaming mode is not in it).
+- Slower processing: 776M params, only the encoder is int8 (decoder and joiner stay fp32).
+
+### Consequence for the recommendations
+
+Recommendation 2 (bench Multilingual-v2 on OUR eval) is unblocked NOW: download the mercxry package, run the fagioli-class Italian bench (run_baseline.py needs a new backend preset or an ad-hoc scorer following the smoke_nemotron.py pattern; eval venv sherpa 2.0.2 matches the pin). The deciding number is Italian on our bench vs Parakeet. The CIS-coverage pocket (recommendation 3) also becomes catalogable today via the same entry mechanism as the v4 catalog work in TASK-1082: same family (Transducer), same featureDim-64 exception to verify in ModelFamilySupport.
