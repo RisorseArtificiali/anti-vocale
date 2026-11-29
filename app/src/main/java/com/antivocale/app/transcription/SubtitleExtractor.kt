@@ -56,7 +56,12 @@ object SubtitleExtractor {
      * TASK-677 review F6: the app's speaker-turn prefix pattern, the single
      * owner for export (SubtitleFormatter), track extraction (here) and the
      * import parser (SubtitleParser): tolerant of the missing trailing space,
-     * n >= 1. The manifest of this contract must not fork per consumer.
+     * any digit id matches (TASK-1078). The SPEAKER 0 difference between
+     * the two consumers is CONTRACT, not drift: the parser's own guard
+     * keeps a foreign 0-based label as visible text (our exports number
+     * from 1; no guessed attribution), while the strip removes every
+     * machine label from plain-text extraction. The manifest of this
+     * contract must not fork per consumer.
      * TASK-1067: [UNKNOWN_SPEAKER_LABEL] is the same contract's unattributed
      * turn (group 1 absent); like "SPEAKER k" it is a locale-neutral
      * interchange token, never translated, so every export re-imports.
@@ -245,9 +250,13 @@ object SubtitleExtractor {
     // Matches <...> (non-greedy, no nested '>'): covers <i>, </i>, <00:00:01.500>, <b>, etc.
     private val MARKUP_TAG_REGEX = Regex("<[^>]*>")
 
-    // The app's speaker-turn cue prefix (SubtitleFormatter): "SPEAKER 12: "
-    // or "UNKNOWN SPEAKER: " (TASK-1067) at a line start.
-    private val SPEAKER_PREFIX_REGEX = Regex("(?m)^(?:SPEAKER \\d+|$UNKNOWN_SPEAKER_LABEL): ")
+    // The app's speaker-turn cue prefix (SubtitleFormatter): the ONE
+    // SPEAKER_PREFIX_PATTERN form (TASK-1078); the strip adds only the
+    // multiline flag. Residual accepted axes (pre-existing): this anchors
+    // per raw line (the parser anchors per joined cue text), it strips ids
+    // the parser's overflow guard keeps literal, and it strips a
+    // file-leading UNKNOWN the parser's sawAppLabel gate keeps literal.
+    private val SPEAKER_PREFIX_REGEX = Regex("(?m)$SPEAKER_PREFIX_PATTERN")
 
     // A pure SRT cue index line: one or more digits and nothing else (e.g. "1", "23").
     private val CUE_INDEX_REGEX = Regex("^\\d+$")

@@ -77,6 +77,26 @@ class SubtitleExtractorParserTest {
     }
 
     @Test
+    fun `strip and parser share one prefix form with a deliberate SPEAKER 0 difference`() {
+        // TASK-1078: the missing space after the colon is tolerated by BOTH
+        // consumers (one pattern), and the SPEAKER 0 difference is contract:
+        // the strip removes every machine label from plain text, the parser
+        // keeps a foreign 0-based label visible instead of guessing.
+        val srt = "1\n00:00:01,000 --> 00:00:02,000\nSPEAKER 1:senza spazio\n\n" +
+            "2\n00:00:02,000 --> 00:00:03,000\nSPEAKER 0: zero\n"
+        assertEquals("senza spazio zero",
+            SubtitleExtractor.stripTimestampsAndMarkup(srt, "application/x-subrip"))
+        // The parser: the missing space parses; the foreign 0-based label
+        // stays VISIBLE text (no guessed attribution) and, like any
+        // unprefixed cue, inherits the open turn's speaker.
+        val parsed = com.antivocale.app.util.SubtitleParser.parse(srt).segments
+        assertEquals(listOf(
+            com.antivocale.app.transcription.TimedSegment(1_000, 2_000, "senza spazio", 0),
+            com.antivocale.app.transcription.TimedSegment(2_000, 3_000, "SPEAKER 0: zero", 0),
+        ), parsed)
+    }
+
+    @Test
     fun `empty input returns empty string`() {
         assertEquals("", SubtitleExtractor.stripTimestampsAndMarkup("", "text/vtt"))
     }

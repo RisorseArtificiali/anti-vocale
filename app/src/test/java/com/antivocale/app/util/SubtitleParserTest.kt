@@ -232,6 +232,12 @@ class SubtitleParserTest {
     }
 
     @Test
+    fun speakerPrefix_toleratesTheMissingTrailingSpace() {
+        val srt = "1\n00:00:00,000 --> 00:00:01,000\nSPEAKER 2:x\n"
+        assertEquals(listOf(cue(0, 1000, "x", 1)), SubtitleParser.parse(srt).segments)
+    }
+
+    @Test
     fun foreignSpeakerZeroPrefix_staysLiteralText() {
         val srt = "1\n00:00:00,000 --> 00:00:01,000\nSPEAKER 0: a\n"
         assertEquals(listOf(cue(0, 1000, "SPEAKER 0: a", null)), SubtitleParser.parse(srt).segments)

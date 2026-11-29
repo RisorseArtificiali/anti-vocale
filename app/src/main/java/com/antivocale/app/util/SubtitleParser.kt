@@ -97,7 +97,8 @@ object SubtitleParser {
                     }
                 } else {
                     // Our exports number speakers from 1; anything else
-                    // ("SPEAKER 0:") is foreign text and stays literal.
+                    // ("SPEAKER 0:", a foreign 0-based tool) or an
+                    // overflowed id is foreign text and stays literal.
                     val n = labeled.groupValues[1].toIntOrNull()
                     if (n != null && n >= 1) {
                         cueSpeaker = n - 1
