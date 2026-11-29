@@ -215,7 +215,9 @@ object SubtitleFormatter {
      * word-count alignment cannot see the turn prefixes. Null under
      * [speakerAnnotated]'s own gates, plus the tap contract's: every cue
      * must carry word timing its text's tokens can index (rows that fail
-     * stay read-only, never mis-timed).
+     * stay read-only, never mis-timed). Blank cues (empty chunks) need no
+     * timing: they render no tokens, and cues whose measured words were
+     * never derived (re-split halves) tap on the envelope estimate.
      */
     fun speakerAnnotatedWithTaps(
         segments: List<TimedSegment>,
@@ -224,13 +226,34 @@ object SubtitleFormatter {
         val cues = annotatedCues(segments, polishedText) ?: return null
         val starts = ArrayList<Long>(cues.size * 4)
         cues.forEachIndexed { index, segment ->
-            val firstWord = segment.words.firstOrNull() ?: return null
+            // A blank cue (a TASK-1065 empty chunk) renders no tokens, so it
+            // is harmless to the positional pairing. A cue whose measured
+            // words were never derived (a SpeakerResplit half) taps on the
+            // cue-envelope estimate, the same estimate wordsEstimated rows
+            // already tap on: presentation-only, never persisted.
+            if (segment.text.isBlank()) {
+                // A blank cue renders no body tokens, but a turn change on it
+                // still renders a prefix line: count that line's tokens, and
+                // let a tap there seek to the blank chunk's own start.
+                val blankTurn = segment.startMs
+                speakerPrefix(cues, index)?.let { prefix ->
+                    repeat(prefix.split(WHITESPACE).count { it.isNotBlank() }) {
+                        starts.add(blankTurn)
+                    }
+                }
+                return@forEachIndexed
+            }
+            val cueWords = segment.words.ifEmpty {
+                com.antivocale.app.transcription.TimedWords.proportionalEstimate(
+                    segment.text, segment.startMs, segment.endMs).orEmpty()
+            }
+            val firstWord = cueWords.firstOrNull() ?: return null
             speakerPrefix(cues, index)?.let { prefix ->
                 repeat(prefix.split(WHITESPACE).count { it.isNotBlank() }) { starts.add(firstWord.startMs) }
             }
             var word = 0
             segment.text.split(WHITESPACE).filter { it.isNotBlank() }.forEach {
-                starts.add(segment.words.getOrNull(word++)?.startMs ?: return null)
+                starts.add(cueWords.getOrNull(word++)?.startMs ?: return null)
             }
         }
         return AnnotatedTaps(with(renderBuffer(cues)) { appendCueBody(cues); toString() }, starts)

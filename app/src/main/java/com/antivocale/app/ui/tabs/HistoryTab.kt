@@ -2063,7 +2063,9 @@ fun LogEntryItem(
                                 val cues =
                                     com.antivocale.app.data.local.TimedSegmentsConverter
                                         .fromJson(rowSegmentsJson)
-                                if (cues.isEmpty() || cues.any { it.words.isEmpty() }) {
+                                if (cues.isEmpty() ||
+                                    cues.any { it.text.isNotBlank() && it.words.isEmpty() }
+                                ) {
                                     return@withContext null
                                 }
                                 // TASK-1079: on a diarized row the displayed text
@@ -2079,9 +2081,19 @@ fun LogEntryItem(
                                 } else {
                                     val aligned = SubtitleFormatter.alignPolishedText(displayResult, cues)
                                         ?: return@withContext null
+                                    // Re-split halves carry no measured words:
+                                    // the envelope estimate backs their taps
+                                    // (the same estimate wordsEstimated rows
+                                    // tap on; presentation-only).
                                     TranscriptWordTaps.of(
                                         displayResult,
-                                        aligned.flatMap { cue -> cue.words.map { it.startMs } },
+                                        aligned.flatMap { cue ->
+                                            (cue.words.ifEmpty {
+                                                com.antivocale.app.transcription.TimedWords
+                                                    .proportionalEstimate(cue.text, cue.startMs, cue.endMs)
+                                                    .orEmpty()
+                                            }).map { it.startMs }
+                                        },
                                     )
                                 }
                             }

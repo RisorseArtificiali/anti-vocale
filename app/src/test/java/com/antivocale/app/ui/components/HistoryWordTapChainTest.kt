@@ -119,6 +119,40 @@ class HistoryWordTapChainTest {
     }
 
     @Test
+    fun `a re-split half without measured words taps on the envelope estimate`() {
+        // SpeakerResplit's halves never persist word timing; the tap surface
+        // estimates them like it does wordsEstimated rows.
+        val cues = listOf(
+            TimedSegment(0, 6_000, "prima frase", speaker = 0, words = listOf(
+                TimedWord(100, 200), TimedWord(300, 400))),
+            TimedSegment(6_000, 18_000, "seconda meta senza tempi", speaker = 1, words = emptyList()),
+        )
+        val stored = cues.joinToString(" ") { it.text }
+        val annotated = SubtitleFormatter.annotatedWithTaps(stored, cues)
+        val taps = TranscriptWordTaps.of(annotated!!.text, annotated.startsMs)
+        // The half's 4 words spread evenly over 12s: "tempi", the fourth,
+        // starts at 6000 + 3*3000.
+        assertEquals(15_000L, taps!!.startMsAt(annotated.text.indexOf("tempi")))
+    }
+
+    @Test
+    fun `a blank cue does not kill the row's word taps`() {
+        // TASK-1065's empty-chunk rows: the blank cue renders no tokens, so
+        // the positional pairing survives it (the History gate must not
+        // demand word timing of a cue that contributes none).
+        val cues = listOf(
+            TimedSegment(0, 30_000, "", speaker = null, words = emptyList()),
+            TimedSegment(30_000, 36_000, "prima frase", speaker = 0, words = listOf(
+                TimedWord(30_100, 30_200), TimedWord(30_300, 30_400))),
+        )
+        val stored = cues.joinToString(" ") { it.text }.trim()
+        val annotated = SubtitleFormatter.annotatedWithTaps(stored, cues)
+        assertNotNull("the row with a blank chunk gains taps", annotated)
+        val taps = TranscriptWordTaps.of(annotated!!.text, annotated.startsMs)
+        assertEquals(30_300L, taps!!.startMsAt(annotated.text.indexOf("frase")))
+    }
+
+    @Test
     fun `the probe-5 capitalization polish does not shift the mapping`() {
         // The same row shape where the polish pass changed case only
         // ("donine" -> "Donine"): alignment re-texts the cue, timing rides.

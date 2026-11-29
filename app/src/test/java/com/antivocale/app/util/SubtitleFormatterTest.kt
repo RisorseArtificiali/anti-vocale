@@ -232,11 +232,16 @@ class SubtitleFormatterTest {
     }
 
     @Test
-    fun speakerAnnotatedWithTaps_nullOnUnlabeledOrWordlessRows() {
+    fun speakerAnnotatedWithTaps_nullOnlyOnUnlabeledRows_wordlessCuesEstimate() {
         assertNull(SubtitleFormatter.speakerAnnotatedWithTaps(
             listOf(wordsCue(0, null, "a", 0L), wordsCue(4_000, null, "b", 4_000L))))
-        assertNull(SubtitleFormatter.speakerAnnotatedWithTaps(
-            listOf(labeledCue(0, 0, "no words"), labeledCue(4_000, 1, "here"))))
+        // A labeled cue without measured words taps on the envelope
+        // estimate ("no words": 0..3000 spreads 0 / 1500), like a
+        // wordsEstimated row.
+        val taps = SubtitleFormatter.speakerAnnotatedWithTaps(
+            listOf(labeledCue(0, 0, "no words"), labeledCue(4_000, 1, "here")))
+        assertEquals("SPEAKER 1: no words\nSPEAKER 2: here", taps?.text)
+        assertEquals(listOf(0L, 0L, 0L, 1_500L, 4_000L, 4_000L, 4_000L), taps?.startsMs)
     }
 
     @Test

@@ -376,7 +376,8 @@ fun interface FocusHandle {
 
 /** The production [AudioFocus]: USAGE_MEDIA + CONTENT_TYPE_SPEECH (voice
  *  notes are speech; speaker route by design), any loss pauses. */
-private class PlatformAudioFocus(
+// internal: the debug SPI's playback ops build the same adapter (TASK-1079).
+internal class PlatformAudioFocus(
     private val audioManager: AudioManager,
     private val speechAttributes: AudioAttributes,
 ) : AudioFocus {

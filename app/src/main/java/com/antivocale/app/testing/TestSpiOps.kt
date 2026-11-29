@@ -160,6 +160,9 @@ internal class TestSpiOps(
             OP_DECODE_PROBE2_STATE -> decodeProbeStateOp()
             OP_SESSION_STATE -> sessionState()
             OP_SESSION_RESUME -> sessionResume(value)
+            OP_WORD_TAP -> wordTap(value, entry)
+            OP_PLAYBACK_STATE -> playbackState(value)
+            OP_PLAYBACK_STOP -> playbackStop()
             OP_SESSION_PAUSE -> sessionPause(value)
             OP_SESSION_CANCEL -> sessionCancel(value)
             OP_TRANSCRIBE_FILE -> transcribeFile(value)
@@ -1088,6 +1091,143 @@ internal class TestSpiOps(
     }
 
     /**
+     * op=word_tap, value=&lt;row id&gt;, entry=&lt;token index or "mid"&gt; (TASK-1079):
+     * the History word-tap flow without the Compose click. Derives the row's
+     * taps exactly as the History tab does (annotatedWithTaps over the stored
+     * text and cues, TranscriptWordTaps.of positional pairing), resolves the
+     * Nth rendered token's audio start, and drives the SAME seekTo the tapped
+     * word drives (an idle row STARTS at the word). The reply carries the
+     * token, its start, and the controller state right after, so a scripted
+     * device proof reads the seek without hearing the audio.
+     */
+    private suspend fun wordTap(id: String?, entry: String?): String {
+        if (id.isNullOrBlank()) throw IllegalArgumentException("missing 'value' extra (the row id)")
+        val row = dao.getById(id) ?: throw IllegalArgumentException("no row with id '$id'")
+        // getById's lean projection omits the segments blob by design; the
+        // dedicated column query carries it.
+        val cues = com.antivocale.app.data.local.TimedSegmentsConverter.fromJson(
+            dao.getSegments(id).first())
+        if (cues.isEmpty()) {
+            throw IllegalArgumentException("row '$id' carries no cues")
+        }
+        // The History tab's two arms, in order: the diarized annotated arm,
+        // else the plain polished alignment (single-speaker rows, drifted
+        // annotations); the envelope estimate backs wordless cues in both.
+        val annotated = com.antivocale.app.util.SubtitleFormatter.annotatedWithTaps(row.result, cues)
+        val taps: com.antivocale.app.ui.components.TranscriptWordTaps?
+        val rendered: String
+        if (annotated != null) {
+            rendered = annotated.text
+            taps = com.antivocale.app.ui.components.TranscriptWordTaps.of(
+                annotated.text, annotated.startsMs)
+        } else {
+            val aligned = com.antivocale.app.util.SubtitleFormatter
+                .alignPolishedText(row.result, cues)
+                ?: throw IllegalArgumentException("row '$id' gains no taps (alignment failed)")
+            rendered = row.result
+            taps = com.antivocale.app.ui.components.TranscriptWordTaps.of(
+                rendered,
+                aligned.flatMap { cue ->
+                    (cue.words.ifEmpty {
+                        com.antivocale.app.transcription.TimedWords.proportionalEstimate(
+                            cue.text, cue.startMs, cue.endMs).orEmpty()
+                    }).map { it.startMs }
+                })
+        }
+        if (taps == null) throw IllegalArgumentException("token count drifted from the rendering")
+        val tokens = rendered.split(Regex("\\s+")).filter { it.isNotBlank() }
+        val index = when (entry?.trim()) {
+            null, "", "mid" -> tokens.size / 2
+            else -> entry.trim().toIntOrNull()
+                ?.takeIf { it in tokens.indices }
+                ?: throw IllegalArgumentException("entry must be a token index 0..${tokens.size - 1} or 'mid'")
+        }
+        var offset = 0
+        var seen = 0
+        var from = 0
+        while (offset < rendered.length) {
+            if (rendered[offset].isWhitespace()) { offset++; continue }
+            from = offset
+            while (offset < rendered.length && !rendered[offset].isWhitespace()) offset++
+            if (seen == index) break
+            seen++
+        }
+        val startMs = taps.startMsAt(from)
+            ?: throw IllegalArgumentException("no start at token $index")
+        playbackController().seekTo(row.taskId, row.filePath, startMs)
+        // The prepared listener lands in ~100ms on-device; the state read is
+        // meaningful once durationMs is populated.
+        kotlinx.coroutines.delay(1_500)
+        return JSONObject()
+            .put("op", OP_WORD_TAP)
+            .put("id", row.id)
+            .put("taskId", row.taskId)
+            .put("tokenIndex", index)
+            .put("token", tokens[index])
+            .put("startMs", startMs)
+            .put("nowPlaying", nowPlayingJson(playbackController(), row.taskId))
+            .toString()
+    }
+
+    /**
+     * op=playback_state, value=&lt;taskId optional&gt;: the SPI playback
+     * controller's NowPlaying (null when idle). The TASK-1079 device proof's
+     * read side.
+     */
+    private fun playbackState(value: String?): String = JSONObject()
+        .put("op", OP_PLAYBACK_STATE)
+        .put("nowPlaying", nowPlayingJson(playbackController(), value?.takeIf { it.isNotBlank() }))
+        .toString()
+
+    /**
+     * op=playback_stop: pause and release the SPI playback controller (the
+     * scripted trial's cleanup; the controller is NOT the History tab's own
+     * instance, so this never touches a user-started playback).
+     */
+    private fun playbackStop(): String {
+        val controller = spiPlayback
+        spiPlayback = null
+        if (controller == null) return JSONObject()
+            .put("op", OP_PLAYBACK_STOP).put("stopped", false).toString()
+        controller.release()
+        return JSONObject().put("op", OP_PLAYBACK_STOP).put("stopped", true).toString()
+    }
+
+    private fun nowPlayingJson(
+        controller: com.antivocale.app.ui.components.ResultPlaybackController,
+        taskId: String?,
+    ): Any {
+        val state = controller.state.value ?: return JSONObject.NULL
+        return JSONObject()
+            .put("taskId", state.taskId)
+            .put("playing", state.playing)
+            .put("positionMs", state.positionMs)
+            .put("durationMs", state.durationMs)
+            .put("matchesTask", taskId == null || taskId == state.taskId)
+    }
+
+    /** The SPI's own playback controller, built like the History tab's
+     * (rememberResultPlayback's construction, non-composable). COMPANION
+     * state: the receiver builds a fresh TestSpiOps per broadcast. */
+    private fun playbackController(): com.antivocale.app.ui.components.ResultPlaybackController {
+        spiPlayback?.let { return it }
+        val context = appContext ?: throw IllegalArgumentException(
+            "playback not wired (debug receiver passes the app context)")
+        val attrs = android.media.AudioAttributes.Builder()
+            .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
+            .build()
+        val audioManager = context.getSystemService(android.content.Context.AUDIO_SERVICE)
+            as android.media.AudioManager
+        val controller = com.antivocale.app.ui.components.ResultPlaybackController(
+            audioFocus = com.antivocale.app.ui.components.PlatformAudioFocus(audioManager, attrs),
+            speechAttributes = attrs,
+        )
+        spiPlayback = controller
+        return controller
+    }
+
+    /**
      * op=session_resume, value=&lt;taskId&gt;: dispatch a resume through the
      * production path ([AudioRequestIntent.resumeSession] + [InferenceEnqueue]),
      * the same shape the paused notification's Resume action rides. The ack
@@ -1828,6 +1968,10 @@ internal class TestSpiOps(
         .toString()
 
     companion object {
+        /** TASK-1079: the SPI playback controller slot (see
+         * playbackController; one per process, released by playback_stop). */
+        @Volatile private var spiPlayback: com.antivocale.app.ui.components.ResultPlaybackController? = null
+
         /** TASK-984: single-flight guard for the async import arm. A NEW
          *  TestSpiOps is built per broadcast, so instance state cannot see a
          *  previous dispatch; this process-wide flag is the one place both
@@ -1912,6 +2056,13 @@ internal class TestSpiOps(
         /** TASK-912: value=<text>, entry=<sourcePackage optional>; a result
          *  notification through the production factory. */
         const val OP_NOTIFY_TEXT = "notify_text"
+        /** TASK-1079: value=<row id>, entry=<token index or "mid">; the
+         * History word-tap flow without the click, driving the real seek. */
+        const val OP_WORD_TAP = "word_tap"
+        /** TASK-1079: value=<taskId optional>; the SPI playback state. */
+        const val OP_PLAYBACK_STATE = "playback_state"
+        /** TASK-1079: pause+release the SPI playback controller. */
+        const val OP_PLAYBACK_STOP = "playback_stop"
         const val OP_HELP = "help"
         const val OP_DECODE_PROBE = "decode_probe"
         /** TASK-1037 device investigation: the async long-file probe + its state op. */
@@ -1956,7 +2107,7 @@ internal class TestSpiOps(
          * both are intercepted receiver-side before handle() runs, so they
          * live in the receiver's own table.
          */
-        val OPS = listOf(OP_GET, OP_SET, OP_RECORDS, OP_RECORD_DELETE, OP_IDENTITY_CACHE, OP_IMPORT, OP_IMPORT_STATE, OP_IMPORT_CANCEL, OP_IMPORT_RETRY, OP_NOTIFY_MEMORY_ERROR, OP_CLIPBOARD, OP_NOTIFICATIONS, OP_RAM_TIER, OP_UNLOAD, OP_VOICE_NOTE_STATE, OP_MODEL_DOWNLOAD, OP_CLEAR_ORPHANED, OP_BUNDLE_EXPORT, OP_BUNDLE_IMPORT, OP_MODEL_PRESENT, OP_SEARCH, OP_LOG, OP_LOG_READ, OP_LOG_DELETE, OP_VOICE_NOTE_WATERMARK_RESET, OP_VOICE_NOTE_SIMULATE, OP_NOTIFY_TEXT, OP_DECODE_PROBE, OP_DECODE_PROBE2, OP_DECODE_PROBE2_STATE, OP_SESSION_STATE, OP_SESSION_RESUME, OP_SESSION_PAUSE, OP_SESSION_CANCEL, OP_TRANSCRIBE_FILE, OP_HELP)
+        val OPS = listOf(OP_GET, OP_SET, OP_RECORDS, OP_RECORD_DELETE, OP_IDENTITY_CACHE, OP_IMPORT, OP_IMPORT_STATE, OP_IMPORT_CANCEL, OP_IMPORT_RETRY, OP_NOTIFY_MEMORY_ERROR, OP_CLIPBOARD, OP_NOTIFICATIONS, OP_RAM_TIER, OP_UNLOAD, OP_VOICE_NOTE_STATE, OP_MODEL_DOWNLOAD, OP_CLEAR_ORPHANED, OP_BUNDLE_EXPORT, OP_BUNDLE_IMPORT, OP_MODEL_PRESENT, OP_SEARCH, OP_LOG, OP_LOG_READ, OP_LOG_DELETE, OP_VOICE_NOTE_WATERMARK_RESET, OP_VOICE_NOTE_SIMULATE, OP_NOTIFY_TEXT, OP_DECODE_PROBE, OP_DECODE_PROBE2, OP_DECODE_PROBE2_STATE, OP_SESSION_STATE, OP_SESSION_RESUME, OP_SESSION_PAUSE, OP_SESSION_CANCEL, OP_TRANSCRIBE_FILE, OP_WORD_TAP, OP_PLAYBACK_STATE, OP_PLAYBACK_STOP, OP_HELP)
         /** clipboard op cap: keeps the result string far under the binder limit (TASK-506 class). */
         const val CLIPBOARD_TEXT_CAP = 64 * 1024
 
