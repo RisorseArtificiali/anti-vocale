@@ -198,6 +198,43 @@ BACKENDS = {
         "encoder": "model.int8.onnx",
         "tokens": "tokens.txt",
     },
+    # GigaAM-Multilingual-v2 e2e int8 (mercxry conversion, 2026-11-29 scout):
+    # encoder int8 + fp32 decoder/joiner, e2e head (casing/punctuation/DIGITS),
+    # language conditioning fixed to auto inside the encoder graph, upstream
+    # full-context cap 30s. NOT in _CATALOG_ENTRY_BY_BACKEND (no catalog
+    # entry exists; the literals are the config). feature_dim 64: GigaAM's
+    # 64-bin log-mel (encoder metadata also carries is_giga_am=1; both the
+    # app's GigaAM path and the conversion card agree on 64). The e2e digit
+    # formatting is a KNOWN WER artifact against word-spelled refs
+    # (normalize_it does not expand numbers): cross-check with gigaam_m2_raw.
+    "gigaam_m2": {
+        "kind": "transducer",
+        "dir": MODELS_ROOT / "gigaam-m2-e2e-int8",
+        "encoder": "encoder.int8.onnx",
+        "decoder": "decoder.onnx",
+        "joiner": "joiner.onnx",
+        "tokens": "tokens.txt",
+        "model_type": "nemo_transducer",
+        "feature_dim": 64,
+        "tail_pad_seconds": 1.0,
+        "chunk_seconds": 30,
+    },
+    # Same encoder weights, raw head (numbers spelled out, no punctuation):
+    # isolates the e2e digit artifact from true recognition errors. Decoder,
+    # joiner and tokens come from the sibling raw repo; the encoder is a
+    # symlink into gigaam-m2-e2e-int8 (identical weights, both repos MIT).
+    "gigaam_m2_raw": {
+        "kind": "transducer",
+        "dir": MODELS_ROOT / "gigaam-m2-raw-int8",
+        "encoder": "encoder.int8.onnx",
+        "decoder": "decoder.onnx",
+        "joiner": "joiner.onnx",
+        "tokens": "tokens.txt",
+        "model_type": "nemo_transducer",
+        "feature_dim": 64,
+        "tail_pad_seconds": 1.0,
+        "chunk_seconds": 30,
+    },
     # Omnilingual 300M v2 int8: the TASK-824 candidate (235MB compressed
     # tarball vs v1's 365MB loose onnx; 328MB onnx on disk). Same kind and
     # file names, weights differ: the A/B is like-for-like.
@@ -406,7 +443,7 @@ def build_recognizer(cfg: dict):
             provider="cpu",
             decoding_method="greedy_search",
             sample_rate=SAMPLE_RATE,
-            feature_dim=80,
+            feature_dim=cfg.get("feature_dim", 80),
             model_type=cfg.get("model_type", "nemo_transducer"),
         ), False  # type: ignore[attr-defined]
 
@@ -494,9 +531,16 @@ def recognize_offline(recognizer, samples: np.ndarray, cfg: dict) -> str:
     texts = []
     for window in windows:
         stream = recognizer.create_stream()
-        stream.accept_waveform(SAMPLE_RATE, window)
+        # sherpa 2.0.2 (verified empirically, gigaam_m2 load + decode probe
+        # 2026-11-29): an OfflineStream accepts exactly ONE accept_waveform;
+        # a second accept raises "AcceptWaveform called after InputFinished()
+        # was called" (1.13.x allowed the app's second pad accept). Same audio
+        # content in one accept decodes fine, so concatenate the pad instead.
         if tail > 0:
-            stream.accept_waveform(SAMPLE_RATE, _silence(tail, samples.dtype))
+            stream.accept_waveform(
+                SAMPLE_RATE, np.concatenate([window, _silence(tail, window.dtype)]))
+        else:
+            stream.accept_waveform(SAMPLE_RATE, window)
         recognizer.decode_stream(stream)
         texts.append((getattr(stream.result, "text", "") or "").strip())
     return " ".join(t for t in texts if t)

@@ -88,3 +88,25 @@ External Transducer import of the mercxry package on the RMX3853, long Russian c
 ### Consequence for the recommendations
 
 Recommendation 2 (bench Multilingual-v2 on OUR eval) is unblocked NOW: download the mercxry package, run the fagioli-class Italian bench (run_baseline.py needs a new backend preset or an ad-hoc scorer following the smoke_nemotron.py pattern; eval venv sherpa 2.0.2 matches the pin). The deciding number is Italian on our bench vs Parakeet. The CIS-coverage pocket (recommendation 3) also becomes catalogable today via the same entry mechanism as the v4 catalog work in TASK-1082: same family (Transducer), same featureDim-64 exception to verify in ModelFamilySupport.
+
+## Third addendum: the Italian bench verdict (same night)
+
+Ran the same evening on the Mac (sherpa 2.0.2 venv = the pin; both heads; 11-clip fagioli set; greedy, 4 threads, tail pad 1.0s, 30s chunk cap never hit since all clips are short):
+
+| Backend | mean WER | mean CER | loops |
+|---|---|---|---|
+| parakeet (TDT v3 int8, run 2026-10-29, same clips) | 0.041 | 0.016 | 0 |
+| gigaam_m2_raw (raw head int8) | 0.079 | 0.047 | 0 |
+| gigaam_m2 (e2e head int8) | 0.099 | 0.071 | 0 |
+
+Verdict: GigaAM-Multilingual-v2 does NOT beat Parakeet on our Italian bench; it is ~2x the errors (7.9-9.9% vs 4.1%). Their "Italian 2.28% best-in-table" does not transfer to conversational voice-memo audio, exactly the transferability caveat above (their Parakeet-Ultra 2.65 vs our Parakeet 4.1 on the same role shows the bench gap). NOT a built-in candidate for Italian. The model's remaining value for us is unchanged: the 11-language CIS monopoly, and Russian where the v4 entry (247MB) serves better than this 757MB package.
+
+Number-formatting artifact, both directions: our informal refs mix digits and spelled numbers; the e2e head writes digits, the raw head spells out, and normalize_it does neither expansion. cosentino's refs use digits, so the RAW head pays there ("quattro" vs "4") while michele/fabio2 refs spell out and the E2E head pays. The 2pp e2e-vs-raw gap is partly this ref-style noise; the robust claim is the ~2x gap to Parakeet either way.
+
+Speed (one run, desktop observation, NOT on-device): 169s of audio decoded in ~7s per head on the Mac (12-core, 4 threads) = ~24x realtime; the on-device datum remains the maintainer's phone observation (slower than Parakeet on the RMX3853).
+
+Harness facts learned (run_baseline.py, committed):
+
+- sherpa 2.0.2 OfflineStream accepts exactly ONE accept_waveform; a second accept raises "AcceptWaveform called after InputFinished()". The offline tail pad is now concatenated into the window (same audio content). Multi-window decode with fresh streams works.
+- The two head repos are NOT file-interchangeable despite identical encoder weights: vocab_size lives in the ENCODER graph metadata (4026 e2e vs 2026 raw) and sherpa's InitJoiner checks it against the joiner output dim; a symlinked cross-head mix fails at load.
+- feature_dim is now per-preset (GigaAM 64; everything else stays 80).
