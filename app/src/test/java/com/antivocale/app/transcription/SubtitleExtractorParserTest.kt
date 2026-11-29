@@ -69,6 +69,14 @@ class SubtitleExtractorParserTest {
     }
 
     @Test
+    fun `the app's own speaker prefixes are stripped, the unknown turn included`() {
+        // GH #83 / TASK-1067: re-ingesting a labeled export delivers no machine labels.
+        val srt = "1\n00:00:01,000 --> 00:00:02,000\nSPEAKER 1: uno\n\n" +
+            "2\n00:00:02,000 --> 00:00:03,000\nUNKNOWN SPEAKER: due\n"
+        assertEquals("uno due", SubtitleExtractor.stripTimestampsAndMarkup(srt, "application/x-subrip"))
+    }
+
+    @Test
     fun `empty input returns empty string`() {
         assertEquals("", SubtitleExtractor.stripTimestampsAndMarkup("", "text/vtt"))
     }

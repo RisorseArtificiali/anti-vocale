@@ -200,6 +200,38 @@ class SubtitleParserTest {
     }
 
     @Test
+    fun unknownSpeakerPrefix_endsTheInheritedTurn() {
+        // TASK-1067: the unattributed turn and its continuation import with
+        // no speaker; the next labeled cue starts its own turn.
+        val srt = "1\n00:00:00,000 --> 00:00:01,000\nSPEAKER 1: a\n\n" +
+            "2\n00:00:01,000 --> 00:00:02,000\nUNKNOWN SPEAKER: b\n\n" +
+            "3\n00:00:02,000 --> 00:00:03,000\nc\n\n" +
+            "4\n00:00:03,000 --> 00:00:04,000\nSPEAKER 1: d\n"
+        assertEquals(
+            listOf(cue(0, 1000, "a", 0), cue(1000, 2000, "b", null), cue(2000, 3000, "c", null), cue(3000, 4000, "d", 0)),
+            SubtitleParser.parse(srt).segments)
+    }
+
+    @Test
+    fun unknownSpeakerTurn_roundTripsThroughEveryCueExport() {
+        // TASK-1067: the formatter's own output re-imports the same turns.
+        val cues = listOf(
+            cue(0, 1000, "a", 0), cue(1000, 2000, "b", null),
+            cue(2000, 3000, "c", null), cue(3000, 4000, "d", 0),
+        )
+        for (export in listOf(SubtitleFormatter.srt(cues), SubtitleFormatter.vtt(cues))) {
+            assertEquals(cues, SubtitleParser.parse(export).segments)
+        }
+    }
+
+    @Test
+    fun foreignUnknownSpeakerCaption_beforeAnyAppLabel_staysLiteralText() {
+        val srt = "1\n00:00:00,000 --> 00:00:01,000\nUNKNOWN SPEAKER: chi va la?\n"
+        assertEquals(listOf(cue(0, 1000, "UNKNOWN SPEAKER: chi va la?", null)),
+            SubtitleParser.parse(srt).segments)
+    }
+
+    @Test
     fun foreignSpeakerZeroPrefix_staysLiteralText() {
         val srt = "1\n00:00:00,000 --> 00:00:01,000\nSPEAKER 0: a\n"
         assertEquals(listOf(cue(0, 1000, "SPEAKER 0: a", null)), SubtitleParser.parse(srt).segments)

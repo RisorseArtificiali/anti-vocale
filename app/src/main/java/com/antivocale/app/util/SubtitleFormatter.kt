@@ -3,6 +3,7 @@ package com.antivocale.app.util
 import com.antivocale.app.transcription.SubtitleExtractor.CUE_TIME_SEPARATOR
 import com.antivocale.app.transcription.SubtitleExtractor.MIME_SUBRIP
 import com.antivocale.app.transcription.SubtitleExtractor.MIME_VTT
+import com.antivocale.app.transcription.SubtitleExtractor.UNKNOWN_SPEAKER_LABEL
 import com.antivocale.app.transcription.SubtitleExtractor.VTT_HEADER
 import com.antivocale.app.transcription.TimedSegment
 import java.util.Locale
@@ -138,15 +139,22 @@ object SubtitleFormatter {
     }
 
     /**
-     * "SPEAKER k: " when this cue starts a labeled turn, else null.
+     * "SPEAKER k: " when this cue starts a labeled turn, "UNKNOWN SPEAKER: "
+     * when it starts an unlabeled turn after a labeled one, else null.
      * TASK-670 (GH #83): a cue carrying a matched [TimedSegment.speakerName]
      * renders the name instead; turn detection stays on the numeric id (a
      * named person is still one cluster), so this remains the ONE prefix
      * derivation every surface shares.
+     * TASK-1067: an unlabeled cue (an unknown vote or a TASK-678 mixed cue:
+     * either way not ONE identified voice) right after a labeled one opens an
+     * "UNKNOWN SPEAKER" turn; without it
+     * the cue read as the previous speaker continuing. The labeled cue after
+     * the unlabeled run re-prefixes because its previous speaker is null.
      */
     private fun speakerPrefix(segments: List<TimedSegment>, index: Int): String? {
-        val speaker = segments[index].speaker ?: return null
         val previous = segments.getOrNull(index - 1)?.speaker
+        val speaker = segments[index].speaker
+            ?: return if (previous != null) "$UNKNOWN_SPEAKER_LABEL: " else null
         if (speaker == previous) return null
         val label = segments[index].speakerName ?: "SPEAKER ${speaker + 1}"
         return "$label: "

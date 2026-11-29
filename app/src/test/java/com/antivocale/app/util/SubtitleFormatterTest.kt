@@ -171,7 +171,31 @@ class SubtitleFormatterTest {
                 labeledCue(13_000, null, "..."),
                 labeledCue(17_000, 0, "A dopo."),
             ))
-        assertEquals("SPEAKER 1: Ciao.\nCome va?\nSPEAKER 2: Bene, tu?\n...\nSPEAKER 1: A dopo.", annotated)
+        assertEquals("SPEAKER 1: Ciao.\nCome va?\nSPEAKER 2: Bene, tu?\nUNKNOWN SPEAKER: ...\nSPEAKER 1: A dopo.", annotated)
+    }
+
+    @Test
+    fun unlabeledRunAfterALabeledTurn_opensOneUnknownTurnOnEverySurface() {
+        // TASK-1067: an unknown vote and a mixed cue in a row are ONE
+        // unattributed turn; the speaker after it re-prefixes.
+        val cues = listOf(
+            labeledCue(0, 0, "uno"),
+            labeledCue(4_000, null, "due"),
+            TimedSegment(8_000, 11_000, "tre", speaker = null, mixedSpeakers = true),
+            labeledCue(12_000, 0, "quattro"),
+        )
+        assertEquals("SPEAKER 1: uno\nUNKNOWN SPEAKER: due\ntre\nSPEAKER 1: quattro",
+            SubtitleFormatter.speakerAnnotated(cues))
+        assertTrue(SubtitleFormatter.srt(cues).contains("UNKNOWN SPEAKER: due\n"))
+        assertTrue(SubtitleFormatter.vtt(cues).contains("UNKNOWN SPEAKER: due\n"))
+        assertTrue(SubtitleFormatter.timedTxt(cues).contains("UNKNOWN SPEAKER: due\n"))
+    }
+
+    @Test
+    fun leadingUnlabeledCues_keepNoMarker() {
+        // Nothing precedes them, so nothing can be read as continuing.
+        assertEquals("prima\nSPEAKER 1: dopo",
+            SubtitleFormatter.speakerAnnotated(listOf(labeledCue(0, null, "prima"), labeledCue(4_000, 0, "dopo"))))
     }
 
     @Test

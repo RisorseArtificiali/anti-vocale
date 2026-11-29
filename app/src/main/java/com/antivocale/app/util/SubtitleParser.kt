@@ -1,6 +1,7 @@
 package com.antivocale.app.util
 
 import com.antivocale.app.transcription.SubtitleExtractor.CUE_TIME_SEPARATOR
+import com.antivocale.app.transcription.SubtitleExtractor.UNKNOWN_SPEAKER_LABEL
 import com.antivocale.app.transcription.TimedSegment
 import java.io.File
 
@@ -70,8 +71,13 @@ object SubtitleParser {
         // GH #83 exports label only the FIRST cue of a speaker turn; a cue
         // without a prefix belongs to the turn already in progress, so the
         // last seen label propagates (that is what makes a labeled export
-        // round-trip, TASK-677 AC#4).
+        // round-trip, TASK-677 AC#4). An UNKNOWN SPEAKER turn (TASK-1067)
+        // resets it to null.
         var speaker: Int? = null
+        // The app writes UNKNOWN SPEAKER only after a "SPEAKER k" turn, so the
+        // marker is the app's own only once such a label was seen; before
+        // that it is a foreign caption and stays literal text.
+        var sawAppLabel = false
 
         fun closeCue() {
             val timing = open ?: return
@@ -82,13 +88,23 @@ object SubtitleParser {
             var cueSpeaker = speaker
             var stripPrefix = false
             if (labeled != null) {
-                val n = labeled.groupValues[1].toIntOrNull()
-                // Our exports number speakers from 1; anything else ("SPEAKER 0:")
-                // is foreign text and stays literal.
-                if (n != null && n >= 1) {
-                    cueSpeaker = n - 1
-                    speaker = cueSpeaker
-                    stripPrefix = true
+                if (labeled.value.startsWith(UNKNOWN_SPEAKER_LABEL)) {
+                    // TASK-1067: an UNKNOWN SPEAKER turn ends the inherited label.
+                    if (sawAppLabel) {
+                        cueSpeaker = null
+                        speaker = null
+                        stripPrefix = true
+                    }
+                } else {
+                    // Our exports number speakers from 1; anything else
+                    // ("SPEAKER 0:") is foreign text and stays literal.
+                    val n = labeled.groupValues[1].toIntOrNull()
+                    if (n != null && n >= 1) {
+                        cueSpeaker = n - 1
+                        speaker = cueSpeaker
+                        stripPrefix = true
+                        sawAppLabel = true
+                    }
                 }
             }
             val body = if (stripPrefix) text.substring(labeled!!.range.last + 1).trim() else text
@@ -188,7 +204,7 @@ object SubtitleParser {
     /** Review F1: a real subtitle of any duration is far below this; bigger = wrong file. */
     private const val MAX_SUBTITLE_FILE_BYTES = 5L * 1024 * 1024
 
-    /** The app's own speaker-turn prefix (SubtitleFormatter writes "SPEAKER k: "). */
+    /** The app's own speaker-turn prefix (SubtitleFormatter writes "SPEAKER k: " or "UNKNOWN SPEAKER: "). */
     private val SPEAKER_PREFIX = Regex(com.antivocale.app.transcription.SubtitleExtractor.SPEAKER_PREFIX_PATTERN)
 
     private const val BOM = "\uFEFF"
