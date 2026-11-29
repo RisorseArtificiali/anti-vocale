@@ -197,6 +197,10 @@ This is the manufacturer's background restriction, not a bug in the transcriptio
 2. Make the app exempt from battery optimization (Settings, or the card the app shows on affected devices). On the most aggressive builds this is not always enough.
 3. Turn on Settings, "Background transcription protection" ([#67](https://github.com/RisorseArtificiali/anti-vocale/pull/67)): the app plays an inaudible stream while a transcription runs, which these systems treat as active playback and stop freezing mid-work. It is off by default because it keeps the audio path awake for the duration of each transcription.
 
+### A long recording comes back as one block without speaker labels. Why?
+
+Speaker identification on multi-hour recordings used to have a duration ceiling: above it the pass was skipped silently, with no error, and the transcript came out as a single block. Current snapshots process long recordings in windows with one global speaker identity across the whole file, so a one- or two-hour recording is attributed end to end on ordinary devices. The two diarization models are downloaded at first use, so the first labeled run needs connectivity; after that everything stays on the device. Make sure "Identify speakers" is on, import the file directly, and if a long recording still comes back as one block on the latest snapshot, that is a bug worth reporting ([#190](https://github.com/RisorseArtificiali/anti-vocale/issues/190)).
+
 ### My downloaded model disappeared and the app asks me to download it again. Why?
 
 The app never deletes a downloaded model on its own, on a timer, or while it is idle. Every deletion path in the code is one of: you tapped delete, the app found the files corrupt or missing at load time and re-downloads them (the built-in default model recovers automatically this way), or an app update replaced the model directory with a newer version.
