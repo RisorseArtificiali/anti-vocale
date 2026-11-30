@@ -114,6 +114,12 @@ class WindowedDiarizer(
         val stride = windowSamples - PieceClustering.overlapSamples(SAMPLE_RATE, params)
         val pieces = ArrayList<Piece>()
         var unusable = 0
+        // TASK-1087: pieces whose embedding came back null (too short or an
+        // extraction failure) are a DISTINCT null arm from the rejected
+        // non-finite ones, and the only candidate explanation for a short
+        // clip rendering zero speakers: counted separately so the diagnostic
+        // can tell "nothing clustered" from "untracked extraction failures".
+        var nullEmbedding = 0
         val unembeddable = ArrayList<TimeSpan>()
         // TASK-1060.7: sized to the decode when it is known, so a resumed or
         // retention-abandoned short file does not pay for a whole window; it
@@ -133,7 +139,7 @@ class WindowedDiarizer(
                 // speaker: it votes for no speaker (unlike absorb-dropped
                 // pieces, which reassignment may rejoin).
                 unembeddable += span
-                if (rejected) unusable++
+                if (rejected) unusable++ else nullEmbedding++
             }
             // An estimated totalSamples can undercount the real decode.
             onWindowDone(++done, windowCount?.let { maxOf(it, done) })
@@ -173,7 +179,7 @@ class WindowedDiarizer(
         val diarization = PieceClustering.diarize(pieces, params)
         return WindowedDiarization(
             diarization.segments, diarization.centroids,
-            diarization.stats.copy(unusableEmbeddings = unusable),
+            diarization.stats.copy(unusableEmbeddings = unusable, nullEmbeddingDrops = nullEmbedding),
             PieceClustering.mergedSpans(diarization.unlabeledSpans + unembeddable))
     }
 

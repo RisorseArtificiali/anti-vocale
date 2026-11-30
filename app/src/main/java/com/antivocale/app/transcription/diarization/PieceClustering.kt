@@ -217,6 +217,13 @@ data class WindowedDiarizationStats(
     /** Pieces whose embedding was non-finite or unnormalizable, dropped before clustering. */
     val unusableEmbeddings: Int = 0,
     /**
+     * TASK-1087: pieces whose embedding extraction returned null (piece too
+     * short, or an extraction failure) at the WindowedDiarizer stage. A
+     * distinct null arm from [unusableEmbeddings]: with both at zero and
+     * every cue unlabeled, the clustering input itself was empty.
+     */
+    val nullEmbeddingDrops: Int = 0,
+    /**
      * TASK-1060.9: pieces the subsample fallback left without a speaker
      * (unsampled and past the gate of every sampled voice, or every piece
      * when [subsampleRefused]), and their talk: the fallback's cost.

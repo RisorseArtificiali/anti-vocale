@@ -270,6 +270,20 @@ class PieceClusteringTest {
     }
 
     @Test
+    fun `a 12 s single-voice clip renders exactly one speaker`() {
+        // TASK-1087: a 12.24 s solo voice note rendered 0 speakers ON DEVICE.
+        // The core must give exactly one: 4 pieces of one voice form a single
+        // 12 s cluster, above the 10 s floor. A failure here pins a core bug;
+        // a pass moves the device diagnosis to the extraction/embedding arms.
+        val pieces = segmentPieces(0.0, 4, 1f, 0f, 0f, pieceSec = 3.0)
+        val result = PieceClustering.diarize(pieces, params.copy(threshold = 0.2f))
+
+        assertEquals(1, result.segments.map { it.speaker }.distinct().size)
+        assertEquals(setOf(0), result.centroids.keys)
+        assertEquals(0, result.stats.unusableEmbeddings)
+    }
+
+    @Test
     fun `a single-voice file collapses its fragments to one speaker`() {
         // Two 100 s fragments of one voice 0.21 cosine apart: clustering
         // keeps them apart, stage two reunites them.
