@@ -79,6 +79,25 @@ data class WindowedDiarizationParams(
      */
     val stage2MaxDistance: Double = 0.22,
     /**
+     * TASK-1084: a user-declared maximum speaker count for the retranscribe
+     * flow (0 = auto, the default; k >= 1 = at most k speakers). With a hint
+     * the pipeline changes shape, per the Fable reviews of 2026-11-30:
+     * absorption is BYPASSED entirely (a declared speaker with less talk
+     * than the floor must survive it: processo's third speaker cleared the
+     * 30 s cap at only 54 s), the gated stage-2 is REPLACED by a count merge
+     * (greedy closest-centroid until at most [speakerCountHint] clusters,
+     * with NO distance gate: a wrong k fuses voices, but the result stays
+     * explainable and re-runnable, and closest-first merges within-voice
+     * pairs before cross-voice ones), and reassignment becomes a no-op (no
+     * absorb-dropped pieces exist). Semantics are always "at most k": the
+     * merge cannot split a cluster, so exactly k is not guaranteed when the
+     * clustering itself found fewer voices. k is clamped to the cluster
+     * count, so a k above the found voices is a no-op. The clustering
+     * refusal path (more than twice maxPieces) is unaffected: a hint cannot
+     * override it, and every cue stays unlabeled.
+     */
+    val speakerCountHint: Int = 0,
+    /**
      * Bound on the rows of the clustering's condensed distance matrix
      * (n(n-1)/2 floats, about 50 MB at the 5000 cap). [forRetentionBudget]
      * derives it from the memory budget, 500..5000. Above it, adjacent
@@ -98,6 +117,7 @@ data class WindowedDiarizationParams(
         require(maxPieces >= 2) { "maxPieces must allow a clustering" }
         require(absorbMaxDistance in 0.0..2.0) { "cosine distance lies in 0..2" }
         require(stage2MaxDistance in 0.0..2.0) { "cosine distance lies in 0..2" }
+        require(speakerCountHint >= 0) { "the speaker count hint cannot be negative" }
         require(absorbFloorFraction in 0.0..1.0) { "the floor fraction lies in 0..1" }
         require(absorbFloorMinSec >= 0) { "the floor's minimum cannot be negative" }
     }
@@ -564,7 +584,12 @@ object PieceClustering {
      * relabels and never splits, and a null label is never a candidate, so
      * a dropped cluster cannot be re-inflated.
      */
-    fun mergeStageTwo(labels: List<Int?>, pieces: List<Piece>, maxDistance: Double): Stage2Merge {
+    fun mergeStageTwo(
+        labels: List<Int?>,
+        pieces: List<Piece>,
+        maxDistance: Double,
+        maxCount: Int = 0,
+    ): Stage2Merge {
         val sums = sumByLabel(labels, pieces)
         val talk = LinkedHashMap<Int, Double>()
         labels.forEachIndexed { i, label ->
@@ -586,7 +611,12 @@ object PieceClustering {
             }
         }
         for (a in talk.keys) refresh(a)
-        while (talk.size > 1) {
+        // TASK-1084: maxCount > 0 turns the gate off and stops at the count
+        // instead (cosine distance never exceeds 2.0, so the distance break
+        // is unreachable); the count merge then fuses closest-first down to
+        // the declared number of speakers.
+        val countFloor = if (maxCount > 0) maxCount else 1
+        while (talk.size > countFloor) {
             var best = 2.0
             var bestA = -1
             var bestB = -1
@@ -833,16 +863,33 @@ object PieceClustering {
         val bounded = coarsen(pieces, params.maxPieces)
         val clusters = clusterBounded(
             bounded.map { it.embedding }, params.threshold, params.maxPieces, params.absorbMaxDistance)
-        val absorption = absorbSmall(
-            clusters.labels, bounded,
-            floorSec = params.absorbFloorFor(bounded.sumOf { it.span.durationSec }),
-            maxDistance = params.absorbMaxDistance)
+        val absorption = if (params.speakerCountHint > 0) {
+            // TASK-1084: with a declared speaker count, absorption is
+            // bypassed entirely (a declared speaker with less talk than the
+            // floor must survive it) and the count merge below replaces the
+            // gated stage-2.
+            Absorption(clusters.labels, 0, 0.0, 0, 0.0)
+        } else {
+            absorbSmall(
+                clusters.labels, bounded,
+                floorSec = params.absorbFloorFor(bounded.sumOf { it.span.durationSec }),
+                maxDistance = params.absorbMaxDistance)
+        }
         // TASK-1060.8 stage two + TASK-1085 reassignment, in the measured
         // order (absorb, then merge, then reassign): the bench numbers stand
         // only for this sequence. Same-voice fragment clusters merge by
         // centroid distance; absorb-dropped pieces then rejoin the nearest
         // merged centroid, while subsample-fallback nulls stay unlabeled.
-        val stage2 = mergeStageTwo(absorption.labels, bounded, params.stage2MaxDistance)
+        // TASK-1084: a declared count swaps the gated merge for a count
+        // merge (no gate, stop at the count) and bypasses absorption, so
+        // reassignment is a no-op (no absorb-dropped pieces exist).
+        val stage2 = if (params.speakerCountHint > 0) {
+            mergeStageTwo(
+                absorption.labels, bounded,
+                maxDistance = 2.0, maxCount = params.speakerCountHint)
+        } else {
+            mergeStageTwo(absorption.labels, bounded, params.stage2MaxDistance)
+        }
         val reassigned = reassignDropped(stage2.labels, bounded, clusters.labels)
         val kept = ArrayList<Piece>(bounded.size)
         val keptLabels = ArrayList<Int>(bounded.size)

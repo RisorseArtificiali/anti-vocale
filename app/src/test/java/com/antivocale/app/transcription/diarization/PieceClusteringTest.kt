@@ -270,6 +270,56 @@ class PieceClusteringTest {
     }
 
     @Test
+    fun `a declared count merges past the gate down to at most k speakers`() {
+        // The device overshoot shape made INTENTIONAL by the hint: f sits
+        // 0.24 from x (past the 0.22 gate), so the automatic path renders 3;
+        // with a declared count of 2 the gate is off and closest-first
+        // merges f into x.
+        val pieces = listOf(
+            piece(0.0, 100.0, 1f, 0f, 0f),
+            piece(100.0, 200.0, 0f, 1f, 0f),
+            piece(200.0, 303.0, 0.76f, 0.65f, 0f),
+        )
+        val auto = PieceClustering.diarize(pieces, params.copy(threshold = 0.2f))
+        assertEquals(3, auto.segments.map { it.speaker }.distinct().size)
+
+        val hinted = PieceClustering.diarize(
+            pieces, params.copy(threshold = 0.2f, speakerCountHint = 2))
+        assertEquals(2, hinted.segments.map { it.speaker }.distinct().size)
+        assertEquals(1, hinted.stats.stage2Merges)
+    }
+
+    @Test
+    fun `a declared speaker below the absorb floor survives the hint`() {
+        // Bypass proof: the 3 s z voice is far from both others, so the
+        // automatic path drops it and renders 2; with a hint of 3 the
+        // absorption is bypassed and z survives as the third speaker.
+        val pieces = listOf(
+            piece(0.0, 100.0, 1f, 0f, 0f),
+            piece(100.0, 200.0, 0f, 1f, 0f),
+            piece(200.0, 203.0, 0f, 0f, 1f),
+        )
+        val auto = PieceClustering.diarize(pieces, params.copy(threshold = 0.2f))
+        assertEquals(2, auto.segments.map { it.speaker }.distinct().size)
+
+        val hinted = PieceClustering.diarize(
+            pieces, params.copy(threshold = 0.2f, speakerCountHint = 3))
+        assertEquals(3, hinted.segments.map { it.speaker }.distinct().size)
+    }
+
+    @Test
+    fun `a count hint above the found voices is a no-op`() {
+        val pieces = listOf(
+            piece(0.0, 100.0, 1f, 0f, 0f),
+            piece(100.0, 200.0, 0f, 1f, 0f),
+        )
+        val hinted = PieceClustering.diarize(
+            pieces, params.copy(threshold = 0.2f, speakerCountHint = 5))
+        assertEquals(2, hinted.segments.map { it.speaker }.distinct().size)
+        assertEquals(0, hinted.stats.stage2Merges)
+    }
+
+    @Test
     fun `a 12 s single-voice clip renders exactly one speaker`() {
         // TASK-1087: a 12.24 s solo voice note rendered 0 speakers ON DEVICE.
         // The core must give exactly one: 4 pieces of one voice form a single
