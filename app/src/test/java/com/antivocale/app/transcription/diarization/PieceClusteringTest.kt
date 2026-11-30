@@ -243,12 +243,12 @@ class PieceClusteringTest {
     @Test
     fun `stage two merges same-voice fragments within the gate into one speaker`() {
         // f is 103 s of talk (above the floor, so absorb leaves it alone) and
-        // sits 0.24 cosine from x: past the 0.2 clustering threshold but
-        // inside the 0.25 stage-two gate. The merge is the fagioli shape.
+        // sits 0.21 cosine from x: past the 0.2 clustering threshold but
+        // inside the 0.22 stage-two gate. The merge is the fagioli shape.
         val pieces = listOf(
             piece(0.0, 100.0, 1f, 0f, 0f),
             piece(100.0, 200.0, 0f, 1f, 0f),
-            piece(200.0, 303.0, 0.76f, 0.65f, 0f),
+            piece(200.0, 303.0, 0.79f, 0.613f, 0f),
         )
         val result = PieceClustering.diarize(pieces, params.copy(threshold = 0.2f))
 
@@ -271,11 +271,11 @@ class PieceClusteringTest {
 
     @Test
     fun `a single-voice file collapses its fragments to one speaker`() {
-        // Two 100 s fragments of one voice 0.24 cosine apart: clustering
+        // Two 100 s fragments of one voice 0.21 cosine apart: clustering
         // keeps them apart, stage two reunites them.
         val pieces = listOf(
             piece(0.0, 100.0, 1f, 0f, 0f),
-            piece(100.0, 200.0, 0.76f, 0.65f, 0f),
+            piece(100.0, 200.0, 0.79f, 0.613f, 0f),
         )
         val result = PieceClustering.diarize(pieces, params.copy(threshold = 0.2f))
 
@@ -287,23 +287,24 @@ class PieceClusteringTest {
     @Test
     fun `stage two keeps merging while some pair stays within the gate`() {
         // Hand-set labels bypass clustering: A-B sit 0.10 cosine apart and
-        // the A-B union sits 0.236 from C, so TWO sequential merges happen
-        // and the loop stops only when every pair is past the gate.
+        // the A-B union sits 0.143 from C (while A alone sits 0.28 from C,
+        // past the gate), so TWO sequential merges happen and the loop stops
+        // only when every pair is past the gate.
         val a = floatArrayOf(1f, 0f)
         val b = floatArrayOf(0.9f, 0.436f)
-        val c = floatArrayOf(0.6f, 0.8f)
+        val c = floatArrayOf(0.72f, 0.694f)
         val pieces = listOf(
             piece(0.0, 50.0, *a), piece(50.0, 100.0, *a),
             piece(100.0, 150.0, *b), piece(150.0, 200.0, *b),
             piece(200.0, 250.0, *c), piece(250.0, 300.0, *c),
         )
         val labels = listOf(0, 0, 1, 1, 2, 2)
-        val merged = PieceClustering.mergeStageTwo(labels, pieces, maxDistance = 0.25)
+        val merged = PieceClustering.mergeStageTwo(labels, pieces, maxDistance = 0.22)
 
         assertTrue(merged.labels.all { it == merged.labels[0] })
         assertEquals(2, merged.merges)
         // Deterministic: a second run produces the identical result.
-        assertEquals(merged.labels, PieceClustering.mergeStageTwo(labels, pieces, maxDistance = 0.25).labels)
+        assertEquals(merged.labels, PieceClustering.mergeStageTwo(labels, pieces, maxDistance = 0.22).labels)
     }
 
     @Test
@@ -320,7 +321,7 @@ class PieceClusteringTest {
             piece(200.0, 250.0, *close), piece(250.0, 300.0, *close),
         )
         val labels = listOf(0, 0, 1, 1, null, null)
-        val merged = PieceClustering.mergeStageTwo(labels, pieces, maxDistance = 0.25)
+        val merged = PieceClustering.mergeStageTwo(labels, pieces, maxDistance = 0.22)
 
         assertEquals(listOf(0, 0, 1, 1, null, null), merged.labels)
         assertEquals(0, merged.merges)

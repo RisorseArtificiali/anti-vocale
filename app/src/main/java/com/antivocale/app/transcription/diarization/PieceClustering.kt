@@ -63,15 +63,21 @@ data class WindowedDiarizationParams(
      * centroids stays within this gate (greedy closest pair, relabel only,
      * never split). Measured on the fagioli 2-voice real recording
      * (eval/second_stage_merge_probe.py + eval/stage2_full_coverage.py):
-     * 0.25 collapses 17 fragment ids to the exact 2-voice truth,
+     * 0.25 collapses 17 desktop fragment ids to the exact 2-voice truth,
      * processo 6 -> 2, panel 6 -> 5, zero reference merges; 0.35 overshoots
-     * fagioli to 1 id. The distance gate IS the guard: no talk-fraction or
-     * piece-count caps, which would refuse the legitimate dominant-voice
-     * fragment merges this stage exists to make (Fable design review
-     * 2026-11-30). The stage-2 agreement is measured at parity with the
-     * shipped output (0.770 vs 0.765): its win is the label count.
+     * fagioli to 1 id. DEVICE CALIBRATION 2026-11-30: on the RMX3853 the
+     * same recording's cross-voice centroid distance is 0.242 (the desktop
+     * value is above 0.25), so 0.25 fused BOTH voices into one speaker;
+     * 0.22 sits between the device's within-voice maximum (0.172) and the
+     * cross-voice pair (0.242), and on the desktop only fagioli's last
+     * fragment merge (0.236) is lost, degrading gracefully to 3 fragments.
+     * The asymmetry picks the tighter value: an under-merge is catastrophic
+     * (one speaker for everything), an extra fragment is the old status
+     * quo. The distance gate IS the guard: no talk-fraction or piece-count
+     * caps, which would refuse the legitimate dominant-voice fragment
+     * merges this stage exists to make (Fable design review 2026-11-30).
      */
-    val stage2MaxDistance: Double = 0.25,
+    val stage2MaxDistance: Double = 0.22,
     /**
      * Bound on the rows of the clustering's condensed distance matrix
      * (n(n-1)/2 floats, about 50 MB at the 5000 cap). [forRetentionBudget]
