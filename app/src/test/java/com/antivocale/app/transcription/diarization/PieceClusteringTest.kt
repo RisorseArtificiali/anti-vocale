@@ -190,39 +190,167 @@ class PieceClusteringTest {
     }
 
     @Test
-    fun `dropped pieces leave no segment and no centroid while the rest stay intact`() {
-        // 203 s of talk puts the floor at its 10 s minimum: the 3 s z voice is small and far.
+    fun `an absorb-dropped piece rejoins the nearest merged centroid`() {
+        // 203 s of talk puts the floor at its 10 s minimum: the 3 s z voice is small
+        // and far (past the 0.45 absorb gate), so absorb drops it and TASK-1085
+        // reassignment puts its pieces on the nearest merged centroid (x: its
+        // embedding leans 0.196 toward x, 0 toward y, deterministic).
         val pieces = listOf(
             piece(0.0, 100.0, 1f, 0f, 0f),
             piece(100.0, 200.0, 0f, 1f, 0f),
-            piece(200.0, 203.0, 0f, 0f, 1f),
+            piece(200.0, 203.0, 0.2f, 0f, 1f),
         )
         val result = PieceClustering.diarize(pieces, params.copy(threshold = 0.2f))
 
         assertEquals(
-            listOf(DiarizedSegment(0f, 100f, 0, null), DiarizedSegment(100f, 200f, 1, null)),
+            listOf(
+                DiarizedSegment(0f, 100f, 0, null),
+                DiarizedSegment(100f, 200f, 1, null),
+                DiarizedSegment(200f, 203f, 0, null),
+            ),
             result.segments)
         assertEquals(setOf(0, 1), result.centroids.keys)
-        // A cue over the dropped instants overlaps no segment: it stays unlabeled.
+        assertEquals(1, result.stats.reassignedPieces)
+        assertEquals(3.0, result.stats.reassignedSec, 1e-9)
+        // A cue over the reassigned instants now carries the nearest voice.
         val cues = listOf(com.antivocale.app.transcription.TimedSegment(200_500L, 202_500L, "ciao"))
-        assertEquals(listOf<Int?>(null), SpeakerLabeler.label(cues, result.segments))
+        assertEquals(listOf<Int?>(0), SpeakerLabeler.label(cues, result.segments))
     }
 
     @Test
-    fun `dropped pieces are reported as merged unlabeled spans that outvote a neighbor's sliver`() {
-        // Two contiguous z pieces (6 s, under the 10 s floor, far from x and y) are dropped.
+    fun `reassigned dropped pieces form a segment of their nearest voice, not an unlabeled span`() {
+        // CONTRACT CHANGED BY TASK-1085 reassignment (deliberate): the two
+        // contiguous z pieces (6 s, under the 10 s floor, past the absorb
+        // gate) used to render as one unlabeled span that outvoted a
+        // neighbor's sliver; they now rejoin the nearest merged centroid
+        // (both lean toward x) and form a segment of x's voice instead.
         val pieces = listOf(
             piece(0.0, 100.0, 1f, 0f, 0f),
             piece(100.0, 200.0, 0f, 1f, 0f),
-            piece(200.0, 203.0, 0f, 0f, 1f),
-            piece(203.0, 206.0, 0f, 0.05f, 1f),
+            piece(200.0, 203.0, 0.2f, 0f, 1f),
+            piece(203.0, 206.0, 0.25f, 0f, 1f),
         )
         val result = PieceClustering.diarize(pieces, params.copy(threshold = 0.2f))
 
-        assertEquals(listOf(span(200.0, 206.0)), result.unlabeledSpans)
-        // A cue over 0.2 s of y and 5 s of the dropped voice gets no speaker.
+        assertTrue("no unlabeled span remains after reassignment", result.unlabeledSpans.isEmpty())
+        assertEquals(2, result.stats.reassignedPieces)
+        assertEquals(6.0, result.stats.reassignedSec, 1e-9)
+        // A cue over 0.2 s of y and 5 s of the rejoined voice now carries x.
         val cues = listOf(com.antivocale.app.transcription.TimedSegment(199_800L, 205_000L, "ciao"))
-        assertEquals(listOf<Int?>(null), SpeakerLabeler.label(cues, result.segments, result.unlabeledSpans))
+        assertEquals(listOf<Int?>(0), SpeakerLabeler.label(cues, result.segments, result.unlabeledSpans))
+    }
+
+    @Test
+    fun `stage two merges same-voice fragments within the gate into one speaker`() {
+        // f is 103 s of talk (above the floor, so absorb leaves it alone) and
+        // sits 0.24 cosine from x: past the 0.2 clustering threshold but
+        // inside the 0.25 stage-two gate. The merge is the fagioli shape.
+        val pieces = listOf(
+            piece(0.0, 100.0, 1f, 0f, 0f),
+            piece(100.0, 200.0, 0f, 1f, 0f),
+            piece(200.0, 303.0, 0.76f, 0.65f, 0f),
+        )
+        val result = PieceClustering.diarize(pieces, params.copy(threshold = 0.2f))
+
+        assertEquals(2, result.segments.map { it.speaker }.distinct().size)
+        assertEquals(1, result.stats.stage2Merges)
+        assertEquals(setOf(0, 1), result.centroids.keys)
+    }
+
+    @Test
+    fun `clusters beyond the stage-two gate never merge`() {
+        val pieces = listOf(
+            piece(0.0, 100.0, 1f, 0f, 0f),
+            piece(100.0, 200.0, 0f, 1f, 0f),
+        )
+        val result = PieceClustering.diarize(pieces, params.copy(threshold = 0.2f))
+
+        assertEquals(0, result.stats.stage2Merges)
+        assertEquals(setOf(0, 1), result.centroids.keys)
+    }
+
+    @Test
+    fun `a single-voice file collapses its fragments to one speaker`() {
+        // Two 100 s fragments of one voice 0.24 cosine apart: clustering
+        // keeps them apart, stage two reunites them.
+        val pieces = listOf(
+            piece(0.0, 100.0, 1f, 0f, 0f),
+            piece(100.0, 200.0, 0.76f, 0.65f, 0f),
+        )
+        val result = PieceClustering.diarize(pieces, params.copy(threshold = 0.2f))
+
+        assertEquals(1, result.segments.map { it.speaker }.distinct().size)
+        assertEquals(1, result.stats.stage2Merges)
+        assertEquals(setOf(0), result.centroids.keys)
+    }
+
+    @Test
+    fun `stage two keeps merging while some pair stays within the gate`() {
+        // Hand-set labels bypass clustering: A-B sit 0.10 cosine apart and
+        // the A-B union sits 0.236 from C, so TWO sequential merges happen
+        // and the loop stops only when every pair is past the gate.
+        val a = floatArrayOf(1f, 0f)
+        val b = floatArrayOf(0.9f, 0.436f)
+        val c = floatArrayOf(0.6f, 0.8f)
+        val pieces = listOf(
+            piece(0.0, 50.0, *a), piece(50.0, 100.0, *a),
+            piece(100.0, 150.0, *b), piece(150.0, 200.0, *b),
+            piece(200.0, 250.0, *c), piece(250.0, 300.0, *c),
+        )
+        val labels = listOf(0, 0, 1, 1, 2, 2)
+        val merged = PieceClustering.mergeStageTwo(labels, pieces, maxDistance = 0.25)
+
+        assertTrue(merged.labels.all { it == merged.labels[0] })
+        assertEquals(2, merged.merges)
+        // Deterministic: a second run produces the identical result.
+        assertEquals(merged.labels, PieceClustering.mergeStageTwo(labels, pieces, maxDistance = 0.25).labels)
+    }
+
+    @Test
+    fun `stage two never merges past the gate and null labels are never candidates`() {
+        // A and B sit 0.28 cosine apart (past the 0.25 gate): no merge. The
+        // null-labeled pieces lean 0.02 from A, closer than anything kept:
+        // they must stay null, never dragged into a candidate cluster.
+        val a = floatArrayOf(1f, 0f)
+        val b = floatArrayOf(0.72f, 0.694f)
+        val close = floatArrayOf(0.98f, 0.199f)
+        val pieces = listOf(
+            piece(0.0, 50.0, *a), piece(50.0, 100.0, *a),
+            piece(100.0, 150.0, *b), piece(150.0, 200.0, *b),
+            piece(200.0, 250.0, *close), piece(250.0, 300.0, *close),
+        )
+        val labels = listOf(0, 0, 1, 1, null, null)
+        val merged = PieceClustering.mergeStageTwo(labels, pieces, maxDistance = 0.25)
+
+        assertEquals(listOf(0, 0, 1, 1, null, null), merged.labels)
+        assertEquals(0, merged.merges)
+    }
+
+    @Test
+    fun `reassignment joins the nearest merged centroid and never touches subsample nulls`() {
+        // Pieces 2 and 3 were absorb-dropped (original cluster labels, now
+        // null): piece 2 leans to A, piece 3 to B, so each rejoins its own
+        // nearest voice. Piece 4's original label is null (subsample
+        // fallback): it stays unlabeled whatever its embedding says.
+        val a = floatArrayOf(1f, 0f)
+        val b = floatArrayOf(0f, 1f)
+        val leanA = floatArrayOf(0.6f, 0.2f)
+        val leanB = floatArrayOf(0.2f, 0.6f)
+        val anywhere = floatArrayOf(0.7071f, 0.7071f)
+        val pieces = listOf(
+            piece(0.0, 50.0, *a), piece(50.0, 100.0, *a),
+            piece(100.0, 150.0, *b), piece(150.0, 200.0, *b),
+            piece(200.0, 250.0, *leanA),
+            piece(250.0, 300.0, *leanB),
+            piece(300.0, 350.0, *anywhere),
+        )
+        val labels = listOf<Int?>(0, 0, 1, 1, null, null, null)
+        val original = listOf<Int?>(0, 0, 1, 1, 2, 3, null)
+        val reassigned = PieceClustering.reassignDropped(labels, pieces, original)
+
+        assertEquals(listOf<Int?>(0, 0, 1, 1, 0, 1, null), reassigned.labels)
+        assertEquals(2, reassigned.pieces)
+        assertEquals(100.0, reassigned.sec, 1e-9)
     }
 
     @Test
@@ -414,7 +542,11 @@ class PieceClusteringTest {
             WindowedDiarizationStats(
                 piecesIn = 8, piecesAfterCoarsen = 5, rawClusters = 3,
                 absorbedClusters = 1, absorbedSec = 3.0,
-                droppedClusters = 1, droppedSec = 2.0, maxPieces = 5),
+                droppedClusters = 1, droppedSec = 2.0, maxPieces = 5,
+                // TASK-1085: the dropped z piece rejoins the only merged
+                // centroid (x); stage two has no kept pair within the gate.
+                stage2Merges = 0,
+                reassignedPieces = 1, reassignedSec = 2.0),
             stats)
     }
 

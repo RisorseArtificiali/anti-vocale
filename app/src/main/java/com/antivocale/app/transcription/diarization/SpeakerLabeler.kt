@@ -65,7 +65,9 @@ object SpeakerLabeler {
 
     /**
      * @param unknown TASK-1060.9: speech the windowed pass left without a
-     *  speaker (dropped by the absorption gate or unlabeled by the subsample
+     *  speaker (unlabeled by the subsample fallback; absorb-dropped pieces
+     *  rejoin the nearest merged centroid through PieceClustering's stage
+     *  two), sorted and non-overlapping (SpeakerLabelTail merges it).
      *  fallback), sorted and non-overlapping (SpeakerLabelTail merges it).
      *  Its overlap votes for no speaker: a cue whose unknown overlap exceeds
      *  the winner's gets null, so a cue that is mostly an unlabeled voice

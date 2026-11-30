@@ -130,7 +130,8 @@ class WindowedDiarizer(
                 bufferStart, bufferStart + samples.size, isLast, SAMPLE_RATE, params)
             pieces += embedPieces(samples, plan) { span, rejected ->
                 // Speech that could not be embedded is still speech without a
-                // speaker: it votes for no speaker like a dropped piece.
+                // speaker: it votes for no speaker (unlike absorb-dropped
+                // pieces, which reassignment may rejoin).
                 unembeddable += span
                 if (rejected) unusable++
             }

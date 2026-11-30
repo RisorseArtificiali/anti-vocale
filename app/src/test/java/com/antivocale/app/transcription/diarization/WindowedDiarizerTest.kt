@@ -216,19 +216,29 @@ class WindowedDiarizerTest {
     }
 
     @Test
-    fun `a dropped voice reaches the result as an unlabeled span`() = runTest {
-        // C (value 3) talks 3 s, under the 5 s floor and orthogonal to A and B: dropped.
+    fun `an absorb-dropped voice rejoins the nearest merged centroid`() = runTest {
+        // CONTRACT CHANGED BY TASK-1085 reassignment (deliberate): C (value 3)
+        // talks 3 s, under the 5 s floor and past the 0.45 absorb gate from A
+        // and B. It used to reach the result as an unlabeled span; it now
+        // reassigns to the nearest merged centroid. Its one-hot embedding is
+        // tilted 0.2 toward A so the nearest centroid is deterministic.
         val samples = audio(60, Triple(0, 20, 1f), Triple(21, 41, 2f), Triple(42, 45, 3f))
         val oneHot: (FloatArray, List<IntRange>) -> List<FloatArray?> = { window, ranges ->
             ranges.map { range ->
                 val value = range.map { window[it] }.firstOrNull { it != 0f }
-                value?.let { v -> FloatArray(3).also { it[v.toInt() - 1] = 1f } }
+                value?.let { v ->
+                    if (v.toInt() == 3) floatArrayOf(0.2f, 0f, 1f)
+                    else FloatArray(3).also { it[v.toInt() - 1] = 1f }
+                }
             }
         }
         val result = WindowedDiarizer(params.copy(absorbFloorMinSec = 5.0), segmentBySpeech, oneHot)
             .diarize(flowOf(samples))
 
-        assertEquals(listOf(TimeSpan(42.0, 45.0)), result.unlabeledSpans)
+        assertTrue("no unlabeled span remains after reassignment", result.unlabeledSpans.isEmpty())
         assertEquals(setOf(0, 1), result.centroids.keys)
+        assertEquals(1, result.stats.reassignedPieces)
+        // C's span now carries A's voice.
+        assertTrue(result.segments.any { it.startSec <= 42.0 && it.endSec >= 45.0 && it.speaker == 0 })
     }
 }

@@ -34,12 +34,16 @@ data class WindowedDiarizationParams(
      * fragments of one voice (3 to 6 s on a short run) still face the
      * [absorbMaxDistance] gate instead of becoming speakers of their own,
      * while a real 10 s speaker in a short note survives. A real speaker
-     * with less than 10 s of talk in a short note is dropped: its cues stay
-     * unlabeled, never put on another speaker. That is the deliberate
-     * split-over-merge trade (an unlabeled cue beats a phantom or wrong
-     * speaker). UNMEASURED: no spike number stands behind 10 s; the
-     * TASK-1060.8 real-audio ground truth decides the value. A value above
-     * [absorbFloorSec] is legal: the cap wins.
+     * with less than 10 s of talk in a short note is dropped: its pieces
+     * then rejoin the nearest POST-MERGE centroid through
+     * [reassignDropped] (TASK-1085, the measured no-cap variant: these
+     * pieces carry a real cluster centroid from their own audio, unlike
+     * subsample-fallback nulls which no voice's clustering ever saw), so
+     * the old "its cues stay unlabeled, never put on another speaker"
+     * guarantee holds only past the reassignment's reach. UNMEASURED: no
+     * spike number stands behind 10 s; the TASK-1060.8 real-audio ground
+     * truth decides the value. A value above [absorbFloorSec] is legal:
+     * the cap wins.
      */
     val absorbFloorMinSec: Double = 10.0,
     /**
@@ -53,6 +57,21 @@ data class WindowedDiarizationParams(
      * merges stayed 0.
      */
     val absorbMaxDistance: Double = 0.45,
+    /**
+     * TASK-1060.8/1085 second stage: after absorption, same-voice fragment
+     * clusters merge while the cosine distance between their normalized
+     * centroids stays within this gate (greedy closest pair, relabel only,
+     * never split). Measured on the fagioli 2-voice real recording
+     * (eval/second_stage_merge_probe.py + eval/stage2_full_coverage.py):
+     * 0.25 collapses 17 fragment ids to the exact 2-voice truth,
+     * processo 6 -> 2, panel 6 -> 5, zero reference merges; 0.35 overshoots
+     * fagioli to 1 id. The distance gate IS the guard: no talk-fraction or
+     * piece-count caps, which would refuse the legitimate dominant-voice
+     * fragment merges this stage exists to make (Fable design review
+     * 2026-11-30). The stage-2 agreement is measured at parity with the
+     * shipped output (0.770 vs 0.765): its win is the label count.
+     */
+    val stage2MaxDistance: Double = 0.25,
     /**
      * Bound on the rows of the clustering's condensed distance matrix
      * (n(n-1)/2 floats, about 50 MB at the 5000 cap). [forRetentionBudget]
@@ -72,6 +91,7 @@ data class WindowedDiarizationParams(
         require(pieceSec >= 1.0) { "pieces under 1 s would all be dropped as too short" }
         require(maxPieces >= 2) { "maxPieces must allow a clustering" }
         require(absorbMaxDistance in 0.0..2.0) { "cosine distance lies in 0..2" }
+        require(stage2MaxDistance in 0.0..2.0) { "cosine distance lies in 0..2" }
         require(absorbFloorFraction in 0.0..1.0) { "the floor fraction lies in 0..1" }
         require(absorbFloorMinSec >= 0) { "the floor's minimum cannot be negative" }
     }
@@ -201,6 +221,13 @@ data class WindowedDiarizationStats(
     val subsampleRefused: Boolean = false,
     /** The piece cap the pass ran with, so a refusal can be logged against it. */
     val maxPieces: Int = 0,
+    /** TASK-1060.8 stage two: same-voice fragment clusters merged by centroid distance. */
+    val stage2Merges: Int = 0,
+    /** TASK-1060.8: one line per merge (labels, distance, merged talk) for the log. */
+    val stage2Detail: List<String> = emptyList(),
+    /** TASK-1085: absorb-dropped pieces re-assigned to the nearest merged centroid. */
+    val reassignedPieces: Int = 0,
+    val reassignedSec: Double = 0.0,
 )
 
 /**
@@ -222,6 +249,21 @@ class Absorption(
     val droppedSec: Double,
     /** Pieces whose embedding was non-finite or unnormalizable, dropped before clustering. */
     val unusableEmbeddings: Int = 0,
+)
+
+/** TASK-1060.8: the stage-two centroid-merge result. [detail] lines feed the stats log. */
+class Stage2Merge(
+    val labels: List<Int?>,
+    val detail: List<String>,
+) {
+    val merges: Int get() = detail.size
+}
+
+/** TASK-1085: absorb-dropped pieces re-assigned to the nearest merged centroid. */
+class Reassignment(
+    val labels: List<Int?>,
+    val pieces: Int,
+    val sec: Double,
 )
 
 /**
@@ -440,23 +482,37 @@ object PieceClustering {
     }
 
     /**
-     * TASK-1061 absorption, gated by TASK-1060.7: a cluster whose total
-     * piece time is under [floorSec] joins the large cluster whose
-     * normalized centroid is closest by cosine to its own, but only within
-     * [maxDistance]; otherwise its pieces get no speaker (an unlabeled cue
-     * is honest, a wrong speaker is not). When no cluster reaches the
-     * floor, every label is kept. A null label stays null and counts toward
-     * no cluster.
+     * Per-cluster embedding sums over the non-null labels. The null skip is
+     * load-bearing and lives here once: a null label counts toward no
+     * cluster, in absorption, the stage-two merge and reassignment alike.
      */
-    fun absorbSmall(labels: List<Int?>, pieces: List<Piece>, floorSec: Double, maxDistance: Double): Absorption {
-        val talk = LinkedHashMap<Int, Double>()
+    private fun sumByLabel(labels: List<Int?>, pieces: List<Piece>): HashMap<Int, FloatArray> {
         val sums = HashMap<Int, FloatArray>()
         labels.forEachIndexed { i, label ->
             if (label == null) return@forEachIndexed
-            talk[label] = (talk[label] ?: 0.0) + pieces[i].span.durationSec
             val sum = sums.getOrPut(label) { FloatArray(pieces[i].embedding.size) }
             val e = pieces[i].embedding
             for (k in sum.indices) sum[k] += e[k]
+        }
+        return sums
+    }
+
+    /**
+     * TASK-1061 absorption, gated by TASK-1060.7: a cluster whose total
+     * piece time is under [floorSec] joins the large cluster whose
+     * normalized centroid is closest by cosine to its own, but only within
+     * [maxDistance]; otherwise its pieces get no speaker HERE (an unlabeled
+     * cue is honest, a wrong speaker is not), and after the stage-two merge
+     * [reassignDropped] may give them the nearest merged centroid. When no
+     * cluster reaches the floor, every label is kept. A null label stays
+     * null and counts toward no cluster.
+     */
+    fun absorbSmall(labels: List<Int?>, pieces: List<Piece>, floorSec: Double, maxDistance: Double): Absorption {
+        val sums = sumByLabel(labels, pieces)
+        val talk = LinkedHashMap<Int, Double>()
+        labels.forEachIndexed { i, label ->
+            if (label == null) return@forEachIndexed
+            talk[label] = (talk[label] ?: 0.0) + pieces[i].span.durationSec
         }
         val big = talk.filterValues { it >= floorSec }.keys.toList()
         if (big.isEmpty()) return Absorption(labels, 0, 0.0, 0, 0.0)
@@ -478,6 +534,120 @@ object PieceClustering {
             droppedClusters = target.size - absorbed,
             droppedSec = droppedSec,
         )
+    }
+
+    /**
+     * TASK-1060.8 stage two, Fable-reviewed 2026-11-30: greedily merge the
+     * two kept clusters whose normalized centroids are closest while that
+     * cosine distance stays within the gate; the smaller-talking side
+     * relabels into the larger (tie: the lower raw label, deterministic).
+     * Candidates are distinct non-null labels only, so a null label
+     * (subsample fallback or absorb-dropped) is never a candidate and never
+     * revived; the pass relabels and never splits. Merging happens AFTER
+     * absorption, the exact order the desktop bench measured. A merged
+     * cluster is at or above the absorb floor whenever absorption ran its
+     * normal path; when NO cluster reaches the floor (absorbSmall keeps
+     * every label), stage two can merge sub-floor clusters. The pass
+     * relabels and never splits, and a null label is never a candidate, so
+     * a dropped cluster cannot be re-inflated.
+     */
+    fun mergeStageTwo(labels: List<Int?>, pieces: List<Piece>, maxDistance: Double): Stage2Merge {
+        val sums = sumByLabel(labels, pieces)
+        val talk = LinkedHashMap<Int, Double>()
+        labels.forEachIndexed { i, label ->
+            if (label == null) return@forEachIndexed
+            talk[label] = (talk[label] ?: 0.0) + pieces[i].span.durationSec
+        }
+        val out = labels.toMutableList()
+        val detail = ArrayList<String>()
+        // Centroids and pairwise distances update incrementally: each merge
+        // touches only the surviving cluster's centroid and its distances,
+        // so a fragment-heavy file pays O(k) per merge instead of a full
+        // k-by-k rescan (code-review 2026-11-30).
+        val cents = sums.mapValues { (_, sum) -> normalized(sum) }.toMutableMap()
+        val dists = HashMap<Long, Double>()
+        fun key(a: Int, b: Int) = if (a < b) a.toLong().shl(32) or b.toLong() else b.toLong().shl(32) or a.toLong()
+        fun refresh(a: Int) {
+            for (b in talk.keys) if (b != a) {
+                dists[key(a, b)] = 1.0 - dot(cents.getValue(a), cents.getValue(b))
+            }
+        }
+        for (a in talk.keys) refresh(a)
+        while (talk.size > 1) {
+            var best = 2.0
+            var bestA = -1
+            var bestB = -1
+            val ids = talk.keys.toList()
+            for (i in ids.indices) for (j in i + 1 until ids.size) {
+                val d = dists.getValue(key(ids[i], ids[j]))
+                if (d < best) {
+                    best = d
+                    bestA = ids[i]
+                    bestB = ids[j]
+                }
+            }
+            if (bestA < 0 || best > maxDistance) break
+            val (keep, gone) =
+                if (talk.getValue(bestA) > talk.getValue(bestB) ||
+                    (talk.getValue(bestA) == talk.getValue(bestB) && bestA < bestB)
+                ) bestA to bestB else bestB to bestA
+            val sumKeep = sums.getValue(keep)
+            val sumGone = sums.getValue(gone)
+            for (k in sumKeep.indices) sumKeep[k] += sumGone[k]
+            talk[keep] = talk.getValue(keep) + talk.getValue(gone)
+            talk.remove(gone)
+            sums.remove(gone)
+            cents[keep] = normalized(sums.getValue(keep))
+            cents.remove(gone)
+            dists.entries.removeAll { entry ->
+                val lo = entry.key.toInt()
+                val hi = (entry.key shr 32).toInt()
+                lo == gone || hi == gone
+            }
+            refresh(keep)
+            for (i in out.indices) if (out[i] == gone) out[i] = keep
+            detail.add("$gone->$keep d=${(best * 1000).toInt() / 1000.0} talk=${talk.getValue(keep).toInt()}s")
+        }
+        return Stage2Merge(out, detail)
+    }
+
+    /**
+     * TASK-1085: re-assign absorb-dropped pieces (original cluster label
+     * non-null in [original], label null in [labels] after absorption and
+     * the stage-two merge) to the nearest merged-cluster centroid with NO
+     * distance cap: the measured variant (eval/stage2_full_coverage.py,
+     * cap 0.3/0.4/none within noise). The desktop gate drops little, the
+     * app's stricter gate drops more: this restores that labeled time.
+     * Subsample-fallback nulls ([original] entry null) are NEVER touched:
+     * the TASK-1060.9 gate protects a voice the subsample missed, and
+     * overriding it could put a whole missed voice on a wrong speaker.
+     * These pieces are the hardest audio (crosstalk), accepted knowingly:
+     * agreement moved 0.770 -> 0.767 within noise while coverage rose.
+     */
+    fun reassignDropped(labels: List<Int?>, pieces: List<Piece>, original: List<Int?>): Reassignment {
+        val sums = sumByLabel(labels, pieces)
+        if (sums.isEmpty()) return Reassignment(labels, 0, 0.0)
+        val cents = sums.mapValues { (_, sum) -> normalized(sum) }
+        val out = labels.toMutableList()
+        var count = 0
+        var sec = 0.0
+        labels.forEachIndexed { i, label ->
+            if (label != null || original[i] == null) return@forEachIndexed
+            val e = pieces[i].embedding
+            var best: Int? = null
+            var bd = -2.0
+            for ((k, c) in cents) {
+                val d = dot(e, c)
+                if (d > bd) {
+                    bd = d
+                    best = k
+                }
+            }
+            out[i] = best
+            count++
+            sec += pieces[i].span.durationSec
+        }
+        return Reassignment(out, count, sec)
     }
 
     /**
@@ -634,8 +804,10 @@ object PieceClustering {
     /**
      * Global clustering, absorption and assembly over every piece of the
      * file, plus each final speaker's centroid keyed by its dense id. A
-     * dropped piece (see [absorbSmall]) leaves no segment and no centroid;
-     * its span joins [WindowedDiarization.unlabeledSpans].
+     * dropped piece (see [absorbSmall]) reassigns to the nearest merged
+     * centroid from [reassignDropped] and carries that speaker; only
+     * subsample-fallback pieces stay unlabeled and join
+     * [WindowedDiarization.unlabeledSpans].
      *
      * The absorption floor is derived from ALL coarsened talk, while
      * [absorbSmall] measures each cluster's LABELED talk only: when the
@@ -652,13 +824,20 @@ object PieceClustering {
             clusters.labels, bounded,
             floorSec = params.absorbFloorFor(bounded.sumOf { it.span.durationSec }),
             maxDistance = params.absorbMaxDistance)
+        // TASK-1060.8 stage two + TASK-1085 reassignment, in the measured
+        // order (absorb, then merge, then reassign): the bench numbers stand
+        // only for this sequence. Same-voice fragment clusters merge by
+        // centroid distance; absorb-dropped pieces then rejoin the nearest
+        // merged centroid, while subsample-fallback nulls stay unlabeled.
+        val stage2 = mergeStageTwo(absorption.labels, bounded, params.stage2MaxDistance)
+        val reassigned = reassignDropped(stage2.labels, bounded, clusters.labels)
         val kept = ArrayList<Piece>(bounded.size)
         val keptLabels = ArrayList<Int>(bounded.size)
         val unlabeled = ArrayList<TimeSpan>()
         var unlabeledUnsampled = 0
         var unlabeledUnsampledSec = 0.0
         bounded.forEachIndexed { i, piece ->
-            val label = absorption.labels[i]
+            val label = reassigned.labels[i]
             if (label != null) {
                 kept += piece
                 keptLabels += label
@@ -696,6 +875,10 @@ object PieceClustering {
                 unlabeledUnsampledSec = unlabeledUnsampledSec,
                 subsampleRefused = clusters.refused,
                 maxPieces = params.maxPieces,
+                stage2Merges = stage2.merges,
+                stage2Detail = stage2.detail,
+                reassignedPieces = reassigned.pieces,
+                reassignedSec = reassigned.sec,
             ),
             mergedSpans(unlabeled),
         )

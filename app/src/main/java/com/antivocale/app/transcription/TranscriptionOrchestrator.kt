@@ -2541,7 +2541,20 @@ class TranscriptionOrchestrator @Inject constructor(
                 "dropped=$droppedClusters/${droppedSec.toInt()}s unusableEmbeddings=$unusableEmbeddings " +
                 "unlabeledUnsampled=$unlabeledUnsampled/${unlabeledUnsampledSec.toInt()}s " +
                 "subsampleRefused=$subsampleRefused " +
+                "stage2Merges=$stage2Merges reassigned=$reassignedPieces/${reassignedSec.toInt()}s " +
                 "speakers=${diarization.centroids.size}")
+            // TASK-1060.8: per-merge detail so a device under-merge (a real
+            // voice absorbed into another) is diagnosable from the log alone.
+            // The ids are RAW cluster ids (pre-densification), not Speaker N.
+            // Capped: logcat truncates a line around 4 KB, so a fragment-heavy
+            // file would silently lose the tail merges this exists to show.
+            if (stage2Detail.isNotEmpty()) {
+                val shown = stage2Detail.take(20)
+                val more = stage2Detail.size - shown.size
+                Log.i(TAG, "Speaker labels: stage2 merges (raw cluster ids) " +
+                    shown.joinToString(", ") +
+                    (if (more > 0) " and $more more" else ""))
+            }
             // TASK-1058 owns surfacing this skip to the user; until then the
             // log is the only trace that every cue came back unlabeled.
             if (subsampleRefused) {
