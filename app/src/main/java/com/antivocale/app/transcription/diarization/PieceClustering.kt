@@ -98,6 +98,20 @@ data class WindowedDiarizationParams(
      */
     val speakerCountHint: Int = 0,
     /**
+     * TASK-1060.8 anti-collapse guard: the merge that would collapse the
+     * recording to ONE speaker faces this tighter gate instead of
+     * [stage2MaxDistance]. Device evidence 2026-11-30: on the RMX3853 the
+     * 2-voice interview's final cross-voice merge sat at 0.242 (inside the
+     * 0.25 gate then) and fused both voices; every within-voice merge on
+     * the same device stayed at or under 0.172, so 0.19 blocks the
+     * catastrophic transition at no measured cost (the desktop probe at
+     * 0.22/0.19 runs inert on all three real files: no merge ever reaches
+     * the 2->1 step inside the window). The asymmetric-risk constant: an
+     * extra fragment is the old status quo, one speaker for everything is
+     * the worst render the pass can produce.
+     */
+    val antiCollapseMaxDistance: Double = 0.19,
+    /**
      * Bound on the rows of the clustering's condensed distance matrix
      * (n(n-1)/2 floats, about 50 MB at the 5000 cap). [forRetentionBudget]
      * derives it from the memory budget, 500..5000. Above it, adjacent
@@ -118,6 +132,7 @@ data class WindowedDiarizationParams(
         require(absorbMaxDistance in 0.0..2.0) { "cosine distance lies in 0..2" }
         require(stage2MaxDistance in 0.0..2.0) { "cosine distance lies in 0..2" }
         require(speakerCountHint >= 0) { "the speaker count hint cannot be negative" }
+        require(antiCollapseMaxDistance in 0.0..2.0) { "cosine distance lies in 0..2" }
         require(absorbFloorFraction in 0.0..1.0) { "the floor fraction lies in 0..1" }
         require(absorbFloorMinSec >= 0) { "the floor's minimum cannot be negative" }
     }
@@ -589,6 +604,7 @@ object PieceClustering {
         pieces: List<Piece>,
         maxDistance: Double,
         maxCount: Int = 0,
+        antiCollapseMaxDistance: Double = maxDistance,
     ): Stage2Merge {
         val sums = sumByLabel(labels, pieces)
         val talk = LinkedHashMap<Int, Double>()
@@ -629,7 +645,13 @@ object PieceClustering {
                     bestB = ids[j]
                 }
             }
-            if (bestA < 0 || best > maxDistance) break
+            if (bestA < 0) break
+            // TASK-1060.8 anti-collapse guard: a merge that would leave ONE
+            // speaker for the whole recording faces the tighter gate (the
+            // device evidence: the cross-voice 0.242 was exactly the 2->1
+            // step that fused the interview).
+            val effective = if (talk.size == 2) minOf(maxDistance, antiCollapseMaxDistance) else maxDistance
+            if (best > effective) break
             val (keep, gone) =
                 if (talk.getValue(bestA) > talk.getValue(bestB) ||
                     (talk.getValue(bestA) == talk.getValue(bestB) && bestA < bestB)
@@ -888,7 +910,10 @@ object PieceClustering {
                 absorption.labels, bounded,
                 maxDistance = 2.0, maxCount = params.speakerCountHint)
         } else {
-            mergeStageTwo(absorption.labels, bounded, params.stage2MaxDistance)
+            mergeStageTwo(
+                absorption.labels, bounded,
+                maxDistance = params.stage2MaxDistance,
+                antiCollapseMaxDistance = params.antiCollapseMaxDistance)
         }
         val reassigned = reassignDropped(stage2.labels, bounded, clusters.labels)
         val kept = ArrayList<Piece>(bounded.size)

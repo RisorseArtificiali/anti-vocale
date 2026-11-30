@@ -320,6 +320,28 @@ class PieceClusteringTest {
     }
 
     @Test
+    fun `the anti-collapse guard refuses the merge that would fuse every voice`() {
+        // The device catastrophe shape: B-C merge first (0.084), then the
+        // A-(BC) union sits 0.208 from A - inside the 0.22 gate but past the
+        // 0.19 anti-collapse guard, because that merge would leave ONE
+        // speaker for a two-voice recording. With the guard it stops at 2.
+        val a = floatArrayOf(1f, 0f)
+        val b = floatArrayOf(0.9f, 0.436f)
+        val c = floatArrayOf(0.65f, 0.76f)
+        val pieces = listOf(
+            piece(0.0, 50.0, *a), piece(50.0, 100.0, *a),
+            piece(100.0, 150.0, *b), piece(150.0, 200.0, *b),
+            piece(200.0, 250.0, *c), piece(250.0, 300.0, *c),
+        )
+        val labels = listOf(0, 0, 1, 1, 2, 2)
+        val merged = PieceClustering.mergeStageTwo(
+            labels, pieces, maxDistance = 0.22, antiCollapseMaxDistance = 0.19)
+
+        assertEquals(2, merged.labels.distinct().size)
+        assertEquals(1, merged.merges)
+    }
+
+    @Test
     fun `a 12 s single-voice clip renders exactly one speaker`() {
         // TASK-1087: a 12.24 s solo voice note rendered 0 speakers ON DEVICE.
         // The core must give exactly one: 4 pieces of one voice form a single
@@ -334,18 +356,36 @@ class PieceClusteringTest {
     }
 
     @Test
-    fun `a single-voice file collapses its fragments to one speaker`() {
-        // Two 100 s fragments of one voice 0.21 cosine apart: clustering
-        // keeps them apart, stage two reunites them.
+    fun `the count hint with k=1 is the escape hatch past the anti-collapse guard`() {
+        // The same two-fragment solo the guard holds at 2: with a declared
+        // count of 1 the count merge runs WITHOUT the guard (the hint is the
+        // user's own declaration), so it collapses to one speaker.
+        val pieces = listOf(
+            piece(0.0, 100.0, 1f, 0f, 0f),
+            piece(100.0, 200.0, 0.79f, 0.613f, 0f),
+        )
+        val hinted = PieceClustering.diarize(
+            pieces, params.copy(threshold = 0.2f, speakerCountHint = 1))
+        assertEquals(1, hinted.segments.map { it.speaker }.distinct().size)
+    }
+
+    @Test
+    fun `the anti-collapse guard keeps a two-fragment solo at two speakers`() {
+        // CONTRACT CHANGED BY the anti-collapse guard (TASK-1060.8, deliberate):
+        // two 100 s fragments of one voice 0.21 cosine apart used to collapse
+        // to one speaker; the 2->1 merge now faces the 0.19 guard, so a solo
+        // file whose fragments sit in the (0.19, 0.22] band renders two
+        // labels. Real within-voice fragments measured 0.172 or less on
+        // device, so the band is narrow; and the TASK-1084 count hint (k=1)
+        // is the escape hatch, since the count merge runs without the guard.
         val pieces = listOf(
             piece(0.0, 100.0, 1f, 0f, 0f),
             piece(100.0, 200.0, 0.79f, 0.613f, 0f),
         )
         val result = PieceClustering.diarize(pieces, params.copy(threshold = 0.2f))
 
-        assertEquals(1, result.segments.map { it.speaker }.distinct().size)
-        assertEquals(1, result.stats.stage2Merges)
-        assertEquals(setOf(0), result.centroids.keys)
+        assertEquals(2, result.segments.map { it.speaker }.distinct().size)
+        assertEquals(0, result.stats.stage2Merges)
     }
 
     @Test
