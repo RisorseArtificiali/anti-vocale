@@ -45,7 +45,7 @@ def stage2(emb, labels, dur, D):
         keep, gone = (a, b) if wa >= wb else (b, a)
         labels[labels == gone] = keep
 
-def run(ppath, ref, truth=None, Ds=(0.0, 0.10, 0.15, 0.20, 0.25, 0.30, 0.35)):
+def run(ppath, ref, truth=None, Ds=(0.0, 0.10, 0.15, 0.20, 0.22, 0.25, 0.30, 0.35)):
     import sherpa_onnx
     pc = json.loads(Path(ppath).read_text())
     emb = np.asarray([p["emb"] for p in pc["pieces"]], dtype=np.float32)
@@ -73,6 +73,12 @@ def run(ppath, ref, truth=None, Ds=(0.0, 0.10, 0.15, 0.20, 0.25, 0.30, 0.35)):
         print(json.dumps(row), flush=True)
 
 if __name__ == "__main__":
+    # Pinned desktop expectations at the SHIPPED gate 0.22 (TASK-1060.8
+    # recalibration, 2026-11-30): fagioli renders 3 fragments (the 0.236
+    # within-voice merge is refused; graceful vs the device cross-voice
+    # 0.242 that forced the tighter gate), processo 2, panel 5. If a future
+    # drift changes these three numbers, the device calibration question
+    # reopens: read TASK-1060.8 comments #12-#14 first.
     truth = json.loads(Path("/tmp/truth2/intervista-fagioli-2009.json").read_text())
     print("== fagioli (vs 2-voice truth + pyannote reference) ==")
     run(SPIKE / "real-pieces/intervista-fagioli-2009.w10.p3.pieces.json",
