@@ -165,7 +165,7 @@ internal class TestSpiOps(
             OP_PLAYBACK_STOP -> playbackStop()
             OP_SESSION_PAUSE -> sessionPause(value)
             OP_SESSION_CANCEL -> sessionCancel(value)
-            OP_TRANSCRIBE_FILE -> transcribeFile(value)
+            OP_TRANSCRIBE_FILE -> transcribeFile(value, entry)
             OP_HELP -> help()
             else -> help(error = if (op == null) null else "unknown op '$op'")
         }
@@ -1316,7 +1316,7 @@ internal class TestSpiOps(
      * spi-tr-prefixed so scripted runs stay identifiable in History beside
      * real ones. Errors: missing path, or the path is not a readable file.
      */
-    private fun transcribeFile(path: String?): String {
+    private fun transcribeFile(path: String?, entry: String?): String {
         val context = appContext
             ?: throw IllegalArgumentException("transcribe dispatch needs the app context")
         if (path.isNullOrBlank()) {
@@ -1328,9 +1328,12 @@ internal class TestSpiOps(
         }
         val taskId = "spi-tr-${System.currentTimeMillis()}-" +
             java.util.UUID.randomUUID().toString().substring(0, 8)
+        // TASK-1084: entry carries the optional speaker-count hint
+        // ("2", "3", ...); absent or unparseable = auto.
+        val speakerHint = entry?.trim()?.toIntOrNull()?.coerceAtLeast(0) ?: 0
         val intent = com.antivocale.app.service.AudioRequestIntent.make(
             context, com.antivocale.app.service.InferenceService.SOURCE_SHARE,
-            taskId, file.absolutePath)
+            taskId, file.absolutePath, speakerCountHint = speakerHint)
         val outcome = com.antivocale.app.service.InferenceEnqueue.start(context, intent)
         return JSONObject()
             .put("op", OP_TRANSCRIBE_FILE)

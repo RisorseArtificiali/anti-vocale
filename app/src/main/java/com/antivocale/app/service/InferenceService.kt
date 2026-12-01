@@ -176,6 +176,8 @@ class InferenceService : Service(), TranscriptionListener {
         const val EXTRA_SHARED_URI = "shared_uri"
         const val EXTRA_MIME_TYPE = "mime_type"
         const val EXTRA_BACKEND_OVERRIDE = "backend_override"
+        /** TASK-1084: the retranscribe speaker-count hint (0 = auto). */
+        const val EXTRA_SPEAKER_COUNT_HINT = "speaker_count_hint"
 
         /**
          * TASK-546 AC3: transient per-request language override (the chip's
@@ -319,6 +321,8 @@ class InferenceService : Service(), TranscriptionListener {
         val backendOverride: String? = null,
         /** TASK-546 AC3: request-scoped language override, like [backendOverride]. */
         val languageOverride: String? = null,
+        /** TASK-1084: the retranscribe speaker-count hint (0 = auto). */
+        val speakerCountHint: Int = 0,
         val trackIndex: Int = -1,
         /** TASK-274(f): reply-sink pin (null = pre-34 sender, unpinned reply). */
         val requesterPackage: String? = null,
@@ -556,6 +560,7 @@ class InferenceService : Service(), TranscriptionListener {
             senderName = intent?.getStringExtra(EXTRA_SENDER_NAME),
             backendOverride = intent?.getStringExtra(EXTRA_BACKEND_OVERRIDE),
             languageOverride = intent?.getStringExtra(EXTRA_LANGUAGE_OVERRIDE),
+            speakerCountHint = intent?.getIntExtra(EXTRA_SPEAKER_COUNT_HINT, 0) ?: 0,
             trackIndex = intent?.getIntExtra(TaskerRequestReceiver.EXTRA_SUBTITLE_TRACK_INDEX, -1) ?: -1,
             contentHash = intent?.getStringExtra(EXTRA_CONTENT_HASH),
             catchup = intent?.getBooleanExtra(EXTRA_CATCHUP, false) ?: false,
@@ -852,6 +857,7 @@ class InferenceService : Service(), TranscriptionListener {
                                     sourcePackage = request.sourcePackage,
                                     backendOverride = request.backendOverride,
                                     languageOverride = request.languageOverride,
+                                    speakerCountHint = request.speakerCountHint,
                                     trackIndex = request.trackIndex,
                                     // TASK-1037: part of a session's frozen identity.
                                     senderName = request.senderName,

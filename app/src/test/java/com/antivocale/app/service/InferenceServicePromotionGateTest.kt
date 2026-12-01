@@ -309,7 +309,7 @@ class InferenceServicePromotionGateTest {
         }
         coEvery {
             orchestrator.processRequest(any(), any(), any(), any(), any(), any(), any(), any(),
-                any(), any(), any(), any(), any(), any(), any(), any())
+                any(), any(), any(), any(), any(), any(), any(), any(), any())
         } returns Result.success("ok")
         inject(service, "orchestrator", orchestrator)
         return service to orchestrator
@@ -337,7 +337,7 @@ class InferenceServicePromotionGateTest {
         // TASK-1045 shape was hours of cancelled work running anyway).
         io.mockk.coVerify(timeout = 2_000, exactly = 0) {
             orchestrator.processRequest(match { it == "race-1" }, any(), any(), any(), any(), any(), any(), any(),
-                any(), any(), any(), any(), any(), any(), any(), any())
+                any(), any(), any(), any(), any(), any(), any(), any(), any())
         }
     }
 
@@ -349,7 +349,7 @@ class InferenceServicePromotionGateTest {
 
         io.mockk.coVerify(timeout = 2_000, atLeast = 1) {
             orchestrator.processRequest(match { it == "race-1" }, any(), any(), any(), any(), any(), any(), any(),
-                any(), any(), any(), any(), any(), any(), any(), any())
+                any(), any(), any(), any(), any(), any(), any(), any(), any())
         }
     }
 }

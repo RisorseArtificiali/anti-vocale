@@ -199,7 +199,8 @@ class InferenceServiceTeardownRaceTest {
                 any(), any(), any(), any(), any(), any(), any(), any(),
                 // TASK-546 AC3: languageOverride joined the signature.
                 // TASK-1037: senderName (frozen identity) joined after it.
-                any(), any(), any(), any(), any(), any(), any(), any(),
+                // TASK-1084: speakerCountHint (the retranscribe hint) after it.
+                any(), any(), any(), any(), any(), any(), any(), any(), any(),
             )
         } coAnswers {
             val listener = args.filterIsInstance<TranscriptionListener>().first()

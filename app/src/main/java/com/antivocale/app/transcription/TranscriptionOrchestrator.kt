@@ -281,6 +281,17 @@ class TranscriptionOrchestrator @Inject constructor(
     private var runIsSessionRun: Boolean = false
 
     /**
+     * TASK-1084: the retranscribe flow's speaker-count hint (0 = auto), set
+     * beside [runIsSessionRun] at dispatch and read by the windowed speaker
+     * pass. Runs are serialized by [runMutex], so the field is always THIS
+     * run's when the pass reads it. Only the windowed arm consumes it: the
+     * whole-file arm has no stage-2 to hint at (and a short mono-voce file
+     * is exactly the clip TASK-1087 tracks).
+     */
+    @Volatile
+    private var runSpeakerCountHint: Int = 0
+
+    /**
      * TASK-1037 phase 4 review: THIS run was a session CANDIDATE at
      * dispatch (a probe-eligible long-audio request or any resume), known
      * before the two-pass fast pass could ever run. The fast pass's
@@ -431,6 +442,8 @@ class TranscriptionOrchestrator @Inject constructor(
          * writes it. Null (every other caller) keeps reading the preference.
          */
         languageOverride: String? = null,
+        /** TASK-1084: the retranscribe speaker-count hint (0 = auto). */
+        speakerCountHint: Int = 0,
         trackIndex: Int = -1,
         /**
          * TASK-1037: the matched voice-note sender (share flow), part of a
@@ -451,6 +464,7 @@ class TranscriptionOrchestrator @Inject constructor(
         // is always THIS run's when read).
         runIsSessionRun = false
         runIsSessionCandidate = false
+        runSpeakerCountHint = speakerCountHint
         // TASK-699 stage 2: ONE heartbeat span for the whole run, the only
         // one left (the ten former per-stretch spans are stripped; see the
         // LadderRoutingContractTest count). runArmedSeed resets here so the
@@ -2654,9 +2668,11 @@ class TranscriptionOrchestrator @Inject constructor(
             // with the same raw budget the retention guard reads.
             val params = WindowedDiarizationParams.forRetentionBudget(
                 AudioDurationPolicy.retentionBudgetBytes(availableRamBytes, maxHeapBytes),
-                WindowedDiarizer.SAMPLE_RATE)
+                WindowedDiarizer.SAMPLE_RATE,
+            ).copy(speakerCountHint = runSpeakerCountHint)
             Log.d(TAG, "Speaker labels: windowed params window=${params.windowSec.toInt()}s " +
-                "maxPieces=${params.maxPieces}")
+                "maxPieces=${params.maxPieces}" +
+                (if (params.speakerCountHint > 0) " speakerHint<=${params.speakerCountHint}" else ""))
             val diarizer = WindowedDiarizer.native(
                 segmentationModel = DiarizationModels.segmentationFile(context),
                 embeddingModel = DiarizationModels.embeddingFile(context),

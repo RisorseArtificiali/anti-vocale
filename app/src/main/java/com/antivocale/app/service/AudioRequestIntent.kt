@@ -52,6 +52,8 @@ object AudioRequestIntent {
          *  detection stamp for voice notes). Null when the source has no
          *  honest moment; never the staging copy's time. */
         originTimestampMs: Long? = null,
+        /** TASK-1084: the retranscribe speaker-count hint (0 = auto). */
+        speakerCountHint: Int = 0,
     ): Intent = make(
         context, source, taskId, filePath,
         requestType = TaskerRequestReceiver.REQUEST_TYPE_AUDIO,
@@ -60,7 +62,8 @@ object AudioRequestIntent {
         contentHash = contentHash,
         backendOverride = backendOverride,
         catchup = catchup,
-        originTimestampMs = originTimestampMs)
+        originTimestampMs = originTimestampMs,
+        speakerCountHint = speakerCountHint)
 
     /**
      * Review F1: the subtitle-import arm as its OWN entry point. An open
@@ -135,6 +138,7 @@ object AudioRequestIntent {
         backendOverride: String? = null,
         catchup: Boolean = false,
         originTimestampMs: Long? = null,
+        speakerCountHint: Int = 0,
     ): Intent = Intent(context, InferenceService::class.java).apply {
         putExtra(TaskerRequestReceiver.EXTRA_REQUEST_TYPE, requestType)
         putExtra(TaskerRequestReceiver.EXTRA_FILE_PATH, filePath)
@@ -148,5 +152,8 @@ object AudioRequestIntent {
         backendOverride?.let { putExtra(InferenceService.EXTRA_BACKEND_OVERRIDE, it) }
         if (catchup) putExtra(InferenceService.EXTRA_CATCHUP, true)
         originTimestampMs?.let { putExtra(InferenceService.EXTRA_ORIGIN_TIMESTAMP_MS, it) }
+        if (speakerCountHint > 0) {
+            putExtra(InferenceService.EXTRA_SPEAKER_COUNT_HINT, speakerCountHint)
+        }
     }
 }
