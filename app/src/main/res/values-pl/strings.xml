@@ -1234,6 +1234,9 @@
     <string name="language_chip_pinned_body">Przypięty: %1$s. Aby zmienić, otwórz ustawienie języka transkrypcji.</string>
     <string name="language_chip_open_setting">Otwórz ustawienie języka</string>
     <string name="language_chip_re_run">Uruchom ponownie w innym języku</string>
+    <string name="voices_chip_label">Głosy</string>
+    <string name="voices_dialog_title">Uruchom ponownie z liczbą głosów</string>
+    <string name="voices_dialog_body">Dźwięk zostanie przetranskrybowany ponownie, zachowując dokładnie tę liczbę głosów. Przydatne, gdy liczba wyszła błędnie.</string>
     <string name="curated_section_title">Dla Twojego języka</string>
     <string name="curated_browse_all">Przeglądaj wszystkie języki</string>
     <string name="curated_suggest_model">Zaproponuj model dla swojego języka</string>

@@ -1113,6 +1113,23 @@ class LogsViewModel @Inject constructor(
     }
 
     /**
+     * TASK-1084: the voices dialog's re-run. Re-runs the same audio with a
+     * declared speaker count (EXTRA_SPEAKER_COUNT_HINT) for the diarization
+     * pass: exactly k clusters, the dendrogram cut. Like the language
+     * override, TRANSIENT per-request; the automatic pass stays the default.
+     */
+    fun reTranscribeWithSpeakerCount(
+        originalEntry: LogEntry,
+        speakerCount: Int,
+        context: android.content.Context
+    ) {
+        viewModelScope.launch {
+            val backendId = preferencesManager.transcriptionBackend.first()
+            reTranscribe(originalEntry, backendId, context, speakerCountHint = speakerCount)
+        }
+    }
+
+    /**
      * TASK-546 AC3: the chip's one-tap recovery. Re-runs the same audio with
      * a chosen language as a TRANSIENT per-request override
      * ([InferenceService.EXTRA_LANGUAGE_OVERRIDE]): the persisted preference
@@ -1141,7 +1158,9 @@ class LogsViewModel @Inject constructor(
         backendId: String,
         context: android.content.Context,
         /** TASK-546 AC3: request-scoped language; absent on the backend retranscribe. */
-        languageOverride: String? = null
+        languageOverride: String? = null,
+        /** TASK-1084: declared speaker count; 0 = the automatic pass. */
+        speakerCountHint: Int = 0
     ) {
         val filePath = originalEntry.filePath ?: return
         if (!File(filePath).exists()) {
@@ -1150,7 +1169,8 @@ class LogsViewModel @Inject constructor(
         }
         val appContext = context.applicationContext
         longAudioGate(backendId, filePath, appContext, proceed = {
-            dispatchTranscription(originalEntry, backendId, filePath, appContext, languageOverride)
+            dispatchTranscription(
+                originalEntry, backendId, filePath, appContext, languageOverride, speakerCountHint)
         })
     }
 
@@ -1160,7 +1180,9 @@ class LogsViewModel @Inject constructor(
         filePath: String,
         context: android.content.Context,
         /** TASK-546 AC3: request-scoped language; absent on the backend retranscribe. */
-        languageOverride: String? = null
+        languageOverride: String? = null,
+        /** TASK-1084: declared speaker count; 0 = the automatic pass. */
+        speakerCountHint: Int = 0
     ) {
         val newTaskId = UUID.randomUUID().toString()
 
@@ -1186,6 +1208,11 @@ class LogsViewModel @Inject constructor(
             // lineage like the sender label; a re-run must not lose it.
             originalEntry.originTimestampMs?.let {
                 putExtra(InferenceService.EXTRA_ORIGIN_TIMESTAMP_MS, it)
+            }
+            // TASK-1084: the declared count reaches the diarization pass as
+            // the dendrogram cut; 0 (or absent) keeps the automatic pass.
+            if (speakerCountHint > 0) {
+                putExtra(InferenceService.EXTRA_SPEAKER_COUNT_HINT, speakerCountHint)
             }
         }
         // F2: unified enqueue; a restricted start rides the fallback

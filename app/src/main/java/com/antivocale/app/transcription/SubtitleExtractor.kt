@@ -258,6 +258,14 @@ object SubtitleExtractor {
     // file-leading UNKNOWN the parser's sawAppLabel gate keeps literal.
     private val SPEAKER_PREFIX_REGEX = Regex("(?m)$SPEAKER_PREFIX_PATTERN")
 
+    /**
+     * TASK-1084: whether a stored transcript carries app speaker labels -
+     * the History voices-chip's visibility gate (the hint re-run only
+     * makes sense on a row that was diarized).
+     */
+    fun hasSpeakerLabels(storedText: String): Boolean =
+        SPEAKER_PREFIX_REGEX.containsMatchIn(storedText)
+
     // A pure SRT cue index line: one or more digits and nothing else (e.g. "1", "23").
     private val CUE_INDEX_REGEX = Regex("^\\d+$")
 

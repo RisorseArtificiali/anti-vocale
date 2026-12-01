@@ -1236,6 +1236,9 @@
     <string name="language_chip_pinned_body">Закріплено: %1$s. Щоб змінити, відкрийте налаштування мови розшифровки.</string>
     <string name="language_chip_open_setting">Відкрити налаштування мови</string>
     <string name="language_chip_re_run">Перезапустити з іншою мовою</string>
+    <string name="voices_chip_label">Голоси</string>
+    <string name="voices_dialog_title">Повторно запустити з кількістю голосів</string>
+    <string name="voices_dialog_body">Аудіо буде розшифровано знову зі збереженням саме цієї кількості голосів. Корисно, коли кількість визначено помилково.</string>
     <string name="curated_section_title">Для вашої мови</string>
     <string name="curated_browse_all">Переглянути всі мови</string>
     <string name="curated_suggest_model">Запропонуйте модель для вашої мови</string>

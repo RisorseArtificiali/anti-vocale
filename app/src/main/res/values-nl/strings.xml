@@ -1200,6 +1200,9 @@
     <string name="language_chip_pinned_body">Vastgezet: %1$s. Om te wijzigen, open je de instelling voor de transcriptietaal.</string>
     <string name="language_chip_open_setting">Taalinstelling openen</string>
     <string name="language_chip_re_run">Opnieuw draaien met een taal</string>
+    <string name="voices_chip_label">Stemmen</string>
+    <string name="voices_dialog_title">Opnieuw uitvoeren met een aantal stemmen</string>
+    <string name="voices_dialog_body">De audio wordt opnieuw getranscribeerd met precies dit aantal sprekers. Handig als het telling verkeerd was.</string>
     <!-- Curated Model-tab profiles (GH #70): per-language recommendation copy -->
     <string name="curated_section_title">Voor jouw taal</string>
     <string name="curated_browse_all">Alle talen bekijken</string>

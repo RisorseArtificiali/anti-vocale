@@ -1743,6 +1743,10 @@ fun LogEntryItem(
      *  default, like showTechnicalDetails: a call site that forgets the
      *  pass-through must be a compile error. */
     onReRunWithLanguage: (String) -> Unit,
+    /** TASK-1084: re-run this row's audio with exactly k speakers. No
+     *  default, same convention: a call site that forgets it must not
+     *  compile. */
+    onReRunWithSpeakerCount: (Int) -> Unit,
     /** TASK-616: render the technical processing-context line. No default:
      *  a call site that forgets the pass-through must be a compile error,
      *  not a silently dropped diagnostics line. */
@@ -2301,6 +2305,16 @@ fun LogEntryItem(
                                     onReRunWithLanguage = onReRunWithLanguage,
                                     onOpenSetting = { onOpenLanguageSetting?.invoke() },
                                 )
+                            }
+                            // TASK-1084: the voices re-run, on diarized rows
+                            // only (the hint targets a wrong speaker COUNT).
+                            if (remember(log.result) {
+                                    com.antivocale.app.transcription.SubtitleExtractor
+                                        .hasSpeakerLabels(log.result)
+                                }) {
+                                VoicesChip(onReRunWithCount = { k ->
+                                    onReRunWithSpeakerCount(k)
+                                })
                             }
                             // TASK-809 (GH #146): the one-line language
                             // advisory. Fires ONLY on the auto-detect path
@@ -2868,6 +2882,7 @@ private fun LogEntryWithSwipe(
                 showLanguageChip = showLanguageChip,
                 reRunLanguages = reRunLanguages,
                 onReRunWithLanguage = { code -> viewModel.reTranscribeWithLanguage(log, code, context) },
+                onReRunWithSpeakerCount = { k -> viewModel.reTranscribeWithSpeakerCount(log, k, context) },
                 showTechnicalDetails = showTechnicalDetails,
                 wordTapSeek = wordTapSeek,
                         minuteTick = minuteTick,
@@ -2935,6 +2950,7 @@ private fun LogEntryWithSwipe(
                 showLanguageChip = showLanguageChip,
                 reRunLanguages = reRunLanguages,
                 onReRunWithLanguage = { code -> viewModel.reTranscribeWithLanguage(log, code, context) },
+                onReRunWithSpeakerCount = { k -> viewModel.reTranscribeWithSpeakerCount(log, k, context) },
                 showTechnicalDetails = showTechnicalDetails,
                 wordTapSeek = wordTapSeek,
                         minuteTick = minuteTick,
@@ -3242,6 +3258,56 @@ private fun LanguageChip(
             },
             dismissButton = {
                 TextButton(onClick = { mode = null }) {
+                    Text(stringResource(android.R.string.cancel))
+                }
+            },
+        )
+    }
+}
+
+/**
+ * TASK-1084: the voices chip on a diarized History row. One dialog, exactly-k
+ * semantics (the dendrogram cut), quick picks 1..6 + Cancel; the automatic
+ * pass stays the default everywhere else.
+ */
+@Composable
+private fun VoicesChip(onReRunWithCount: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    TextButton(
+        onClick = { open = true },
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
+        modifier = Modifier.height(28.dp)
+    ) {
+        Text(
+            text = stringResource(R.string.voices_chip_label),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    if (open) {
+        AlertDialog(
+            onDismissRequest = { open = false },
+            title = { Text(stringResource(R.string.voices_dialog_title)) },
+            text = {
+                Column {
+                    Text(stringResource(R.string.voices_dialog_body))
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp)) {
+                        for (k in 1..6) {
+                            androidx.compose.material3.OutlinedButton(
+                                onClick = {
+                                    open = false
+                                    onReRunWithCount(k)
+                                },
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
+                            ) { Text(k.toString()) }
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { open = false }) {
                     Text(stringResource(android.R.string.cancel))
                 }
             },

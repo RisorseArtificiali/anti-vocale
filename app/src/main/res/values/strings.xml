@@ -1253,6 +1253,12 @@
     <string name="language_chip_pinned_body">Pinned: %1$s. To change it, open the transcription language setting.</string>
     <string name="language_chip_open_setting">Open language setting</string>
     <string name="language_chip_re_run">Re-run with a language</string>
+    <!-- TASK-1084: the History voices chip + its re-run dialog. Exactly-k
+         semantics: the re-run keeps exactly the declared number of
+         speakers (the dendrogram cut). -->
+    <string name="voices_chip_label">Voices</string>
+    <string name="voices_dialog_title">Re-run with a speaker count</string>
+    <string name="voices_dialog_body">The audio is transcribed again, keeping exactly this many speakers. Useful when the count came out wrong.</string>
     <!-- Curated Model-tab profiles (GH #70): per-language recommendation copy -->
     <string name="curated_section_title">For your language</string>
     <string name="curated_browse_all">Browse all languages</string>

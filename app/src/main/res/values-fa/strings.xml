@@ -1213,6 +1213,9 @@
     <string name="language_chip_pinned_body">تنظیم‌شده: %1$s. برای تغییر، تنظیم زبان رونویسی را باز کنید.</string>
     <string name="language_chip_open_setting">باز کردن تنظیم زبان</string>
     <string name="language_chip_re_run">اجرای مجدد با یک زبان</string>
+    <string name="voices_chip_label">صداها</string>
+    <string name="voices_dialog_title">اجرای مجدد با تعداد صدا</string>
+    <string name="voices_dialog_body">صدا دوباره با حفظ دقیقاً این تعداد گوینده رونویسی می‌شود. وقتی شماره اشتباه از آب درآمد مفید است.</string>
     <string name="curated_section_title">برای زبان شما</string>
     <string name="curated_browse_all">مشاهده همه زبان‌ها</string>
     <string name="curated_suggest_model">مدلی برای زبان خود پیشنهاد دهید</string>

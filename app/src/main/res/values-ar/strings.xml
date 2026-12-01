@@ -1014,6 +1014,9 @@
     <string name="language_chip_pinned_body">اللغة المثبّتة: %1$s. لتغييرها، افتح إعداد لغة النسخ.</string>
     <string name="language_chip_open_setting">فتح إعداد اللغة</string>
     <string name="language_chip_re_run">إعادة التشغيل مع تحديد لغة</string>
+    <string name="voices_chip_label">أصوات</string>
+    <string name="voices_dialog_title">إعادة التشغيل بعدد أصوات</string>
+    <string name="voices_dialog_body">يُعاد تفريغ الصوت مع الاحتفاظ بهذا العدد من المتحدثين بالضبط. مفيد عندما خرج العدد خاطئاً.</string>
     <string name="curated_section_title">حسب لغتك</string>
     <string name="curated_browse_all">استعراض جميع اللغات</string>
     <string name="curated_suggest_model">اقترح نموذجًا للغتك</string>

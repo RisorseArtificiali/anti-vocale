@@ -1076,6 +1076,9 @@
     <string name="language_chip_pinned_body">Fijado: %1$s. Para cambiarlo, abre el ajuste del idioma de transcripción.</string>
     <string name="language_chip_open_setting">Abrir ajuste de idioma</string>
     <string name="language_chip_re_run">Repetir con un idioma</string>
+    <string name="voices_chip_label">Voces</string>
+    <string name="voices_dialog_title">Repetir con un número de voces</string>
+    <string name="voices_dialog_body">El audio se transcribe de nuevo manteniendo exactamente este número de voces. Útil cuando el recuento salió mal.</string>
     <string name="curated_section_title">Para tu idioma</string>
     <string name="curated_browse_all">Ver todos los idiomas</string>
     <string name="curated_suggest_model">Sugiere un modelo para tu idioma</string>

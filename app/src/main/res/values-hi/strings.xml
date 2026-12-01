@@ -1207,6 +1207,9 @@
     <string name="language_chip_pinned_body">सेट की गई: %1$s। बदलने के लिए ट्रांसक्रिप्शन भाषा सेटिंग खोलें।</string>
     <string name="language_chip_open_setting">भाषा सेटिंग खोलें</string>
     <string name="language_chip_re_run">किसी भाषा के साथ फिर से चलाएँ</string>
+    <string name="voices_chip_label">आवाज़ें</string>
+    <string name="voices_dialog_title">आवाज़ों की संख्या के साथ फिर से चलाएँ</string>
+    <string name="voices_dialog_body">ऑडियो फिर से ट्रांसक्रिप्ट होगा और ठीक इतने ही वक्ताओं को बनाए रखेगा। जब गिनती गलत आई हो तब उपयोगी।</string>
     <string name="curated_section_title">आपकी भाषा के लिए</string>
     <string name="curated_browse_all">सभी भाषाएँ देखें</string>
     <string name="curated_suggest_model">अपनी भाषा के लिए मॉडल सुझाएँ</string>

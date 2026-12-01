@@ -1024,6 +1024,9 @@ language_chip_detected_body,Auto-detected: %1$s. Wrong language? Change the tran
 language_chip_pinned_body,"Pinned: %1$s. To change it, open the transcription language setting.",formatted,keep verbatim: ['%1$s']
 language_chip_open_setting,Open language setting,plain,
 language_chip_re_run,Re-run with a language,plain,
+voices_chip_label,Voices,plain,
+voices_dialog_title,Re-run with a speaker count,plain,
+voices_dialog_body,"The audio is transcribed again, keeping exactly this many speakers. Useful when the count came out wrong.",plain,
 curated_section_title,For your language,plain,
 curated_browse_all,Browse all languages,plain,
 curated_suggest_model,Suggest a model for your language,plain,
