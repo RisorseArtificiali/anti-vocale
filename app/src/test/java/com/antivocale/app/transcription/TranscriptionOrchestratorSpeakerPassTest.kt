@@ -11,6 +11,7 @@ import io.mockk.clearMocks
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.slot
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.flow
@@ -121,6 +122,53 @@ class TranscriptionOrchestratorSpeakerPassTest : TranscriptionOrchestratorTestBa
         assertEquals(1, wholeFileCalls)
         assertTrue(windowedCalls.isEmpty())
         assertEquals(listOf(0), deliveredCues.map { it.speaker })
+    }
+
+    @Test
+    fun `the whole-file arm persists its speaker-pass stats on the row`() = runTest {
+        // TASK-1091 gap 2: the retained arm labeled cues but wrote no
+        // speakerPassStats (only the windowed arm did), so a diarized row
+        // from this arm was undiagnosable once the logcat rotated.
+        coEvery { logDao.getByTaskId("speakers") } returns
+            com.antivocale.app.data.local.LogEntity(
+                id = "id-speakers", timestamp = 1L, taskId = "speakers",
+                type = "AUDIO", status = "PROCESSING", filePath = "x", result = "")
+        val written = slot<com.antivocale.app.data.local.LogEntity>()
+        coEvery { logDao.update(capture(written)) } returns Unit
+        every { audioPreprocessor.getAudioDuration(any()) } returns 1.0
+        stubStream(FloatArray(16000))
+
+        val (result, _) = run()
+
+        assertTrue(result.isSuccess)
+        val stats = com.antivocale.app.data.local.ProcessingContextConverter
+            .fromJson(written.captured.processingContext)?.speakerPassStats
+        assertTrue("whole-file arm must persist stats, got: $stats",
+            stats != null && "arm=whole" in stats && "speakers=1 " in stats)
+    }
+
+    @Test
+    fun `the windowed arm persists its speaker-pass stats on the row`() = runTest {
+        // TASK-1091 review: both arms ride SpeakerPassLabels.statsSummary,
+        // whose argument defaults to null; dropping it at the windowed
+        // construction would compile and pass every other test (the same
+        // silent-drop class this task closed for the whole-file arm).
+        coEvery { logDao.getByTaskId("speakers") } returns
+            com.antivocale.app.data.local.LogEntity(
+                id = "id-speakers", timestamp = 1L, taskId = "speakers",
+                type = "AUDIO", status = "PROCESSING", filePath = "x", result = "")
+        val written = slot<com.antivocale.app.data.local.LogEntity>()
+        coEvery { logDao.update(capture(written)) } returns Unit
+        every { audioPreprocessor.getAudioDuration(any()) } returns 2 * 3600.0
+        stubStream(FloatArray(16000))
+
+        val (result, _) = run()
+
+        assertTrue(result.isSuccess)
+        val stats = com.antivocale.app.data.local.ProcessingContextConverter
+            .fromJson(written.captured.processingContext)?.speakerPassStats
+        assertTrue("windowed arm must persist stats, got: $stats",
+            stats != null && "raw=" in stats && "stage2=" in stats)
     }
 
     @Test

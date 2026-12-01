@@ -2522,11 +2522,16 @@ class TranscriptionOrchestrator @Inject constructor(
         // sherpa's num_clusters; the windowed arm's Kotlin cut takes it in
         // its params), so the chip's promise holds on every diarized row.
         val segments = wholeFileDiarization(context, samples, timeline.sampleRate, threads, runSpeakerCountHint)
+        val statsSummary = wholeFileStatsSummary(segments, runSpeakerCountHint)
+        Log.i(TAG, "Speaker labels: whole-file stats $statsSummary")
         // TASK-670 (GH #83): the optional naming pass, AFTER the diarizer's
         // release (review R2: the extractor loads its own titanet; running
         // both native sessions at once doubled the ~40MB footprint at
         // exactly the moment TASK-679's OOM class hits).
-        SpeakerPassLabels(segments, speakerClusterNames(context, segments, samples, timeline.sampleRate, threads))
+        SpeakerPassLabels(
+            segments,
+            speakerClusterNames(context, segments, samples, timeline.sampleRate, threads),
+            statsSummary = statsSummary)
     }
 
     /**
@@ -2621,6 +2626,22 @@ class TranscriptionOrchestrator @Inject constructor(
             }
         }
     }
+
+    /**
+     * TASK-1091: the whole-file arm's own row summary, closing the gap where
+     * only the windowed arm persisted one. sherpa's engine clusters natively
+     * and reports no per-cluster accounting (no absorbed/dropped/stage2
+     * analogs exist to read), so this carries the params plus what the
+     * returned dense segments can say; the arms are told apart by
+     * arm=whole against the windowed raw=/stage2= markers (the other
+     * keys overlap: both carry hint=, thr= and speakers=).
+     */
+    private fun wholeFileStatsSummary(segments: List<DiarizedSegment>, speakerCountHint: Int): String =
+        buildString {
+            append("arm=whole hint=$speakerCountHint thr=${SpeakerDiarizer.AUTO_THRESHOLD} ")
+            append("segs=${segments.size} speakers=${segments.distinctBy { it.speaker }.size} ")
+            append("labeled=${segments.sumOf { (it.endSec - it.startSec).toDouble() }.toInt()}s")
+        }
 
     /**
      * What a speaker-pass arm hands the shared labeling: the dense segments,

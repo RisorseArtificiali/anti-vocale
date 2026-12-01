@@ -40,8 +40,9 @@ data class ProcessingContext(
      * compact k=v string ("hint=2 thr=0.8 ... raw=39 ... merges[...]"),
      * persisted so the rotating logcat can never lose a run's numbers
      * again (three lost-stats incidents on 2026-11-30/12-01). Numbers
-     * only: distances, seconds, counts. Null on runs without the
-     * windowed speaker pass. */
+     * only: distances, seconds, counts. Written by BOTH speaker-pass arms
+     * (the windowed raw=/stage2= vocabulary, the whole-file arm=whole
+     * segs=/labeled= one since TASK-1091); null when no pass ran. */
     val speakerPassStats: String? = null,
     /** TASK-678 (GH #83): the speaker re-split tier counts for this run
      *  ("word=2,gap=1,mixed=1"), written only when at least one cue
