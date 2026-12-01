@@ -5,6 +5,7 @@ import com.antivocale.app.util.launchDocumentPick
 import com.antivocale.app.ui.components.TranscriptWordTaps
 import com.antivocale.app.util.SubtitleFormatter
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -3307,21 +3308,32 @@ private fun VoicesChip(onReRunWithCount: (Int) -> Unit) {
 }
 
 /**
- * The History row-chip shell: the compact 28dp text button both contextual
- * re-run controls render (language, voices). The dialogs stay separate;
- * only the visual contract is shared, so a third chip cannot drift.
+ * The History row-chip shell: the compact 28dp chip both contextual re-run
+ * controls render (language, voices). The dialogs stay separate; only the
+ * visual contract is shared, so a third chip cannot drift. TASK-1092:
+ * secondaryContainer/onSecondaryContainer plus shapes.small speak the app's
+ * chip language (a filter chip's selected state); the params are
+ * load-bearing (TextButton's stock defaults are transparent with primary
+ * text and a pill shape), and the secondary border carries the boundary:
+ * the tonal fill alone is luminance-indistinguishable from the
+ * surfaceVariant row card in the default schemes.
  */
 @Composable
 private fun RowChipButton(label: String, onClick: () -> Unit) {
     TextButton(
         onClick = onClick,
         contentPadding = PaddingValues(horizontal = 8.dp),
+        colors = ButtonDefaults.textButtonColors(
+            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        ),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary),
+        shape = MaterialTheme.shapes.small,
         modifier = Modifier.height(28.dp)
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
