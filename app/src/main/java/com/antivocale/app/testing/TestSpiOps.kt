@@ -166,6 +166,7 @@ internal class TestSpiOps(
             OP_SESSION_PAUSE -> sessionPause(value)
             OP_SESSION_CANCEL -> sessionCancel(value)
             OP_TRANSCRIBE_FILE -> transcribeFile(value, entry)
+            OP_EMBED_FILE -> embedFile(value)
             OP_HELP -> help()
             else -> help(error = if (op == null) null else "unknown op '$op'")
         }
@@ -1342,6 +1343,73 @@ internal class TestSpiOps(
             .toString()
     }
 
+    /**
+     * op=embed_file, value=<absolute path of a 16 kHz mono 16-bit PCM wav>:
+     * the runtime-divergence instrument (2026-12-01 investigation). Reads
+     * the WAV samples directly (no MediaCodec: a 16k-mono PCM wav is exact),
+     * runs the app's titanet extractor on them, and returns the raw
+     * embedding vector as JSON numbers so the desktop twin can compute the
+     * same vector through the Python wheel and read the cosine against
+     * Fable's bands (<1e-3 noise, 1e-3..1e-2 quantized-kernel difference,
+     * >1e-2 different input). Numbers only, no transcription, no write.
+     */
+    private fun embedFile(path: String?): String {
+        val context = appContext
+            ?: throw IllegalArgumentException("embed dispatch needs the app context")
+        if (path.isNullOrBlank()) {
+            throw IllegalArgumentException("missing 'value' extra (the absolute wav path)")
+        }
+        val file = java.io.File(path)
+        if (!file.isFile) throw IllegalArgumentException("not a file: $path")
+        val bytes = file.readBytes()
+        // 16 kHz mono 16-bit PCM: find the data chunk, then Int16 -> Float32.
+        var offset = 12
+        var dataOffset = -1
+        var dataLength = -1
+        var sampleRate = -1
+        while (offset + 8 <= bytes.size) {
+            val chunkId = String(bytes, offset, 4, Charsets.US_ASCII)
+            val chunkLen = ((bytes[offset + 7].toLong() and 0xFF) shl 24) or
+                ((bytes[offset + 6].toLong() and 0xFF) shl 16) or
+                ((bytes[offset + 5].toLong() and 0xFF) shl 8) or
+                (bytes[offset + 4].toLong() and 0xFF)
+            if (chunkId == "fmt ") {
+                // fmt layout: +8 audioFormat(2), +10 channels(2), +12 rate(4)
+                sampleRate = ((bytes[offset + 15].toInt() and 0xFF) shl 24) or
+                    ((bytes[offset + 14].toInt() and 0xFF) shl 16) or
+                    ((bytes[offset + 13].toInt() and 0xFF) shl 8) or
+                    (bytes[offset + 12].toInt() and 0xFF)
+            }
+            if (chunkId == "data") {
+                dataOffset = offset + 8
+                dataLength = chunkLen.toInt()
+                break
+            }
+            offset += 8 + chunkLen.toInt()
+            if (chunkLen % 2 == 1L) offset += 1
+        }
+        if (dataOffset < 0 || sampleRate != 16_000) {
+            throw IllegalArgumentException("need a 16 kHz mono 16-bit PCM wav (rate=$sampleRate)")
+        }
+        val n = dataLength / 2
+        val samples = FloatArray(n)
+        for (i in 0 until n) {
+            val lo = bytes[dataOffset + 2 * i].toInt() and 0xFF
+            val hi = bytes[dataOffset + 2 * i + 1].toByte().toInt()
+            samples[i] = ((hi shl 8) or lo) / 32768.0f
+        }
+        val extractor = com.antivocale.app.transcription.diarization.SpeakerEmbeddings.create(
+            com.antivocale.app.transcription.diarization.DiarizationModels.embeddingFile(context), 4)
+            .getOrElse { throw IllegalArgumentException("extractor load failed: ${it.message}") }
+        val embedding = extractor.compute(samples, sampleRate)
+        return JSONObject()
+            .put("op", OP_EMBED_FILE)
+            .put("samples", n)
+            .put("dim", embedding.size)
+            .put("vector", org.json.JSONArray(embedding.map { it.toDouble() }))
+            .toString()
+    }
+
 
 
     /**
@@ -2085,6 +2153,7 @@ internal class TestSpiOps(
         const val OP_SESSION_PAUSE = "session_pause"
         const val OP_SESSION_CANCEL = "session_cancel"
         const val OP_TRANSCRIBE_FILE = "transcribe_file"
+        const val OP_EMBED_FILE = "embed_file"
 
         /** search op rendered-row cap (full count rides beside it). */
         const val SEARCH_ROW_CAP = 20
@@ -2110,7 +2179,7 @@ internal class TestSpiOps(
          * both are intercepted receiver-side before handle() runs, so they
          * live in the receiver's own table.
          */
-        val OPS = listOf(OP_GET, OP_SET, OP_RECORDS, OP_RECORD_DELETE, OP_IDENTITY_CACHE, OP_IMPORT, OP_IMPORT_STATE, OP_IMPORT_CANCEL, OP_IMPORT_RETRY, OP_NOTIFY_MEMORY_ERROR, OP_CLIPBOARD, OP_NOTIFICATIONS, OP_RAM_TIER, OP_UNLOAD, OP_VOICE_NOTE_STATE, OP_MODEL_DOWNLOAD, OP_CLEAR_ORPHANED, OP_BUNDLE_EXPORT, OP_BUNDLE_IMPORT, OP_MODEL_PRESENT, OP_SEARCH, OP_LOG, OP_LOG_READ, OP_LOG_DELETE, OP_VOICE_NOTE_WATERMARK_RESET, OP_VOICE_NOTE_SIMULATE, OP_NOTIFY_TEXT, OP_DECODE_PROBE, OP_DECODE_PROBE2, OP_DECODE_PROBE2_STATE, OP_SESSION_STATE, OP_SESSION_RESUME, OP_SESSION_PAUSE, OP_SESSION_CANCEL, OP_TRANSCRIBE_FILE, OP_WORD_TAP, OP_PLAYBACK_STATE, OP_PLAYBACK_STOP, OP_HELP)
+        val OPS = listOf(OP_GET, OP_SET, OP_RECORDS, OP_RECORD_DELETE, OP_IDENTITY_CACHE, OP_IMPORT, OP_IMPORT_STATE, OP_IMPORT_CANCEL, OP_IMPORT_RETRY, OP_NOTIFY_MEMORY_ERROR, OP_CLIPBOARD, OP_NOTIFICATIONS, OP_RAM_TIER, OP_UNLOAD, OP_VOICE_NOTE_STATE, OP_MODEL_DOWNLOAD, OP_CLEAR_ORPHANED, OP_BUNDLE_EXPORT, OP_BUNDLE_IMPORT, OP_MODEL_PRESENT, OP_SEARCH, OP_LOG, OP_LOG_READ, OP_LOG_DELETE, OP_VOICE_NOTE_WATERMARK_RESET, OP_VOICE_NOTE_SIMULATE, OP_NOTIFY_TEXT, OP_DECODE_PROBE, OP_DECODE_PROBE2, OP_DECODE_PROBE2_STATE, OP_SESSION_STATE, OP_SESSION_RESUME, OP_SESSION_PAUSE, OP_SESSION_CANCEL, OP_TRANSCRIBE_FILE, OP_EMBED_FILE, OP_WORD_TAP, OP_PLAYBACK_STATE, OP_PLAYBACK_STOP, OP_HELP)
         /** clipboard op cap: keeps the result string far under the binder limit (TASK-506 class). */
         const val CLIPBOARD_TEXT_CAP = 64 * 1024
 
