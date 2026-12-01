@@ -78,10 +78,12 @@ class TranscriptionOrchestratorAudioTest : TranscriptionOrchestratorTestBase() {
         return orchestrator.processRequest(
             taskId = taskId,
             requestType = "audio",
-            prompt = prompt,
             filePath = file,
-            source = source,
-            sourcePackage = sourcePackage,
+            overrides = RequestOverrides(
+                prompt = prompt,
+                source = source,
+                sourcePackage = sourcePackage,
+            ),
             queuePosition = 1,
             queueTotal = 1,
             context = mockk(relaxed = true),
@@ -302,10 +304,8 @@ class TranscriptionOrchestratorAudioTest : TranscriptionOrchestratorTestBase() {
         val result = orchestrator.processRequest(
             taskId = "test-1",
             requestType = "audio",
-            prompt = "",
             filePath = null,
-            source = null,
-            sourcePackage = null,
+            overrides = RequestOverrides(source = null, sourcePackage = null),
             queuePosition = 1,
             queueTotal = 1,
             context = mockk(relaxed = true),

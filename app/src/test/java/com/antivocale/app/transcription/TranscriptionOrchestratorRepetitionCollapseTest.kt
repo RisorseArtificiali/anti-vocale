@@ -88,8 +88,9 @@ class TranscriptionOrchestratorRepetitionCollapseTest : TranscriptionOrchestrato
         stubWholeFileRequest(loopTranscript)
 
         val result = orchestrator.processRequest(
-            taskId = "collapse-1", requestType = "audio", prompt = "",
-            filePath = audioFile.absolutePath, source = null, sourcePackage = null,
+            taskId = "collapse-1", requestType = "audio",
+            filePath = audioFile.absolutePath,
+            overrides = RequestOverrides(source = null, sourcePackage = null),
             queuePosition = 1, queueTotal = 1,
             context = mockk(relaxed = true), cacheDir = temporaryFolder.root,
             listener = listener, coroutineScope = this)
@@ -113,8 +114,9 @@ class TranscriptionOrchestratorRepetitionCollapseTest : TranscriptionOrchestrato
         stubWholeFileRequest(cleanTranscript)
 
         val result = orchestrator.processRequest(
-            taskId = "collapse-2", requestType = "audio", prompt = "",
-            filePath = audioFile.absolutePath, source = null, sourcePackage = null,
+            taskId = "collapse-2", requestType = "audio",
+            filePath = audioFile.absolutePath,
+            overrides = RequestOverrides(source = null, sourcePackage = null),
             queuePosition = 1, queueTotal = 1,
             context = mockk(relaxed = true), cacheDir = temporaryFolder.root,
             listener = listener, coroutineScope = this)
@@ -144,8 +146,9 @@ class TranscriptionOrchestratorRepetitionCollapseTest : TranscriptionOrchestrato
         stubWholeFileRequest(rawUnpunctuated)
 
         val result = orchestrator.processRequest(
-            taskId = "collapse-3", requestType = "audio", prompt = "",
-            filePath = audioFile.absolutePath, source = null, sourcePackage = null,
+            taskId = "collapse-3", requestType = "audio",
+            filePath = audioFile.absolutePath,
+            overrides = RequestOverrides(source = null, sourcePackage = null),
             queuePosition = 1, queueTotal = 1,
             context = mockk(relaxed = true), cacheDir = temporaryFolder.root,
             listener = listener, coroutineScope = this)
@@ -200,8 +203,9 @@ class TranscriptionOrchestratorRepetitionCollapseTest : TranscriptionOrchestrato
         )
 
         val result = orchestrator.processRequest(
-            taskId = "collapse-2", requestType = "audio", prompt = "",
-            filePath = audioFile.absolutePath, source = null, sourcePackage = null,
+            taskId = "collapse-2", requestType = "audio",
+            filePath = audioFile.absolutePath,
+            overrides = RequestOverrides(source = null, sourcePackage = null),
             queuePosition = 1, queueTotal = 1,
             context = mockk(relaxed = true), cacheDir = temporaryFolder.root,
             listener = listener, coroutineScope = this)

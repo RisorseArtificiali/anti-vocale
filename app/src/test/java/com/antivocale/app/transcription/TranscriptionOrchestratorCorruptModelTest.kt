@@ -94,10 +94,8 @@ class TranscriptionOrchestratorCorruptModelTest : TranscriptionOrchestratorTestB
         orchestrator.processRequest(
             taskId = "corrupt-model-test",
             requestType = "text",
-            prompt = "hi",
             filePath = null,
-            source = null,
-            sourcePackage = null,
+            overrides = RequestOverrides(prompt = "hi", source = null, sourcePackage = null),
             queuePosition = 1,
             queueTotal = 1,
             context = context,

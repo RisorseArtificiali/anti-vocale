@@ -430,29 +430,10 @@ class TranscriptionOrchestrator @Inject constructor(
     suspend fun processRequest(
         taskId: String,
         requestType: String,
-        prompt: String = "",
         filePath: String?,
-        source: String?,
-        sourcePackage: String?,
-        backendOverride: String? = null,
-        /**
-         * TASK-546 AC3: request-scoped language override (the chip's re-run
-         * arm). Speaks the preference vocabulary ("auto" or a concrete code),
-         * replaces the persisted preference for THIS request only, and never
-         * writes it. Null (every other caller) keeps reading the preference.
-         */
-        languageOverride: String? = null,
-        /** TASK-1084: the retranscribe speaker-count hint (0 = auto). A
-         *  resumed stint always runs under the session row's frozen value
-         *  (TASK-1088): on a resume this parameter is discarded. */
-        speakerCountHint: Int = 0,
-        trackIndex: Int = -1,
-        /**
-         * TASK-1037: the matched voice-note sender (share flow), part of a
-         * session's frozen identity; default null keeps every other caller
-         * unchanged.
-         */
-        senderName: String? = null,
+        /** The per-request overrides and frozen identity; see
+         *  [RequestOverrides] for the boundary and the resume precedence. */
+        overrides: RequestOverrides,
         queuePosition: Int,
         queueTotal: Int,
         context: Context,
@@ -479,11 +460,10 @@ class TranscriptionOrchestrator @Inject constructor(
             runArmedSeed = false
             runIsSessionRun = false
             runIsSessionCandidate = false
-            runSpeakerCountHint = speakerCountHint.coerceAtLeast(0)
+            runSpeakerCountHint = overrides.speakerCountHint.coerceAtLeast(0)
             withSeedHeartbeat {
                 processRequestInner(
-                    taskId, requestType, prompt, filePath, source, sourcePackage,
-                    backendOverride, languageOverride, trackIndex, senderName,
+                    taskId, requestType, filePath, overrides,
                     queuePosition, queueTotal, context, cacheDir, listener, coroutineScope)
             }
         }
@@ -492,14 +472,8 @@ class TranscriptionOrchestrator @Inject constructor(
     private suspend fun processRequestInner(
         taskId: String,
         requestType: String,
-        prompt: String,
         filePath: String?,
-        source: String?,
-        sourcePackage: String?,
-        backendOverride: String?,
-        languageOverride: String?,
-        trackIndex: Int,
-        senderName: String?,
+        overrides: RequestOverrides,
         queuePosition: Int,
         queueTotal: Int,
         context: Context,
@@ -507,6 +481,18 @@ class TranscriptionOrchestrator @Inject constructor(
         listener: TranscriptionListener,
         coroutineScope: CoroutineScope
     ): Result<String> {
+        // TASK-1089: the bundle's fields, unpacked once so the pipeline
+        // below reads them as the plain names it always had. All of them
+        // are consumed in this body (trackIndex by the subtitle arm,
+        // senderName by the row write); speakerCountHint is consumed at
+        // processRequest entry above.
+        val prompt = overrides.prompt
+        val source = overrides.source
+        val sourcePackage = overrides.sourcePackage
+        val backendOverride = overrides.backendOverride
+        val languageOverride = overrides.languageOverride
+        val trackIndex = overrides.trackIndex
+        val senderName = overrides.senderName
         val isShareRequest = source == InferenceService.SOURCE_SHARE
 
         // Log request start
@@ -616,7 +602,9 @@ class TranscriptionOrchestrator @Inject constructor(
                 runIsSessionRun = true
                 // TASK-1088: the resume intent holds only the task id; the
                 // stint's hint is the row's frozen count (entity KDoc).
-                runSpeakerCountHint = resumeSession.speakerCountHint
+                // Coerced like the entry path: a corrupt row must not feed
+                // a negative count into sherpa's num_clusters.
+                runSpeakerCountHint = resumeSession.speakerCountHint.coerceAtLeast(0)
                 // Phase 4 review: candidacy is dispatch knowledge (resume or a
                 // probe-eligible request), set before any pass can write.
                 runIsSessionCandidate = true

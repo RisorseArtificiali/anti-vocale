@@ -196,11 +196,9 @@ class InferenceServiceTeardownRaceTest {
         val orchestrator = mockk<TranscriptionOrchestrator>(relaxed = true)
         coEvery {
             orchestrator.processRequest(
-                any(), any(), any(), any(), any(), any(), any(), any(),
-                // TASK-546 AC3: languageOverride joined the signature.
-                // TASK-1037: senderName (frozen identity) joined after it.
-                // TASK-1084: speakerCountHint (the retranscribe hint) after it.
-                any(), any(), any(), any(), any(), any(), any(), any(), any(),
+                any(), any(), any(),
+                // TASK-1089: the override block rides one RequestOverrides.
+                any(), any(), any(), any(), any(), any(), any(),
             )
         } coAnswers {
             val listener = args.filterIsInstance<TranscriptionListener>().first()

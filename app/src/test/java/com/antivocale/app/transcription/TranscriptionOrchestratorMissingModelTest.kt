@@ -92,10 +92,8 @@ class TranscriptionOrchestratorMissingModelTest : TranscriptionOrchestratorTestB
         orchestrator.processRequest(
             taskId = "missing-model-test",
             requestType = "text",
-            prompt = "hi",
             filePath = null,
-            source = null,
-            sourcePackage = null,
+            overrides = RequestOverrides(prompt = "hi", source = null, sourcePackage = null),
             queuePosition = 1,
             queueTotal = 1,
             context = context,

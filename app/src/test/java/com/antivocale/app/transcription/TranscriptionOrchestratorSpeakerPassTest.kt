@@ -100,8 +100,9 @@ class TranscriptionOrchestratorSpeakerPassTest : TranscriptionOrchestratorTestBa
     private suspend fun CoroutineScope.run(): Pair<Result<String>, String> {
         val audioFile = temporaryFolder.newFile("audio.ogg")
         val result = orchestrator.processRequest(
-            taskId = "speakers", requestType = "audio", prompt = "",
-            filePath = audioFile.absolutePath, source = null, sourcePackage = null,
+            taskId = "speakers", requestType = "audio",
+            filePath = audioFile.absolutePath,
+            overrides = RequestOverrides(source = null, sourcePackage = null),
             queuePosition = 1, queueTotal = 1,
             context = mockk<Context>(relaxed = true),
             cacheDir = temporaryFolder.root,

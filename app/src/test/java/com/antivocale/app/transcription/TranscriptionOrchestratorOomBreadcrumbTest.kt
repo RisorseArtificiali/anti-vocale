@@ -63,10 +63,8 @@ class TranscriptionOrchestratorOomBreadcrumbTest : TranscriptionOrchestratorTest
         orchestrator.processRequest(
             taskId = "oom-1",
             requestType = "audio",
-            prompt = "",
             filePath = filePath,
-            source = null,
-            sourcePackage = null,
+            overrides = RequestOverrides(source = null, sourcePackage = null),
             queuePosition = 1,
             queueTotal = 1,
             context = context,

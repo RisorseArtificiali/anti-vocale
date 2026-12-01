@@ -308,8 +308,8 @@ class InferenceServicePromotionGateTest {
                 backendOverride = "whisper", languageOverride = null)
         }
         coEvery {
-            orchestrator.processRequest(any(), any(), any(), any(), any(), any(), any(), any(),
-                any(), any(), any(), any(), any(), any(), any(), any(), any())
+            orchestrator.processRequest(any(), any(), any(),
+                any(), any(), any(), any(), any(), any(), any())
         } returns Result.success("ok")
         inject(service, "orchestrator", orchestrator)
         return service to orchestrator
@@ -336,8 +336,8 @@ class InferenceServicePromotionGateTest {
         // ...and the raced dispatch is DROPPED: the run never starts (the
         // TASK-1045 shape was hours of cancelled work running anyway).
         io.mockk.coVerify(timeout = 2_000, exactly = 0) {
-            orchestrator.processRequest(match { it == "race-1" }, any(), any(), any(), any(), any(), any(), any(),
-                any(), any(), any(), any(), any(), any(), any(), any(), any())
+            orchestrator.processRequest(match { it == "race-1" }, any(), any(),
+                any(), any(), any(), any(), any(), any(), any())
         }
     }
 
@@ -348,8 +348,8 @@ class InferenceServicePromotionGateTest {
             com.antivocale.app.service.AudioRequestIntent.resumeSession(service, "race-1"), 0, 1)
 
         io.mockk.coVerify(timeout = 2_000, atLeast = 1) {
-            orchestrator.processRequest(match { it == "race-1" }, any(), any(), any(), any(), any(), any(), any(),
-                any(), any(), any(), any(), any(), any(), any(), any(), any())
+            orchestrator.processRequest(match { it == "race-1" }, any(), any(),
+                any(), any(), any(), any(), any(), any(), any())
         }
     }
 }

@@ -111,10 +111,8 @@ class TranscriptionOrchestratorDualGuardTest : TranscriptionOrchestratorTestBase
         return orchestrator.processRequest(
             taskId = taskId,
             requestType = "audio",
-            prompt = "",
             filePath = "/path/to/audio.wav",
-            source = null,
-            sourcePackage = null,
+            overrides = RequestOverrides(source = null, sourcePackage = null),
             queuePosition = 1,
             queueTotal = 1,
             context = context,

@@ -49,8 +49,9 @@ class TranscriptionOrchestratorEmptyChunkRecoveryTest : TranscriptionOrchestrato
 
     private suspend fun CoroutineScope.runRequest(taskId: String): Result<String> =
         orchestrator.processRequest(
-            taskId = taskId, requestType = "audio", prompt = "",
-            filePath = audioFile.absolutePath, source = null, sourcePackage = null,
+            taskId = taskId, requestType = "audio",
+            filePath = audioFile.absolutePath,
+            overrides = RequestOverrides(source = null, sourcePackage = null),
             queuePosition = 1, queueTotal = 1,
             context = mockk(relaxed = true), cacheDir = temporaryFolder.root,
             listener = listener, coroutineScope = this,

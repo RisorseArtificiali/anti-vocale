@@ -112,8 +112,9 @@ class TranscriptionOrchestratorLlmChunkPromptTest : TranscriptionOrchestratorTes
         val audioFile = File(temporaryFolder.root, "audio.wav")
         audioFile.writeBytes(byteArrayOf(1, 2, 3, 4))
         return orchestrator.processRequest(
-            taskId = "llm-chunks", requestType = "audio", prompt = prompt,
-            filePath = audioFile.absolutePath, source = null, sourcePackage = null,
+            taskId = "llm-chunks", requestType = "audio",
+            filePath = audioFile.absolutePath,
+            overrides = RequestOverrides(prompt = prompt, source = null, sourcePackage = null),
             queuePosition = 1, queueTotal = 1,
             context = mockk<Context>(relaxed = true),
             cacheDir = temporaryFolder.root, listener = listener, coroutineScope = this)

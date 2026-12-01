@@ -116,10 +116,8 @@ class TranscriptionOrchestratorParallelTest : TranscriptionOrchestratorTestBase(
         return orchestrator.processRequest(
             taskId = taskId,
             requestType = "audio",
-            prompt = "",
             filePath = audioFile.absolutePath,
-            source = null,
-            sourcePackage = null,
+            overrides = RequestOverrides(source = null, sourcePackage = null),
             queuePosition = queuePosition,
             queueTotal = queueTotal,
             context = context,

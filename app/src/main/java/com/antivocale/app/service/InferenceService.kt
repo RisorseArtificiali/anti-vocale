@@ -22,6 +22,7 @@ import com.antivocale.app.data.TranscriptionCalibrator
 import com.antivocale.app.data.local.LogDao
 import com.antivocale.app.receiver.TaskerRequestReceiver
 import com.antivocale.app.transcription.DualRefinementPolicy
+import com.antivocale.app.transcription.RequestOverrides
 import com.antivocale.app.transcription.TimedSegment
 import com.antivocale.app.transcription.TranscriptionBackendManager
 import com.antivocale.app.transcription.TranscriptionOrchestrator
@@ -851,16 +852,18 @@ class InferenceService : Service(), TranscriptionListener {
                                 orchestrator.processRequest(
                                     taskId = request.taskId,
                                     requestType = request.requestType,
-                                    prompt = request.prompt,
                                     filePath = request.filePath,
-                                    source = request.source,
-                                    sourcePackage = request.sourcePackage,
-                                    backendOverride = request.backendOverride,
-                                    languageOverride = request.languageOverride,
-                                    speakerCountHint = request.speakerCountHint,
-                                    trackIndex = request.trackIndex,
-                                    // TASK-1037: part of a session's frozen identity.
-                                    senderName = request.senderName,
+                                    overrides = RequestOverrides(
+                                        prompt = request.prompt,
+                                        source = request.source,
+                                        sourcePackage = request.sourcePackage,
+                                        backendOverride = request.backendOverride,
+                                        languageOverride = request.languageOverride,
+                                        speakerCountHint = request.speakerCountHint,
+                                        trackIndex = request.trackIndex,
+                                        // TASK-1037: part of a session's frozen identity.
+                                        senderName = request.senderName,
+                                    ),
                                     queuePosition = currentIndex,
                                     queueTotal = totalInBatch,
                                     context = applicationContext,

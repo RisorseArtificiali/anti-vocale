@@ -57,8 +57,9 @@ class TranscriptionOrchestratorCuePersistenceTest : TranscriptionOrchestratorTes
 
     private suspend fun CoroutineScope.processRequest(filePath: String): Result<String> =
         orchestrator.processRequest(
-            taskId = "test-1", requestType = "audio", prompt = "",
-            filePath = filePath, source = null, sourcePackage = null,
+            taskId = "test-1", requestType = "audio",
+            filePath = filePath,
+            overrides = RequestOverrides(source = null, sourcePackage = null),
             queuePosition = 1, queueTotal = 1,
             context = mockk<Context>(relaxed = true),
             cacheDir = temporaryFolder.root,

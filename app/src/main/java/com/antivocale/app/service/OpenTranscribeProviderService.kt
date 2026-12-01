@@ -17,6 +17,7 @@ import com.antivocale.app.data.PreferencesManager
 import com.antivocale.app.data.catalog.BundledCatalog
 import com.antivocale.app.receiver.TaskerRequestReceiver
 import com.antivocale.app.transcription.OpenTranscribeCapabilities
+import com.antivocale.app.transcription.RequestOverrides
 import com.antivocale.app.transcription.TranscriptionOrchestrator
 import com.antivocale.app.util.AppNotificationChannel
 import com.antivocale.app.util.CrashReporter
@@ -241,17 +242,19 @@ class OpenTranscribeProviderService : Service() {
                 taskId = taskId,
                 requestType = TaskerRequestReceiver.REQUEST_TYPE_AUDIO,
                 filePath = spoolFile.absolutePath,
-                source = SOURCE_OPENTRANSCRIBE,
-                sourcePackage = callingPackage,
-                // Clients speak BCP-47 ("en-US"); the language policy's
-                // vocabulary is a bare 639-1 code, so the primary subtag
-                // is the pin and anything that normalizes to blank falls
-                // back to the untouched auto default.
-                languageOverride = request.languageHint
-                    ?.substringBefore('-')
-                    ?.trim()
-                    ?.lowercase()
-                    ?.takeIf { it.isNotBlank() },
+                overrides = RequestOverrides(
+                    source = SOURCE_OPENTRANSCRIBE,
+                    sourcePackage = callingPackage,
+                    // Clients speak BCP-47 ("en-US"); the language policy's
+                    // vocabulary is a bare 639-1 code, so the primary subtag
+                    // is the pin and anything that normalizes to blank falls
+                    // back to the untouched auto default.
+                    languageOverride = request.languageHint
+                        ?.substringBefore('-')
+                        ?.trim()
+                        ?.lowercase()
+                        ?.takeIf { it.isNotBlank() },
+                ),
                 queuePosition = 1,
                 queueTotal = 1,
                 context = applicationContext,

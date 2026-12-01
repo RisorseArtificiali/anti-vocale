@@ -14,6 +14,7 @@ import com.antivocale.app.data.PreferencesManager
 import com.antivocale.app.receiver.ShareReceiverActivity
 import com.antivocale.app.receiver.SubtitleChoice
 import com.antivocale.app.service.TranscriptionNotificationListener
+import com.antivocale.app.transcription.RequestOverrides
 import com.antivocale.app.transcription.TranscriptionOrchestrator
 import com.antivocale.app.util.AppNotificationChannel
 import dagger.assisted.Assisted
@@ -120,12 +121,12 @@ class SubtitleChoiceTimeoutWorker @AssistedInject constructor(
             val result = orchestrator.processRequest(
                 taskId = taskId,
                 requestType = com.antivocale.app.receiver.TaskerRequestReceiver.REQUEST_TYPE_AUDIO,
-                prompt = "",
                 filePath = filePath,
-                source = source,
-                sourcePackage = sourcePackage,
-                backendOverride = backendOverride,
-                trackIndex = -1,
+                overrides = RequestOverrides(
+                    source = source,
+                    sourcePackage = sourcePackage,
+                    backendOverride = backendOverride,
+                ),
                 queuePosition = 1,
                 queueTotal = 1,
                 context = applicationContext,

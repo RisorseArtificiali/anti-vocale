@@ -65,8 +65,9 @@ class TranscriptionOrchestratorChunkOrderingTest : TranscriptionOrchestratorTest
         // event-loop thread and deadlock on the latch.
         return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             orchestrator.processRequest(
-            taskId = "ordering-task", requestType = "audio", prompt = "",
-            filePath = audioFile.absolutePath, source = null, sourcePackage = null,
+            taskId = "ordering-task", requestType = "audio",
+            filePath = audioFile.absolutePath,
+            overrides = RequestOverrides(source = null, sourcePackage = null),
             queuePosition = 1, queueTotal = 1,
             context = mockk<Context>(relaxed = true),
             cacheDir = temporaryFolder.root,

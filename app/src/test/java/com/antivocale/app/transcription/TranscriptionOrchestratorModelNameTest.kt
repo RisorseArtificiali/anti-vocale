@@ -37,10 +37,8 @@ class TranscriptionOrchestratorModelNameTest : TranscriptionOrchestratorTestBase
         orchestrator.processRequest(
             taskId = "task-model",
             requestType = "text",
-            prompt = "test",
             filePath = null,
-            source = null,
-            sourcePackage = null,
+            overrides = RequestOverrides(prompt = "test", source = null, sourcePackage = null),
             queuePosition = 1,
             queueTotal = 1,
             context = context,
@@ -74,10 +72,8 @@ class TranscriptionOrchestratorModelNameTest : TranscriptionOrchestratorTestBase
         orchestrator.processRequest(
             taskId = "task-model",
             requestType = "text",
-            prompt = "test",
             filePath = null,
-            source = null,
-            sourcePackage = null,
+            overrides = RequestOverrides(prompt = "test", source = null, sourcePackage = null),
             queuePosition = 1,
             queueTotal = 1,
             context = context,

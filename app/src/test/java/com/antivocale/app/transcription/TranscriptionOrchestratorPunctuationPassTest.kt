@@ -89,8 +89,9 @@ class TranscriptionOrchestratorPunctuationPassTest : TranscriptionOrchestratorTe
         stubWholeFileRequest(audioFile)
 
         val result = orchestrator.processRequest(
-            taskId = "punct-1", requestType = "audio", prompt = "",
-            filePath = audioFile.absolutePath, source = null, sourcePackage = null,
+            taskId = "punct-1", requestType = "audio",
+            filePath = audioFile.absolutePath,
+            overrides = RequestOverrides(source = null, sourcePackage = null),
             queuePosition = 1, queueTotal = 1,
             context = mockk(relaxed = true), cacheDir = temporaryFolder.root,
             listener = listener, coroutineScope = this)
@@ -124,8 +125,9 @@ class TranscriptionOrchestratorPunctuationPassTest : TranscriptionOrchestratorTe
         stubWholeFileRequest(audioFile)
 
         val result = orchestrator.processRequest(
-            taskId = "punct-2", requestType = "audio", prompt = "",
-            filePath = audioFile.absolutePath, source = null, sourcePackage = null,
+            taskId = "punct-2", requestType = "audio",
+            filePath = audioFile.absolutePath,
+            overrides = RequestOverrides(source = null, sourcePackage = null),
             queuePosition = 1, queueTotal = 1,
             context = mockk(relaxed = true), cacheDir = temporaryFolder.root,
             listener = listener, coroutineScope = this)
@@ -142,8 +144,9 @@ class TranscriptionOrchestratorPunctuationPassTest : TranscriptionOrchestratorTe
         stubWholeFileRequest(audioFile)
 
         val result = orchestrator.processRequest(
-            taskId = "punct-3", requestType = "audio", prompt = "",
-            filePath = audioFile.absolutePath, source = null, sourcePackage = null,
+            taskId = "punct-3", requestType = "audio",
+            filePath = audioFile.absolutePath,
+            overrides = RequestOverrides(source = null, sourcePackage = null),
             queuePosition = 1, queueTotal = 1,
             context = mockk(relaxed = true), cacheDir = temporaryFolder.root,
             listener = listener, coroutineScope = this)
@@ -171,8 +174,9 @@ class TranscriptionOrchestratorPunctuationPassTest : TranscriptionOrchestratorTe
         stubWholeFileRequest(audioFile)
 
         val result = orchestrator.processRequest(
-            taskId = "punct-cc1", requestType = "audio", prompt = "",
-            filePath = audioFile.absolutePath, source = null, sourcePackage = null,
+            taskId = "punct-cc1", requestType = "audio",
+            filePath = audioFile.absolutePath,
+            overrides = RequestOverrides(source = null, sourcePackage = null),
             queuePosition = 1, queueTotal = 1,
             context = mockk(relaxed = true), cacheDir = temporaryFolder.root,
             listener = listener, coroutineScope = this)
@@ -202,8 +206,9 @@ class TranscriptionOrchestratorPunctuationPassTest : TranscriptionOrchestratorTe
         stubWholeFileRequest(audioFile)
 
         val result = orchestrator.processRequest(
-            taskId = "punct-cc2", requestType = "audio", prompt = "",
-            filePath = audioFile.absolutePath, source = null, sourcePackage = null,
+            taskId = "punct-cc2", requestType = "audio",
+            filePath = audioFile.absolutePath,
+            overrides = RequestOverrides(source = null, sourcePackage = null),
             queuePosition = 1, queueTotal = 1,
             context = mockk(relaxed = true), cacheDir = temporaryFolder.root,
             listener = listener, coroutineScope = this)
@@ -239,8 +244,9 @@ class TranscriptionOrchestratorPunctuationPassTest : TranscriptionOrchestratorTe
         stubWholeFileDecode(gigaamBackend, raw)
 
         val result = orchestrator.processRequest(
-            taskId = "chunk-1", requestType = "audio", prompt = "",
-            filePath = audioFile.absolutePath, source = null, sourcePackage = null,
+            taskId = "chunk-1", requestType = "audio",
+            filePath = audioFile.absolutePath,
+            overrides = RequestOverrides(source = null, sourcePackage = null),
             queuePosition = 1, queueTotal = 1,
             context = mockk(relaxed = true), cacheDir = temporaryFolder.root,
             listener = listener, coroutineScope = this)
@@ -269,8 +275,9 @@ class TranscriptionOrchestratorPunctuationPassTest : TranscriptionOrchestratorTe
         stubWholeFileDecode(gigaamBackend, raw)
 
         val result = orchestrator.processRequest(
-            taskId = "chunk-3", requestType = "audio", prompt = "",
-            filePath = audioFile.absolutePath, source = null, sourcePackage = null,
+            taskId = "chunk-3", requestType = "audio",
+            filePath = audioFile.absolutePath,
+            overrides = RequestOverrides(source = null, sourcePackage = null),
             queuePosition = 1, queueTotal = 1,
             context = mockk(relaxed = true), cacheDir = temporaryFolder.root,
             listener = listener, coroutineScope = this)
@@ -297,8 +304,9 @@ class TranscriptionOrchestratorPunctuationPassTest : TranscriptionOrchestratorTe
         stubWholeFileDecode(gigaamBackend, raw)
 
         val result = orchestrator.processRequest(
-            taskId = "chunk-4", requestType = "audio", prompt = "",
-            filePath = audioFile.absolutePath, source = null, sourcePackage = null,
+            taskId = "chunk-4", requestType = "audio",
+            filePath = audioFile.absolutePath,
+            overrides = RequestOverrides(source = null, sourcePackage = null),
             queuePosition = 1, queueTotal = 1,
             context = mockk(relaxed = true), cacheDir = temporaryFolder.root,
             listener = listener, coroutineScope = this)
@@ -328,8 +336,9 @@ class TranscriptionOrchestratorPunctuationPassTest : TranscriptionOrchestratorTe
         stubWholeFileDecode(gigaamBackend, raw)
 
         val result = orchestrator.processRequest(
-            taskId = "chunk-2", requestType = "audio", prompt = "",
-            filePath = audioFile.absolutePath, source = null, sourcePackage = null,
+            taskId = "chunk-2", requestType = "audio",
+            filePath = audioFile.absolutePath,
+            overrides = RequestOverrides(source = null, sourcePackage = null),
             queuePosition = 1, queueTotal = 1,
             context = mockk(relaxed = true), cacheDir = temporaryFolder.root,
             listener = listener, coroutineScope = this)
@@ -354,8 +363,9 @@ class TranscriptionOrchestratorPunctuationPassTest : TranscriptionOrchestratorTe
         stubWholeFileRequest(audioFile)
 
         val result = orchestrator.processRequest(
-            taskId = "punct-4", requestType = "audio", prompt = "",
-            filePath = audioFile.absolutePath, source = null, sourcePackage = null,
+            taskId = "punct-4", requestType = "audio",
+            filePath = audioFile.absolutePath,
+            overrides = RequestOverrides(source = null, sourcePackage = null),
             queuePosition = 1, queueTotal = 1,
             context = mockk(relaxed = true), cacheDir = temporaryFolder.root,
             listener = listener, coroutineScope = this)

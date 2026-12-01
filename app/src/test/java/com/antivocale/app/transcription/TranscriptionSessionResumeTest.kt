@@ -266,8 +266,12 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
     }
 
     private suspend fun request(id: String = taskId) = orchestrator.processRequest(
-        taskId = id, requestType = "audio", prompt = "",
-        filePath = sessionFile.absolutePath, source = "share", sourcePackage = "org.telegram.messenger",
+        taskId = id, requestType = "audio",
+        filePath = sessionFile.absolutePath,
+        overrides = RequestOverrides(
+            source = "share",
+            sourcePackage = "org.telegram.messenger",
+        ),
         queuePosition = 1, queueTotal = 1,
         context = mockk(relaxed = true), cacheDir = java.io.File("/tmp"),
         listener = listener, coroutineScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
@@ -754,8 +758,9 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
         // Tasker requests carry NO source and are excluded by the gate.
         stubStream()
         val result = orchestrator.processRequest(
-            taskId = "tasker-run", requestType = "audio", prompt = "",
-            filePath = sessionFile.absolutePath, source = null, sourcePackage = null,
+            taskId = "tasker-run", requestType = "audio",
+            filePath = sessionFile.absolutePath,
+            overrides = RequestOverrides(source = null, sourcePackage = null),
             queuePosition = 1, queueTotal = 1,
             context = mockk(relaxed = true), cacheDir = java.io.File("/tmp"),
             listener = listener, coroutineScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
@@ -1166,9 +1171,13 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
             Result.success(TranscriptionResult(text = "w$index"))
         }
         val hinted = orchestrator.processRequest(
-            taskId = taskId, requestType = "audio", prompt = "",
-            filePath = sessionFile.absolutePath, source = "share", sourcePackage = "org.telegram.messenger",
-            speakerCountHint = 2,
+            taskId = taskId, requestType = "audio",
+            filePath = sessionFile.absolutePath,
+            overrides = RequestOverrides(
+                source = "share",
+                sourcePackage = "org.telegram.messenger",
+                speakerCountHint = 2,
+            ),
             queuePosition = 1, queueTotal = 1,
             context = mockk(relaxed = true), cacheDir = java.io.File("/tmp"),
             listener = listener, coroutineScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
@@ -1197,9 +1206,13 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
         stubStream()
         stubDecode { index -> Result.success(TranscriptionResult(text = "w$index")) }
         val fresh = orchestrator.processRequest(
-            taskId = taskId, requestType = "audio", prompt = "",
-            filePath = sessionFile.absolutePath, source = "share", sourcePackage = "org.telegram.messenger",
-            speakerCountHint = 2,
+            taskId = taskId, requestType = "audio",
+            filePath = sessionFile.absolutePath,
+            overrides = RequestOverrides(
+                source = "share",
+                sourcePackage = "org.telegram.messenger",
+                speakerCountHint = 2,
+            ),
             queuePosition = 1, queueTotal = 1,
             context = mockk(relaxed = true), cacheDir = java.io.File("/tmp"),
             listener = listener, coroutineScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),

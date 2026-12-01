@@ -106,8 +106,9 @@ class TranscriptionOrchestratorChunkRetryTest : TranscriptionOrchestratorTestBas
         val audioFile = File(temporaryFolder.root, "audio.wav")
         audioFile.writeBytes(byteArrayOf(1, 2, 3, 4))
         return orchestrator.processRequest(
-            taskId = taskId, requestType = "audio", prompt = "",
-            filePath = audioFile.absolutePath, source = null, sourcePackage = null,
+            taskId = taskId, requestType = "audio",
+            filePath = audioFile.absolutePath,
+            overrides = RequestOverrides(source = null, sourcePackage = null),
             queuePosition = 1, queueTotal = 1,
             context = mockk(relaxed = true), cacheDir = temporaryFolder.root,
             listener = listener, coroutineScope = this@runPipelineRequest

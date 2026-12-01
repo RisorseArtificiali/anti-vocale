@@ -39,8 +39,9 @@ class TranscriptionOrchestratorSubtitleImportTest : TranscriptionOrchestratorTes
     private suspend fun kotlinx.coroutines.CoroutineScope.call(
         filePath: String?, context: android.content.Context = mockk(relaxed = true)) =
         orchestrator.processRequest(
-            taskId = "imp-1", requestType = "subtitle_import", prompt = "",
-            filePath = filePath, source = "share", sourcePackage = null,
+            taskId = "imp-1", requestType = "subtitle_import",
+            filePath = filePath,
+            overrides = RequestOverrides(source = "share", sourcePackage = null),
             queuePosition = 1, queueTotal = 1,
             context = context, cacheDir = temporaryFolder.root,
             listener = listener, coroutineScope = this)
