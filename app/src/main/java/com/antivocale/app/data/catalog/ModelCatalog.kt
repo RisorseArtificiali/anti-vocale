@@ -1,5 +1,7 @@
 package com.antivocale.app.data.catalog
 
+import com.antivocale.app.data.ModelFamily
+import com.antivocale.app.transcription.ModelFamilySupport
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -151,7 +153,18 @@ object ModelCatalogJson {
         return CatalogEntry(
             id = "",
             runtime = "offline",
-            modelType = o.optString("modelType", "nemo_transducer"),
+            // Absent-key default from the shared table (single definition
+            // with the importer); keyed on the parser's TRANSDUCER family
+            // default because family is an unvalidated string at this layer
+            // (the production import funnel is family-aware and validates;
+            // this parser's absent-key shape is transducer-valid only). The
+            // elvis keeps the documented fail-fast contract if the table
+            // ever drops the transducer default.
+            modelType = o.optString(
+                "modelType",
+                ModelFamilySupport.defaultModelType(ModelFamily.TRANSDUCER)
+                    ?: throw IllegalArgumentException(
+                        "external entry without modelType and no shared default for the transducer family")),
             family = o.optString("family", "TRANSDUCER"),
             display = display,
             hasExplicitDisplay = o.has("display") || o.has("name"),

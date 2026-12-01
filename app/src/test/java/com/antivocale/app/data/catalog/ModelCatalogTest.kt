@@ -1,5 +1,7 @@
 package com.antivocale.app.data.catalog
 
+import com.antivocale.app.data.ModelFamily
+import com.antivocale.app.transcription.ModelFamilySupport
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -214,7 +216,9 @@ class ModelCatalogTest {
         assertEquals("", entry.id)
         assertEquals(CatalogDisplay.Literal("My Model"), entry.display)
         assertEquals(CatalogDisplay.Literal("From a third party"), entry.description)
-        assertEquals("nemo_transducer", entry.modelType)  // defaulted
+        // TASK-1090: the absent-key default is pinned in delegated
+        // vocabulary, so this follows the shared table if it ever moves.
+        assertEquals(ModelFamilySupport.defaultModelType(ModelFamily.TRANSDUCER), entry.modelType)
         assertEquals(listOf("ru", "en"), entry.languages)
         assertEquals(1, entry.variants.size)
         val variant = entry.variants.single()

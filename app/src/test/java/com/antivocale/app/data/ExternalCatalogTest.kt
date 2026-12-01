@@ -143,92 +143,13 @@ class ExternalCatalogTest {
         // and surface via both name and language-code search.
         val text = RepoFiles.readText(BUNDLED_INDEX_PATH)
         val entries = ExternalCatalog.parseIndex(text)
-        // arabic + russian-small + spanish streaming + german streaming (TASK-366/368)
-        // + swiss german whisper (TASK-397, Flurin17 re-export)
-        // + german whisper (TASK-404, primeline re-export)
-        // + canary flash per language en/de/es/fr (TASK-408, renamed from
-        // "NeMo Flash" to NVIDIA's canonical family naming)
-        // + whisper tiny multilingual (TASK-475, low-RAM) + sense voice
-        // small multilingual (TASK-476, zh/en/yue/ja/ko)
-        // + shenava persian transducer (TASK-550, desktop-validated on FLEURS fa)
-        // + orukeet multilingual parakeet fine-tune (2026-09-20; the Italian
-        //   FLEURS gain is the PUBLISHER's self-report - our eval references
-        //   are Parakeet pseudo-refs, not ground truth)
-        // + omnilingual 300M CTC multilingual (TASK-635/643: version-scoped
-        //   index; the unsuffixed index.json stays frozen at 14 for <=1.13.x)
-        // + indicconformer per-language CTC hi/bn/mr/gu/ta/te (TASK-652:
-        //   the India gap, validated 5.8-13.7% CER on FLEURS)
-        // + dolphin 19 Asian languages, parakeet 110m English, zipformer ko
-        //   (TASK-663: vocaphone gap entries, pins verified byte-for-byte
-        //   against their catalog, desktop-decoded on sherpa 1.13.8)
-        // + zipformer vietnamese (TASK-719: the text.lowercase option,
-        // uppercase-trained model)
-        // + moonshine base uk/es/vi (TASK-619, maintainer "tieni": the light
-        // NC-licensed tier accepted for the external catalog; pins hashed
-        // from the downloaded artifacts)
-        // + arabic small v2 dialectal light option (TASK-770)
-        // + whisper small turkish fine-tune (TASK-863: beats the whisper-small
-        // baseline on FLEURS tr, WER 11.0% vs 15.5%; Tinlera's shipped sherpa
-        // int8 files, pins hashed from the downloaded artifacts)
-        // + distil whisper large v3 ptbr (TASK-862: our conversion of
-        // freds0's fine-tune, WER 6.35% on FLEURS pt_br, hosted at
-        // pantinor/distil-whisper-large-v3-ptbr-sherpa)
-        // + transcribepsy 250m eu transducer (GH #160/TASK-855: qvac's
-        // parakeet-v3 distill, our sherpa int8 with CAFE adapters folded;
-        // FLEURS-verified on all 25 claimed locales, 20 cleared the bar
-        // (es 6.5 it 7.1 pt 9.4 de 10.4 .. hr 26.0); el/lt/mt/sl/uk
-        // measured 30.7-70.3 and are NOT claimed; smallest EU-wide tier
-        // at ~285 MB)
-        // - zipformer korean REMOVED (TASK-864: measured CER 48.41% on
-        // FLEURS ko vs SenseVoice 8.44% and whisper-small 21.19%; the
-        // entry promised quality it does not have on general speech.
-        // Still importable by URL; SenseVoice is the ko path)
-        // + whisper large v3 finnish (TASK-769: our conversion of
-        // Finnish-NLP/whisper-large-finnish-v3, FLEURS fi 7.09 vs
-        // turbo's 9.05; the on-device pass stays a separate gate,
-        // hosted at pantinor/sherpa-onnx-whisper-large-finnish-v3)
-        // + canary 1b v2 dutch int8 (TASK-954: bnoordhuis' prebuilt
-        // conversion; our FLEURS nl measurement 6.08 vs turbo 8.29
-        // and 2.4x faster decode; device pass pending)
-        // + whisper large v3 french distil int8 (TASK-953: our conversion
-        // of bofenghuang's distil-dec16, FLEURS fr 6.54 vs turbo 8.59
-        // and vs the full fine-tune's 7.10, at 1.35GB; hosted at
-        // pantinor/sherpa-onnx-whisper-large-v3-french-distil;
-        // device pass pending)
-        // + whisper large v3 german full fine-tune (GH #183 decision:
-        // ships beside turbo as the training-domain pick; FLEURS de
-        // 7.48 vs turbo 6.01, CV15 3.00 on its own domain; hosted at
-        // pantinor/sherpa-onnx-whisper-large-v3-german; device pass
-        // pending)
-        // + fritter english (2026-11-07 schema-1 CDN manifest import:
-        // Parakeet TDT v2 fine-tune, non-commercial CC-BY-NC-4.0, hosted on
-        // the publisher's CDN at a floating latest manifest) + sabich
-        // english-hebrew (Hebrish transducer, non-commercial Hebrish terms,
-        // same floating-manifest pattern). NOT shipped entry files: the
-        // entryUrl IS the schema-1 manifest the importer sniffs.
-        // Round 2: + fritter streaming english (Nemotron 0.6B streaming
-        // transducer, same manifest dialect; the INDEX entry carries the
-        // streaming flag, the manifest has no such field).
-        // + parakeet tdt ultra int8 (TASK-970: moondream fine-tune; our 11-language
-        // FLEURS bench: 11/11 wins over v3 stock (avg 9.95 vs 12.40 WER); real
-        // WhatsApp audio: v3 wins (the read-speech vs real-audio tradeoff) ->
-        // catalog alternative, default stays v3; hosted at csukuangfj repo)
-        // + canary 1b v2 finnish int8 (TASK-981: the SAME bnoordhuis files
-        // as the Dutch entry with fi pinned; our FLEURS fi 9.35 vs Ultra
-        // 14.48 vs v3 20.66; device pass done - RSS peak 1.75GB, warm RTF
-        // 1.35; it 4.25 and en 5.83 bench legs beside it)
-        // - parakeet tdt redux REMOVED (2026-11-12, review round on the
-        // push: the entry's name claimed a 327MB download but the catalog
-        // dialect fetches loose files totaling 671MB, the same as Ultra,
-        // which beats it on quality in every measured language: strictly
-        // dominated, false advertising as shipped. The 327MB was the
-        // TARBALL size; no tarball path exists in the entry dialect.)
-        // + gigaam v4 russian english (TASK-1082, 2026-12-01: the RU quality
-        // pick, ~236MB, Altushkins' e2e-rnnt export, MIT; desktop-validated
-        // on sherpa 2.0.2 via the nemo_transducer subtype, because the
-        // generic transducer path needs decoder-file vocab_size metadata
-        // these exports do not carry; pins hashed from the downloaded
-        // artifacts, bpe.vocab included so dictionary biasing can arm)
+        // Count pin, 43 today. The per-entry why (measurements, licenses,
+        // hosting, and the removal rationale) is docs/model-catalog.md's
+        // community table: the doc-listing test at the bottom ties every
+        // index entry to a row there, so a count change lands with its doc
+        // row instead of a new stanza here. Not counted: zipformer korean
+        // (removed on measurement, TASK-864) and the 2026-11-12 parakeet
+        // redux (caught in review, never shipped).
         assertEquals(43, entries.size)
 
         // TASK-1082: the GigaAM v4 entry surfaces under "ru" and "en";
@@ -532,7 +453,12 @@ class ExternalCatalogTest {
         val text = RepoFiles.readText(BUNDLED_INDEX_PATH)
         val doc = RepoFiles.readText("../docs/model-catalog.md")
         ExternalCatalog.parseIndex(text).forEach {
-            assertTrue("docs/model-catalog.md community table is missing ${it.name}", doc.contains(it.name))
+            // A table ROW, not prose: the name on a |-prefixed line (the
+            // removed changelog stanzas were the old net; this is the new
+            // one and must not be satisfiable by a passing mention).
+            assertTrue(
+                "docs/model-catalog.md community table is missing ${it.name}",
+                doc.lineSequence().any { line -> line.trimStart().startsWith("|") && it.name in line })
         }
     }
 }
