@@ -26,6 +26,7 @@ internal object SpeakerLabelTail {
         segments: List<DiarizedSegment>,
         names: Map<Int, String>,
         unlabeledSpans: List<TimeSpan> = emptyList(),
+        statsSummary: String? = null,
     ): TranscriptionResult {
         // One merged, sorted copy: the labeler and the re-split both sum
         // overlaps, so overlapping spans would count the same speech twice.
@@ -46,7 +47,10 @@ internal object SpeakerLabelTail {
             segments = outcomes.flatMap { it.cues }.map { cue ->
                 cue.copy(speakerName = cue.speaker?.let(names::get))
             },
-            processing = transcription.processing?.copy(speakerResplit = resplitSummary),
+            processing = transcription.processing?.copy(
+                speakerResplit = resplitSummary,
+                speakerPassStats = statsSummary,
+            ),
         )
     }
 }

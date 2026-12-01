@@ -2580,7 +2580,33 @@ class TranscriptionOrchestrator @Inject constructor(
             diarization.segments,
             SpeakerNamer.nameCentroids(diarization.segments, diarization.centroids, namingIdentities()),
             diarization.unlabeledSpans,
+            statsSummary = speakerPassStatsSummary(diarization),
         )
+    }
+
+    /**
+     * TASK-1084: the speaker pass's params and stats as one compact string
+     * for the row's processing context - the rotation-proof replacement for
+     * chasing the logcat (three lost-stats incidents 2026-11-30/12-01; the
+     * buffer rotates mid-run on a phone in use). Numbers only, merge
+     * profile capped at 20 like the log line.
+     */
+    private fun speakerPassStatsSummary(diarization: WindowedDiarization): String =
+        with(diarization.stats) {
+            buildString {
+                append("${diarization.paramsSummary ?: "params=?"} | ")
+                append("raw=$rawClusters absorbed=$absorbedClusters/${absorbedSec.toInt()}s ")
+            append("dropped=$droppedClusters/${droppedSec.toInt()}s unusable=$unusableEmbeddings ")
+            append("nullDrops=$nullEmbeddingDrops unsampled=$unlabeledUnsampled | ")
+            append("stage2=$stage2Merges reassigned=$reassignedPieces/${reassignedSec.toInt()}s ")
+            append("speakers=${diarization.centroids.size}")
+            if (stage2Detail.isNotEmpty()) {
+                val shown = stage2Detail.take(20)
+                append(" merges[${shown.joinToString(",")}")
+                if (stage2Detail.size > shown.size) append(";+${stage2Detail.size - shown.size}")
+                append("]")
+            }
+        }
     }
 
     /**
@@ -2592,6 +2618,9 @@ class TranscriptionOrchestrator @Inject constructor(
         val segments: List<DiarizedSegment>,
         val names: Map<Int, String>,
         val unlabeledSpans: List<TimeSpan> = emptyList(),
+        /** TASK-1084: the pass's params+stats summary for the row's
+         * processing context (rotation-proof; the logcat loses them). */
+        val statsSummary: String? = null,
     )
 
     /**
@@ -2619,7 +2648,9 @@ class TranscriptionOrchestrator @Inject constructor(
             listener.onStatusUpdate(context.getString(R.string.speaker_labels_status))
             ensureDiarizationModels(context).getOrThrow()
             val labels = diarize(preferencesManager.threadCount.first())
-            SpeakerLabelTail.withSpeakerLabels(transcription, labels.segments, labels.names, labels.unlabeledSpans)
+            SpeakerLabelTail.withSpeakerLabels(
+                transcription, labels.segments, labels.names, labels.unlabeledSpans,
+                statsSummary = labels.statsSummary)
         }.fold(
             onSuccess = { Result.success(it) },
             onFailure = { failure ->
@@ -2673,6 +2704,8 @@ class TranscriptionOrchestrator @Inject constructor(
             Log.d(TAG, "Speaker labels: windowed params window=${params.windowSec.toInt()}s " +
                 "maxPieces=${params.maxPieces}" +
                 (if (params.speakerCountHint > 0) " speakerHint<=${params.speakerCountHint}" else ""))
+            val paramsSummary = "hint=${params.speakerCountHint} thr=${params.threshold} " +
+                "gate=${params.absorbMaxDistance} win=${params.windowSec.toInt()}s maxPieces=${params.maxPieces}"
             val diarizer = WindowedDiarizer.native(
                 segmentationModel = DiarizationModels.segmentationFile(context),
                 embeddingModel = DiarizationModels.embeddingFile(context),
@@ -2694,7 +2727,7 @@ class TranscriptionOrchestrator @Inject constructor(
                     event.chunk.samples
                 }
             var windowStartMs = System.currentTimeMillis()
-            diarizer.diarize(chunks, totalSamples) { done, total ->
+            val pass = diarizer.diarize(chunks, totalSamples) { done, total ->
                 val nowMs = System.currentTimeMillis()
                 Log.d(TAG, "Speaker labels: window $done/${total ?: "?"} took ${nowMs - windowStartMs}ms")
                 windowStartMs = nowMs
@@ -2702,6 +2735,11 @@ class TranscriptionOrchestrator @Inject constructor(
                 windows = total
                 report(0f)
             }
+            // TASK-1084: carry the params out of the seam for the row's
+            // speakerPassStats (the summary needs them; the stats alone
+            // lost the hint line once already).
+            WindowedDiarization(
+                pass.segments, pass.centroids, pass.stats, pass.unlabeledSpans, paramsSummary)
         }
 
     /**

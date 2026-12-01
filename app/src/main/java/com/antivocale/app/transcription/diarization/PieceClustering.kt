@@ -233,6 +233,11 @@ class WindowedDiarization(
     val centroids: Map<Int, FloatArray>,
     val stats: WindowedDiarizationStats,
     val unlabeledSpans: List<TimeSpan> = emptyList(),
+    /** TASK-1084: the pass's effective params as a compact k=v string,
+     * filled by the production seam (the params are built inside it); null
+     * on test doubles. Rides here so [speakerPassStats] can carry it onto
+     * the row without changing the seam's signature. */
+    val paramsSummary: String? = null,
 )
 
 /**
