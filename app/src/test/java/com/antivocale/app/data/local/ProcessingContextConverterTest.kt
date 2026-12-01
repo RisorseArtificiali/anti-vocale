@@ -15,6 +15,13 @@ class ProcessingContextConverterTest {
         totalChunks = 157,
         failedChunks = 3,
         blankChunks = 2,
+        // TASK-1084: the speaker-pass stats and resplit tier counts ride the
+        // SAME round-trip (the 2026-12-01 device trial caught both missing:
+        // written into processing, never serialized, so no row ever showed
+        // them - the existing "every field" test passed because the fixture
+        // left them null).
+        speakerPassStats = "hint=2 | raw=9 absorbed=2/31s speakers=2",
+        speakerResplit = "clean=41, span=7",
         transcribedSeconds = 4620.0,
         chunkCapSeconds = 60,
         availableRamBytes = 5_800_000_000L,

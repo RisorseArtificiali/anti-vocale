@@ -18,6 +18,8 @@ object ProcessingContextConverter {
             c.failedChunks?.let { put("failedChunks", it) }
             c.blankChunks?.let { put("blankChunks", it) }
             c.retriedChunks?.let { put("retriedChunks", it) }
+            c.speakerPassStats?.let { put("speakerPassStats", it) }
+            c.speakerResplit?.let { put("speakerResplit", it) }
             c.repetitionSuspected?.let { put("repetitionSuspected", it) }
             c.transcribedSeconds?.let { put("transcribedSeconds", it) }
             c.chunkCapSeconds?.let { put("chunkCapSeconds", it) }
@@ -43,6 +45,8 @@ object ProcessingContextConverter {
                     failedChunks = o.optIntOrNull("failedChunks"),
                     blankChunks = o.optIntOrNull("blankChunks"),
                     retriedChunks = o.optIntOrNull("retriedChunks"),
+                    speakerPassStats = o.optStringOrNull("speakerPassStats"),
+                    speakerResplit = o.optStringOrNull("speakerResplit"),
                     repetitionSuspected = o.optBooleanOrNull("repetitionSuspected"),
                     transcribedSeconds = o.optDoubleOrNull("transcribedSeconds"),
                     chunkCapSeconds = o.optIntOrNull("chunkCapSeconds"),
