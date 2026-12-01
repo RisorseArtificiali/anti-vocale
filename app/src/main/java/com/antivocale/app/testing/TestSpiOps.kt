@@ -1444,6 +1444,12 @@ internal class TestSpiOps(
             var delivered = 0L
             var expected: Long? = null
             var failure: String? = null
+            // 2026-12-01 runtime investigation: an incremental SHA-256 over
+            // the delivered float32 PCM, so the async probe can cross-check
+            // the device decode against a desktop decode of the same file
+            // (the sync op reports it but dies in the broadcast window on
+            // long files).
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
             try {
                 com.antivocale.app.audio.AudioPreprocessor()
                     .prepareAudioStream(filePath, startOffsetSamples = offset)
@@ -1451,8 +1457,13 @@ internal class TestSpiOps(
                         when (event) {
                             is com.antivocale.app.audio.AudioPreprocessor.StreamEvent.Header ->
                                 expected = (event.header.totalDurationSeconds * 16000).toLong()
-                            is com.antivocale.app.audio.AudioPreprocessor.StreamEvent.Chunk ->
+                            is com.antivocale.app.audio.AudioPreprocessor.StreamEvent.Chunk -> {
                                 delivered += event.chunk.samples.size
+                                val bb = java.nio.ByteBuffer.allocate(event.chunk.samples.size * 4)
+                                    .order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                                for (s in event.chunk.samples) bb.putFloat(s)
+                                digest.update(bb.array())
+                            }
                         }
                     }
             } catch (e: Exception) {
@@ -1469,7 +1480,8 @@ internal class TestSpiOps(
             val body = buildString {
                 append("""{"op":"decode_probe2_state","running":false,"everRan":true,"file":"$filePath","""")
                 append(""""offsetSamples":$offset,"deliveredSamples":$delivered,""")
-                append(""""expectedSamples":${exp ?: "null"},"earlyEos":$earlyEos""")
+                append(""""expectedSamples":${exp ?: "null"},"earlyEos":$earlyEos,""")
+                append(""""pcmSha256":"${digest.digest().joinToString("") { "%02x".format(it) }}"""")
                 if (failure != null) append(""","error":"${failure.replace('"', '\'')}"""")
                 append("}")
             }
