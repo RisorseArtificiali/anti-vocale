@@ -108,6 +108,15 @@
       "streaming": true
     },
     {
+      "name": "GigaAM v4 Russian English int8 (best Russian, native punctuation)",
+      "languages": [
+        "ru",
+        "en"
+      ],
+      "family": "TRANSDUCER",
+      "entryUrl": "https://raw.githubusercontent.com/RisorseArtificiali/anti-vocale/main/app/src/main/assets/external-catalog/gigaam-v4-russian.json"
+    },
+    {
       "name": "IndicConformer Bengali int8 (2.4% CER)",
       "languages": [
         "bn"

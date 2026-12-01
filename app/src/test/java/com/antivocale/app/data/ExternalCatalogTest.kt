@@ -223,7 +223,24 @@ class ExternalCatalogTest {
         // which beats it on quality in every measured language: strictly
         // dominated, false advertising as shipped. The 327MB was the
         // TARBALL size; no tarball path exists in the entry dialect.)
-        assertEquals(42, entries.size)
+        // + gigaam v4 russian english (TASK-1082, 2026-12-01: the RU quality
+        // pick, ~236MB, Altushkins' e2e-rnnt export, MIT; desktop-validated
+        // on sherpa 2.0.2 via the nemo_transducer subtype, because the
+        // generic transducer path needs decoder-file vocab_size metadata
+        // these exports do not carry; pins hashed from the downloaded
+        // artifacts, bpe.vocab included so dictionary biasing can arm)
+        assertEquals(43, entries.size)
+
+        // TASK-1082: the GigaAM v4 entry surfaces under "ru" and "en";
+        // its entryUrl pin is the generic our-repo + committed-asset rule
+        // in the asset-pairing test (trimmed here per the simplify round).
+        val gigaam = ExternalCatalog.filter(entries, "gigaam")
+        assertEquals(1, gigaam.size)
+        assertEquals(ModelFamily.TRANSDUCER, gigaam[0].family)
+        assertEquals(listOf("ru", "en"), gigaam[0].languages)
+        // "ru" matches gigaam + zipformer russian + the two multilingual
+        // catalogs that declare ru (parakeet ultra, transcribepsy).
+        assertEquals(4, ExternalCatalog.filter(entries, "ru").size)
 
         // The three schema-1 manifest entries: family/languages from the index,
         // entryUrl is the live manifest (no committed asset; see the
@@ -318,6 +335,10 @@ class ExternalCatalogTest {
             Triple("french.json", "WHISPER" to "", 3),
             // TASK-970: the Ultra quality alternative (4-file transducer).
             Triple("parakeet-ultra.json", "TRANSDUCER" to "nemo_transducer", 4),
+            // TASK-1082: the RU quality pick; nemo_transducer is
+            // load-critical (the generic transducer path needs decoder
+            // vocab_size metadata these exports do not carry).
+            Triple("gigaam-v4-russian.json", "TRANSDUCER" to "nemo_transducer", 5),
             // GH #183 maintainer decision: the German full fine-tune ships
             // ALONGSIDE turbo (domain pick: CV15 3.00 on its training
             // domain, FLEURS 7.48 vs turbo 6.01 on ours).
@@ -358,6 +379,7 @@ class ExternalCatalogTest {
             "french.json" to "fr",
             "parakeet-ultra.json" to "en",
             "german-large.json" to "de",
+            "gigaam-v4-russian.json" to "ru",
         ).forEach { (file, lang) ->
             val obj = org.json.JSONObject(
                 RepoFiles.readText("src/main/assets/external-catalog/$file"))
