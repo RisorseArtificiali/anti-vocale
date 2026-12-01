@@ -245,6 +245,70 @@ BACKENDS = {
         "encoder": "model.int8.onnx",
         "tokens": "tokens.txt",
     },
+    # TASK-1093 leg 1: Fluid Speech Pro int8 (FluidVoice official ONNX,
+    # 2026-12-01 scout). 0.63B Parakeet-v3-derived transducer, 25 EU
+    # languages. The repo ships TWO decoder variants: decoder_joint-model
+    # (fused decoder+joint whose FIRST input is the float encoder output;
+    # sherpa's nemo RunDecoder feeds targets int32 there and dies with
+    # "Unexpected input data type") and the PLAIN decoder the 3-file
+    # nemo_transducer path needs - the preset uses the plain one. Weights
+    # live in sibling .onnx.data files, so the .onnx stubs are small and the
+    # data files must sit next to them. feature_dim is cosmetic here: the
+    # nemo loader reads feat_dim from the encoder metadata (the fluid graph
+    # says 128; the STOCK v3 encoder metadata also says 128, so every
+    # transducer leg in this harness runs 128-bin features regardless of
+    # the kwarg - verified against the v2.0.2 source, TASK-1093).
+    "fluid_speech_pro": {
+        "kind": "transducer",
+        "dir": MODELS_ROOT / "fluid-speech-pro-int8",
+        "encoder": "encoder-model.int8.onnx",
+        "decoder": "decoder.int8.onnx",
+        "joiner": "joiner.int8.onnx",
+        "tokens": "vocab.txt",
+        "model_type": "nemo_transducer",
+        "tail_pad_seconds": 1.0,
+        "chunk_seconds": 60,
+    },
+    # TASK-1093 leg 3: per-channel int8 v3 encoder (WhoSpoke re-quant,
+    # Magister7 repo). Drop-in swap on the stock int8 layout; decoder/
+    # joiner/tokens are sha-identical to the catalog-pinned stock files
+    # (verified at download), so the A/B differs by the encoder only.
+    "parakeet_perchannel": {
+        "kind": "transducer",
+        "dir": MODELS_ROOT / "parakeet-v3-perchannel-int8",
+        "encoder": "encoder.int8.onnx",
+        "decoder": "decoder.int8.onnx",
+        "joiner": "joiner.int8.onnx",
+        "tokens": "tokens.txt",
+        "model_type": "nemo_transducer",
+        "tail_pad_seconds": 1.0,
+        "chunk_seconds": 60,
+    },
+    # TASK-1093 leg 2: Rumble-2-Flash int8 (TypeWhisper conversion). Same
+    # qwen3_asr layout and flags as our built-in Qwen3 entry (chunk 30s,
+    # maxTotalLen 1024, maxNewTokens 2048). blankPenalty is NOT exposed by
+    # the Python from_qwen3_asr at the pinned 2.0.2 (the app passes 1.0);
+    # recorded as a harness limitation in the TASK-1093 report.
+    # language="Italian": the conversion REQUIRES a per-stream language pin
+    # (probe 2026-12-01: unpinned, agnese.wav decodes to the bare scaffold
+    # "language Italian" and stops; pinned with the name OR the code it
+    # transcribes cleanly; the README's "leave out to detect" claim failed
+    # on that clip). NOTE the app currently passes NO language for qwen3
+    # entries (TranscriptionLanguagePolicy: qwen3 is not passLanguage), so
+    # adopting this model needs a wiring change - part of the TASK-1093
+    # verdict.
+    "rumble_int8": {
+        "kind": "qwen3_asr",
+        "dir": MODELS_ROOT / "rumble-2-flash-int8",
+        "conv_frontend": "conv_frontend.onnx",
+        "encoder": "encoder.int8.onnx",
+        "decoder": "decoder.int8.onnx",
+        "tokenizer_dir": "tokenizer",
+        "language": "Italian",
+        "chunk_seconds": 30,
+        "max_total_len": 1024,
+        "max_new_tokens": 2048,
+    },
 }
 
 # The decode-shape numbers above (chunk_seconds / tail_pad_seconds /
@@ -385,13 +449,20 @@ def repetition_loops(tokens: list[str], threshold: int = LOOP_THRESHOLD) -> int:
 
 def _missing(cfg: dict) -> list[str]:
     d = Path(cfg["dir"])
-    # CTC kinds (omnilingual, sense-voice style) are single-file models:
-    # tokens + encoder only, no decoder/joiner.
-    names = [cfg["tokens"], cfg["encoder"]]
-    if cfg["kind"] != "omnilingual_ctc":
-        names.append(cfg["decoder"])
-    if "joiner" in cfg:
-        names.append(cfg["joiner"])
+    # qwen3_asr has no tokens/joiner files: the vocab lives in the tokenizer
+    # dir (its presence is checked as a dir, not a file).
+    if cfg["kind"] == "qwen3_asr":
+        names = [cfg["conv_frontend"], cfg["encoder"], cfg["decoder"]]
+        if not (d / cfg["tokenizer_dir"]).is_dir():
+            names.append(cfg["tokenizer_dir"] + "/")
+    else:
+        # CTC kinds (omnilingual, sense-voice style) are single-file models:
+        # tokens + encoder only, no decoder/joiner.
+        names = [cfg["tokens"], cfg["encoder"]]
+        if cfg["kind"] != "omnilingual_ctc":
+            names.append(cfg["decoder"])
+        if "joiner" in cfg:
+            names.append(cfg["joiner"])
     return [n for n in names if not (d / n).exists()]
 
 
@@ -445,6 +516,32 @@ def build_recognizer(cfg: dict):
             sample_rate=SAMPLE_RATE,
             feature_dim=cfg.get("feature_dim", 80),
             model_type=cfg.get("model_type", "nemo_transducer"),
+        ), False  # type: ignore[attr-defined]
+
+    if cfg["kind"] == "qwen3_asr":
+        # SherpaBackend.kt's OfflineQwen3AsrModelConfig arm, mirrored through
+        # the 2.0.2 Python classmethod (signature inspected at the pinned
+        # wheel, TASK-1093): conv_frontend/encoder/decoder/tokenizer-dir
+        # plus the catalog flags maxTotalLen/maxNewTokens. The app also sets
+        # blankPenalty=1.0 (entry flag); from_qwen3_asr does not expose it in
+        # Python at 2.0.2, a known harness limitation (recorded in the
+        # TASK-1093 report). feature_dim mirrors the app's shared FeatureConfig
+        # (80); the qwen3 conv frontend dictates the true mel shape.
+        if "language" not in cfg:
+            raise SystemExit("qwen3_asr preset needs an explicit 'language' pin "
+                             "(unpinned decodes emit the bare scaffold; TASK-1093)")
+        return sherpa_onnx.OfflineRecognizer.from_qwen3_asr(
+            conv_frontend=str(d / cfg["conv_frontend"]),
+            encoder=str(d / cfg["encoder"]),
+            decoder=str(d / cfg["decoder"]),
+            tokenizer=str(d / cfg["tokenizer_dir"]),
+            num_threads=NUM_THREADS,
+            provider="cpu",
+            decoding_method="greedy_search",
+            sample_rate=SAMPLE_RATE,
+            feature_dim=cfg.get("feature_dim", 80),
+            max_total_len=cfg["max_total_len"],
+            max_new_tokens=cfg["max_new_tokens"],
         ), False  # type: ignore[attr-defined]
 
     if cfg["kind"] == "online_transducer":
@@ -528,9 +625,17 @@ def recognize_offline(recognizer, samples: np.ndarray, cfg: dict) -> str:
     else:
         windows = [samples]
     tail = cfg.get("tail_pad_seconds", 0.0)
+    # qwen3 legs pin the language per stream (TASK-1093: the Rumble
+    # conversion does not transcribe unpinned). Gated on kind because
+    # cfg["language"] is the BUILD-time language for whisper presets, and
+    # in the pinned sherpa the stream option is an override the whisper
+    # impl also reads: an unknown code clears the result.
+    qwen3_pin = cfg.get("language") if cfg["kind"] == "qwen3_asr" else None
     texts = []
     for window in windows:
         stream = recognizer.create_stream()
+        if qwen3_pin:
+            stream.set_option("language", qwen3_pin)
         # sherpa 2.0.2 (verified empirically, gigaam_m2 load + decode probe
         # 2026-11-29): an OfflineStream accepts exactly ONE accept_waveform;
         # a second accept raises "AcceptWaveform called after InputFinished()

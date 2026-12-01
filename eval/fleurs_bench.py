@@ -17,7 +17,7 @@ Usage shapes:
   fleurs_bench.py --langs tr_tr --kind whisper \
       --encoder enc.int8.onnx --decoder dec.int8.onnx --tokens tokens.txt
 
-Metrics: normalized WER everywhere; for CJK languages (ko/zh/ja/yue) also
+Metrics: normalized WER everywhere; for CJK language prefixes also
 the space-stripped CER, the honest metric when a model does not emit
 spacing (the TASK-861 Korean lesson: plain WER on unspaced output reads
 as ~99% garbage while the text is nearly correct). The normalization is
@@ -49,8 +49,31 @@ import time
 import urllib.request
 from pathlib import Path
 
-# The CJK set that gets the space-stripped CER (code prefix match).
-CJK_PREFIXES = ("ko", "zh", "ja", "yue")
+# The CJK set that gets the space-stripped CER (code prefix match). "cmn"
+# (cmn_hans_cn, Mandarin) IS zh: without it the config silently reports plain
+# WER on unspaced output (the ~99%-garbage class the CER exists for) - caught
+# when the TASK-1093 zh row came back WER-only for every leg.
+CJK_PREFIXES = ("ko", "zh", "ja", "yue", "cmn")
+
+# TASK-1093: qwen3_asr models pin the language per stream with its NAME
+# (the TypeWhisper Rumble README's own usage; a bare code also worked on a
+# probe clip, but names are the documented form). Keyed by the FLEURS
+# language PREFIX, not the full config, so regional variants of a covered
+# language resolve too; an unmapped prefix fails loudly below rather than
+# benching the unpinned scaffold output.
+QWEN3_LANG_NAMES = {
+    "it": "Italian", "el": "Greek", "vi": "Vietnamese",
+    "ko": "Korean", "cmn": "Chinese", "fi": "Finnish",
+    "fa": "Persian", "ar": "Arabic", "he": "Hebrew",
+    "de": "German", "es": "Spanish", "fr": "French",
+    "ru": "Russian", "pt": "Portuguese", "nl": "Dutch",
+    "pl": "Polish", "tr": "Turkish", "uk": "Ukrainian",
+    "en": "English", "bg": "Bulgarian", "hr": "Croatian",
+    "cs": "Czech", "da": "Danish", "et": "Estonian",
+    "hu": "Hungarian", "lv": "Latvian", "lt": "Lithuanian",
+    "mt": "Maltese", "sk": "Slovak", "sl": "Slovenian",
+    "sv": "Swedish", "ro": "Romanian",
+}
 
 CACHE_DIR = Path(__file__).parent / ".fleurs_cache"
 
@@ -152,7 +175,7 @@ def resolve_file(files: dict, role: str) -> str:
 
 def build_recognizer(kind: str, files: dict, lang: str,
                      model_type: str = "", options: dict | None = None):
-    """All signatures probed against the pinned sherpa-onnx 1.13.8 wheel
+    """All signatures probed against the pinned sherpa-onnx 2.0.2 wheel
     (inspect.signature, 2026-10-22): the CTC subfamily routes on the
     entry's modelType, and canary reads its language from the entry's
     options. The raw-file mode passes canonical keys."""
@@ -184,6 +207,18 @@ def build_recognizer(kind: str, files: dict, lang: str,
             decoder=resolve_file(files, "decoder"),
             joiner=resolve_file(files, "joiner"),
             num_threads=4, **kwargs)
+    if kind == "qwen3_asr":
+        # TASK-1093: the qwen3 family in raw-file mode. The vocab lives in
+        # the tokenizer DIR (conv_frontend/encoder/decoder/tokenizer layout);
+        # max_total_len/max_new_tokens mirror our built-in entry's flags.
+        return sherpa_onnx.OfflineRecognizer.from_qwen3_asr(
+            conv_frontend=resolve_file(files, "conv_frontend"),
+            encoder=resolve_file(files, "encoder"),
+            decoder=resolve_file(files, "decoder"),
+            tokenizer=resolve_file(files, "tokenizer"),
+            num_threads=4,
+            max_total_len=int(options.get("maxTotalLen", 1024)),
+            max_new_tokens=int(options.get("maxNewTokens", 2048)))
     if kind == "sensevoice":
         return sherpa_onnx.OfflineRecognizer.from_sense_voice(
             model=resolve_file(files, "model"), tokens=resolve_file(files, "tokens"),
@@ -287,9 +322,11 @@ def get_clips(config: str, n: int):
     return entries
 
 
-def decode(rec, wav: str) -> str:
+def decode(rec, wav: str, language: str | None = None) -> str:
     import soundfile as sf
     s = rec.create_stream()
+    if language:
+        s.set_option("language", language)
     s.accept_waveform(16000, sf.read(wav, dtype="float32")[0])
     rec.decode_stream(s)
     return s.result.text.strip()
@@ -352,14 +389,14 @@ def segment(pcm, sr=16000):
             for a, b in chunks_f if (b - a) > min_len_f]
 
 
-def run(name, rec, entries, mode, cjk):
+def run(name, rec, entries, mode, cjk, language=None):
     import jiwer, soundfile as sf, numpy as np
     refs, hyps = [], []
     audio_s = 0.0
     t0 = time.time()
     if mode == "clip":
         for e in entries:
-            hyps.append(decode(rec, e["wav"]))
+            hyps.append(decode(rec, e["wav"], language))
             refs.append(e["ref"])
             audio_s += sf.info(e["wav"]).duration
     else:  # segmented: one long stream, furiop's chunking
@@ -368,6 +405,8 @@ def run(name, rec, entries, mode, cjk):
         hyp_parts = []
         for a, b in segment(pcm):
             s = rec.create_stream()
+            if language:
+                s.set_option("language", language)
             s.accept_waveform(16000, pcm[a:b])
             rec.decode_stream(s)
             hyp_parts.append(s.result.text.strip())
@@ -392,10 +431,14 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--entry", help="catalog entry JSON (URL or path)")
     ap.add_argument("--kind", choices=["whisper", "transducer", "sensevoice", "ctc",
-                    "canary", "moonshine", "dolphin"],
+                    "canary", "moonshine", "dolphin", "qwen3_asr"],
                     help="model kind when passing raw files")
-    for f in ("encoder", "decoder", "joiner", "tokens", "model"):
-        ap.add_argument(f"--{f}", help=f"path or URL of the {f} file")
+    for f in ("encoder", "decoder", "joiner", "tokens", "model",
+              "conv_frontend", "tokenizer"):
+        ap.add_argument(f"--{f}", help=f"path or URL of the {f} file"
+                        + (" (directory)" if f == "tokenizer" else ""))
+    ap.add_argument("--model-type", default="",
+                    help="transducer loader pin (nemo_transducer for NeMo exports)")
     ap.add_argument("--langs", required=True, help="FLEURS configs, comma separated (tr_tr,ko_kr)")
     ap.add_argument("--clips", type=int, default=40)
     ap.add_argument("--mode", choices=["clip", "segmented"], default="clip")
@@ -418,22 +461,43 @@ def main():
         kind = args.kind
         files = {k: v for k, v in {
             "encoder": args.encoder, "decoder": args.decoder, "joiner": args.joiner,
-            "tokens": args.tokens, "model": args.model}.items() if v}
+            "tokens": args.tokens, "model": args.model,
+            "conv_frontend": args.conv_frontend, "tokenizer": args.tokenizer}.items() if v}
         name = "model-on-disk"
     else:
         ap.error("one of --entry or --kind is required")
 
-    # One construction site: the recognizer is rebuilt per language on
-    # purpose (whisper and sensevoice bake the language at build).
+    model_type = spec.get("model_type", "") if spec else args.model_type
+    options = spec.get("options") if spec else {}
+    # Validate every pin BEFORE any decoding: a mid-run abort would discard
+    # hours of already-decoded configs (no partial JSON is written).
+    if kind == "qwen3_asr":
+        unpinned = [c for c in args.langs.split(",") if c.strip()
+                    and c.strip().split("_")[0] not in QWEN3_LANG_NAMES]
+        if unpinned:
+            ap.error(f"no qwen3 language pin for {', '.join(unpinned)}; "
+                     f"supported prefixes: {sorted(QWEN3_LANG_NAMES)}")
+    # One construction site: whisper and sensevoice bake the language at
+    # build, so ONLY those two rebuild per config; every other kind (the
+    # qwen3 pin included) rides set_option per stream and builds once.
+    rebuilds_per_lang = kind in ("whisper", "sensevoice")
+    shared_rec = None
     results = []
     for config in [c.strip() for c in args.langs.split(",") if c.strip()]:
         lang = config.split("_")[0]
         cjk = lang.startswith(CJK_PREFIXES)
         entries = get_clips(config, args.clips)
-        results.append(run(name, build_recognizer(kind, files, lang,
-                                                  spec.get("model_type", "") if spec else "",
-                                                  spec.get("options") if spec else None),
-                           entries, args.mode, cjk))
+        # qwen3 legs pin the stream language (TASK-1093 Rumble finding:
+        # unpinned, the conversion emits the bare "language <name>" scaffold);
+        # validated up front above, so the lookup cannot miss here.
+        language = QWEN3_LANG_NAMES.get(lang) if kind == "qwen3_asr" else None
+        if rebuilds_per_lang:
+            rec = build_recognizer(kind, files, lang, model_type, options)
+        else:
+            if shared_rec is None:
+                shared_rec = build_recognizer(kind, files, lang, model_type, options)
+            rec = shared_rec
+        results.append(run(name, rec, entries, args.mode, cjk, language))
         if args.baseline and lang == "yue":
             # The pinned whisper-small predates Cantonese: no <|yue|> token.
             # Skip the reference for yue rather than fail the run after the
