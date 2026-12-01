@@ -2308,10 +2308,11 @@ fun LogEntryItem(
                             }
                             // TASK-1084: the voices re-run, on diarized rows
                             // only (the hint targets a wrong speaker COUNT).
-                            if (remember(log.result) {
-                                    com.antivocale.app.transcription.SubtitleExtractor
-                                        .hasSpeakerLabels(log.result)
-                                }) {
+                            // Gate = the row's CUES carry speaker labels: the
+                            // stored result is raw text, the SPEAKER prefixes
+                            // exist only in the annotated rendering
+                            // (speakerAnnotated, non-null iff labeled).
+                            if (speakerAnnotated != null) {
                                 VoicesChip(onReRunWithCount = { k ->
                                     onReRunWithSpeakerCount(k)
                                 })
