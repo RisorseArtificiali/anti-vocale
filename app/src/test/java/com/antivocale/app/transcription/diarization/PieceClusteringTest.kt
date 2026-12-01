@@ -270,11 +270,12 @@ class PieceClusteringTest {
     }
 
     @Test
-    fun `a declared count merges past the gate down to at most k speakers`() {
-        // The device overshoot shape made INTENTIONAL by the hint: f sits
-        // 0.24 from x (past the 0.22 gate), so the automatic path renders 3;
-        // with a declared count of 2 the gate is off and closest-first
-        // merges f into x.
+    fun `a declared count cuts the dendrogram to exactly k speakers`() {
+        // The device overshoot shape, made INTENTIONAL by the hint: f sits
+        // past the clustering threshold, so the automatic path renders 3
+        // fragments; the declared count of 2 cuts the hierarchy so the
+        // closest pair merges and y stays its own branch. Stage-2 is
+        // skipped under the hint: the cut is the labeling.
         val pieces = listOf(
             piece(0.0, 100.0, 1f, 0f, 0f),
             piece(100.0, 200.0, 0f, 1f, 0f),
@@ -286,29 +287,32 @@ class PieceClusteringTest {
         val hinted = PieceClustering.diarize(
             pieces, params.copy(threshold = 0.2f, speakerCountHint = 2))
         assertEquals(2, hinted.segments.map { it.speaker }.distinct().size)
-        assertEquals(1, hinted.stats.stage2Merges)
+        assertEquals(0, hinted.stats.stage2Merges)
     }
 
     @Test
-    fun `a declared speaker below the absorb floor survives the hint`() {
-        // Bypass proof: the 3 s z voice is far from both others, so the
-        // automatic path drops it and renders 2; with a hint of 3 the
-        // absorption is bypassed and z survives as the third speaker.
+    fun `under the hint absorption stays on as the orphan mitigation`() {
+        // CONTRACT (Fable 2026-12-01): absorption runs WITH the floor after
+        // the cut, so a sub-floor noise branch that stole a cut slot is
+        // absorbed (the measured panel case: a 1 s orphan at k=5). The 3 s
+        // z voice here is sub-floor: the hint of 3 cuts to 3 clusters, then
+        // absorption drops z back to 2 - the declared-short-voice-under-
+        // the-floor case is the documented limitation pending a real-voice
+        // test (TASK-1084 #8).
         val pieces = listOf(
             piece(0.0, 100.0, 1f, 0f, 0f),
             piece(100.0, 200.0, 0f, 1f, 0f),
             piece(200.0, 203.0, 0f, 0f, 1f),
         )
-        val auto = PieceClustering.diarize(pieces, params.copy(threshold = 0.2f))
-        assertEquals(2, auto.segments.map { it.speaker }.distinct().size)
-
         val hinted = PieceClustering.diarize(
             pieces, params.copy(threshold = 0.2f, speakerCountHint = 3))
-        assertEquals(3, hinted.segments.map { it.speaker }.distinct().size)
+        assertEquals(2, hinted.segments.map { it.speaker }.distinct().size)
+        assertEquals(1, hinted.stats.droppedClusters)
     }
 
     @Test
-    fun `a count hint above the found voices is a no-op`() {
+    fun `a count hint above the row count degenerates to one cluster per row`() {
+        // Fable edge case: the cut cannot create more clusters than rows.
         val pieces = listOf(
             piece(0.0, 100.0, 1f, 0f, 0f),
             piece(100.0, 200.0, 0f, 1f, 0f),

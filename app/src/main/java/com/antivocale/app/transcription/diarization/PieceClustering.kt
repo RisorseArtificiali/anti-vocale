@@ -439,6 +439,51 @@ object PieceClustering {
 
     private class Merge(val a: Int, val b: Int, val height: Double)
 
+    /**
+     * TASK-1084: the dendrogram cut at exactly [k] clusters. The same
+     * hierarchy [completeLinkage] builds (NN-chain, complete linkage
+     * farthest-pair), but the stopping rule is a declared speaker count
+     * instead of a distance: apply the first n-k merges IN HEIGHT ORDER
+     * (the chain emits them in chain order, so sort first - Fable review
+     * 2026-12-01; the height-ordered prefix is exactly fastcluster's
+     * cutree at k). Measured on the real files: fagioli k=2 yields the two
+     * true voices (1387s at 0.90 purity + 1201s at 0.52), processo k=3 the
+     * exact 3-voice reference, while the centroid-based count merge fused
+     * everything into one blob - the height order is what keeps noise
+     * fragments inside their natural branches and the voice boundary at
+     * the top. k <= 1 labels every row as one cluster. More clusters than
+     * rows degenerates to one cluster per row.
+     */
+    fun completeLinkageK(embeddings: List<FloatArray>, k: Int): IntArray {
+        val n = embeddings.size
+        if (n <= 1 || k <= 1) return IntArray(n)
+        val rows = embeddings.map(::normalized)
+        val pairs = n.toLong() * (n - 1) / 2
+        require(pairs <= Int.MAX_VALUE) { "too many pieces for one condensed matrix: $n" }
+        val distances = FloatArray(pairs.toInt())
+        var idx = 0
+        for (i in 0 until n) {
+            for (j in i + 1 until n) {
+                distances[idx++] = (1.0 - dot(rows[i], rows[j])).coerceAtLeast(0.0).toFloat()
+            }
+        }
+        val merges = nnChainComplete(n, distances)
+            .sortedBy { it.height }
+            .take((n - k).coerceAtLeast(0))
+        val parent = IntArray(2 * n - 1) { it }
+        fun find(x: Int): Int {
+            var r = x
+            while (parent[r] != r) r = parent[r]
+            var c = x
+            while (parent[c] != r) c = parent[c].also { parent[c] = r }
+            return r
+        }
+        for (merge in merges) {
+            parent[find(merge.a)] = find(merge.b)
+        }
+        return IntArray(n) { find(it) }
+    }
+
     /** fastcluster's NN_chain_core for METHOD_METR_COMPLETE, tie-breaks included. */
     private fun nnChainComplete(n: Int, d: FloatArray): List<Merge> {
         fun index(i: Int, j: Int): Int =
@@ -603,7 +648,6 @@ object PieceClustering {
         labels: List<Int?>,
         pieces: List<Piece>,
         maxDistance: Double,
-        maxCount: Int = 0,
         antiCollapseMaxDistance: Double = maxDistance,
     ): Stage2Merge {
         val sums = sumByLabel(labels, pieces)
@@ -627,12 +671,7 @@ object PieceClustering {
             }
         }
         for (a in talk.keys) refresh(a)
-        // TASK-1084: maxCount > 0 turns the gate off and stops at the count
-        // instead (cosine distance never exceeds 2.0, so the distance break
-        // is unreachable); the count merge then fuses closest-first down to
-        // the declared number of speakers.
-        val countFloor = if (maxCount > 0) maxCount else 1
-        while (talk.size > countFloor) {
+        while (talk.size > 1) {
             var best = 2.0
             var bestA = -1
             var bestB = -1
@@ -814,10 +853,18 @@ object PieceClustering {
         threshold: Float,
         maxPieces: Int,
         maxDistance: Double,
+        /** TASK-1084: > 0 replaces the threshold cut with the dendrogram
+         *  cut at exactly this many clusters (the sample's cut, on the
+         *  subsample path). Before [link] so trailing-lambda call sites
+         *  keep binding to the seam. */
+        speakerCountHint: Int = 0,
         link: (List<FloatArray>, Float) -> IntArray = ::completeLinkage,
     ): BoundedClusters {
         val n = embeddings.size
-        if (n <= maxPieces) return link(embeddings, threshold).let { BoundedClusters(it.toList(), distinctCount(it)) }
+        // TASK-1084: the hint replaces the stopping rule, not the linkage.
+        fun cut(rows: List<FloatArray>): IntArray =
+            if (speakerCountHint > 0) completeLinkageK(rows, speakerCountHint) else link(rows, threshold)
+        if (n <= maxPieces) return cut(embeddings).let { BoundedClusters(it.toList(), distinctCount(it)) }
         if (n > 2L * maxPieces) return BoundedClusters(List(n) { null }, 0, refused = true)
         val random = java.util.Random(SUBSAMPLE_SEED)
         val order = IntArray(n) { it }
@@ -826,7 +873,7 @@ object PieceClustering {
             order[i] = order[j].also { order[j] = order[i] }
         }
         val sampled = order.copyOf(maxPieces).apply { sort() }
-        val sampleLabels = link(sampled.map { embeddings[it] }, threshold)
+        val sampleLabels = cut(sampled.map { embeddings[it] })
         val sums = LinkedHashMap<Int, FloatArray>()
         sampled.forEachIndexed { j, row ->
             val sum = sums.getOrPut(sampleLabels[j]) { FloatArray(embeddings[row].size) }
@@ -883,39 +930,41 @@ object PieceClustering {
      */
     fun diarize(pieces: List<Piece>, params: WindowedDiarizationParams): WindowedDiarization {
         val bounded = coarsen(pieces, params.maxPieces)
+        val hint = params.speakerCountHint
         val clusters = clusterBounded(
-            bounded.map { it.embedding }, params.threshold, params.maxPieces, params.absorbMaxDistance)
-        val absorption = if (params.speakerCountHint > 0) {
-            // TASK-1084: with a declared speaker count, absorption is
-            // bypassed entirely (a declared speaker with less talk than the
-            // floor must survive it) and the count merge below replaces the
-            // gated stage-2.
-            Absorption(clusters.labels, 0, 0.0, 0, 0.0)
-        } else {
-            absorbSmall(
-                clusters.labels, bounded,
-                floorSec = params.absorbFloorFor(bounded.sumOf { it.span.durationSec }),
-                maxDistance = params.absorbMaxDistance)
-        }
+            bounded.map { it.embedding }, params.threshold, params.maxPieces, params.absorbMaxDistance,
+            speakerCountHint = hint)
+        // TASK-1084: with a declared count the DENDROGRAM CUT is the
+        // labeling (exactly k clusters, height-ordered merges), then
+        // absorption runs WITH the floor as the orphan mitigation (a 1 s
+        // noise branch that stole a cut gets absorbed; the measured declared
+        // voices at 111 s and 68 s survive the 30 s floor). Stage-2 and
+        // reassignment are SKIPPED under the hint (the anti-collapse guard
+        // protects only the automatic mode; the cut is explicit user will).
+        // The centroid-based count merge this replaces fused every voice
+        // into one blob on the real files (TASK-1084 #7).
+        val absorption = absorbSmall(
+            clusters.labels, bounded,
+            floorSec = params.absorbFloorFor(bounded.sumOf { it.span.durationSec }),
+            maxDistance = params.absorbMaxDistance)
         // TASK-1060.8 stage two + TASK-1085 reassignment, in the measured
         // order (absorb, then merge, then reassign): the bench numbers stand
         // only for this sequence. Same-voice fragment clusters merge by
         // centroid distance; absorb-dropped pieces then rejoin the nearest
         // merged centroid, while subsample-fallback nulls stay unlabeled.
-        // TASK-1084: a declared count swaps the gated merge for a count
-        // merge (no gate, stop at the count) and bypasses absorption, so
-        // reassignment is a no-op (no absorb-dropped pieces exist).
-        val stage2 = if (params.speakerCountHint > 0) {
-            mergeStageTwo(
-                absorption.labels, bounded,
-                maxDistance = 2.0, maxCount = params.speakerCountHint)
+        val stage2 = if (hint > 0) {
+            Stage2Merge(absorption.labels, emptyList())
         } else {
             mergeStageTwo(
                 absorption.labels, bounded,
                 maxDistance = params.stage2MaxDistance,
                 antiCollapseMaxDistance = params.antiCollapseMaxDistance)
         }
-        val reassigned = reassignDropped(stage2.labels, bounded, clusters.labels)
+        val reassigned = if (hint > 0) {
+            Reassignment(stage2.labels, 0, 0.0)
+        } else {
+            reassignDropped(stage2.labels, bounded, clusters.labels)
+        }
         val kept = ArrayList<Piece>(bounded.size)
         val keptLabels = ArrayList<Int>(bounded.size)
         val unlabeled = ArrayList<TimeSpan>()
