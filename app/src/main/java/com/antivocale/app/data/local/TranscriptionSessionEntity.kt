@@ -27,6 +27,10 @@ data class TranscriptionSessionEntity(
     val source: String,
     val sourcePackage: String? = null,
     val senderName: String? = null,
+    /** TASK-1088: the declared speaker count (0 = auto), frozen at the
+     *  engage like the other identity columns. A resumed stint restores it
+     *  or its end-of-run speaker pass silently degrades to auto clustering. */
+    val speakerCountHint: Int = 0,
     // Progress.
     /** One of the [STATE_*] constants; see the plan's state machine. */
     val state: String,

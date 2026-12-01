@@ -51,7 +51,7 @@ private val ALL_MIGRATIONS = arrayOf(
     AppDatabase.MIGRATION_10_11, AppDatabase.MIGRATION_11_12, AppDatabase.MIGRATION_12_13,
     AppDatabase.MIGRATION_13_14, AppDatabase.MIGRATION_14_15,
     AppDatabase.MIGRATION_15_16, AppDatabase.MIGRATION_16_17, AppDatabase.MIGRATION_17_18,
-    AppDatabase.MIGRATION_18_19,
+    AppDatabase.MIGRATION_18_19, AppDatabase.MIGRATION_19_20,
 )
 
 @RunWith(AndroidJUnit4::class)
@@ -404,6 +404,47 @@ class AppDatabaseMigrationTest {
         raw.query("SELECT noProgressParkCount FROM transcription_sessions WHERE taskId = 'v18-1'").use { c ->
             assertTrue("the seed row must survive the ALTER", c.moveToFirst())
             assertEquals("pre-v19 sessions read zero no-progress parks", 0, c.getInt(0))
+        }
+        helper.close()
+    }
+
+    /** MIGRATION_19_20 (TASK-1088) must run, preserve rows, and default the hint to auto. */
+    @Test
+    fun migrate_19_to_20_defaultsSpeakerCountHintToZero() {
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(dbFile.absolutePath)
+                .callback(object : SupportSQLiteOpenHelper.Callback(19) {
+                    override fun onCreate(db: SupportSQLiteDatabase) {
+                        db.execSQL(
+                            "CREATE TABLE transcription_sessions (" +
+                                "taskId TEXT NOT NULL, filePath TEXT NOT NULL, " +
+                                "fileSizeBytes INTEGER NOT NULL, fileMtimeMs INTEGER NOT NULL, " +
+                                "backendId TEXT NOT NULL, modelPath TEXT NOT NULL, " +
+                                "languagePin TEXT, prompt TEXT NOT NULL, source TEXT NOT NULL, " +
+                                "sourcePackage TEXT, senderName TEXT, state TEXT NOT NULL, " +
+                                "totalOutputSamples INTEGER, accumulatedComputeMs INTEGER NOT NULL, " +
+                                "failedChunkCount INTEGER NOT NULL, blankChunkCount INTEGER NOT NULL, " +
+                                "retriedChunkCount INTEGER NOT NULL, crashAtOffsetCount INTEGER NOT NULL, " +
+                                "noProgressParkCount INTEGER NOT NULL DEFAULT 0, " +
+                                "createdAtMs INTEGER NOT NULL, updatedAtMs INTEGER NOT NULL, " +
+                                "PRIMARY KEY(taskId))")
+                    }
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build())
+        val raw = helper.writableDatabase
+        raw.execSQL(
+            "INSERT INTO transcription_sessions (taskId, filePath, fileSizeBytes, " +
+                "fileMtimeMs, backendId, modelPath, prompt, source, state, " +
+                "accumulatedComputeMs, failedChunkCount, blankChunkCount, retriedChunkCount, " +
+                "crashAtOffsetCount, noProgressParkCount, createdAtMs, updatedAtMs) VALUES " +
+                "('v19-1', '/x/a.m4a', 1, 2, 'whisper', '/m', '', 'share', 'PAUSED_SYSTEM', " +
+                "0, 0, 0, 0, 0, 0, 1, 1)")
+        AppDatabase.MIGRATION_19_20.migrate(raw)
+        raw.query("SELECT speakerCountHint FROM transcription_sessions WHERE taskId = 'v19-1'").use { c ->
+            assertTrue("the seed row must survive the ALTER", c.moveToFirst())
+            assertEquals("pre-v20 sessions read zero hint (auto)", 0, c.getInt(0))
         }
         helper.close()
     }

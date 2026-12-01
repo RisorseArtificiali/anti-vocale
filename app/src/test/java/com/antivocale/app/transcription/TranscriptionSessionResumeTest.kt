@@ -254,6 +254,8 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
     private var lastSegments: List<TimedSegment> = emptyList()
     private var lastIsPartial: Boolean = false
     private var lastFailedChunkCount: Int = 0
+    /** TASK-1088: what the windowed arm's seam received as the speaker count. */
+    private val windowedHints = mutableListOf<Int>()
 
     /** prepareSessionResume requires the History row to exist (the base's
      *  logDao stub answers null, which reads as a deleted row). */
@@ -1118,8 +1120,9 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
         val totals = mutableListOf<Long?>()
         orchestrator.ensureDiarizationModels = { Result.success(Unit) }
         orchestrator.wholeFileDiarization = { _, _, _, _, _ -> error("a session run must not retain its decode") }
-        orchestrator.windowedDiarization = { _, filePath, totalSamples, _, _ ->
+        orchestrator.windowedDiarization = { _, filePath, totalSamples, _, hint, _ ->
             assertEquals(sessionFile.absolutePath, filePath)
+            windowedHints += hint
             totals += totalSamples
             com.antivocale.app.transcription.diarization.WindowedDiarization(
                 listOf(com.antivocale.app.transcription.diarization.DiarizedSegment(
@@ -1154,6 +1157,59 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
     }
 
     @Test
+    fun `a resumed stint still delivers the frozen speaker-count hint to the windowed pass`() = runTest {
+        // TASK-1088: the resume intent holds no hint; the row's frozen
+        // count must reach the windowed pass.
+        stubStream()
+        stubDecode { index ->
+            if (index == 2) assertTrue(orchestrator.requestSessionPause(taskId))
+            Result.success(TranscriptionResult(text = "w$index"))
+        }
+        val hinted = orchestrator.processRequest(
+            taskId = taskId, requestType = "audio", prompt = "",
+            filePath = sessionFile.absolutePath, source = "share", sourcePackage = "org.telegram.messenger",
+            speakerCountHint = 2,
+            queuePosition = 1, queueTotal = 1,
+            context = mockk(relaxed = true), cacheDir = java.io.File("/tmp"),
+            listener = listener, coroutineScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
+        )
+        assertTrue(hinted.isFailure)
+        val parked = sessionDao.sessions.getValue(taskId)
+        assertEquals("the engaged row freezes the declared count", 2, parked.speakerCountHint)
+        sessionDao.upsertSession(parked.copy(state = TranscriptionSessionEntity.STATE_PAUSED_SYSTEM))
+
+        armWindowedSpeakerPass()
+        stubStream()
+        stubDecode { index -> Result.success(TranscriptionResult(text = "w$index")) }
+        val resumed = request()
+
+        assertTrue(resumed.isSuccess)
+        assertEquals("the resumed pass still runs under the declared count",
+            listOf(2), windowedHints)
+    }
+
+    @Test
+    fun `a fresh hinted run delivers the declared count to the windowed pass`() = runTest {
+        // TASK-1088 review: the single-stint chip re-run is the primary
+        // TASK-1084 path; pin the request hint reaching the seam directly,
+        // independent of the freeze-and-restore round trip.
+        armWindowedSpeakerPass()
+        stubStream()
+        stubDecode { index -> Result.success(TranscriptionResult(text = "w$index")) }
+        val fresh = orchestrator.processRequest(
+            taskId = taskId, requestType = "audio", prompt = "",
+            filePath = sessionFile.absolutePath, source = "share", sourcePackage = "org.telegram.messenger",
+            speakerCountHint = 2,
+            queuePosition = 1, queueTotal = 1,
+            context = mockk(relaxed = true), cacheDir = java.io.File("/tmp"),
+            listener = listener, coroutineScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
+        )
+        assertTrue(fresh.isSuccess)
+        assertEquals("a fresh run passes the declared count straight through",
+            listOf(2), windowedHints)
+    }
+
+    @Test
     fun `a completing-session resume with speaker labels takes the windowed pass`() = runTest {
         var cursor = 0L
         for (i in 0 until chunkCount) {
@@ -1173,6 +1229,7 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
             fileSizeBytes = sessionFile.length(), fileMtimeMs = sessionFile.lastModified(),
             backendId = "whisper", modelPath = "/models/whisper",
             source = "share", state = TranscriptionSessionEntity.STATE_PAUSED_SYSTEM,
+            speakerCountHint = 3,
             totalOutputSamples = cursor,
             createdAtMs = 1L, updatedAtMs = 1L,
         ))
@@ -1182,6 +1239,7 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
 
         assertTrue(result.isSuccess)
         assertEquals(listOf<Long?>(cursor), totals)
+        assertEquals("the completing arm restores the frozen hint (TASK-1088)", listOf(3), windowedHints)
         assertTrue(lastSegments.isNotEmpty())
         assertTrue(lastSegments.all { it.speaker == 0 })
     }

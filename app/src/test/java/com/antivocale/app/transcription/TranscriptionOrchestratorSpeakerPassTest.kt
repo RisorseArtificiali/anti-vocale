@@ -71,7 +71,7 @@ class TranscriptionOrchestratorSpeakerPassTest : TranscriptionOrchestratorTestBa
             wholeFileCalls++
             listOf(DiarizedSegment(0f, 1f, 0, null))
         }
-        orchestrator.windowedDiarization = { _, filePath, totalSamples, _, _ ->
+        orchestrator.windowedDiarization = { _, filePath, totalSamples, _, _, _ ->
             windowedCalls += filePath to totalSamples
             WindowedDiarization(listOf(DiarizedSegment(0f, 1f, 1, null)), emptyMap(), WindowedDiarizationStats(0, 0, 0, 0, 0.0, 0, 0.0))
         }
@@ -141,7 +141,7 @@ class TranscriptionOrchestratorSpeakerPassTest : TranscriptionOrchestratorTestBa
     fun `the windowed pass's unlabeled speech outvotes a speaker's sliver of the cue`() = runTest {
         every { audioPreprocessor.getAudioDuration(any()) } returns 2 * 3600.0
         stubStream(FloatArray(16000))
-        orchestrator.windowedDiarization = { _, _, _, _, _ ->
+        orchestrator.windowedDiarization = { _, _, _, _, _, _ ->
             WindowedDiarization(
                 listOf(DiarizedSegment(0f, 0.1f, 1, null)), emptyMap(),
                 WindowedDiarizationStats(0, 0, 0, 0, 0.0, 0, 0.0),
@@ -231,7 +231,7 @@ class TranscriptionOrchestratorSpeakerPassTest : TranscriptionOrchestratorTestBa
     fun `a failed windowed pass delivers the unlabeled transcript`() = runTest {
         every { audioPreprocessor.getAudioDuration(any()) } returns 2 * 3600.0
         stubStream(FloatArray(16000))
-        orchestrator.windowedDiarization = { _, _, _, _, _ -> throw IllegalStateException("native failure") }
+        orchestrator.windowedDiarization = { _, _, _, _, _, _ -> throw IllegalStateException("native failure") }
 
         val (result, _) = run()
 

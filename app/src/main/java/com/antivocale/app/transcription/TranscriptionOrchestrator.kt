@@ -281,12 +281,12 @@ class TranscriptionOrchestrator @Inject constructor(
     private var runIsSessionRun: Boolean = false
 
     /**
-     * TASK-1084: the retranscribe flow's speaker-count hint (0 = auto), set
-     * beside [runIsSessionRun] at dispatch and read by the windowed speaker
-     * pass. Runs are serialized by [runMutex], so the field is always THIS
-     * run's when the pass reads it. Only the windowed arm consumes it: the
-     * whole-file arm has no stage-2 to hint at (and a short mono-voce file
-     * is exactly the clip TASK-1087 tracks).
+     * TASK-1084: the retranscribe flow's speaker-count hint (0 = auto),
+     * assigned from the request inside [runMutex] and restored from the
+     * session row for a resumed stint (TASK-1088; the resume intent carries
+     * no hint). It reaches BOTH arms (the whole-file arm rides sherpa's
+     * num_clusters, the windowed arm's Kotlin cut takes it in its params)
+     * and is frozen into the session row at the engage.
      */
     @Volatile
     private var runSpeakerCountHint: Int = 0
@@ -442,7 +442,9 @@ class TranscriptionOrchestrator @Inject constructor(
          * writes it. Null (every other caller) keeps reading the preference.
          */
         languageOverride: String? = null,
-        /** TASK-1084: the retranscribe speaker-count hint (0 = auto). */
+        /** TASK-1084: the retranscribe speaker-count hint (0 = auto). A
+         *  resumed stint always runs under the session row's frozen value
+         *  (TASK-1088): on a resume this parameter is discarded. */
         speakerCountHint: Int = 0,
         trackIndex: Int = -1,
         /**
@@ -458,23 +460,26 @@ class TranscriptionOrchestrator @Inject constructor(
         listener: TranscriptionListener,
         coroutineScope: CoroutineScope
     ): Result<String> {
-        runArmedSeed = false
-        // TASK-1037: the session-run disarm resets with the same lifetime as
-        // the seed arming (runs are serialized by runMutex below, so the flag
-        // is always THIS run's when read).
-        runIsSessionRun = false
-        runIsSessionCandidate = false
-        runSpeakerCountHint = speakerCountHint
         // TASK-699 stage 2: ONE heartbeat span for the whole run, the only
         // one left (the ten former per-stretch spans are stripped; see the
-        // LadderRoutingContractTest count). runArmedSeed resets here so the
-        // tick judges THIS run's seeding, never a stale foreign seed. It
-        // covers the pre-decode
+        // LadderRoutingContractTest count). runArmedSeed resets inside the
+        // lock so the tick judges THIS run's seeding, never a stale foreign
+        // seed. It covers the pre-decode
         // stretches (accurate-model load, whole-file preprocessing) and
         // everything between, which the per-stretch chase kept missing. The
         // subtitle arms never seed (verified: no savePartial in their
         // scopes) so their stay inside the span is a no-op.
         return runMutex.withLock {
+            // Run-scoped resets INSIDE the lock (Fable advisor review
+            // 2026-12-01): a concurrent direct processRequest (Open
+            // Transcribe, subtitle timeout) must not zero a running pass's
+            // fields. Serialized here, each field is always THIS run's when
+            // read. The hint coerces at the boundary: the extra is
+            // externally suppliable and the whole-file arm already coerces.
+            runArmedSeed = false
+            runIsSessionRun = false
+            runIsSessionCandidate = false
+            runSpeakerCountHint = speakerCountHint.coerceAtLeast(0)
             withSeedHeartbeat {
                 processRequestInner(
                     taskId, requestType, prompt, filePath, source, sourcePackage,
@@ -607,10 +612,15 @@ class TranscriptionOrchestrator @Inject constructor(
                 closeSessionAsPartial(taskId, reason, context)
                 return Result.failure(IllegalStateException(reason))
             }
-            if (resumeSession != null) runIsSessionRun = true
-            // Phase 4 review: candidacy is dispatch knowledge (resume or a
-            // probe-eligible request), set before any pass can write.
-            if (resumeSession != null) runIsSessionCandidate = true
+            if (resumeSession != null) {
+                runIsSessionRun = true
+                // TASK-1088: the resume intent holds only the task id; the
+                // stint's hint is the row's frozen count (entity KDoc).
+                runSpeakerCountHint = resumeSession.speakerCountHint
+                // Phase 4 review: candidacy is dispatch knowledge (resume or a
+                // probe-eligible request), set before any pass can write.
+                runIsSessionCandidate = true
+            }
             // The probe's duration value rides down to the TASK-450 gate
             // (efficiency round): a session-candidate request with VAD on
             // would otherwise pay the same container-metadata open twice.
@@ -2544,7 +2554,7 @@ class TranscriptionOrchestrator @Inject constructor(
         val startMs = System.currentTimeMillis()
         val durationSeconds = timeline.totalSamples?.let { (it / SESSION_SAMPLE_RATE).toInt() } ?: 0
         var lastPercent = -1
-        val diarization = windowedDiarization(context, timeline.filePath, timeline.totalSamples, threads) { fraction ->
+        val diarization = windowedDiarization(context, timeline.filePath, timeline.totalSamples, threads, runSpeakerCountHint) { fraction ->
             // The native callback fires per embedded chunk: post only percent changes.
             val percent = (fraction * 100).toInt().coerceIn(0, 99)
             if (percent != lastPercent) {
@@ -2688,8 +2698,8 @@ class TranscriptionOrchestrator @Inject constructor(
 
     /** The last parameter receives the pass's overall progress, 0..1. */
     internal var windowedDiarization:
-        suspend (Context, String, Long?, Int, (Float) -> Unit) -> WindowedDiarization =
-        { context, filePath, totalSamples, threads, onProgress ->
+        suspend (Context, String, Long?, Int, Int, (Float) -> Unit) -> WindowedDiarization =
+        { context, filePath, totalSamples, threads, speakerCountHint, onProgress ->
             var windowsDone = 0
             var windows: Int? = null
             fun report(inWindow: Float) {
@@ -2704,7 +2714,7 @@ class TranscriptionOrchestrator @Inject constructor(
             val params = WindowedDiarizationParams.forRetentionBudget(
                 AudioDurationPolicy.retentionBudgetBytes(availableRamBytes, maxHeapBytes),
                 WindowedDiarizer.SAMPLE_RATE,
-            ).copy(speakerCountHint = runSpeakerCountHint)
+            ).copy(speakerCountHint = speakerCountHint)
             val paramsSummary = "hint=${params.speakerCountHint} thr=${params.threshold} " +
                 "gate=${params.absorbMaxDistance} s2=${params.stage2MaxDistance} " +
                 "anti=${params.antiCollapseMaxDistance} " +
@@ -4810,6 +4820,9 @@ class TranscriptionOrchestrator @Inject constructor(
                                 backendId = backend.id,
                                 modelPath = modelPathForBackend(backend.id),
                                 languagePin = sessionRun.languagePin,
+                                // TASK-1088: the declared speaker count, frozen at
+                                // the engage; a resumed stint restores it.
+                                speakerCountHint = runSpeakerCountHint,
                                 // Simplify review F2: freeze the RESOLVED
                                 // prompt at the engage, so a resumed stint
                                 // runs under the first stint's prompt, never
