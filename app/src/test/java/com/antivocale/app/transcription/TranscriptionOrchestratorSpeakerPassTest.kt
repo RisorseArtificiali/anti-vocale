@@ -67,7 +67,7 @@ class TranscriptionOrchestratorSpeakerPassTest : TranscriptionOrchestratorTestBa
             deliveredCues = args[10] as List<TimedSegment>
         }
         orchestrator.ensureDiarizationModels = { Result.success(Unit) }
-        orchestrator.wholeFileDiarization = { _, _, _, _ ->
+        orchestrator.wholeFileDiarization = { _, _, _, _, _ ->
             wholeFileCalls++
             listOf(DiarizedSegment(0f, 1f, 0, null))
         }

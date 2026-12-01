@@ -1258,7 +1258,7 @@
          speakers (the dendrogram cut). -->
     <string name="voices_chip_label">Voices</string>
     <string name="voices_dialog_title">Re-run with a speaker count</string>
-    <string name="voices_dialog_body">The audio is transcribed again, keeping exactly this many speakers. Useful when the count came out wrong.</string>
+    <string name="voices_dialog_body">The audio is transcribed again, keeping at most this many speakers. Useful when the count came out wrong.</string>
     <!-- Curated Model-tab profiles (GH #70): per-language recommendation copy -->
     <string name="curated_section_title">For your language</string>
     <string name="curated_browse_all">Browse all languages</string>

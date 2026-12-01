@@ -1237,7 +1237,7 @@
     <string name="language_chip_re_run">Перезапустить с другим языком</string>
     <string name="voices_chip_label">Голоса</string>
     <string name="voices_dialog_title">Повторить с числом голосов</string>
-    <string name="voices_dialog_body">Аудио будет расшифровано заново с точным сохранением этого числа голосов. Полезно, если количество было определено неверно.</string>
+    <string name="voices_dialog_body">Аудио будет расшифровано заново с сохранением не более этого числа голосов. Полезно, если количество было определено неверно.</string>
     <string name="curated_section_title">Для вашего языка</string>
     <string name="curated_browse_all">Показать все языки</string>
     <string name="curated_suggest_model">Предложить модель для вашего языка</string>

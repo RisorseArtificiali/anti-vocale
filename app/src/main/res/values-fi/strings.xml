@@ -1076,7 +1076,7 @@
     <string name="language_chip_re_run">Suorita uudelleen valitulla kielellä</string>
     <string name="voices_chip_label">Äänet</string>
     <string name="voices_dialog_title">Suorita uudelleen äänimäärällä</string>
-    <string name="voices_dialog_body">Ääni transkriboidaan uudelleen säilyttäen täsmälleen tämä määrä puhujia. Hyödyllistä, kun määrä tuli väärin.</string>
+    <string name="voices_dialog_body">Ääni transkriboidaan uudelleen säilyttäen enintään tämä määrä puhujia. Hyödyllistä, kun määrä tuli väärin.</string>
     <string name="curated_section_title">Omalle kielellesi</string>
     <string name="curated_browse_all">Selaa kaikkia kieliä</string>
     <string name="curated_suggest_model">Ehdota mallia kielellesi</string>

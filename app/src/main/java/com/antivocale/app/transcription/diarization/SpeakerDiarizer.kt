@@ -60,14 +60,28 @@ class SpeakerDiarizer private constructor(
          * @param segmentationModel int8 pyannote segmentation ONNX file
          * @param embeddingModel titanet (or compatible) embedding ONNX file
          * @param numThreads inference threads, from the user's setting
+         * @param speakerCountHint TASK-1084: a declared speaker count for the
+         *        retranscribe flow. > 0 makes sherpa's own clustering cut the
+         *        hierarchy at exactly k (num_clusters selects cutree_k and the
+         *        threshold is then unused, sherpa's semantics; verified
+         *        against fast-clustering.cc at the pinned srclib commit),
+         *        0 or negative keeps the auto threshold cut. Unlike the
+         *        windowed arm's Kotlin port, THIS arm consumes sherpa's
+         *        clustering output directly.
          */
         fun create(
             segmentationModel: File,
             embeddingModel: File,
             numThreads: Int,
+            speakerCountHint: Int = 0,
         ): Result<SpeakerDiarizer> = runCatching {
+            val k = speakerCountHint.coerceAtLeast(0)
             val clustering =
-                FastClusteringConfig(-1, AUTO_THRESHOLD, computeConfidence = true)
+                FastClusteringConfig(
+                    numClusters = if (k > 0) k else -1,
+                    threshold = AUTO_THRESHOLD,
+                    computeConfidence = true,
+                )
             val config = OfflineSpeakerDiarizationConfig(
                 segmentation = OfflineSpeakerSegmentationModelConfig(
                     pyannote = OfflineSpeakerSegmentationPyannoteModelConfig(

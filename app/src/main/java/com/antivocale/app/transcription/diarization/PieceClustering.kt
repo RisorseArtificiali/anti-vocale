@@ -79,21 +79,21 @@ data class WindowedDiarizationParams(
      */
     val stage2MaxDistance: Double = 0.22,
     /**
-     * TASK-1084: a user-declared maximum speaker count for the retranscribe
-     * flow (0 = auto, the default; k >= 1 = at most k speakers). With a hint
-     * the pipeline changes shape, per the Fable reviews of 2026-11-30:
-     * absorption is BYPASSED entirely (a declared speaker with less talk
-     * than the floor must survive it: processo's third speaker cleared the
-     * 30 s cap at only 54 s), the gated stage-2 is REPLACED by a count merge
-     * (greedy closest-centroid until at most [speakerCountHint] clusters,
-     * with NO distance gate: a wrong k fuses voices, but the result stays
-     * explainable and re-runnable, and closest-first merges within-voice
-     * pairs before cross-voice ones), and reassignment becomes a no-op (no
-     * absorb-dropped pieces exist). Semantics are always "at most k": the
-     * merge cannot split a cluster, so exactly k is not guaranteed when the
-     * clustering itself found fewer voices. k is clamped to the cluster
-     * count, so a k above the found voices is a no-op. The clustering
-     * refusal path (more than twice maxPieces) is unaffected: a hint cannot
+     * TASK-1084: a user-declared speaker count for the retranscribe flow
+     * (0 = auto, the default; k >= 1 = AT MOST k speakers: exactly k at
+     * the cut, but the post-cut absorption can merge a sub-floor declared
+     * voice, and the chip copy must not promise more). With a hint the
+     * clustering becomes the dendrogram cut [completeLinkageK] (the first
+     * n-k merges in height order: exactly k by construction), then
+     * absorption runs WITH its floor as the orphan mitigation (a sub-floor
+     * noise fragment is absorbed into its nearest cluster; a declared voice
+     * above the floor survives), while the gated stage-2 merge and the
+     * reassignment pass are SKIPPED (the cut is the labeling; stage-2 could
+     * re-fuse a forced split of similar voices). k <= 1 labels everything
+     * as one speaker; more clusters than rows degenerates to one cluster
+     * per row. The subsample path applies the cut to the sample and
+     * unsampled rows keep the centroid-gate rule. The clustering refusal
+     * path (more than twice maxPieces) is unaffected: a hint cannot
      * override it, and every cue stays unlabeled.
      */
     val speakerCountHint: Int = 0,
@@ -412,11 +412,20 @@ object PieceClustering {
     fun completeLinkage(embeddings: List<FloatArray>, threshold: Float): IntArray {
         val n = embeddings.size
         if (n <= 1) return IntArray(n)
-        val rows = embeddings.map(::normalized)
+        val merges = nnChainComplete(n, condensedCosineDistances(n, embeddings.map(::normalized)))
+        // Complete linkage heights are monotone up the dendrogram, so the
+        // merges below the threshold form closed subtrees and their union
+        // is the cutree_cdist partition, whatever order the chain found them.
+        return applyMerges(n, merges.filter { it.height < threshold.toDouble() })
+    }
+
+    /** The condensed cosine-distance matrix over normalized rows, i<j
+     *  order (the index layout [nnChainComplete] consumes). Float distances
+     *  (sherpa keeps doubles): halves the matrix; only a height within float
+     *  rounding of a threshold could cut differently. */
+    private fun condensedCosineDistances(n: Int, rows: List<FloatArray>): FloatArray {
         val pairs = n.toLong() * (n - 1) / 2
         require(pairs <= Int.MAX_VALUE) { "too many pieces for one condensed matrix: $n" }
-        // Float distances (sherpa keeps doubles): halves the matrix; only a
-        // height within float rounding of the threshold could cut differently.
         val distances = FloatArray(pairs.toInt())
         var k = 0
         for (i in 0 until n) {
@@ -424,7 +433,15 @@ object PieceClustering {
                 distances[k++] = (1.0 - dot(rows[i], rows[j])).coerceAtLeast(0.0).toFloat()
             }
         }
-        val merges = nnChainComplete(n, distances)
+        return distances
+    }
+
+    /** Union-find application of [merges] over the n original rows. Every
+     *  NN-chain merge joins two ACTIVE-SET representatives below n (the
+     *  chain removes the lower index and the higher keeps representing the
+     *  union), so a row-sized parent array is the whole structure; the
+     *  returned labels are the representatives after applying [merges]. */
+    private fun applyMerges(n: Int, merges: List<Merge>): IntArray {
         val parent = IntArray(n) { it }
         fun find(x: Int): Int {
             var r = x
@@ -433,11 +450,8 @@ object PieceClustering {
             while (parent[c] != r) c = parent[c].also { parent[c] = r }
             return r
         }
-        // Complete linkage heights are monotone up the dendrogram, so the
-        // merges below the threshold form closed subtrees and their union
-        // is the cutree_cdist partition, whatever order the chain found them.
         for (merge in merges) {
-            if (merge.height < threshold.toDouble()) parent[find(merge.a)] = find(merge.b)
+            parent[find(merge.a)] = find(merge.b)
         }
         return IntArray(n) { find(it) }
     }
@@ -462,31 +476,10 @@ object PieceClustering {
     fun completeLinkageK(embeddings: List<FloatArray>, k: Int): IntArray {
         val n = embeddings.size
         if (n <= 1 || k <= 1) return IntArray(n)
-        val rows = embeddings.map(::normalized)
-        val pairs = n.toLong() * (n - 1) / 2
-        require(pairs <= Int.MAX_VALUE) { "too many pieces for one condensed matrix: $n" }
-        val distances = FloatArray(pairs.toInt())
-        var idx = 0
-        for (i in 0 until n) {
-            for (j in i + 1 until n) {
-                distances[idx++] = (1.0 - dot(rows[i], rows[j])).coerceAtLeast(0.0).toFloat()
-            }
-        }
-        val merges = nnChainComplete(n, distances)
+        val merges = nnChainComplete(n, condensedCosineDistances(n, embeddings.map(::normalized)))
             .sortedBy { it.height }
             .take((n - k).coerceAtLeast(0))
-        val parent = IntArray(2 * n - 1) { it }
-        fun find(x: Int): Int {
-            var r = x
-            while (parent[r] != r) r = parent[r]
-            var c = x
-            while (parent[c] != r) c = parent[c].also { parent[c] = r }
-            return r
-        }
-        for (merge in merges) {
-            parent[find(merge.a)] = find(merge.b)
-        }
-        return IntArray(n) { find(it) }
+        return applyMerges(n, merges)
     }
 
     /** fastcluster's NN_chain_core for METHOD_METR_COMPLETE, tie-breaks included. */
@@ -851,7 +844,10 @@ object PieceClustering {
      * sqrt(budget / 4) clamped to 500..5000, so 5000 on a 256 MB heap, 4096
      * on 128 MB and 3135 on the fail-open budget (600 s x 64 KiB); the 500
      * floor needs a budget near 1 MB. [link] is the clustering, a seam so a
-     * test can observe the rows it receives.
+     * test can observe the rows it receives. It is AUTO-MODE-ONLY: a set
+     * [speakerCountHint] bypasses the seam and cuts the dendrogram at k
+     * directly (see the parameter doc), so an injected [link] observes
+     * nothing on the hint path.
      */
     internal fun clusterBounded(
         embeddings: List<FloatArray>,

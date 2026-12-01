@@ -1124,8 +1124,7 @@ class LogsViewModel @Inject constructor(
         context: android.content.Context
     ) {
         viewModelScope.launch {
-            val backendId = preferencesManager.transcriptionBackend.first()
-            reTranscribe(originalEntry, backendId, context, speakerCountHint = speakerCount)
+            reTranscribe(originalEntry, null, context, speakerCountHint = speakerCount)
         }
     }
 
@@ -1142,11 +1141,7 @@ class LogsViewModel @Inject constructor(
         context: android.content.Context
     ) {
         viewModelScope.launch {
-            // The ACTIVE backend runs the request; the gate must estimate with
-            // the same id (the in-memory id can be null while the model is
-            // idle-unloaded, so the persisted preference decides).
-            val backendId = preferencesManager.transcriptionBackend.first()
-            reTranscribe(originalEntry, backendId, context, languageCode)
+            reTranscribe(originalEntry, null, context, languageOverride = languageCode)
         }
     }
 
@@ -1155,22 +1150,26 @@ class LogsViewModel @Inject constructor(
      *  identical decision), dispatch. */
     private suspend fun reTranscribe(
         originalEntry: LogEntry,
-        backendId: String,
+        /** The ACTIVE backend unless a caller names one (the in-memory id can
+         *  be null while the model is idle-unloaded, so the persisted
+         *  preference decides; the gate must estimate with the same id). */
+        backendId: String?,
         context: android.content.Context,
         /** TASK-546 AC3: request-scoped language; absent on the backend retranscribe. */
         languageOverride: String? = null,
         /** TASK-1084: declared speaker count; 0 = the automatic pass. */
         speakerCountHint: Int = 0
     ) {
+        val resolvedBackendId = backendId ?: preferencesManager.transcriptionBackend.first()
         val filePath = originalEntry.filePath ?: return
         if (!File(filePath).exists()) {
             Toast.makeText(context, context.getString(R.string.retranscribe_file_not_found), Toast.LENGTH_SHORT).show()
             return
         }
         val appContext = context.applicationContext
-        longAudioGate(backendId, filePath, appContext, proceed = {
+        longAudioGate(resolvedBackendId, filePath, appContext, proceed = {
             dispatchTranscription(
-                originalEntry, backendId, filePath, appContext, languageOverride, speakerCountHint)
+                originalEntry, resolvedBackendId, filePath, appContext, languageOverride, speakerCountHint)
         })
     }
 

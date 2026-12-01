@@ -1117,7 +1117,7 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
         every { preferencesManager.speakerIdEnabled } returns flowOf(false)
         val totals = mutableListOf<Long?>()
         orchestrator.ensureDiarizationModels = { Result.success(Unit) }
-        orchestrator.wholeFileDiarization = { _, _, _, _ -> error("a session run must not retain its decode") }
+        orchestrator.wholeFileDiarization = { _, _, _, _, _ -> error("a session run must not retain its decode") }
         orchestrator.windowedDiarization = { _, filePath, totalSamples, _, _ ->
             assertEquals(sessionFile.absolutePath, filePath)
             totals += totalSamples

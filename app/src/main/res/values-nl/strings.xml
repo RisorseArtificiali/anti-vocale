@@ -1202,7 +1202,7 @@
     <string name="language_chip_re_run">Opnieuw draaien met een taal</string>
     <string name="voices_chip_label">Stemmen</string>
     <string name="voices_dialog_title">Opnieuw uitvoeren met een aantal stemmen</string>
-    <string name="voices_dialog_body">De audio wordt opnieuw getranscribeerd met precies dit aantal sprekers. Handig als het telling verkeerd was.</string>
+    <string name="voices_dialog_body">De audio wordt opnieuw getranscribeerd met hoogstens dit aantal sprekers. Handig als het telling verkeerd was.</string>
     <!-- Curated Model-tab profiles (GH #70): per-language recommendation copy -->
     <string name="curated_section_title">Voor jouw taal</string>
     <string name="curated_browse_all">Alle talen bekijken</string>

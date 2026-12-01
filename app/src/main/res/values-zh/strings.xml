@@ -1026,7 +1026,7 @@
     <string name="language_chip_re_run">指定语言重新运行</string>
     <string name="voices_chip_label">声音</string>
     <string name="voices_dialog_title">以说话者数量重新运行</string>
-    <string name="voices_dialog_body">将重新转录音频，并严格保留这个数量的说话者。当计数出错时很有用。</string>
+    <string name="voices_dialog_body">将重新转录音频，并最多保留这个数量的说话者。当计数出错时很有用。</string>
     <string name="curated_section_title">适合你的语言</string>
     <string name="curated_browse_all">浏览所有语言</string>
     <string name="curated_suggest_model">为你的语言推荐模型</string>

@@ -2508,7 +2508,10 @@ class TranscriptionOrchestrator @Inject constructor(
         // dead after the merge, so its destructive clear is fine.
         val samples = audioPreprocessor.mergeAndResample(
             timeline.chunks.toMutableList(), timeline.sampleRate).first
-        val segments = wholeFileDiarization(context, samples, timeline.sampleRate, threads)
+        // TASK-1084: the hint reaches BOTH arms (the whole-file arm rides
+        // sherpa's num_clusters; the windowed arm's Kotlin cut takes it in
+        // its params), so the chip's promise holds on every diarized row.
+        val segments = wholeFileDiarization(context, samples, timeline.sampleRate, threads, runSpeakerCountHint)
         // TASK-670 (GH #83): the optional naming pass, AFTER the diarizer's
         // release (review R2: the extractor loads its own titanet; running
         // both native sessions at once doubled the ~40MB footprint at
@@ -2596,10 +2599,10 @@ class TranscriptionOrchestrator @Inject constructor(
             buildString {
                 append("${diarization.paramsSummary ?: "params=?"} | ")
                 append("raw=$rawClusters absorbed=$absorbedClusters/${absorbedSec.toInt()}s ")
-            append("dropped=$droppedClusters/${droppedSec.toInt()}s unusable=$unusableEmbeddings ")
-            append("nullDrops=$nullEmbeddingDrops unsampled=$unlabeledUnsampled | ")
-            append("stage2=$stage2Merges reassigned=$reassignedPieces/${reassignedSec.toInt()}s ")
-            append("speakers=${diarization.centroids.size}")
+                append("dropped=$droppedClusters/${droppedSec.toInt()}s unusable=$unusableEmbeddings ")
+                append("nullDrops=$nullEmbeddingDrops unsampled=$unlabeledUnsampled | ")
+                append("stage2=$stage2Merges reassigned=$reassignedPieces/${reassignedSec.toInt()}s ")
+                append("speakers=${diarization.centroids.size}")
             if (stage2Detail.isNotEmpty()) {
                 val shown = stage2Detail.take(20)
                 append(" merges[${shown.joinToString(",")}")
@@ -2668,12 +2671,13 @@ class TranscriptionOrchestrator @Inject constructor(
         DiarizationModels::ensureDownloaded
 
     internal var wholeFileDiarization:
-        suspend (Context, FloatArray, Int, Int) -> List<DiarizedSegment> =
-        { context, samples, sampleRate, threads ->
+        suspend (Context, FloatArray, Int, Int, Int) -> List<DiarizedSegment> =
+        { context, samples, sampleRate, threads, speakerCountHint ->
             val diarizer = SpeakerDiarizer.create(
                 segmentationModel = DiarizationModels.segmentationFile(context),
                 embeddingModel = DiarizationModels.embeddingFile(context),
                 numThreads = threads,
+                speakerCountHint = speakerCountHint,
             ).getOrThrow()
             try {
                 diarizer.diarize(samples, sampleRate)
@@ -2701,11 +2705,11 @@ class TranscriptionOrchestrator @Inject constructor(
                 AudioDurationPolicy.retentionBudgetBytes(availableRamBytes, maxHeapBytes),
                 WindowedDiarizer.SAMPLE_RATE,
             ).copy(speakerCountHint = runSpeakerCountHint)
-            Log.d(TAG, "Speaker labels: windowed params window=${params.windowSec.toInt()}s " +
-                "maxPieces=${params.maxPieces}" +
-                (if (params.speakerCountHint > 0) " speakerHint<=${params.speakerCountHint}" else ""))
             val paramsSummary = "hint=${params.speakerCountHint} thr=${params.threshold} " +
-                "gate=${params.absorbMaxDistance} win=${params.windowSec.toInt()}s maxPieces=${params.maxPieces}"
+                "gate=${params.absorbMaxDistance} s2=${params.stage2MaxDistance} " +
+                "anti=${params.antiCollapseMaxDistance} " +
+                "win=${params.windowSec.toInt()}s maxPieces=${params.maxPieces}"
+            Log.d(TAG, "Speaker labels: windowed params $paramsSummary")
             val diarizer = WindowedDiarizer.native(
                 segmentationModel = DiarizationModels.segmentationFile(context),
                 embeddingModel = DiarizationModels.embeddingFile(context),

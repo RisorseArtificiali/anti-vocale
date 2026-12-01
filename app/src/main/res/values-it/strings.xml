@@ -1215,7 +1215,7 @@
     <string name="language_chip_re_run">Riesegui con una lingua</string>
     <string name="voices_chip_label">Voci</string>
     <string name="voices_dialog_title">Riesegui con un numero di voci</string>
-    <string name="voices_dialog_body">L\'audio viene trascritto di nuovo, mantenendo esattamente questo numero di voci. Utile quando il conteggio è uscito sbagliato.</string>
+    <string name="voices_dialog_body">L\'audio viene trascritto di nuovo, mantenendo al massimo questo numero di voci. Utile quando il conteggio è uscito sbagliato.</string>
     <!-- Curated Model-tab profiles (GH #70): per-language recommendation copy -->
     <string name="curated_section_title">Per la tua lingua</string>
     <string name="curated_browse_all">Sfoglia tutte le lingue</string>

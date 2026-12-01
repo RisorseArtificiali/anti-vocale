@@ -1743,9 +1743,10 @@ fun LogEntryItem(
      *  default, like showTechnicalDetails: a call site that forgets the
      *  pass-through must be a compile error. */
     onReRunWithLanguage: (String) -> Unit,
-    /** TASK-1084: re-run this row's audio with exactly k speakers. No
-     *  default, same convention: a call site that forgets it must not
-     *  compile. */
+    /** TASK-1084: re-run this row's audio with a declared count of k
+     *  speakers (at most k land: a sub-floor declared voice can be
+     *  absorbed). No default, same convention: a call site that forgets
+     *  it must not compile. */
     onReRunWithSpeakerCount: (Int) -> Unit,
     /** TASK-616: render the technical processing-context line. No default:
      *  a call site that forgets the pass-through must be a compile error,
@@ -2313,9 +2314,7 @@ fun LogEntryItem(
                             // exist only in the annotated rendering
                             // (speakerAnnotated, non-null iff labeled).
                             if (speakerAnnotated != null) {
-                                VoicesChip(onReRunWithCount = { k ->
-                                    onReRunWithSpeakerCount(k)
-                                })
+                                VoicesChip(onReRunWithCount = onReRunWithSpeakerCount)
                             }
                             // TASK-809 (GH #146): the one-line language
                             // advisory. Fires ONLY on the auto-detect path
@@ -3169,18 +3168,10 @@ private fun LanguageChip(
     // TASK-546 AC3: null = hidden; one mode variable instead of two booleans
     // (the hidden/facts/pick space has no fourth state).
     var mode by remember { mutableStateOf<LanguageChipMode?>(null) }
-    TextButton(
+    RowChipButton(
+        label = LanguageNames.nativeLanguageName(code) + (if (!autoDetected) "" else " *"),
         onClick = { mode = LanguageChipMode.Facts },
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
-        modifier = Modifier.height(28.dp)
-    ) {
-        Text(
-            text = LanguageNames.nativeLanguageName(code) +
-                (if (!autoDetected) "" else " *"),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
+    )
     if (mode != null) {
         // TASK-546 AC3: the SAME picker model the Settings card renders
         // (sentinel-first, locale-collated native names), built from the
@@ -3267,24 +3258,18 @@ private fun LanguageChip(
 }
 
 /**
- * TASK-1084: the voices chip on a diarized History row. One dialog, exactly-k
- * semantics (the dendrogram cut), quick picks 1..6 + Cancel; the automatic
- * pass stays the default everywhere else.
+ * TASK-1084: the voices chip on a diarized History row. One dialog,
+ * at-most-k semantics (the dendrogram cut, then the absorption floor),
+ * quick picks 1..6 + Cancel; the automatic pass stays the default
+ * everywhere else.
  */
 @Composable
 private fun VoicesChip(onReRunWithCount: (Int) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    TextButton(
+    RowChipButton(
+        label = stringResource(R.string.voices_chip_label),
         onClick = { open = true },
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
-        modifier = Modifier.height(28.dp)
-    ) {
-        Text(
-            text = stringResource(R.string.voices_chip_label),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
+    )
     if (open) {
         AlertDialog(
             onDismissRequest = { open = false },
@@ -3293,15 +3278,20 @@ private fun VoicesChip(onReRunWithCount: (Int) -> Unit) {
                 Column {
                     Text(stringResource(R.string.voices_dialog_body))
                     Spacer(modifier = Modifier.height(12.dp))
-                    Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp)) {
-                        for (k in 1..6) {
-                            androidx.compose.material3.OutlinedButton(
-                                onClick = {
-                                    open = false
-                                    onReRunWithCount(k)
-                                },
-                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
-                            ) { Text(k.toString()) }
+                    // Two rows of three: six default-padding OutlinedButtons
+                    // in one row need ~368dp and clip inside a dialog on
+                    // narrow screens (~312dp at 360dp width, minus margins).
+                    (1..6).chunked(3).forEach { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            for (k in row) {
+                                OutlinedButton(
+                                    onClick = {
+                                        open = false
+                                        onReRunWithCount(k)
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 12.dp),
+                                ) { Text(k.toString()) }
+                            }
                         }
                     }
                 }
@@ -3312,6 +3302,26 @@ private fun VoicesChip(onReRunWithCount: (Int) -> Unit) {
                     Text(stringResource(android.R.string.cancel))
                 }
             },
+        )
+    }
+}
+
+/**
+ * The History row-chip shell: the compact 28dp text button both contextual
+ * re-run controls render (language, voices). The dialogs stay separate;
+ * only the visual contract is shared, so a third chip cannot drift.
+ */
+@Composable
+private fun RowChipButton(label: String, onClick: () -> Unit) {
+    TextButton(
+        onClick = onClick,
+        contentPadding = PaddingValues(horizontal = 8.dp),
+        modifier = Modifier.height(28.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }

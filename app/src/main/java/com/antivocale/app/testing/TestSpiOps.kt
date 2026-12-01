@@ -1362,46 +1362,36 @@ internal class TestSpiOps(
         val file = java.io.File(path)
         if (!file.isFile) throw IllegalArgumentException("not a file: $path")
         val bytes = file.readBytes()
-        // 16 kHz mono 16-bit PCM: find the data chunk, then Int16 -> Float32.
-        var offset = 12
-        var dataOffset = -1
-        var dataLength = -1
-        var sampleRate = -1
-        while (offset + 8 <= bytes.size) {
-            val chunkId = String(bytes, offset, 4, Charsets.US_ASCII)
-            val chunkLen = ((bytes[offset + 7].toLong() and 0xFF) shl 24) or
-                ((bytes[offset + 6].toLong() and 0xFF) shl 16) or
-                ((bytes[offset + 5].toLong() and 0xFF) shl 8) or
-                (bytes[offset + 4].toLong() and 0xFF)
-            if (chunkId == "fmt ") {
-                // fmt layout: +8 audioFormat(2), +10 channels(2), +12 rate(4)
-                sampleRate = ((bytes[offset + 15].toInt() and 0xFF) shl 24) or
-                    ((bytes[offset + 14].toInt() and 0xFF) shl 16) or
-                    ((bytes[offset + 13].toInt() and 0xFF) shl 8) or
-                    (bytes[offset + 12].toInt() and 0xFF)
-            }
-            if (chunkId == "data") {
-                dataOffset = offset + 8
-                dataLength = chunkLen.toInt()
-                break
-            }
-            offset += 8 + chunkLen.toInt()
-            if (chunkLen % 2 == 1L) offset += 1
+        // 16 kHz mono 16-bit PCM. The chunk walk lives in WavUtils (one WAV
+        // parser in the codebase, TASK-370-hardened); this op reads the fmt
+        // shape and the payload through it, then Int16 -> Float32.
+        val format = com.antivocale.app.util.WavUtils.formatOf(bytes)
+            ?: throw IllegalArgumentException("not a RIFF/WAVE file: $path")
+        val sampleRate = format.sampleRate
+        if (sampleRate != 16_000 || format.channels != 1 || format.bitsPerSample != 16) {
+            throw IllegalArgumentException(
+                "need a 16 kHz mono 16-bit PCM wav " +
+                    "(rate=$sampleRate ch=${format.channels} bits=${format.bitsPerSample})")
         }
-        if (dataOffset < 0 || sampleRate != 16_000) {
-            throw IllegalArgumentException("need a 16 kHz mono 16-bit PCM wav (rate=$sampleRate)")
-        }
-        val n = dataLength / 2
+        val payload = com.antivocale.app.util.WavUtils.stripWavHeader(bytes)
+        val n = payload.size / 2
         val samples = FloatArray(n)
         for (i in 0 until n) {
-            val lo = bytes[dataOffset + 2 * i].toInt() and 0xFF
-            val hi = bytes[dataOffset + 2 * i + 1].toByte().toInt()
+            val lo = payload[2 * i].toInt() and 0xFF
+            val hi = payload[2 * i + 1].toByte().toInt()
             samples[i] = ((hi shl 8) or lo) / 32768.0f
         }
         val extractor = com.antivocale.app.transcription.diarization.SpeakerEmbeddings.create(
             com.antivocale.app.transcription.diarization.DiarizationModels.embeddingFile(context), 4)
             .getOrElse { throw IllegalArgumentException("extractor load failed: ${it.message}") }
-        val embedding = extractor.compute(samples, sampleRate)
+        // The titanet session is a ~40MB native allocation; production
+        // releases it in finally (WindowedDiarizer), and a series of probes
+        // in one process must not leak one extractor per call.
+        val embedding = try {
+            extractor.compute(samples, sampleRate)
+        } finally {
+            extractor.release()
+        }
         return JSONObject()
             .put("op", OP_EMBED_FILE)
             .put("samples", n)
@@ -1409,8 +1399,6 @@ internal class TestSpiOps(
             .put("vector", org.json.JSONArray(embedding.map { it.toDouble() }))
             .toString()
     }
-
-
 
     /**
      * op=decode_probe2, value=&lt;file path&gt;, entry=&lt;offset samples&gt;:
@@ -1459,10 +1447,7 @@ internal class TestSpiOps(
                                 expected = (event.header.totalDurationSeconds * 16000).toLong()
                             is com.antivocale.app.audio.AudioPreprocessor.StreamEvent.Chunk -> {
                                 delivered += event.chunk.samples.size
-                                val bb = java.nio.ByteBuffer.allocate(event.chunk.samples.size * 4)
-                                    .order(java.nio.ByteOrder.LITTLE_ENDIAN)
-                                for (s in event.chunk.samples) bb.putFloat(s)
-                                digest.update(bb.array())
+                                digestFloat32(digest, event.chunk.samples)
                             }
                         }
                     }
@@ -1493,6 +1478,19 @@ internal class TestSpiOps(
 
     private fun decodeProbeStateOp(): String = decodeProbeState.get()
 
+        /**
+         * Feeds [digest] the samples serialized as little-endian float32, the
+         * EXACT byte layout the desktop twin digests (one recipe in this file:
+         * decodeProbe's streaming arm, decode_probe2's incremental arm, and
+         * [sha16k] all route through here, so the cross-check cannot drift).
+         */
+        private fun digestFloat32(digest: java.security.MessageDigest, samples: FloatArray) {
+            val buffer = java.nio.ByteBuffer.allocate(samples.size * 4)
+                .order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            samples.forEach { buffer.putFloat(it) }
+            digest.update(buffer.array())
+        }
+
     private suspend fun decodeProbe(filePath: String?, offsetRaw: String?): String {
         if (filePath.isNullOrBlank()) {
             throw IllegalArgumentException("missing 'value' extra (the audio file path)")
@@ -1508,11 +1506,7 @@ internal class TestSpiOps(
             pre.prepareAudioStream(filePath, startOffsetSamples = startOffset).collect { event ->
                 when (event) {
                     is com.antivocale.app.audio.AudioPreprocessor.StreamEvent.Chunk -> {
-                        val buffer = java.nio.ByteBuffer
-                            .allocate(event.chunk.samples.size * 4)
-                            .order(java.nio.ByteOrder.LITTLE_ENDIAN)
-                        event.chunk.samples.forEach { buffer.putFloat(it) }
-                        digest.update(buffer.array())
+                        digestFloat32(digest, event.chunk.samples)
                         samples += event.chunk.samples.size
                         kept += event.chunk.samples
                     }
@@ -1532,9 +1526,9 @@ internal class TestSpiOps(
         }
 
         fun sha16k(samples: FloatArray): String {
-            val buffer = java.nio.ByteBuffer.allocate(samples.size * 4).order(java.nio.ByteOrder.LITTLE_ENDIAN)
-            samples.forEach { buffer.putFloat(it) }
-            return java.security.MessageDigest.getInstance("SHA-256").digest(buffer.array()).joinToString("") { "%02x".format(it) }
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+            digestFloat32(digest, samples)
+            return digest.digest().joinToString("") { "%02x".format(it) }
         }
 
         val full = runDecode(0L)

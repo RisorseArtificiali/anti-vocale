@@ -1210,7 +1210,7 @@
     <string name="language_chip_re_run">Erneut mit einer Sprache ausführen</string>
     <string name="voices_chip_label">Stimmen</string>
     <string name="voices_dialog_title">Erneut ausführen mit einer Sprecheranzahl</string>
-    <string name="voices_dialog_body">Das Audio wird erneut transkribiert und behält genau diese Anzahl von Sprechern. Hilfreich, wenn die Anzahl falsch erkannt wurde.</string>
+    <string name="voices_dialog_body">Das Audio wird erneut transkribiert und behält höchstens diese Anzahl von Sprechern. Hilfreich, wenn die Anzahl falsch erkannt wurde.</string>
     <string name="curated_section_title">Für deine Sprache</string>
     <string name="curated_browse_all">Alle Sprachen durchsuchen</string>
     <string name="curated_suggest_model">Schlage ein Modell für deine Sprache vor</string>

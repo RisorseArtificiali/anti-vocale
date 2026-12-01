@@ -105,6 +105,42 @@ object WavUtils {
         return wavData.toByteArray()
     }
 
+    /** The fmt fields a payload decoder must agree with before reading data. */
+    data class WavFormat(val sampleRate: Int, val channels: Int, val bitsPerSample: Int)
+
+    /**
+     * The fmt chunk's shape of a RIFF/WAVE byte array, or null when the walk
+     * finds no fmt chunk (non-RIFF input included). The fields
+     * [stripWavHeader] does not surface; shares its chunk walk and
+     * word-alignment rule, so the WAV format's readers stay in this file.
+     */
+    fun formatOf(wavBytes: ByteArray): WavFormat? {
+        if (wavBytes.size < 12) return null
+        if (!(String(wavBytes, 0, 4, Charsets.US_ASCII) == "RIFF" &&
+                    String(wavBytes, 8, 4, Charsets.US_ASCII) == "WAVE")) {
+            return null
+        }
+        var offset = 12
+        while (offset + 8 <= wavBytes.size) {
+            val chunkId = String(wavBytes, offset, 4, Charsets.US_ASCII)
+            val chunkSize = readLittleEndianInt(wavBytes, offset + 4)
+            if (chunkId == "fmt " && offset + 18 <= wavBytes.size) {
+                // fmt layout: +8 audioFormat(2), +10 channels(2), +12 rate(4),
+                // +14 bits per sample(2)
+                return WavFormat(
+                    sampleRate = readLittleEndianInt(wavBytes, offset + 12),
+                    channels = readU16(wavBytes, offset + 10),
+                    bitsPerSample = readU16(wavBytes, offset + 14),
+                )
+            }
+            offset += 8 + chunkSize + (chunkSize and 1) // chunks are word-aligned
+        }
+        return null
+    }
+
+    private fun readU16(buffer: ByteArray, offset: Int): Int =
+        (buffer[offset].toInt() and 0xFF) or ((buffer[offset + 1].toInt() and 0xFF) shl 8)
+
     fun readLittleEndianInt(buffer: ByteArray, offset: Int): Int =
         (buffer[offset].toInt() and 0xFF) or
         ((buffer[offset + 1].toInt() and 0xFF) shl 8) or
