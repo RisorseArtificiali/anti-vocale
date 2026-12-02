@@ -234,7 +234,8 @@ abstract class TranscriptionOrchestratorTestBase {
     protected fun stubPreprocessing(
         chunks: List<FloatArray>,
         totalDurationSeconds: Double = 30.0,
-        isVadSegmented: Boolean = false
+        isVadSegmented: Boolean = false,
+        chunkRangesMs: List<Pair<Long, Long>> = emptyList()
     ) {
         every {
             audioPreprocessor.prepareAudioForMediaPipe(
@@ -252,7 +253,8 @@ abstract class TranscriptionOrchestratorTestBase {
             sampleRate = 16000,
             totalDurationSeconds = totalDurationSeconds,
             chunkCount = chunks.size,
-            isVadSegmented = isVadSegmented
+            isVadSegmented = isVadSegmented,
+            chunkRangesMs = chunkRangesMs
         )
     }
 
