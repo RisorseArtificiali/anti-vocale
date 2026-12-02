@@ -141,32 +141,44 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
     }
 
     private fun stubStream(samplesOf: (Int) -> FloatArray = ::chunkAt) {
+        // One fake stream, two entry points: the fresh-run arm calls
+        // prepareAudioStream directly, the resumed arm (TASK-1041) calls
+        // prepareSessionResumedStream. Both honor the offset exactly like
+        // phase 1's decode-and-discard.
+        fun fakeFlow(offset: Long) = flow {
+            lastStreamOffset = offset
+            emit(AudioPreprocessor.StreamEvent.Header(AudioPreprocessor.StreamHeader(
+                sampleRate = 16000,
+                // The metadata duration lies long (the engagement
+                // authority): a 6-chunk stream that METADATA says is
+                // 40 minutes. The decoded samples are the content truth.
+                totalDurationSeconds = 2400.0,
+                expectedChunkCount = (chunkCount - (offset / chunkSamples).toInt()).coerceAtLeast(0),
+                startOffsetSamples = offset,
+            )))
+            val firstKept = (offset / chunkSamples).toInt()
+            for (i in firstKept until chunkCount) {
+                emit(AudioPreprocessor.StreamEvent.Chunk(AudioPreprocessor.StreamChunk(
+                    samples = samplesOf(i),
+                    sampleRate = 16000,
+                    chunkIndex = i - firstKept,
+                    isLast = i == chunkCount - 1,
+                )))
+            }
+        }
         every {
             audioPreprocessor.prepareAudioStream(
                 any(), any(), any(), any(), any(), any(), any(), any(), any())
         } answers {
             val offset = arg<Long>(8)
-            flow {
-                lastStreamOffset = offset
-                emit(AudioPreprocessor.StreamEvent.Header(AudioPreprocessor.StreamHeader(
-                    sampleRate = 16000,
-                    // The metadata duration lies long (the engagement
-                    // authority): a 6-chunk stream that METADATA says is
-                    // 40 minutes. The decoded samples are the content truth.
-                    totalDurationSeconds = 2400.0,
-                    expectedChunkCount = (chunkCount - (offset / chunkSamples).toInt()).coerceAtLeast(0),
-                    startOffsetSamples = offset,
-                )))
-                val firstKept = (offset / chunkSamples).toInt()
-                for (i in firstKept until chunkCount) {
-                    emit(AudioPreprocessor.StreamEvent.Chunk(AudioPreprocessor.StreamChunk(
-                        samples = samplesOf(i),
-                        sampleRate = 16000,
-                        chunkIndex = i - firstKept,
-                        isLast = i == chunkCount - 1,
-                    )))
-                }
-            }
+            fakeFlow(offset)
+        }
+        every {
+            audioPreprocessor.prepareSessionResumedStream(
+                any(), any(), any(), any(), any(), any())
+        } answers {
+            val offset = arg<Long>(2)
+            fakeFlow(offset)
         }
     }
 
@@ -967,26 +979,32 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
         stubStream()
         // A 3-chunk stream (the class stub emits 60; re-stub to the short
         // file so the tombstone's skip dominates the stint's own work).
+        // Both arms re-stubbed: the tombstone moves the resume offset past
+        // zero, so the stint takes the TASK-1041 resumed entry point.
+        fun shortTombstoneFlow(offset: Long) = flow {
+            emit(AudioPreprocessor.StreamEvent.Header(AudioPreprocessor.StreamHeader(
+                sampleRate = 16000,
+                totalDurationSeconds = 3 * chunkSeconds.toDouble(),
+                expectedChunkCount = (3 - (offset / chunkSamples).toInt()).coerceAtLeast(0),
+                startOffsetSamples = offset,
+            )))
+            val firstKept = (offset / chunkSamples).toInt()
+            for (i in firstKept until 3) {
+                emit(AudioPreprocessor.StreamEvent.Chunk(AudioPreprocessor.StreamChunk(
+                    samples = chunkAt(i),
+                    sampleRate = 16000,
+                    chunkIndex = i - firstKept,
+                    isLast = i == 2,
+                )))
+            }
+        }
         every { audioPreprocessor.prepareAudioStream(
             any(), any(), any(), any(), any(), any(), any(), any(), any()) } answers {
-            val offset = arg<Long>(8)
-            flow {
-                emit(AudioPreprocessor.StreamEvent.Header(AudioPreprocessor.StreamHeader(
-                    sampleRate = 16000,
-                    totalDurationSeconds = 3 * chunkSeconds.toDouble(),
-                    expectedChunkCount = (3 - (offset / chunkSamples).toInt()).coerceAtLeast(0),
-                    startOffsetSamples = offset,
-                )))
-                val firstKept = (offset / chunkSamples).toInt()
-                for (i in firstKept until 3) {
-                    emit(AudioPreprocessor.StreamEvent.Chunk(AudioPreprocessor.StreamChunk(
-                        samples = chunkAt(i),
-                        sampleRate = 16000,
-                        chunkIndex = i - firstKept,
-                        isLast = i == 2,
-                    )))
-                }
-            }
+            shortTombstoneFlow(arg<Long>(8))
+        }
+        every { audioPreprocessor.prepareSessionResumedStream(
+            any(), any(), any(), any(), any(), any()) } answers {
+            shortTombstoneFlow(arg<Long>(2))
         }
         stubDecode { index -> Result.success(TranscriptionResult(text = "w$index")) }
         stubRow(taskId)
@@ -1024,10 +1042,10 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
         stubRow("stall-1")
         // The stream delivers only what the prefix already covers: past
         // the offset it emits the header and nothing else (the real
-        // content ends at the prefix).
-        every { audioPreprocessor.prepareAudioStream(
-            any(), any(), any(), any(), any(), any(), any(), any(), any()) } answers {
-            val offset = arg<Long>(8)
+        // content ends at the prefix). The prefix is six chunks, so the
+        // resume offset is past zero and the stint takes the TASK-1041
+        // resumed entry point: both arms re-stubbed.
+        val exhaustedFlow: (Long) -> kotlinx.coroutines.flow.Flow<AudioPreprocessor.StreamEvent> = { offset ->
             flow {
                 emit(AudioPreprocessor.StreamEvent.Header(AudioPreprocessor.StreamHeader(
                     sampleRate = 16000,
@@ -1036,6 +1054,14 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
                     startOffsetSamples = offset,
                 )))
             }
+        }
+        every { audioPreprocessor.prepareAudioStream(
+            any(), any(), any(), any(), any(), any(), any(), any(), any()) } answers {
+            exhaustedFlow(arg<Long>(8))
+        }
+        every { audioPreprocessor.prepareSessionResumedStream(
+            any(), any(), any(), any(), any(), any()) } answers {
+            exhaustedFlow(arg<Long>(2))
         }
         var cursor = 0L
         for (i in 0 until 6) {

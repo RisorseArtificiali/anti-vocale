@@ -4790,16 +4790,37 @@ class TranscriptionOrchestrator @Inject constructor(
             totalDurationSeconds = totalDurationSeconds,
         )
         try {
-            audioPreprocessor.prepareAudioStream(
-                inputPath = filePath,
-                maxChunkDurationSeconds = maxChunkDurationSeconds,
-                context = context,
-                enableVad = false,
-                availableRamBytes = availableRamBytes,
-                maxHeapBytes = MemoryReadings.maxHeapBytes(),
-                // TASK-1037: the resume offset (0 on every non-session run).
-                startOffsetSamples = resumeOffsetSamples
-            ).collect { event ->
+            // TASK-1041: on a resume (offset > 0) the remaining input is
+            // remuxed into packet-level segments and each decodes from its
+            // own zero with a bounded overlap+discard head (O(remaining +
+            // ~30s), replacing the O(offset) decode-and-discard); the
+            // wrapper emits the same one-header stream shape, so the
+            // checkpoint ledger, the cursor bookkeeping and the crash-loop
+            // tombstone (which already adjusted resumeOffsetSamples above)
+            // see no change. A zero offset (every fresh run) keeps the
+            // direct prepareAudioStream call: the segmented arm has nothing
+            // to offer it, and the call shape stays the one every existing
+            // consumer and test knows.
+            val decodedStream = if (resumeOffsetSamples > 0) {
+                audioPreprocessor.prepareSessionResumedStream(
+                    inputPath = filePath,
+                    maxChunkDurationSeconds = maxChunkDurationSeconds,
+                    resumeOffsetSamples = resumeOffsetSamples,
+                    context = context,
+                    availableRamBytes = availableRamBytes,
+                    maxHeapBytes = MemoryReadings.maxHeapBytes(),
+                )
+            } else {
+                audioPreprocessor.prepareAudioStream(
+                    inputPath = filePath,
+                    maxChunkDurationSeconds = maxChunkDurationSeconds,
+                    context = context,
+                    enableVad = false,
+                    availableRamBytes = availableRamBytes,
+                    maxHeapBytes = MemoryReadings.maxHeapBytes(),
+                )
+            }
+            decodedStream.collect { event ->
                 when (event) {
                     is AudioPreprocessor.StreamEvent.Header -> {
                         totalDurationSeconds = event.header.totalDurationSeconds

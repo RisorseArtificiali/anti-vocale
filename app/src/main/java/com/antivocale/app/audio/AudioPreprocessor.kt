@@ -7,10 +7,12 @@ import android.media.MediaFormat
 import android.util.Log
 import com.antivocale.app.util.concatFloatArrays
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.channels.trySendBlocking
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.isActive
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
@@ -650,6 +652,225 @@ class AudioPreprocessor @Inject constructor() {
         } finally {
             decoderThread.interrupt()
         }
+    }
+
+    /**
+     * TASK-1041: the resumed-stint entry point. Segments the remaining
+     * input via packet-level remux (SegmentRemuxer, container copy, no
+     * decode) and decodes each segment from its own zero through the
+     * UNCHANGED [prepareAudioStream], whose startOffsetSamples discard
+     * (bounded to the segment's overlap head, ~30s) keeps the join
+     * sample-exact against the uninterrupted baseline (the arithmetic and
+     * its parity proof are SegmentedResume's, JVM-pinned). The stream the
+     * consumer sees is exactly the shape the old decode-and-discard resume
+     * produced: ONE header for the whole file (the original total duration
+     * and the resume offset ride it, so the orchestrator's global cursor
+     * seeding and chunk-0 logic are untouched), then chunks renumbered
+     * continuously across segments. Segments are invisible to the session
+     * store and the UI: per-chunk session_chunks remain the checkpoint
+     * ledger, and the crash-loop tombstone composes because it runs before
+     * this call and the plan is built from the adjusted offset (AC #4/#5).
+     *
+     * When the format takes the fallback disposition
+     * (SegmentedResume.remuxSupported, per-format table: wav by design -
+     * pass-through decode costs IO seconds, not codec minutes; flac and
+     * exotic mimes for want of a fixed frame grid; opus below API 29), or
+     * the remux itself fails at runtime (OEM muxer quirks; MP3-in-MP4 is
+     * version-dependent), this delegates to the exact old path - the
+     * fallback IS the previous behavior, never an error.
+     */
+    fun prepareSessionResumedStream(
+        inputPath: String,
+        maxChunkDurationSeconds: Int? = 30,
+        resumeOffsetSamples: Long,
+        context: Context,
+        availableRamBytes: Long? = null,
+        maxHeapBytes: Long? = null,
+    ): Flow<StreamEvent> = flow {
+        require(resumeOffsetSamples >= 0) { "resumeOffsetSamples must be >= 0" }
+        // A zero offset is every fresh pipelined run: the planner refuses it
+        // and the delegation below is exactly the old path, unchanged.
+
+        // Same duration precedence the streaming decoder's header uses
+        // (granule over the container tag, the GH #91 rule), because the
+        // planner's boundaries live on the output timeline that estimate
+        // describes.
+        val totalDurationSeconds = runCatching {
+            getOggGranuleDuration(inputPath).takeIf { it > 0.0 }
+                ?: getMediaExtractorDuration(inputPath)
+        }.getOrDefault(0.0)
+        val totalOutputSamples = (totalDurationSeconds * TARGET_SAMPLE_RATE).toLong()
+
+        val segmented = runCatching {
+            buildSegmentedResume(inputPath, resumeOffsetSamples, totalOutputSamples, context)
+        }.onFailure {
+            if (it is kotlinx.coroutines.CancellationException) throw it
+            Log.w(TAG, "Segmented resume unavailable; falling back to decode-and-discard", it)
+        }.getOrNull()
+
+        if (segmented == null || segmented.segments.isEmpty()) {
+            if (resumeOffsetSamples > 0) {
+                Log.i(TAG, "TASK-1041: decode-and-discard resume from $resumeOffsetSamples samples " +
+                    "(segmented path unavailable for this format or run)")
+            }
+            // A cancellation surfacing as remux-null must not spin up the
+            // full decode-and-discard (review 2026-12-02).
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            prepareAudioStream(
+                inputPath = inputPath,
+                maxChunkDurationSeconds = maxChunkDurationSeconds,
+                enableVad = false,
+                availableRamBytes = availableRamBytes,
+                maxHeapBytes = maxHeapBytes,
+                startOffsetSamples = resumeOffsetSamples,
+            ).collect { emit(it) }
+            return@flow
+        }
+
+        val workspace = segmented.workspace
+        // The decode-and-discard resume, verbatim: the fallback IS the
+        // previous behavior.
+        suspend fun fallbackToDiscard() = prepareAudioStream(
+            inputPath = inputPath,
+            maxChunkDurationSeconds = maxChunkDurationSeconds,
+            enableVad = false,
+            availableRamBytes = availableRamBytes,
+            maxHeapBytes = maxHeapBytes,
+            startOffsetSamples = resumeOffsetSamples,
+        ).collect { emit(it) }
+
+        var chunkIndex = 0
+        var headerEmitted = false
+        var emitted = false
+        try {
+            val segments = segmented.segments
+            for ((index, prepared) in segments.withIndex()) {
+                val isFinalSegment = index == segments.lastIndex
+                // Interior tail cap (review 2026-12-02): the segment's packets
+                // can overrun endOutputSamples by up to one frame, and the next
+                // segment re-emits from exactly that boundary - without the cap
+                // the overrun is duplicated audio at every boundary. The final
+                // segment needs no cap (its end is the file end).
+                var segmentBudget = if (isFinalSegment) Long.MAX_VALUE
+                    else prepared.segment.endOutputSamples - prepared.segment.boundaryOutputSamples
+                prepareAudioStream(
+                    inputPath = prepared.file.absolutePath,
+                    maxChunkDurationSeconds = maxChunkDurationSeconds,
+                    enableVad = false,
+                    availableRamBytes = availableRamBytes,
+                    maxHeapBytes = maxHeapBytes,
+                    startOffsetSamples = prepared.segment.discardOutputSamples,
+                ).collect { event ->
+                    when (event) {
+                        is StreamEvent.Header -> {
+                            if (!headerEmitted) {
+                                headerEmitted = true
+                                // ONE header for the whole resume: the
+                                // consumer must not see per-segment
+                                // totals (they would overwrite the run's
+                                // totalDurationSeconds). expectedChunkCount
+                                // is computed from the continuous-span
+                                // arithmetic; interior joins re-cut at
+                                // segment-local silence, so the delivered
+                                // count can drift from it (cosmetic: the
+                                // number labels progress only).
+                                emit(StreamEvent.Header(StreamHeader(
+                                    sampleRate = event.header.sampleRate,
+                                    totalDurationSeconds = totalDurationSeconds,
+                                    expectedChunkCount = StreamResume.expectedChunkCountFrom(
+                                        totalDurationSeconds, maxChunkDurationSeconds,
+                                        resumeOffsetSamples, event.header.sampleRate),
+                                    startOffsetSamples = resumeOffsetSamples,
+                                )))
+                            }
+                        }
+                        is StreamEvent.Chunk -> {
+                            if (segmentBudget <= 0L) return@collect
+                            val chunk = if (isFinalSegment) event.chunk
+                                else event.chunk.copy(isLast = false)
+                            val take = minOf(chunk.samples.size.toLong(), segmentBudget).toInt()
+                            if (take == chunk.samples.size) {
+                                emit(StreamEvent.Chunk(chunk.copy(chunkIndex = chunkIndex)))
+                            } else {
+                                emit(StreamEvent.Chunk(
+                                    chunk.copy(chunkIndex = chunkIndex, samples = chunk.samples.copyOf(take))))
+                            }
+                            segmentBudget -= take
+                            chunkIndex++
+                            emitted = true
+                        }
+                    }
+                }
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Per-segment decode failure (an OEM muxer/decoder quirk the
+            // container copy exposed): degrade to the old path ONLY when
+            // nothing was emitted yet - a mid-stream restart cannot un-emit
+            // chunks the consumer already processed, so after the first
+            // emission the run fails the same way a failed whole-file decode
+            // always has.
+            if (emitted) throw e
+            runCatching { workspace.deleteRecursively() }
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            Log.w(TAG, "Segment decode failed before emission; falling back to decode-and-discard", e)
+            fallbackToDiscard()
+            return@flow
+        } finally {
+            runCatching { workspace.deleteRecursively() }
+                .onFailure { Log.w(TAG, "Segment workspace cleanup failed for $workspace", it) }
+        }
+    }
+
+    private data class PreparedSegment(val segment: SegmentedResume.Segment, val file: File)
+    private data class PreparedSegments(val segments: List<PreparedSegment>, val workspace: File)
+
+    /**
+     * Probes the file, plans the boundaries, remuxes the packets. Any
+     * failure (unsupported format, plan refusal, remux error, no workspace
+     * space) returns null and the caller falls back. A single-segment plan
+     * that starts at packet zero is the old path with a copy step for no
+     * time saved, so it also returns null - the discard IS the old skip.
+     */
+    private suspend fun buildSegmentedResume(
+        inputPath: String,
+        resumeOffsetSamples: Long,
+        totalOutputSamples: Long,
+        context: Context,
+    ): PreparedSegments? {
+        if (totalOutputSamples <= 0L) return null
+        val remuxer = SegmentRemuxer()
+        val track = remuxer.probe(inputPath) ?: return null
+        val plan = SegmentedResume.plan(
+            frameSamples = track.frameSamples,
+            inputSampleRate = track.sampleRate,
+            totalOutputSamples = totalOutputSamples,
+            resumeOffsetSamples = resumeOffsetSamples,
+        ) ?: return null
+        if (plan.segments.size == 1 && plan.segments[0].decodeStartFrame == 0L) return null
+        // Container copy needs roughly the remaining bytes of source in
+        // cache; failing the gate is a silent fallback, not an error.
+        val workspaceRoot = remuxer.workspaceUsable(
+            context, inputPath, resumeOffsetSamples, totalOutputSamples) ?: return null
+        val workspace = File(workspaceRoot, "run_${System.currentTimeMillis()}")
+        // One session decodes at a time (the single activeSessionTaskId);
+        // leftovers here are only a killed process's un-cleaned run dirs.
+        workspaceRoot.listFiles()?.forEach { it.deleteRecursively() }
+        if (!workspace.mkdirs()) return null
+
+        val outerContext = kotlinx.coroutines.currentCoroutineContext()
+        val cancelled = { !outerContext.isActive }
+        val remuxed = remuxer.remux(inputPath, plan, track, workspace, cancelled) ?: run {
+            workspace.deleteRecursively()
+            return null
+        }
+        return PreparedSegments(
+            segments = plan.segments.zip(remuxed.segments).map { (segment, file) ->
+                PreparedSegment(segment, file)
+            },
+            workspace = workspace,
+        )
     }
 
     /**
