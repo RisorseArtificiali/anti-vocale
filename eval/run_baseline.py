@@ -284,6 +284,23 @@ BACKENDS = {
         "tail_pad_seconds": 1.0,
         "chunk_seconds": 60,
     },
+    # TASK-1097 provenance leg: the fp32 ceiling. csukuangfj's fp32 export of
+    # the same NVIDIA weights the perchannel encoder claims to re-quantize
+    # (Magister7's card pins this exact repo + revision as the source). The
+    # A/B/C differs by the encoder only: decoder/joiner/tokens are the fp32
+    # twins of the same export lineage. External weights live in
+    # encoder.weights next to the graph stub.
+    "parakeet_fp32": {
+        "kind": "transducer",
+        "dir": MODELS_ROOT / "parakeet-v3-fp32",
+        "encoder": "encoder.onnx",
+        "decoder": "decoder.onnx",
+        "joiner": "joiner.onnx",
+        "tokens": "tokens.txt",
+        "model_type": "nemo_transducer",
+        "tail_pad_seconds": 1.0,
+        "chunk_seconds": 60,
+    },
     # TASK-1093 leg 2: Rumble-2-Flash int8 (TypeWhisper conversion). Same
     # qwen3_asr layout and flags as our built-in Qwen3 entry (chunk 30s,
     # maxTotalLen 1024, maxNewTokens 2048). blankPenalty is NOT exposed by
