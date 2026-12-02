@@ -331,7 +331,8 @@ processing_queue_chunk,Processing chunk %1$d/%2$d (%3$d of %4$d)…,formatted,"k
 generating_text,Generating text response…,plain,
 download_models,Gemma Models,plain,
 gemma_advanced_features_description,"Full multimodal LLMs with advanced features: transcription, text transformation, and enrichment.",plain,
-model_limit_chunked,Long audio is split automatically; up to %1$d hours per run,formatted,keep verbatim: ['%1$d']
+model_limit_chunked,"Long audio is split automatically; up to %1$d hours per run, device memory otherwise",formatted,keep verbatim: ['%1$d']
+model_limit_chunked_memory_capped,Long audio is split automatically; length is limited by device memory,plain,
 requires_huggingface_token,Requires HuggingFace token.,plain,
 add_in_settings,Add in Settings,plain,
 recommended,Recommended,plain,

@@ -44,7 +44,10 @@ object ModelCatalogJson {
      * keeps dead flags from re-entering the catalog unnoticed. "The engine"
      * is the BUILT-IN SherpaBackend: external-entry JSONs may declare these
      * keys and the external backend ignores the qwen3-specific ones (an
-     * accepted no-op class; TASK-795 review F5).
+     * accepted no-op class; TASK-795 review F5). One display-fact exception
+     * rides the same set: forcesVadAlignedChunking is a catalog display
+     * input the engine never reads (TASK-364 lineage; the runtime policy
+     * stays the authority).
      */
     private val CONSUMED_FLAG_KEYS = setOf(
         "defaultVariant",
@@ -60,6 +63,7 @@ object ModelCatalogJson {
         "maxTotalLen",
         "chunkDurationSeconds",
         "maxAudioDurationSeconds",
+        "forcesVadAlignedChunking",
     )
 
     /**
@@ -321,6 +325,7 @@ object ModelCatalogJson {
             maxTotalLen = o.optInt("maxTotalLen", 0),
             chunkDurationSeconds = o.optInt("chunkDurationSeconds", 0),
             maxAudioDurationSeconds = o.optInt("maxAudioDurationSeconds", 0),
+            forcesVadAlignedChunking = o.optBoolean("forcesVadAlignedChunking", false),
         )
     }
 
@@ -528,6 +533,18 @@ data class CatalogFlags(
      * only: runtime duration ceilings come from AudioDurationPolicy, not this.
      */
     val maxAudioDurationSeconds: Int = 0,
+    /**
+     * TASK-1059 (GH #190) display fact: the backend FORCES VAD-aligned
+     * segmentation for every variant of this entry (the llm backend's Gemma
+     * rule; [TranscriptionBackend.requiresVadAlignedChunking] is the runtime
+     * source). The forced alignment routes every run through the whole-file
+     * PCM decode ([AudioDurationPolicy.decodePathFor] with vadEnabled=true),
+     * so the streaming valve and its hours are unreachable and the honest
+     * label is the device-memory-capped form, not ChunkedAnyLength. Mirror of
+     * the backend fact, kept coherent for the declared variants by
+     * ModelAudioLimitCatalogTest.
+     */
+    val forcesVadAlignedChunking: Boolean = false,
 )
 
 /** One model in the catalog: the identity + tuning + the variants to download. */

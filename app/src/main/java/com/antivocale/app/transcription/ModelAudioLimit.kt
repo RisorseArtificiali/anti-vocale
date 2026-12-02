@@ -17,6 +17,17 @@ sealed interface AudioLimit {
      *  AudioDurationPolicy; TASK-1036's labels state it). */
     data object ChunkedAnyLength : AudioLimit
 
+    /**
+     * TASK-1059 (GH #190): chunked in software, but the backend FORCES
+     * VAD-aligned segmentation, so every run decodes the whole file into PCM
+     * ([AudioDurationPolicy.decodePathFor] with vadEnabled=true). The
+     * streaming valve, and the hours it advertises, is unreachable; the
+     * practical ceiling is the device-memory-derived one. Gemma is the
+     * shipped instance (TASK-370: mid-word cuts garble its chunks, so the
+     * alignment cannot be turned off at the model level).
+     */
+    data object ChunkedMemoryCapped : AudioLimit
+
     /** No known limit (offline transducers without a cap, streaming models). */
     data object NoKnownLimit : AudioLimit
 }
@@ -25,13 +36,25 @@ sealed interface AudioLimit {
  * @param maxAudioDuration hard per-pass cap (null = none)
  * @param chunkDurationSeconds chunk size; > 0 means the app chunks inputs at
  *   that size, i.e. any length is accepted
+ * @param forcesVadAlignedChunking the backend forces VAD-aligned segmentation
+ *   regardless of the user toggle ([TranscriptionBackend.requiresVadAlignedChunking]
+ *   is the runtime source; the catalog flag mirrors it). With chunking + forced
+ *   alignment the decode path is always whole-file PCM, so the streaming valve
+ *   can never be taken and the label must not promise it.
  */
-fun audioLimit(maxAudioDuration: Int?, chunkDurationSeconds: Int): AudioLimit =
+fun audioLimit(
+    maxAudioDuration: Int?,
+    chunkDurationSeconds: Int,
+    forcesVadAlignedChunking: Boolean = false,
+): AudioLimit =
     when {
         // Chunking wins: Whisper/Qwen3 declare BOTH a 30s maxAudioDuration and
         // 30s chunks; with software chunking any length is accepted, so their
         // per-segment cap is an implementation detail, not a user-facing limit.
-        chunkDurationSeconds > 0 -> AudioLimit.ChunkedAnyLength
+        chunkDurationSeconds > 0 && !forcesVadAlignedChunking -> AudioLimit.ChunkedAnyLength
+        // TASK-1059: same chunking, but the forced alignment pins the decode
+        // to whole-file PCM under the memory ceiling (Gemma).
+        chunkDurationSeconds > 0 -> AudioLimit.ChunkedMemoryCapped
         maxAudioDuration != null -> AudioLimit.HardCap(maxAudioDuration)
         else -> AudioLimit.NoKnownLimit
     }
@@ -46,13 +69,16 @@ fun audioLimitForCatalogEntry(entry: CatalogEntry): AudioLimit =
     audioLimit(
         maxAudioDuration = entry.flags.maxAudioDurationSeconds.takeIf { it > 0 },
         chunkDurationSeconds = entry.flags.chunkDurationSeconds,
+        forcesVadAlignedChunking = entry.flags.forcesVadAlignedChunking,
     )
 
 fun audioLimitForVariants(
     variants: List<ModelVariant>,
     chunkDurationSeconds: Int = 0,
+    forcesVadAlignedChunking: Boolean = false,
 ): AudioLimit =
     audioLimit(
         maxAudioDuration = variants.firstNotNullOfOrNull { ModelInfoProvider.getInfo(it)?.maxAudioDuration },
         chunkDurationSeconds = chunkDurationSeconds,
+        forcesVadAlignedChunking = forcesVadAlignedChunking,
     )

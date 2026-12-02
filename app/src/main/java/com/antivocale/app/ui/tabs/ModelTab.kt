@@ -3154,6 +3154,12 @@ private fun AudioLimitLabel(limit: AudioLimit) {
                 pluralStringResource(R.plurals.model_info_max_audio_seconds, limit.seconds, limit.seconds)
         AudioLimit.ChunkedAnyLength ->
             stringResource(R.string.model_limit_chunked, ceilingHours)
+        // TASK-1059 (GH #190): forced VAD alignment pins the decode to
+        // whole-file PCM; the hours would promise a valve this model can
+        // never take. No device-dependent number here (TASK-1036 rule):
+        // the refusal error carries the exact device ceiling.
+        AudioLimit.ChunkedMemoryCapped ->
+            stringResource(R.string.model_limit_chunked_memory_capped)
         AudioLimit.NoKnownLimit ->
             stringResource(R.string.model_info_max_audio_unlimited, ceilingHours)
     }

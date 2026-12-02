@@ -1016,7 +1016,8 @@
     <string name="copy_summary">Copier le résumé</string>
     <string name="copy_original">Copier l\'original</string>
     <string name="logs_model_label">Modèle : %1$s</string>
-    <string name="model_limit_chunked">L\'audio long est découpé automatiquement; jusqu\'à %1$d heures par exécution</string>
+    <string name="model_limit_chunked">L\'audio long est découpé automatiquement; jusqu\'à %1$d heures par exécution, sinon mémoire de l\'appareil</string>
+    <string name="model_limit_chunked_memory_capped">L\'audio long est découpé automatiquement; la durée est limitée par la mémoire de l\'appareil</string>
 
     <!-- TASK-336 -->
     <string name="battery_exemption_title">Autoriser le fonctionnement en arrière-plan</string>

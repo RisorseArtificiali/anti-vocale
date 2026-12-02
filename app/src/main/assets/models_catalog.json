@@ -953,7 +953,8 @@
       "storageDir": "models",
       "flags": {
         "skipMetadataCheck": true,
-        "chunkDurationSeconds": 30
+        "chunkDurationSeconds": 30,
+        "forcesVadAlignedChunking": true
       },
       "languages": [
         "af",

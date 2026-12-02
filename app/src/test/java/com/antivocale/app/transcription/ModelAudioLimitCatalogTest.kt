@@ -31,9 +31,11 @@ class ModelAudioLimitCatalogTest {
         // TASK-853: whole-clip (the engine windows past 30s internally), no
         // declared cap: NoKnownLimit.
         "whistle" to AudioLimit.NoKnownLimit,
-        // TASK-365: the LLM chunks at 30s and concatenates (the pre-fold
-        // label's own semantics, now via the catalog flag).
-        "llm" to AudioLimit.ChunkedAnyLength,
+        // TASK-1059 (GH #190): the LLM chunks at 30s, but Gemma's FORCED
+        // VAD-aligned segmentation pins every run to the whole-file PCM path
+        // (memory ceiling); the 4h streaming valve the old ChunkedAnyLength
+        // label promised is unreachable (the S24 Ultra 57-minute failure).
+        "llm" to AudioLimit.ChunkedMemoryCapped,
     )
 
     @Test
@@ -43,6 +45,33 @@ class ModelAudioLimitCatalogTest {
         val backend = LlmTranscriptionBackend(io.mockk.mockk(relaxed = true))
         assertEquals(LlmTranscriptionBackend.AUDIO_CHUNK_SECONDS, backend.maxChunkDurationSeconds)
         assertTrue(backend.maxChunkDurationSeconds > 0)
+    }
+
+    /**
+     * TASK-1059: the catalog flag is a display MIRROR of the backend rule
+     * ([LlmTranscriptionBackend.requiresVadAlignedChunkingFor], filename-gated).
+     * For every declared llm variant the flag must equal the rule evaluated on
+     * that variant's file name: a VibeVoice-named variant added to the catalog
+     * flips the rule to false (it CAN stream when VAD is off), so this pin
+     * forces a conscious entry-level decision on the label instead of a silent
+     * drift toward a label one of the variants cannot honor.
+     */
+    @Test
+    fun `the llm forced-VAD flag mirrors the backend rule for every declared variant`() {
+        val llmEntry = catalog().first { it.id == LlmTranscriptionBackend.BACKEND_ID }
+        assertTrue("the pin below is meaningless without the flag", llmEntry.flags.forcesVadAlignedChunking)
+        for (variant in llmEntry.variants) {
+            // The runtime rule reads the SELECTED model path, not the whole
+            // file list: evaluate the primary .litertlm file so an auxiliary
+            // asset name cannot flip the pin.
+            val primary = variant.files.firstOrNull { it.name.endsWith(".litertlm") }?.name
+                ?: variant.files.joinToString("/") { it.name }
+            assertEquals(
+                "variant '${variant.name}' disagrees with the backend rule",
+                llmEntry.flags.forcesVadAlignedChunking,
+                LlmTranscriptionBackend.requiresVadAlignedChunkingFor(primary),
+            )
+        }
     }
 
     @Test

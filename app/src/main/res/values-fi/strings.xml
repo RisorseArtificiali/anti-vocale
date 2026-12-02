@@ -352,7 +352,8 @@
     <string name="generating_text">Luodaan tekstivastausta…</string>
     <string name="download_models">Gemma-mallit</string>
     <string name="gemma_advanced_features_description">Täysin multimodaaliset LLM-mallit lisäominaisuuksilla: transkriptio, tekstin muuntaminen ja rikastaminen.</string>
-    <string name="model_limit_chunked">Pitkä ääni jaetaan automaattisesti; enintään %1$d tuntia per ajo</string>
+    <string name="model_limit_chunked">Pitkä ääni jaetaan automaattisesti; enintään %1$d tuntia per ajo, muuten laitteen muisti</string>
+    <string name="model_limit_chunked_memory_capped">Pitkä ääni jaetaan automaattisesti; pituutta rajoittaa laitteen muisti</string>
     <string name="requires_huggingface_token">Vaatii HuggingFace-tunnuksen.</string>
     <string name="add_in_settings">Lisää Asetuksista</string>
     <string name="recommended">Suositeltu</string>

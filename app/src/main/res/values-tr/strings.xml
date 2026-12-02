@@ -400,7 +400,8 @@
     <string name="download_models">Gemma Modelleri</string>
     <string name="gemma_advanced_features_description">Gelişmiş özelliklere sahip tam çok kipli LLM\'ler: metin çıkarma, metin dönüştürme ve zenginleştirme.</string>
     <!-- GH #49: audio-length capability, shown in the model list BEFORE download -->
-    <string name="model_limit_chunked">Uzun sesler otomatik olarak bölünür; çalışma başına %1$d saate kadar</string>
+    <string name="model_limit_chunked">Uzun sesler otomatik olarak bölünür; çalışma başına %1$d saate kadar, aksi halde cihaz belleği</string>
+    <string name="model_limit_chunked_memory_capped">Uzun sesler otomatik olarak bölünür; uzunluk cihaz belleğiyle sınırlıdır</string>
     <string name="requires_huggingface_token">HuggingFace jetonu gerektirir.</string>
     <string name="add_in_settings">Ayarlar\'da ekle</string>
     <string name="recommended">Önerilen</string>

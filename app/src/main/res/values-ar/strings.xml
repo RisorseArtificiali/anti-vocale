@@ -336,7 +336,8 @@
     <string name="generating_text">جارٍ إنشاء الرد النصي…</string>
     <string name="download_models">نماذج Gemma</string>
     <string name="gemma_advanced_features_description">نماذج لغوية كبيرة متعددة الوسائط بالكامل مع ميزات متقدمة: النسخ، وتحويل النص، وإثرائه.</string>
-    <string name="model_limit_chunked">يُقسَّم الصوت الطويل تلقائيًا؛ حتى %1$d ساعات لكل تشغيل</string>
+    <string name="model_limit_chunked">يُقسَّم الصوت الطويل تلقائيًا؛ حتى %1$d ساعات لكل تشغيل، وإلا فذاكرة الجهاز</string>
+    <string name="model_limit_chunked_memory_capped">يُقسَّم الصوت الطويل تلقائيًا؛ الطول محدود بذاكرة الجهاز</string>
     <string name="requires_huggingface_token">يتطلب رمز HuggingFace.</string>
     <string name="add_in_settings">أضفه في الإعدادات</string>
     <string name="recommended">موصى به</string>

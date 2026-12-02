@@ -401,7 +401,8 @@
     <string name="download_models">Gemma Models</string>
     <string name="gemma_advanced_features_description">Full multimodal LLMs with advanced features: transcription, text transformation, and enrichment.</string>
     <!-- GH #49: audio-length capability, shown in the model list BEFORE download -->
-    <string name="model_limit_chunked">Long audio is split automatically; up to %1$d hours per run</string>
+    <string name="model_limit_chunked">Long audio is split automatically; up to %1$d hours per run, device memory otherwise</string>
+    <string name="model_limit_chunked_memory_capped">Long audio is split automatically; length is limited by device memory</string>
     <string name="requires_huggingface_token">Requires HuggingFace token.</string>
     <string name="add_in_settings">Add in Settings</string>
     <string name="recommended">Recommended</string>

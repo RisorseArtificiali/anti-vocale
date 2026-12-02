@@ -1173,7 +1173,8 @@
     <string name="copy_summary">Копировать резюме</string>
     <string name="copy_original">Копировать оригинал</string>
     <string name="logs_model_label">Модель: %1$s</string>
-    <string name="model_limit_chunked">Длинные записи разбиваются автоматически; до %1$d часов за прогон</string>
+    <string name="model_limit_chunked">Длинные записи разбиваются автоматически; до %1$d часов за прогон, иначе память устройства</string>
+    <string name="model_limit_chunked_memory_capped">Длинные записи разбиваются автоматически; длина ограничена памятью устройства</string>
 
     <!-- TASK-336: background-kill remediation card -->
     <string name="battery_exemption_title">Разрешить работу в фоне</string>

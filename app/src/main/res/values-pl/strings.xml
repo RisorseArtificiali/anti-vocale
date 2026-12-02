@@ -406,7 +406,8 @@
     <string name="download_models">Modele Gemma</string>
     <string name="gemma_advanced_features_description">Pełne multimodalne LLM z zaawansowanymi funkcjami: transkrypcja, przekształcanie i wzbogacanie tekstu.</string>
     <!-- GH #49: audio-length capability, shown in the model list BEFORE download -->
-    <string name="model_limit_chunked">Długie nagrania są dzielone automatycznie; do %1$d godzin na przebieg</string>
+    <string name="model_limit_chunked">Długie nagrania są dzielone automatycznie; do %1$d godzin na przebieg, w przeciwnym razie pamięć urządzenia</string>
+    <string name="model_limit_chunked_memory_capped">Długie nagrania są dzielone automatycznie; długość jest ograniczona pamięcią urządzenia</string>
     <string name="requires_huggingface_token">Wymaga tokenu HuggingFace.</string>
     <string name="add_in_settings">Dodaj w Ustawieniach</string>
     <string name="recommended">Zalecany</string>

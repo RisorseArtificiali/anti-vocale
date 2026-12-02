@@ -34,4 +34,38 @@ class ModelAudioLimitTest {
         // GigaAM (offline transducer, no cap), Nemotron (streaming)
         assertEquals(AudioLimit.NoKnownLimit, audioLimit(null, 0))
     }
+
+    /**
+     * TASK-1059 (GH #190): forced VAD alignment pins the decode path to
+     * whole-file PCM even though the backend declares a chunk size, so the
+     * streaming valve and its hours are unreachable. Gemma (llm backend,
+     * TASK-370): the 4h ChunkedAnyLength label promised a path the orchestrator
+     * can never take (the S24 Ultra 57-minute failure).
+     */
+    @Test
+    fun `forced VAD alignment turns the chunked claim into the memory-capped form`() {
+        // Gemma: AUDIO_CHUNK_SECONDS=30 but requiresVadAlignedChunkingFor(gemma path)=true
+        assertEquals(
+            AudioLimit.ChunkedMemoryCapped,
+            audioLimit(maxAudioDuration = null, chunkDurationSeconds = 30, forcesVadAlignedChunking = true),
+        )
+    }
+
+    @Test
+    fun `a genuinely chunked backend keeps ChunkedAnyLength regardless of the flag default`() {
+        // Whisper-class: not forced, the flag default keeps the old derivation
+        assertEquals(AudioLimit.ChunkedAnyLength, audioLimit(maxAudioDuration = 30, chunkDurationSeconds = 29))
+    }
+
+    /**
+     * TASK-1036 null-chunk arm stays covered: a backend without a chunk cap
+     * (Whistle) never streams either, but through the null-chunk arm, not the
+     * forced-VAD one, so it keeps NoKnownLimit (whose label already states
+     * "device memory otherwise").
+     */
+    @Test
+    fun `the null-chunk whole-file arm stays NoKnownLimit`() {
+        // Whistle: no chunk cap, no maxAudioDuration, forced-VAD false
+        assertEquals(AudioLimit.NoKnownLimit, audioLimit(null, 0, forcesVadAlignedChunking = false))
+    }
 }

@@ -402,7 +402,8 @@
     <string name="download_models">Gemma-modellen</string>
     <string name="gemma_advanced_features_description">Volledige multimodale LLMs met geavanceerde functies: transcriptie, teksttransformatie en verrijking.</string>
     <!-- GH #49: audio-length capability, shown in the model list BEFORE download -->
-    <string name="model_limit_chunked">Lange audio wordt automatisch gesplitst; tot %1$d uur per keer</string>
+    <string name="model_limit_chunked">Lange audio wordt automatisch gesplitst; tot %1$d uur per keer, anders apparaatgeheugen</string>
+    <string name="model_limit_chunked_memory_capped">Lange audio wordt automatisch gesplitst; de lengte wordt begrensd door het apparaatgeheugen</string>
     <string name="requires_huggingface_token">Vereist een HuggingFace-token.</string>
     <string name="add_in_settings">Toevoegen in Instellingen</string>
     <string name="recommended">Aanbevolen</string>

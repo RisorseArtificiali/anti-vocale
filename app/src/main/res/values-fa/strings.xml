@@ -394,7 +394,8 @@
     <!-- Model Tab - Download section -->
     <string name="download_models">مدل‌های Gemma</string>
     <string name="gemma_advanced_features_description">LLMهای چندوجهی کامل با قابلیت‌های پیشرفته: رونویسی، تبدیل و غنی‌سازی متن.</string>
-    <string name="model_limit_chunked">صدای بلند به‌طور خودکار بخش می‌شود؛ حداکثر %1$d ساعت در هر اجرا</string>
+    <string name="model_limit_chunked">صدای بلند به‌طور خودکار بخش می‌شود؛ حداکثر %1$d ساعت در هر اجرا، در غیر این صورت حافظه دستگاه</string>
+    <string name="model_limit_chunked_memory_capped">صدای بلند به‌طور خودکار بخش می‌شود؛ طول صدا به حافظه دستگاه محدود است</string>
     <string name="requires_huggingface_token">به توکن HuggingFace نیاز دارد.</string>
     <string name="add_in_settings">در تنظیمات اضافه کنید</string>
     <string name="recommended">پیشنهادی</string>
