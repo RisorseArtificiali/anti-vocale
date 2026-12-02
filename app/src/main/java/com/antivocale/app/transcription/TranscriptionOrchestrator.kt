@@ -939,7 +939,9 @@ class TranscriptionOrchestrator @Inject constructor(
             // the old blanket line misattributed those failures to the path.
             // TASK-1060.4: over-budget streaming runs, TASK-728 abandonments
             // and resumed sessions no longer land here; they hand the
-            // windowed arm.
+            // windowed arm. TASK-1091: VAD-segmented whole-file runs hand it
+            // too, which leaves the TASK-681 offload arm (nothing decodes on
+            // the phone) as the one local-success shape without a timeline.
             val deliveredFromFirstPass =
                 result.getOrNull()?.firstPass?.skipOutcome != null
             if (collectSpeakers && speakerTimeline == null && requestType == "audio" &&
@@ -951,7 +953,7 @@ class TranscriptionOrchestrator @Inject constructor(
                             "(${resumeSession?.crashAtOffsetCount} since the last checkpoint)"
                     deliveredFromFirstPass ->
                         "dual-refinement fallback to the first pass, whose decode collects none"
-                    else -> "VAD-segmented or TASK-681 remote-offloaded"
+                    else -> "TASK-681 remote-offloaded"
                 }
                 Log.i(TAG, "Speaker labels skipped: no sample timeline reached this pass ($cause)")
             }
@@ -2524,10 +2526,11 @@ class TranscriptionOrchestrator @Inject constructor(
 
     /**
      * TASK-1060.4: the windowed arm of the speaker-labeling pass, for runs
-     * that could not hold their decode ([SpeakerTimeline.Windowed]). It
-     * re-decodes the original file once from the start on the pipeline's
-     * contiguous 16 kHz timeline (no VAD), so its segments share the cues'
-     * timeline, and names clusters by their piece-embedding centroids.
+     * that could not hold their decode, or (TASK-1091) segmented it by VAD
+     * ([SpeakerTimeline.Windowed]). It re-decodes the original file once
+     * from the start on the pipeline's contiguous 16 kHz timeline (no VAD),
+     * so its segments share the cues' timeline, and names clusters by their
+     * piece-embedding centroids.
      *
      * Resumed sessions degrade the re-split: cues rebuilt from the session
      * store (TimedSegmentsConverter.fromJson) carry no tokens, which are
@@ -3251,11 +3254,12 @@ class TranscriptionOrchestrator @Inject constructor(
         emitInterim: Boolean = true,
         /** GH #83: when non-null, invoked once with the speaker-labeling
          *  pass's [SpeakerTimeline]. The streaming pipeline (fresh or
-         *  resumed) and the whole-file arm without VAD invoke it: retained
-         *  chunks within the memory budget, the TASK-1060.4 windowed arm
-         *  beyond it or on a resumed session. VAD-segmented runs never
-         *  invoke it (their cues carry gap-stripped times) and the pass is
-         *  skipped for them. */
+         *  resumed) and both whole-file arms invoke it: retained chunks
+         *  within the memory budget, the TASK-1060.4 windowed arm beyond it,
+         *  on a resumed session, or (TASK-1091) when VAD segmented the
+         *  decode, whose gap-stripped cues rule the retained arm out. Only
+         *  the TASK-681 offload arm never invokes it (nothing decodes on the
+         *  phone) and the pass is skipped for it. */
         collectSamples: ((SpeakerTimeline) -> Unit)? = null,
         /** TASK-681: request-scoped language override, forwarded to the
          *  LAN-offload arm (its language is a request field, not engine
@@ -3444,10 +3448,20 @@ class TranscriptionOrchestrator @Inject constructor(
         // guards sit BEFORE the duration probe so VAD-off and forced-VAD
         // requests (Gemma, Canary) never pay the metadata open.
         val canStreamWithoutVad = !backend.requiresVadAlignedChunking && maxChunkDuration != null
+        // TASK-1037/1091: the metadata duration, opened at most once per
+        // run. Laziness matters: the gate's && short-circuits, so VAD-off
+        // and forced-VAD requests never pay the open, and the VAD synthesis
+        // below reuses the SAME memo instead of a second one (one open per
+        // labeled VAD run, total).
+        var metadataDurationSeconds: Double? = null
+        fun resolvedDurationSeconds(): Double =
+            probedDurationSeconds ?: metadataDurationSeconds
+                ?: audioPreprocessor.getAudioDuration(filePath)
+                    .also { metadataDurationSeconds = it }
         val fellBackFromVad = vadEnabled && canStreamWithoutVad &&
             AudioDurationPolicy.shouldFallBackToStreaming(
                 // TASK-1037: reuse the session probe's open when it ran.
-                probedDurationSeconds ?: audioPreprocessor.getAudioDuration(filePath),
+                resolvedDurationSeconds(),
                 AudioDurationPolicy.ceilingSeconds(
                     AudioDurationPolicy.DecodePath.WHOLE_FILE_PCM,
                     MemoryReadings.availableRamBytes(context),
@@ -3540,10 +3554,32 @@ class TranscriptionOrchestrator @Inject constructor(
         // in hand, only when NO VAD preprocessing ran: VAD-segmented runs
         // carry gap-stripped cues on the original timeline, and even the
         // single-speech-span arm offsets cues by originMs while the
-        // concatenation starts at the speech onset (code review F3); the
-        // offset mapping is a tracked follow-up, not a v1 guess.
-        if (!vadEnabled) {
-            sampleTimeline = SpeakerTimeline.Retained(preprocessingResult.chunks, preprocessingResult.sampleRate)
+        // concatenation starts at the speech onset (code review F3).
+        // TASK-1091: rather than mapping those offsets, the VAD branch hands
+        // the pass the windowed arm, which re-decodes the ORIGINAL file with
+        // VAD off; its segments and the cues are then both in original-file
+        // coordinates, aligned by construction.
+        // Nobody collects, nothing builds: the sole consumer is the
+        // collector below, so a labels-off or fast-first-pass run pays none
+        // of this (the /simplify hoist, review 2026-12-02).
+        if (collectSamples != null) {
+            if (!vadEnabled) {
+                sampleTimeline = SpeakerTimeline.Retained(preprocessingResult.chunks, preprocessingResult.sampleRate)
+            } else {
+                // The 16 kHz length comes from the container metadata, not
+                // the preprocess result: under VAD its totalDuration is the
+                // SPEECH-stripped length, which would undercount the windows.
+                // resolvedDurationSeconds() reuses the TASK-450 gate's open
+                // when it read the metadata (every capped non-forced-VAD
+                // backend); a backend that cannot stream without VAD (an
+                // external Transducer) skipped the gate, so this IS its one
+                // fresh open. Zero (a tagless container) means unknown, not
+                // empty: the diarizer would never grow its window.
+                sampleTimeline = SpeakerTimeline.Windowed(
+                    SpeakerTimeline.Reason.VAD_SEGMENTED,
+                    resolvedDurationSeconds().takeIf { it > 0.0 }?.let { (it * SESSION_SAMPLE_RATE).toLong() },
+                    filePath)
+            }
         }
 
         val chunkCount = preprocessingResult.chunkCount

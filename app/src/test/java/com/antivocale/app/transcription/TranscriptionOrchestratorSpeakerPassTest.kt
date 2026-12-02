@@ -11,7 +11,9 @@ import io.mockk.clearMocks
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkStatic
 import io.mockk.slot
+import io.mockk.unmockkStatic
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.flow
@@ -29,7 +31,10 @@ import java.lang.ref.WeakReference
  * audio fits the whole-file memory budget keeps the whole-file pass over its
  * retained chunks; a run over the budget (the TASK-597 metadata gate, or the
  * TASK-728 runtime guard when the duration is unreadable) takes the windowed
- * pass, which re-decodes the file with the run's exact decode length. The
+ * pass, which re-decodes the file with the run's exact decode length.
+ * TASK-1091: a VAD-segmented whole-file run takes the windowed pass too
+ * (its gap-stripped cues rule the retained arm out); only the TASK-681
+ * offload arm skips the pass with no timeline at all. The
  * native diarization behind each arm is faked through the orchestrator's
  * seams, so the delivered cues carry the labels each arm produced.
  */
@@ -187,6 +192,55 @@ class TranscriptionOrchestratorSpeakerPassTest : TranscriptionOrchestratorTestBa
     }
 
     @Test
+    fun `a VAD-segmented run labels its cues through the windowed pass`() = runTest {
+        // TASK-1091 gap 1: with VAD on (the raw toggle or a forced-VAD
+        // backend) the whole-file decode strips silence, so no contiguous
+        // chunks exist to retain. The run now hands the pass the windowed
+        // arm, which re-decodes the ORIGINAL file: VAD-run cue times are
+        // original-file coordinates in every arm, so the two timelines
+        // align without an offset map. The metadata duration (1s) decides
+        // the length, NOT the preprocess result's speech-stripped total
+        // (0.5s): the windows must cover the original file.
+        every { preferencesManager.vadEnabled } returns flowOf(true)
+        every { audioPreprocessor.getAudioDuration(any()) } returns 1.0
+        stubPreprocessing(
+            listOf(FloatArray(16000)),
+            totalDurationSeconds = 0.5, isVadSegmented = true,
+            chunkRangesMs = listOf(0L to 1000L))
+        coEvery { backend.transcribeAudioStreaming(any(), any(), any(), any()) } returns
+            Result.success(TranscriptionResult(text = "Hello world today", tokens = helloTokens))
+
+        val (result, filePath) = run()
+
+        assertTrue(result.isSuccess)
+        assertEquals(0, wholeFileCalls)
+        assertEquals(listOf(filePath to 16000L), windowedCalls)
+        assertEquals(listOf(1), deliveredCues.map { it.speaker })
+    }
+
+    @Test
+    fun `a VAD-off whole-file run keeps the retained arm`() = runTest {
+        // An uncapped backend (the external-Transducer shape) decodes
+        // whole-file even with VAD off; that decode's own contiguous chunks
+        // stay the retained timeline. Pins that the TASK-1091 synthesis
+        // guards only the VAD branch of the shared site.
+        every { backend.maxChunkDurationSeconds } returns null
+        stubPreprocessing(
+            listOf(FloatArray(16000)),
+            totalDurationSeconds = 1.0,
+            chunkRangesMs = listOf(0L to 1000L))
+        coEvery { backend.transcribeAudioStreaming(any(), any(), any(), any()) } returns
+            Result.success(TranscriptionResult(text = "Hello world today", tokens = helloTokens))
+
+        val (result, _) = run()
+
+        assertTrue(result.isSuccess)
+        assertEquals(1, wholeFileCalls)
+        assertTrue(windowedCalls.isEmpty())
+        assertEquals(listOf(0), deliveredCues.map { it.speaker })
+    }
+
+    @Test
     fun `the windowed pass's unlabeled speech outvotes a speaker's sliver of the cue`() = runTest {
         every { audioPreprocessor.getAudioDuration(any()) } returns 2 * 3600.0
         stubStream(FloatArray(16000))
@@ -287,6 +341,59 @@ class TranscriptionOrchestratorSpeakerPassTest : TranscriptionOrchestratorTestBa
         assertEquals("Hello world today", result.getOrNull())
         assertTrue(deliveredCues.isNotEmpty())
         assertTrue(deliveredCues.all { it.speaker == null })
+    }
+
+    @Test
+    fun `the no-timeline skip names only the remote-offload cause`() = runTest {
+        // TASK-1091: with the VAD path synthesizing its timeline, the one
+        // run left that decodes without ever handing one to the pass is the
+        // TASK-681 LAN-offload arm (nothing decodes on the phone). The skip
+        // line must name that cause alone: the "VAD-segmented or" half is
+        // now false and would misdirect a device diagnosis.
+        every { backend.transcribesWholeContainer } returns true
+        coEvery { backend.transcribeFile(any(), any()) } returns
+            Result.success(TranscriptionResult(text = "Hello world today"))
+        every { audioPreprocessor.getAudioDuration(any()) } returns 1.0
+
+        var result: Result<String>? = null
+        val lines = captureOrchestratorLogLines { result = run().first }
+
+        assertTrue(result!!.isSuccess)
+        val skips = lines.filter { it.startsWith("Speaker labels skipped: no sample timeline") }
+        assertEquals("the offload arm skips exactly once", 1, skips.size)
+        val skip = skips.single()
+        assertTrue("skip cause must name the remote offload, got: $skip",
+            skip.contains("TASK-681 remote-offloaded"))
+        assertTrue("skip cause must not blame the VAD path anymore, got: $skip",
+            !skip.contains("VAD-segmented"))
+    }
+
+    /** Collects the orchestrator-tagged Log.i lines while [body] runs. */
+    private suspend fun captureOrchestratorLogLines(body: suspend () -> Unit): List<String> {
+        val lines = mutableListOf<String>()
+        mockkStatic(android.util.Log::class)
+        every { android.util.Log.i(any(), any()) } answers {
+            if (firstArg<String>() == "TranscriptionOrchestrator") lines += secondArg<String>()
+            0
+        }
+        // The run logs at other levels and with throwables; a static mock
+        // without an answer throws, so stub every overload it may touch.
+        every { android.util.Log.i(any(), any(), any()) } answers { 0 }
+        every { android.util.Log.d(any(), any()) } answers { 0 }
+        every { android.util.Log.d(any(), any(), any()) } answers { 0 }
+        every { android.util.Log.w(any<String>(), any<String>()) } answers { 0 }
+        every { android.util.Log.w(any<String>(), any<Throwable>()) } answers { 0 }
+        every { android.util.Log.w(any(), any(), any()) } answers { 0 }
+        every { android.util.Log.e(any(), any()) } answers { 0 }
+        every { android.util.Log.e(any(), any(), any()) } answers { 0 }
+        every { android.util.Log.v(any(), any()) } answers { 0 }
+        every { android.util.Log.v(any(), any(), any()) } answers { 0 }
+        try {
+            body()
+        } finally {
+            unmockkStatic(android.util.Log::class)
+        }
+        return lines
     }
 
     @Test

@@ -2,8 +2,8 @@ package com.antivocale.app.transcription.diarization
 
 /**
  * TASK-1060.4: what a decode hands the speaker-labeling pass, naming the
- * arm the pass takes. A decode that cannot hand either (VAD-segmented
- * whole-file runs, remote offload) hands nothing and the pass skips.
+ * arm the pass takes. A decode that cannot hand either (remote offload,
+ * which decodes nothing on the phone) hands nothing and the pass skips.
  */
 sealed interface SpeakerTimeline {
 
@@ -11,12 +11,16 @@ sealed interface SpeakerTimeline {
     class Retained(val chunks: List<FloatArray>, val sampleRate: Int) : SpeakerTimeline
 
     /**
-     * Holding the chunks was not possible, so the pass re-decodes the file
-     * and runs window by window. A windowed timeline exists only for a
+     * Holding the chunks was not possible, or (a VAD-segmented decode) they
+     * never shared the cues' original timeline, so the pass re-decodes the
+     * file and runs window by window. A windowed timeline exists only for a
      * file decode, so the type carries the source path itself.
      *
-     * @param totalSamples the decode's exact 16 kHz length when the run
-     *        knows it, for an honest window count; null when unknown
+     * @param totalSamples the 16 kHz length the producer knows: exact for
+     *        decode-measured arms, the container-metadata estimate (an
+     *        over- or under-count on a stale tag; the diarizer grows or
+     *        ends on the actual decode) for the TASK-1091 VAD arm; null
+     *        when unknown
      */
     data class Windowed(
         val reason: Reason,
@@ -33,5 +37,11 @@ sealed interface SpeakerTimeline {
 
         /** A TASK-1037 resumed session: its earlier stints' audio was never retained. */
         RESUMED_SESSION("a resumed session holds no earlier stint's audio (TASK-1037)"),
+
+        /**
+         * TASK-1091: VAD segmented the decode, so its gap-stripped chunks
+         * never shared the cues' original timeline and nothing was retained.
+         */
+        VAD_SEGMENTED("the decode segmented by VAD, so no contiguous chunks were retained (TASK-1091)"),
     }
 }
