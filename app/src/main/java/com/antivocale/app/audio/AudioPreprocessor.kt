@@ -408,13 +408,48 @@ class AudioPreprocessor @Inject constructor() {
             return@flow
         }
 
-        // Streaming path: decode and emit chunks. Capacity 2 (one chunk in
-        // flight, one pre-decoded) is all the overlap the pipeline needs:
-        // inference is always the bottleneck, and BUFFERED (64) would let the
-        // hardware decoder sprint ahead and pin 64 chunks of PCM on the dalvik
-        // heap: 64 x 60s x AudioDurationPolicy.PCM_BYTES_PER_SECOND = 240MiB
-        // at the largest capped chunk in the catalog, Parakeet (code review
-        // 2026-09-04, F1; anchor updated when gigaam's cap dropped to 30s).
+        // Streaming path: decode and emit chunks through the streaming
+        // decode shared with the resumed wrapper: a private chunker, an
+        // unbounded append budget and the tail flushed at EOS (the
+        // fresh-run shape every consumer and test knows).
+        // Fresh run: the defaults carry the fresh shape (no carry, no
+        // budget, tail flushed).
+        streamingDecodeFlow(
+            inputPath = inputPath,
+            maxChunkDurationSeconds = maxChunkDurationSeconds,
+            startOffsetSamples = startOffsetSamples,
+        ).collect { emit(it) }
+    }
+
+    /**
+     * The streaming decode the pipelined path runs: ONE decoder thread over
+     * the capacity-2 channel (the buffering profile TASK-416 pinned).
+     *
+     * Fresh runs pass [carry] = null: the call owns a private [StreamChunker]
+     * and flushes its tail at EOS, exactly the pre-TASK-1041 shape. The
+     * resumed wrapper (prepareSessionResumedStream) passes ONE chunker
+     * shared by every segment, caps each segment's appended samples at its
+     * packet-grid boundary ([appendBudgetSamples]) so the shared chunk grid
+     * never sees past-boundary audio, and flushes the tail only on the
+     * final segment ([flushTail]) so the accumulator carries across joins.
+     */
+    private fun streamingDecodeFlow(
+        inputPath: String,
+        maxChunkDurationSeconds: Int?,
+        startOffsetSamples: Long,
+        carry: StreamChunker? = null,
+        appendBudgetSamples: Long = Long.MAX_VALUE,
+        flushTail: Boolean = true,
+    ): Flow<StreamEvent> = flow {
+        require(startOffsetSamples >= 0) { "startOffsetSamples must be >= 0" }
+        require(appendBudgetSamples >= 0) { "appendBudgetSamples must be >= 0" }
+        // Capacity 2 (one chunk in flight, one pre-decoded) is all the
+        // overlap the pipeline needs: inference is always the bottleneck,
+        // and BUFFERED (64) would let the hardware decoder sprint ahead
+        // and pin 64 chunks of PCM on the dalvik heap: 64 x 60s x
+        // AudioDurationPolicy.PCM_BYTES_PER_SECOND = 240MiB at the largest
+        // capped chunk in the catalog, Parakeet (code review 2026-09-04,
+        // F1; anchor updated when gigaam's cap dropped to 30s).
         val channel = Channel<StreamEvent>(capacity = STREAM_CHANNEL_CAPACITY)
         val decoderThread = Thread {
             val extractor = MediaExtractor()
@@ -469,8 +504,16 @@ class AudioPreprocessor @Inject constructor() {
                 )))
 
                 val decoder = createDecoderOrThrow(mime, inputPath)
-                val accumulator = mutableListOf<FloatArray>()
-                var accumulatedSamples = 0
+                // TASK-1041 carry: the chunker owning this decode's
+                // accumulate/cut/emit state. Fresh runs own a private one
+                // here; the resumed wrapper passes ONE chunker shared by
+                // every segment so the not-yet-cut tail carries across
+                // segment joins. outputSampleRate above resolves to
+                // TARGET_SAMPLE_RATE on both of its own branches, so a
+                // wrapper-created carry (built at TARGET_SAMPLE_RATE)
+                // always agrees with it.
+                val chunker = carry ?: StreamChunker(outputSampleRate, maxChunkDurationSeconds)
+                var budgetRemaining = appendBudgetSamples
                 var chunkIndex = 0
                 // TASK-1037 phase 1: the running discard counters. skipRemaining
                 // hits 0 exactly when the canonical timeline reaches the resume
@@ -478,6 +521,14 @@ class AudioPreprocessor @Inject constructor() {
                 // decode started at that point.
                 var skippedSamples = 0L
                 var skipRemaining = startOffsetSamples
+                // Whether THIS decode instance has already produced an
+                // output buffer. The TASK-586 rate-correction guard below
+                // must be decode-local, not carry-local: the carry holds
+                // previous segments' content, and every remuxed segment's
+                // decoder re-reports its real rate before its first buffer
+                // (the opus-declares-16k case), so segment 1..N must honor
+                // it exactly like segment 0 and a fresh run did.
+                var sawOutputBuffer = false
                 fun emitChunk(samples: FloatArray, isLast: Boolean) {
                     channel.trySendBlocking(StreamEvent.Chunk(StreamChunk(
                         samples = samples,
@@ -487,9 +538,6 @@ class AudioPreprocessor @Inject constructor() {
                     )))
                     chunkIndex++
                 }
-                // Chunk size in OUTPUT samples; loop-invariant (both inputs are).
-                // Unreachable-large when the backend chunks nothing (null cap).
-                val resampledChunkSamples = outputSampleRate * (maxChunkDurationSeconds ?: Int.MAX_VALUE / outputSampleRate)
                 try {
                     decoder.configure(inputFormat, null, null, 0)
                     decoder.start()
@@ -516,6 +564,11 @@ class AudioPreprocessor @Inject constructor() {
 
                         val outputBufferIndex = decoder.dequeueOutputBuffer(bufferInfo, TIMEOUT_US)
                         if (outputBufferIndex >= 0) {
+                            // Review 2026-12-02: lock the TASK-586 rate guard
+                            // only on buffers carrying REAL samples - an OEM
+                            // zero-size buffer before the format-changed event
+                            // must not lock the wrong rate.
+                            if (bufferInfo.size > 0) sawOutputBuffer = true
                             val outputBuffer = decoder.getOutputBuffer(outputBufferIndex)
                             if (outputBuffer != null && bufferInfo.size > 0) {
                                 var decoded = decodeChunkToMonoFloat(outputBuffer, bufferInfo, inputChannels)
@@ -544,24 +597,27 @@ class AudioPreprocessor @Inject constructor() {
                                     }
                                     decoded = decoded.copyOfRange(keep.keepFrom, decoded.size)
                                 }
-                                accumulator.add(decoded)
-                                accumulatedSamples += decoded.size
-
-                                // TASK-410 prototype A: do not flush at the
-                                // exact cap. Hold the search window of
-                                // lookahead past it, then place the cut on
-                                // the nearest silence; all audio is kept.
-                                // The placer reads the accumulator's own
-                                // segments (no merge copy) and the emission
-                                // is ONE copy of the chunk, the old shape.
-                                val lookaheadSamples = SilenceAwareCutPlacer.SEARCH_WINDOW_SECONDS * outputSampleRate
-                                while (maxChunkDurationSeconds != null &&
-                                       accumulatedSamples >= resampledChunkSamples + lookaheadSamples) {
-                                    val cut = SilenceAwareCutPlacer.placeCut(
-                                        accumulator, outputSampleRate, resampledChunkSamples, accumulatedSamples)
-                                    val chunk = mergeAccumulated(accumulator, cut)
-                                    emitChunk(chunk, isLast = false)
-                                    accumulatedSamples -= chunk.size
+                                // TASK-1041 carry: apply the segment budget
+                                // BEFORE appending so the shared chunker
+                                // never sees past-boundary samples; the
+                                // boundary sits on the packet grid, so the
+                                // cap always lands on a whole decoder
+                                // buffer (no split piece) and the carried
+                                // cuts stay on the baseline's grid.
+                                val piece = when {
+                                    budgetRemaining == Long.MAX_VALUE -> decoded
+                                    budgetRemaining <= 0L -> null
+                                    decoded.size.toLong() > budgetRemaining ->
+                                        decoded.copyOfRange(0, budgetRemaining.toInt())
+                                    else -> decoded
+                                }
+                                if (piece != null && piece.isNotEmpty()) {
+                                    if (budgetRemaining != Long.MAX_VALUE) {
+                                        budgetRemaining -= piece.size
+                                    }
+                                    for (chunk in chunker.append(piece)) {
+                                        emitChunk(chunk, isLast = false)
+                                    }
                                 }
                             }
                             decoder.releaseOutputBuffer(outputBufferIndex, false)
@@ -571,7 +627,7 @@ class AudioPreprocessor @Inject constructor() {
                                 decoder.outputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
                             }.getOrNull()
                             if (changed != null && changed != decodeRate) {
-                                if (accumulatedSamples == 0) {
+                                if (!sawOutputBuffer) {
                                     Log.w(TAG, "Decoder output rate $changed != container rate $decodeRate; resampling from the real rate (TASK-586)")
                                     decodeRate = changed
                                 } else {
@@ -593,21 +649,17 @@ class AudioPreprocessor @Inject constructor() {
                 // here mislabels the last chunk, drops it from the nav, and
                 // silences the instrumentation for single-chunk files
                 // (code review 2026-09-04, F2).
-                // TASK-410: a tail larger than the cap is itself cut on
-                // silence here (the mid-stream flush only fires once the
-                // lookahead fills; a 30-32s file under a 30s cap would
-                // otherwise hand the model one over-cap chunk, which the
-                // fixed windower never did).
-                var remaining = mergeAccumulated(accumulator, Int.MAX_VALUE)
-                while (remaining.isNotEmpty()) {
-                    if (maxChunkDurationSeconds == null || remaining.size <= resampledChunkSamples) {
-                        emitChunk(remaining, isLast = true)
-                        break
+                // TASK-1041 carry: only the FINAL segment flushes; an
+                // interior segment's tail is carried accumulator content
+                // that emits a moment later, once the next segment decodes
+                // past it. The tail rules themselves (over-cap tails cut
+                // on silence, TASK-410) live in StreamChunker.flushTail;
+                // its LAST piece is this stream's final chunk.
+                if (flushTail) {
+                    val tail = chunker.flushTail()
+                    for (i in tail.indices) {
+                        emitChunk(tail[i], isLast = i == tail.lastIndex)
                     }
-                    val cut = SilenceAwareCutPlacer.placeCut(
-                        listOf(remaining), outputSampleRate, resampledChunkSamples, remaining.size)
-                    emitChunk(remaining.copyOfRange(0, cut), isLast = false)
-                    remaining = remaining.copyOfRange(cut, remaining.size)
                 }
                 // TASK-1037 phase 1 (code review): EOS with the skip still
                 // outstanding means the container's decoded length is SHORTER
@@ -657,19 +709,24 @@ class AudioPreprocessor @Inject constructor() {
     /**
      * TASK-1041: the resumed-stint entry point. Segments the remaining
      * input via packet-level remux (SegmentRemuxer, container copy, no
-     * decode) and decodes each segment from its own zero through the
-     * UNCHANGED [prepareAudioStream], whose startOffsetSamples discard
-     * (bounded to the segment's overlap head, ~30s) keeps the join
-     * sample-exact against the uninterrupted baseline (the arithmetic and
-     * its parity proof are SegmentedResume's, JVM-pinned). The stream the
-     * consumer sees is exactly the shape the old decode-and-discard resume
-     * produced: ONE header for the whole file (the original total duration
-     * and the resume offset ride it, so the orchestrator's global cursor
-     * seeding and chunk-0 logic are untouched), then chunks renumbered
-     * continuously across segments. Segments are invisible to the session
-     * store and the UI: per-chunk session_chunks remain the checkpoint
-     * ledger, and the crash-loop tombstone composes because it runs before
-     * this call and the plan is built from the adjusted offset (AC #4/#5).
+     * decode) and decodes each segment from its own zero through the same
+     * streaming decode every fresh run uses, discarding its bounded
+     * overlap head (~30s; the proven skip arithmetic whose parity proof is
+     * SegmentedResume's, JVM-pinned). THE CHUNKER-ACCUMULATOR CARRY: ONE
+     * [StreamChunker] is held across ALL segments, each segment's appended
+     * samples stop at its packet-grid boundary, and only the final segment
+     * flushes the tail, so cuts land on the SAME chunk grid the
+     * uninterrupted baseline used instead of re-cutting at segment-local
+     * silence (the 195-vs-186 chunk drift the first device leg measured).
+     * The stream the consumer sees is exactly the shape the old
+     * decode-and-discard resume produced: ONE header for the whole file
+     * (the original total duration and the resume offset ride it, so the
+     * orchestrator's global cursor seeding and chunk-0 logic are
+     * untouched), then chunks renumbered continuously across segments.
+     * Segments are invisible to the session store and the UI: per-chunk
+     * session_chunks remain the checkpoint ledger, and the crash-loop
+     * tombstone composes because it runs before this call and the plan is
+     * built from the adjusted offset (AC #4/#5).
      *
      * When the format takes the fallback disposition
      * (SegmentedResume.remuxSupported, per-format table: wav by design -
@@ -739,6 +796,17 @@ class AudioPreprocessor @Inject constructor() {
             startOffsetSamples = resumeOffsetSamples,
         ).collect { emit(it) }
 
+        // TASK-1041 carry: ONE chunker across ALL segments. Each segment
+        // decodes from its own zero through the shared streaming decode,
+        // discarding its bounded overlap head; its appended samples stop
+        // at its packet-grid boundary (the budget below) and only the
+        // final segment flushes the tail, so the accumulator carries
+        // across the joins and cuts land on the SAME grid the
+        // uninterrupted baseline used (the re-cut drift the first device
+        // leg measured is closed at the source). outputSampleRate inside
+        // the decode always resolves to TARGET_SAMPLE_RATE, which is what
+        // the carry is built at.
+        val carry = StreamChunker(TARGET_SAMPLE_RATE, maxChunkDurationSeconds)
         var chunkIndex = 0
         var headerEmitted = false
         var emitted = false
@@ -746,20 +814,31 @@ class AudioPreprocessor @Inject constructor() {
             val segments = segmented.segments
             for ((index, prepared) in segments.withIndex()) {
                 val isFinalSegment = index == segments.lastIndex
-                // Interior tail cap (review 2026-12-02): the segment's packets
-                // can overrun endOutputSamples by up to one frame, and the next
-                // segment re-emits from exactly that boundary - without the cap
-                // the overrun is duplicated audio at every boundary. The final
-                // segment needs no cap (its end is the file end).
-                var segmentBudget = if (isFinalSegment) Long.MAX_VALUE
+                // The checks prepareAudioStream runs for any input it
+                // decodes (the pre-carry wrapper got them by calling it
+                // per segment; these files are this run's own remuxes, so
+                // the metadata open is the whole cost).
+                val segmentPath = prepared.file.absolutePath
+                validateInputFile(segmentPath)
+                validateDuration(
+                    segmentPath,
+                    AudioDurationPolicy.DecodePath.STREAMING,
+                    durationCeiling(AudioDurationPolicy.DecodePath.STREAMING, availableRamBytes, maxHeapBytes))
+                // Interior budget (review 2026-12-02 + the carry): each
+                // non-final segment's appended samples stop AT its
+                // boundary (the planner holds it on the packet grid, so
+                // the cap never splits a decoder buffer and the overrun
+                // the +1 payload packet can add is simply never appended);
+                // the final segment is bounded by the file end.
+                val budget = if (isFinalSegment) Long.MAX_VALUE
                     else prepared.segment.endOutputSamples - prepared.segment.boundaryOutputSamples
-                prepareAudioStream(
-                    inputPath = prepared.file.absolutePath,
+                streamingDecodeFlow(
+                    inputPath = segmentPath,
                     maxChunkDurationSeconds = maxChunkDurationSeconds,
-                    enableVad = false,
-                    availableRamBytes = availableRamBytes,
-                    maxHeapBytes = maxHeapBytes,
                     startOffsetSamples = prepared.segment.discardOutputSamples,
+                    carry = carry,
+                    appendBudgetSamples = budget,
+                    flushTail = isFinalSegment,
                 ).collect { event ->
                     when (event) {
                         is StreamEvent.Header -> {
@@ -770,10 +849,11 @@ class AudioPreprocessor @Inject constructor() {
                                 // totals (they would overwrite the run's
                                 // totalDurationSeconds). expectedChunkCount
                                 // is computed from the continuous-span
-                                // arithmetic; interior joins re-cut at
-                                // segment-local silence, so the delivered
-                                // count can drift from it (cosmetic: the
-                                // number labels progress only).
+                                // arithmetic and the carried grid keeps the
+                                // delivered count on the continuous-span
+                                // cuts; the estimate itself stays an
+                                // estimate (the suffix logic drops a total
+                                // the stream passes, TASK-449).
                                 emit(StreamEvent.Header(StreamHeader(
                                     sampleRate = event.header.sampleRate,
                                     totalDurationSeconds = totalDurationSeconds,
@@ -785,17 +865,12 @@ class AudioPreprocessor @Inject constructor() {
                             }
                         }
                         is StreamEvent.Chunk -> {
-                            if (segmentBudget <= 0L) return@collect
-                            val chunk = if (isFinalSegment) event.chunk
-                                else event.chunk.copy(isLast = false)
-                            val take = minOf(chunk.samples.size.toLong(), segmentBudget).toInt()
-                            if (take == chunk.samples.size) {
-                                emit(StreamEvent.Chunk(chunk.copy(chunkIndex = chunkIndex)))
-                            } else {
-                                emit(StreamEvent.Chunk(
-                                    chunk.copy(chunkIndex = chunkIndex, samples = chunk.samples.copyOf(take))))
-                            }
-                            segmentBudget -= take
+                            // Interior segments never mark isLast (their
+                            // tail flush is suppressed); the strip is a
+                            // cheap guard on the wrapper's own contract.
+                            emit(StreamEvent.Chunk(event.chunk.copy(
+                                isLast = if (isFinalSegment) event.chunk.isLast else false,
+                                chunkIndex = chunkIndex)))
                             chunkIndex++
                             emitted = true
                         }
@@ -871,38 +946,6 @@ class AudioPreprocessor @Inject constructor() {
             },
             workspace = workspace,
         )
-    }
-
-    /**
-     * Merges accumulated FloatArray chunks and extracts up to [maxSamples] samples.
-     * Remaining samples are left in the accumulator.
-     */
-    private fun mergeAccumulated(accumulator: MutableList<FloatArray>, maxSamples: Int): FloatArray {
-        val totalSize = accumulator.sumOf { it.size }
-        if (totalSize == 0) return FloatArray(0)
-
-        val extractSize = minOf(maxSamples, totalSize)
-        val result = FloatArray(extractSize)
-        var written = 0
-        val iter = accumulator.iterator()
-
-        while (iter.hasNext() && written < extractSize) {
-            val chunk = iter.next()
-            val toWrite = minOf(chunk.size, extractSize - written)
-            System.arraycopy(chunk, 0, result, written, toWrite)
-            written += toWrite
-
-            if (toWrite < chunk.size) {
-                // Partial consumption — replace with remaining portion
-                iter.remove()
-                accumulator.add(0, chunk.copyOfRange(toWrite, chunk.size))
-                break
-            } else {
-                iter.remove()
-            }
-        }
-
-        return result
     }
 
     private data class MonoAudioData(

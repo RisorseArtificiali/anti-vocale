@@ -158,6 +158,42 @@ class SegmentedResumeTest {
             snapped.segments.map { it.boundaryOutputSamples })
     }
 
+    /**
+     * TASK-1041 chunker-accumulator carry: interior boundaries (the
+     * segment-to-segment joins) must sit ON the packet grid. The carried
+     * chunker's silence floor is computed over whatever the accumulator
+     * holds when the emission threshold trips, and the threshold trips on
+     * an append boundary; a boundary inside a decoder buffer would let the
+     * resumed stream's budget cap split that buffer and trip the floor one
+     * piece early, shifting the cut off the baseline's grid (the
+     * 195-vs-186 chunk drift of the first device leg). The nominal 600s
+     * tile boundary is NOT frame-aligned for this timeline (341 output
+     * samples per frame, 9,600,000 % 341 = 168), so this is red on a
+     * planner that leaves nominal positions standing.
+     */
+    @Test
+    fun interiorBoundaries_landOnThePacketGrid() {
+        val total = 3 * 3600 * 16000L
+        val offset = 2 * 3600 * 16000L
+        val plan = SegmentedResume.plan(1024, 48000, total, offset)!!
+        assertTrue("fixture must produce interior joins", plan.segments.size > 1)
+        val perFrame = plan.timeline.outputSamplesPerFrame
+        for (segment in plan.segments.dropLast(1)) {
+            assertEquals("interior join must sit on the packet grid: ${segment.endOutputSamples}",
+                0L, segment.endOutputSamples % perFrame)
+        }
+        // With a silence index supplied the snap choice is still floored
+        // onto the grid afterwards (alignment never moves forward). The
+        // anchor is this plan's own first join; the 2s snap window dwarfs
+        // the one-frame alignment shift.
+        val anchor = plan.segments[0].endOutputSamples
+        val silenced = SegmentedResume.plan(1024, 48000, total, offset,
+            silence = StaticSilence((anchor - 2 * 16000L)..(anchor - 16000L)))!!
+        for (segment in silenced.segments.dropLast(1)) {
+            assertEquals(0L, segment.endOutputSamples % perFrame)
+        }
+    }
+
     // ---- overlap + discard (AC #1 arithmetic) ----
 
     @Test

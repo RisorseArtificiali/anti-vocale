@@ -116,12 +116,13 @@ object SegmentedResume {
      * SilenceAwareCutPlacer frame). [isSilent] must answer for frame indexes
      * below [frameCount]; out-of-range queries mean "unknown, not silent".
      * Production supplies null (building a real map costs O(offset) of
-     * decode, defeating the purpose): boundaries then stay on the packet
-     * grid, and word-boundary quality at the joins is carried by the
-     * chunk-level SilenceAwareCutPlacer that still runs inside every
-     * segment's decoded stream. The seam exists so a cheap index (a
-     * recorder's VAD sidecar, a cached energy map) can improve the joins
-     * without changing the arithmetic.
+     * decode, defeating the purpose): interior boundaries sit on the packet
+     * grid either way (plan floors them onto it, the TASK-1041 carry's
+     * no-split contract), and join quality no longer reaches the output
+     * because the carried chunker places every cut on the global stream.
+     * The seam exists so a cheap index (a recorder's VAD sidecar, a cached
+     * energy map) can bias boundaries toward pauses without changing the
+     * arithmetic.
      */
     interface SilenceIndex {
         val frameCount: Int
@@ -173,11 +174,29 @@ object SegmentedResume {
                 ))
                 break
             }
-            val snapped = snap(nominal, silence).let {
-                // Silence may pull a boundary earlier, but never below one
-                // minimum segment away from the previous boundary.
-                maxOf(it, boundary + MIN_SEGMENT_SECONDS * 16000L)
-            }
+            val snapped = snap(nominal, silence)
+                .let {
+                    // TASK-1041 carry: the boundary must sit ON the packet
+                    // grid. The carried chunker's silence floor is computed
+                    // over whatever its accumulator holds when the emission
+                    // threshold trips, and the threshold trips on an append
+                    // boundary; a boundary inside a decoder buffer would let
+                    // the resumed stream's budget cap split that buffer and
+                    // trip the floor one piece early, shifting the cut off
+                    // the baseline's grid. Flooring onto the grid moves a
+                    // boundary at most one frame (<= perFrame output
+                    // samples) earlier, never forward past the silence
+                    // choice.
+                    tl.outOfFrame(tl.frameOfOutput(it))
+                }
+                .let {
+                    // The min-segment clamp runs AFTER the grid floor
+                    // (review 2026-12-02): clamping before would let the
+                    // floor pull the boundary back below the minimum.
+                    // Silence may pull earlier, but never below one minimum
+                    // segment away from the previous boundary.
+                    maxOf(it, boundary + MIN_SEGMENT_SECONDS * 16000L)
+                }
             val nextDecodeStart = decodeStartFrameFor(snapped, tl, floorAt = 0L)
             // This segment's packets run to the NEXT boundary itself (the
             // payload must reach its endOutputSamples); the overlap tail
@@ -211,7 +230,8 @@ object SegmentedResume {
      * (the semantic twin; this one reads a boolean SilenceIndex instead of
      * that placer's O(offset) RMS array - a pause's tail rides the segment
      * being closed). No qualifying frame, or no map: the nominal position
-     * stands.
+     * stands. The caller floors whatever this returns onto the packet grid
+     * afterwards (the carry's no-split contract).
      */
     private fun snap(nominal: Long, silence: SilenceIndex?): Long {
         if (silence == null) return nominal
