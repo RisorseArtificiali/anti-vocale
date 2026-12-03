@@ -1057,9 +1057,19 @@ class InferenceService : Service(), TranscriptionListener {
                 // id, and closeSessionAsPartial handles the row update
                 // (ERROR isPartial with text kept), the session-row cleanup,
                 // and the paused-notification settle.
-                serviceScope.launch {
-                    runCatching { orchestrator.cancelSessionTask(taskId, applicationContext) }
-                }
+                // TRACKED (review finding): the retire below now stops
+                // synchronously, so an untracked cancel could die to
+                // onDestroy's scope cancel before it runs, leaving the
+                // PAUSED row and its notification stranded. The tracked
+                // list makes the retire join it first (TASK-336's list,
+                // already the general pending-teardown-work registry).
+                pendingResultNotifications.add(serviceScope.launch {
+                    try {
+                        runCatching { orchestrator.cancelSessionTask(taskId, applicationContext) }
+                    } finally {
+                        pendingResultNotifications.remove(coroutineContext[Job])
+                    }
+                })
                 Log.i(TAG, "Per-task cancel for unknown/finished $taskId; nothing to do")
                 // TASK-978 review: a control delivery that revived a dead
                 // process lands here with an empty queue. The delivery
@@ -1104,16 +1114,26 @@ class InferenceService : Service(), TranscriptionListener {
     }
 
     /**
-     * TASK-978/simplify: the ONE async retire, shared by the batch-cancel
-     * path and the control-action arms (which can arrive on a service with
-     * no work: a stale notification tap reviving a dead process, which the
+     * TASK-978/simplify: the shared retire, used by the batch-cancel path
+     * and the control-action arms (which can arrive on a service with no
+     * work: a stale notification tap reviving a dead process, which the
      * delivery promotion made foreground; unretired it would strand).
-     * The FULL teardown discipline (review finding): join the tracked
-     * result jobs first (a mid-write auto-save dying to onDestroy's scope
-     * cancel is the TASK-336/820 class), re-check idleness after the join
-     * (a batch enqueued in the window owns the service AND the keepalive:
-     * stopping it here would strip the freezer protection from a live
-     * batch, the burst-share race), then retire.
+     * Two arms: with nothing tracked it retires INLINE on the caller's
+     * thread (TASK-1080: the common empty case stays deterministic
+     * instead of racing an IO-launched stopSelf, which flaked the
+     * promotion-gate pause test); with tracked jobs pending it joins them
+     * first (a mid-write auto-save dying to onDestroy's scope cancel is
+     * the TASK-336/820 class), re-checks idleness after the join (a batch
+     * enqueued in the window owns the service AND the keepalive: stopping
+     * it there would strip the freezer protection from a live batch, the
+     * burst-share race), then retires. MUST run on the delivery (main)
+     * thread: every caller is an onStartCommand arm, and the inline arm's
+     * serialization against later deliveries leans on that. The stop id is
+     * captured at entry, the same discipline the bail arm
+     * (preserveFailedDelivery) uses for its async stop: a delivery landing
+     * mid-join makes the captured stopSelf stale, which the system
+     * ignores, instead of stopping the newer delivery's service with its
+     * own id.
      */
     private fun retireIfIdle() {
         // Entry guard (efficiency round): the common caller is a nav tap on
@@ -1121,15 +1141,25 @@ class InferenceService : Service(), TranscriptionListener {
         // own finally already runs the identical join-then-stop discipline;
         // skipping the launch allocation there is free.
         if (!batchIdle()) return
+        val stopId = lastStartId
+        if (pendingResultNotifications.isEmpty()) {
+            retireNow(stopId)
+            return
+        }
         serviceScope.launch {
             joinPendingResultJobs()
-            if (batchIdle()) {
-                silentKeepalive.stop()
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                // TASK-1032 A: conditional stop, same as the drain tail.
-                stopSelf(lastStartId)
-            }
+            if (batchIdle()) retireNow(stopId)
         }
+    }
+
+    /** The retire itself, shared by [retireIfIdle]'s inline and joined
+     * arms (the drain tail deliberately keeps its own copy: its keepalive
+     * stop sits earlier under a separate guard). */
+    private fun retireNow(stopId: Int) {
+        silentKeepalive.stop()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        // TASK-1032 A: conditional stop, same as the drain tail.
+        stopSelf(stopId)
     }
 
     /**
