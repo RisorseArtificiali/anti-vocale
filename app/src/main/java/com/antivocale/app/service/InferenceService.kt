@@ -161,7 +161,12 @@ class InferenceService : Service(), TranscriptionListener {
             isShareRequest: Boolean,
             source: String?,
             catchup: Boolean = false,
-        ): Boolean = (isShareRequest || source == SOURCE_VOICE_NOTE) && !catchup
+        ): Boolean = (isShareRequest || source == null || source == SOURCE_VOICE_NOTE) && !catchup
+            // TASK-1109 (pikatchu2k3 c2236bf0, scoped): a null source is the
+            // Tasker/broadcast origin (the one shape with a reply listener),
+            // which was silent on success; it now gets the result
+            // notification too. Auto-copy stays share-only and the auto-save
+            // keeps its own TASK-820 gate, so nothing else moves.
 
         /** Sources that never get a Tasker-style reply broadcast: every
          *  in-app origin has no legitimate listener, so the reply would be

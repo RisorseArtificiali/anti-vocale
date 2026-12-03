@@ -6,27 +6,31 @@ import org.junit.Test
 
 /**
  * Which completed requests post the result notification. Shares always did
- * (TASK-688); automatic voice notes (WhatsApp and WhatsApp Business) now do
- * too, since the zero-tap route otherwise leaves the result discoverable
- * only by opening History. Every other origin keeps its silence.
+ * (TASK-688); automatic voice notes (WhatsApp and WhatsApp Business) do too
+ * (the zero-tap route otherwise leaves the result discoverable only by
+ * opening History); Tasker/broadcast requests do too since TASK-1109
+ * (pikatchu2k3 c2236bf0, scoped: notification only; auto-copy stays
+ * share-only and the auto-save keeps its own TASK-820 gate). In-app
+ * origins keep their silence.
  */
 class ResultNotificationPolicyTest {
 
     @Test
-    fun `shares and automatic voice notes post the result notification`() {
+    fun `shares, automatic voice notes and Tasker broadcasts post the result notification`() {
         assertTrue(InferenceService.postsResultNotification(isShareRequest = true, InferenceService.SOURCE_SHARE))
         assertTrue(InferenceService.postsResultNotification(isShareRequest = false, InferenceService.SOURCE_VOICE_NOTE))
+        // TASK-1109: a null source IS the Tasker/broadcast origin (the one
+        // shape with a reply listener; every other origin names its source).
+        assertTrue(InferenceService.postsResultNotification(isShareRequest = false, null))
     }
 
     @Test
-    fun `in-app and automation origins stay without a result notification`() {
+    fun `in-app origins stay without a result notification`() {
         listOf(
             InferenceService.SOURCE_BROWSE,
             InferenceService.SOURCE_FOLDER_WATCH,
             InferenceService.SOURCE_RETRANSCRIBE,
             InferenceService.SOURCE_BENCHMARK,
-            // Tasker requests carry no source.
-            null,
         ).forEach { source ->
             assertFalse("source=$source", InferenceService.postsResultNotification(isShareRequest = false, source))
         }
