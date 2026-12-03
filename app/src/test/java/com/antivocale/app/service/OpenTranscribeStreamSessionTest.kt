@@ -224,7 +224,13 @@ private fun readData(file: java.io.File): ByteArray =
         session.clock = { now }
         Thread {
             Thread.sleep(100)
-            now = epoch + 1000
+            // Advance PAST the bound by a margin, never exactly to it:
+            // lastActivityAt was stamped by the REAL clock a moment after
+            // epoch was read, so advancing to exactly epoch + bound lands
+            // the silent check at bound - epsilon, which fails forever
+            // while the awaiter re-parks for epsilon each pass (the
+            // 2026-12-03 worker hang: a microsecond park spin).
+            now = epoch + 1000 + 5_000
         }.apply { start() }
         assertEquals(null, session.awaitFinish(1000))
     }
