@@ -96,6 +96,19 @@ object ProcessingContextConverter {
             // locale-sensitive formatting, no GB/MB drift between surfaces.
             c.availableRamBytes?.let { add("ram=${it / (1024L * 1024L)}MB") }
             c.vadRequested?.let { add("vad=${if (it) "on" else "off"}") }
+            // TASK-1101: the persisted speaker-pass stats and re-split tier
+            // counts ride the same line as plain k=v passthroughs (no locale
+            // copy: the strings are diagnostics), so a diarized row is
+            // diagnosable from the card or report email alone, not just via
+            // TEST_SPI or a DB pull.
+            // Blank-guarded like fromJson's decode side (a future empty
+            // producer must not put a dangling key on every row), and the
+            // stats segment is capped: the report email puts the whole line
+            // into a mailto URI where some clients truncate long bodies.
+            c.speakerPassStats?.takeIf { it.isNotBlank() }?.let {
+                add("speaker=" + if (it.length > 200) it.take(200) + ";+" else it)
+            }
+            c.speakerResplit?.takeIf { it.isNotBlank() }?.let { add("resplit=$it") }
             // GH #43: the refinement facts ride the metadata line (and the
             // report email) without a new field anywhere.
             c.refinementPhase?.backendId?.let { add("refined=$it") }

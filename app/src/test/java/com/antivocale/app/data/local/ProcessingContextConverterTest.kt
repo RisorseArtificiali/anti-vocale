@@ -18,10 +18,10 @@ class ProcessingContextConverterTest {
         // TASK-1084: the speaker-pass stats and resplit tier counts ride the
         // SAME round-trip (the 2026-12-01 device trial caught both missing:
         // written into processing, never serialized, so no row ever showed
-        // them - the existing "every field" test passed because the fixture
+        // them; the existing "every field" test passed because the fixture
         // left them null).
         speakerPassStats = "hint=2 | raw=9 absorbed=2/31s speakers=2",
-        speakerResplit = "clean=41, span=7",
+        speakerResplit = "word_boundary=41,silence_gap=7",
         transcribedSeconds = 4620.0,
         chunkCapSeconds = 60,
         availableRamBytes = 5_800_000_000L,
@@ -50,13 +50,48 @@ class ProcessingContextConverterTest {
     @Test
     fun `render is one line with the observability keys`() {
         // TASK-622: blank chunks render beside failed ones (the two mean
-        // opposite things and the pair is the diagnosis).
+        // opposite things and the pair is the diagnosis). TASK-1101: the
+        // speaker fields ride along (the fixture sets both).
         assertEquals(
-            "pipeline chunks=157 (failed 3) (blank 2) decoded=4620.0s cap=60s ram=5531MB vad=on",
+            "pipeline chunks=157 (failed 3) (blank 2) decoded=4620.0s cap=60s ram=5531MB vad=on " +
+                "speaker=hint=2 | raw=9 absorbed=2/31s speakers=2 resplit=word_boundary=41,silence_gap=7",
             ProcessingContextConverter.render(full))
         assertEquals(
-            "pipeline chunks=157 (failed 3) decoded=4620.0s cap=60s ram=5531MB vad=on",
+            "pipeline chunks=157 (failed 3) decoded=4620.0s cap=60s ram=5531MB vad=on " +
+                "speaker=hint=2 | raw=9 absorbed=2/31s speakers=2 resplit=word_boundary=41,silence_gap=7",
             ProcessingContextConverter.render(full.copy(blankChunks = 0)))
+    }
+
+    /**
+     * TASK-1101: the persisted stats are reachable from the History technical
+     * line and the report email (render()), not just TEST_SPI or a DB pull.
+     * Both speaker-pass arms' vocabularies pass through verbatim; a row with
+     * no speaker pass renders neither key.
+     */
+    @Test
+    fun `speaker stats and resplit render when present and stay absent when null`() {
+        // Windowed arm vocabulary, plus the resplit tier counts.
+        assertEquals(
+            "windowed chunks=40 decoded=3600.0s " +
+                "speaker=hint=2 thr=0.8 | raw=9 absorbed=2/31s stage2=4 resplit=word_boundary=2,silence_gap=1",
+            ProcessingContextConverter.render(ProcessingContext(
+                decodePath = "windowed",
+                totalChunks = 40,
+                transcribedSeconds = 3600.0,
+                speakerPassStats = "hint=2 thr=0.8 | raw=9 absorbed=2/31s stage2=4",
+                speakerResplit = "word_boundary=2,silence_gap=1")))
+        // Whole-file arm vocabulary (TASK-1091), resplit absent (no cue
+        // straddled): the null guard drops the key, not the line.
+        assertEquals(
+            "whole_file decoded=3600.0s speaker=arm=whole hint=2 thr=0.65 segs=12 speakers=3 labeled=650s",
+            ProcessingContextConverter.render(ProcessingContext(
+                decodePath = "whole_file",
+                transcribedSeconds = 3600.0,
+                speakerPassStats = "arm=whole hint=2 thr=0.65 segs=12 speakers=3 labeled=650s")))
+        // No speaker pass ran (old rows, plain runs): neither key appears.
+        assertEquals(
+            "vad_chunked chunks=10",
+            ProcessingContextConverter.render(ProcessingContext(decodePath = "vad_chunked", totalChunks = 10)))
     }
 
     @Test

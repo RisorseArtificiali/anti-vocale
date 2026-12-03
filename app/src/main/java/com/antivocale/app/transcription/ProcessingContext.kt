@@ -45,7 +45,7 @@ data class ProcessingContext(
      * segs=/labeled= one since TASK-1091); null when no pass ran. */
     val speakerPassStats: String? = null,
     /** TASK-678 (GH #83): the speaker re-split tier counts for this run
-     *  ("word=2,gap=1,mixed=1"), written only when at least one cue
+     *  ("word_boundary=2,silence_gap=1"), written only when at least one cue
      *  straddled; the technical row renders it. */
     val speakerResplit: String? = null,
     /** TASK-583 (GH #110): the delivered single-model transcript matched the
