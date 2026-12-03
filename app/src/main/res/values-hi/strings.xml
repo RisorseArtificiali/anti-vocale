@@ -587,6 +587,8 @@
     <string name="share_format_no_cues">इस प्रविष्टि में कोई टाइमस्टैम्प संग्रहीत नहीं है; समय-संबंधी विकल्प सादा पाठ साझा करेंगे।</string>
     <string name="share_format_txt_file_audio_name">ऑडियो फ़ाइल के नाम वाली टेक्स्ट फ़ाइल (%1$s)</string>
     <string name="share_format_txt_file_audio_name_date">ऑडियो फ़ाइल के नाम और तारीख़ वाली टेक्स्ट फ़ाइल (%1$s)</string>
+    <string name="share_format_original_audio">मूल ऑडियो</string>
+    <string name="share_audio">ऑडियो साझा करें</string>
 
     <!-- Settings Tab - Default Prompt -->
     <string name="default_prompt_title">डिफ़ॉल्ट प्रॉम्प्ट</string>

@@ -549,6 +549,8 @@
     <string name="share_format_no_cues">لا توجد طوابع زمنية محفوظة لهذا العنصر؛ ستستخدم الخيارات الزمنية نصًا عاديًا عند المشاركة.</string>
     <string name="share_format_txt_file_audio_name">ملف نصي باسم الملف الصوتي (%1$s)</string>
     <string name="share_format_txt_file_audio_name_date">ملف نصي باسم الملف الصوتي مع التاريخ (%1$s)</string>
+    <string name="share_format_original_audio">الصوت الأصلي</string>
+    <string name="share_audio">مشاركة الصوت</string>
     <string name="saved_to_folder_nameless">تم الحفظ في %1$s</string>
     <string name="default_prompt_title">الموجّه الافتراضي</string>
     <string name="default_prompt_description">التعليمات المعطاة للنموذج أثناء النسخ. اتركه فارغًا لاستخدام الموجّه المدمج.</string>

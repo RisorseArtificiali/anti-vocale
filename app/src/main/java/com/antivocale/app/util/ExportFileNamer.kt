@@ -22,6 +22,20 @@ object ExportFileNamer {
     enum class Scheme { AUDIO_NAME, AUDIO_NAME_DATE }
 
     /**
+     * The path's own base name, sanitized: separators stripped, trimmed,
+     * "." and ".." rejected. Null when nothing usable remains (no path, a
+     * blank name, or one that normalizes away).
+     */
+    fun sanitizeBaseName(raw: String?): String? {
+        val name = raw
+            ?.substringAfterLast('/')
+            ?.substringAfterLast('\\')
+            ?.trim()
+            .orEmpty()
+        return if (name.isEmpty() || name == "." || name == "..") null else name
+    }
+
+    /**
      * The .txt export name for [scheme], or null when no audio file is
      * known (text entries, rows without a path): the caller keeps its
      * current naming rather than inventing a stem. [today] is injectable
@@ -32,12 +46,7 @@ object ExportFileNamer {
         scheme: Scheme,
         today: LocalDate = LocalDate.now(),
     ): String? {
-        val name = audioFilePath
-            ?.substringAfterLast('/')
-            ?.substringAfterLast('\\')
-            ?.trim()
-            .orEmpty()
-        if (name.isEmpty() || name == "." || name == "..") return null
+        val name = sanitizeBaseName(audioFilePath) ?: return null
         return when (scheme) {
             Scheme.AUDIO_NAME -> "$name.txt"
             Scheme.AUDIO_NAME_DATE -> {

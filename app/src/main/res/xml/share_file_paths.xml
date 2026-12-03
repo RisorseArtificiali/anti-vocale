@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- TASK-800: the in-app share picker writes timed formats (SRT/VTT) to a
      cache file and shares it via FileProvider; cache cleaned by the OS. -->
+<!-- TASK-1114: the original-audio share hands the app's own file to the
+     provider in place; URIs are minted only by app code. -->
 <paths>
     <cache-path name="share" path="share/" />
+    <files-path name="appfiles" path="." />
 </paths>

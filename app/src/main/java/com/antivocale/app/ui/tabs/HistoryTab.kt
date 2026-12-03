@@ -487,8 +487,8 @@ private sealed interface ShareOutcome {
 }
 
 @Composable
-private fun ShareFormatOption(label: String, onClick: () -> Unit) {
-    TextButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+private fun ShareFormatOption(label: String, enabled: Boolean = true, onClick: () -> Unit) {
+    TextButton(onClick = onClick, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
         Text(label)
     }
 }
@@ -1749,6 +1749,11 @@ fun LogEntryItem(
      *  absorbed). No default, same convention: a call site that forgets
      *  it must not compile. */
     onReRunWithSpeakerCount: (Int) -> Unit,
+    /** TASK-1114 (GH #194): share this row's original audio. No default,
+     *  same convention: a call site that forgets the pass-through must be a
+     *  compile error, not a silently dead arm. Backed by the app scope (via
+     *  the ViewModel), not the row's: the share must outlive the row. */
+    onShareOriginalAudio: (String?) -> Unit,
     /** TASK-616: render the technical processing-context line. No default:
      *  a call site that forgets the pass-through must be a compile error,
      *  not a silently dropped diagnostics line. */
@@ -2504,6 +2509,39 @@ fun LogEntryItem(
                                                         }
                                                     }
                                                 }
+                                                // TASK-1114 (GH #194): the
+                                                // original audio itself,
+                                                // offered only while the
+                                                // stored source is actually
+                                                // readable (reachability is
+                                                // checked off-main when the
+                                                // dialog opens; a wiped or
+                                                // text-only row just omits
+                                                // the option). While the
+                                                // probe is in flight the
+                                                // option renders disabled
+                                                // so the list of choices
+                                                // never reflows.
+                                                var audioReachable by remember { mutableStateOf<Boolean?>(null) }
+                                                LaunchedEffect(shareFormatOpen, log.filePath) {
+                                                    if (shareFormatOpen) {
+                                                        audioReachable = com.antivocale.app.util.SharedAudioHandler.isAudioReadable(
+                                                            context, log.filePath)
+                                                    }
+                                                }
+                                                when (audioReachable) {
+                                                    null -> ShareFormatOption(
+                                                        label = stringResource(R.string.share_format_original_audio),
+                                                        enabled = false,
+                                                        onClick = {})
+                                                    true -> ShareFormatOption(
+                                                        label = stringResource(R.string.share_format_original_audio)
+                                                    ) {
+                                                        shareFormatOpen = false
+                                                        onShareOriginalAudio(log.filePath)
+                                                    }
+                                                    false -> {}
+                                                }
                                                 if (!hasCues) {
                                                     Text(
                                                         stringResource(R.string.share_format_no_cues),
@@ -2884,6 +2922,7 @@ private fun LogEntryWithSwipe(
                 reRunLanguages = reRunLanguages,
                 onReRunWithLanguage = { code -> viewModel.reTranscribeWithLanguage(log, code, context) },
                 onReRunWithSpeakerCount = { k -> viewModel.reTranscribeWithSpeakerCount(log, k, context) },
+                onShareOriginalAudio = viewModel::shareOriginalAudio,
                 showTechnicalDetails = showTechnicalDetails,
                 wordTapSeek = wordTapSeek,
                         minuteTick = minuteTick,
@@ -2952,6 +2991,7 @@ private fun LogEntryWithSwipe(
                 reRunLanguages = reRunLanguages,
                 onReRunWithLanguage = { code -> viewModel.reTranscribeWithLanguage(log, code, context) },
                 onReRunWithSpeakerCount = { k -> viewModel.reTranscribeWithSpeakerCount(log, k, context) },
+                onShareOriginalAudio = viewModel::shareOriginalAudio,
                 showTechnicalDetails = showTechnicalDetails,
                 wordTapSeek = wordTapSeek,
                         minuteTick = minuteTick,

@@ -535,6 +535,8 @@
     <string name="share_format_no_cues">Esta entrada no tiene marcas de tiempo guardadas; las opciones con tiempo compartirán texto sin formato.</string>
     <string name="share_format_txt_file_audio_name">Archivo de texto con el nombre del audio (%1$s)</string>
     <string name="share_format_txt_file_audio_name_date">Archivo de texto con el nombre del audio, con fecha (%1$s)</string>
+    <string name="share_format_original_audio">Audio original</string>
+    <string name="share_audio">Compartir audio</string>
     <string name="default_prompt_title">Prompt predeterminado</string>
     <string name="default_prompt_description">Instrucción para el modelo durante la transcripción. Si se deja vacío, se usa el prompt integrado.</string>
     <string name="default_prompt_placeholder">ej. Transcribe este discurso:</string>

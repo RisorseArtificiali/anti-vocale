@@ -621,6 +621,8 @@
     <string name="share_format_no_cues">לרשומה זו אין חותמות זמן שמורות; אפשרויות התזמון ישתפו טקסט רגיל.</string>
     <string name="share_format_txt_file_audio_name">קובץ טקסט עם שם קובץ האודיו (%1$s)</string>
     <string name="share_format_txt_file_audio_name_date">קובץ טקסט עם שם קובץ האודיו והתאריך (%1$s)</string>
+    <string name="share_format_original_audio">אודיו מקורי</string>
+    <string name="share_audio">שיתוף אודיו</string>
 
     <!-- Settings Tab - Default Prompt -->
     <string name="default_prompt_title">פרומפט ברירת מחדל</string>

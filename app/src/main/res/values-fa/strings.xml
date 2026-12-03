@@ -800,6 +800,8 @@
     <string name="share_format_no_cues">این مورد هیچ مهر زمانی ذخیره‌شده ندارد؛ گزینه‌های زمان‌دار متن ساده را به اشتراک می‌گذارند.</string>
     <string name="share_format_txt_file_audio_name">فایل متنی با نام فایل صوتی (%1$s)</string>
     <string name="share_format_txt_file_audio_name_date">فایل متنی با نام فایل صوتی، همراه با تاریخ (%1$s)</string>
+    <string name="share_format_original_audio">صوت اصلی</string>
+    <string name="share_audio">اشتراک‌گذاری صوت</string>
     <string name="progressive_initial">در حال آماده‌سازی متن؛ نتیجه نهایی در پایان</string>
     <string name="processing_segment_progress">قطعه %1$d از %2$d…</string>
 

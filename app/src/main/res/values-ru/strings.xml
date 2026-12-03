@@ -609,6 +609,8 @@
     <string name="share_format_no_cues">В этой записи нет сохранённых временных меток; параметры с временем поделят обычным текстом.</string>
     <string name="share_format_txt_file_audio_name">Текстовый файл с именем аудиофайла (%1$s)</string>
     <string name="share_format_txt_file_audio_name_date">Текстовый файл с именем аудиофайла и датой (%1$s)</string>
+    <string name="share_format_original_audio">Исходное аудио</string>
+    <string name="share_audio">Поделиться аудио</string>
 
     <!-- Settings Tab - Default Prompt -->
     <string name="default_prompt_title">Запрос по умолчанию</string>

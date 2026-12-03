@@ -190,7 +190,8 @@ class LogsViewModel @Inject constructor(
     private val duplicateGuard: VoiceNoteDuplicateGuard,
     /** TASK-934: the staged-copy reclaims survive a ViewModel clear (a tap
      *  followed by leaving History must not cancel the delete; viewModelScope
-     *  would). Tests omit this parameter; production gets @ApplicationScope. */
+     *  would), and TASK-1114's original-audio share must outlive its row.
+     *  Tests omit this parameter; production gets @ApplicationScope. */
     @com.antivocale.app.di.ApplicationScope private val appScope: CoroutineScope = CoroutineScope(Dispatchers.IO),
 ) : ViewModel() {
     companion object {
@@ -768,6 +769,12 @@ class LogsViewModel @Inject constructor(
             logDao.update(update(entity.toLogEntry()).toEntity())
         }
     }
+
+    /** TASK-1114 (GH #194): share a row's original audio. Rides the app
+     *  scope, not viewModelScope: the chooser dispatch must outlive the row
+     *  that launched it (leaving History mid-share must not cancel it). */
+    fun shareOriginalAudio(path: String?) =
+        SharedAudioHandler.shareOriginalAudio(appScope, appContext, path)
 
     fun deleteLog(id: String) {
         // TASK-599 F3: the row's cached annotated transcript must not

@@ -549,6 +549,8 @@
     <string name="share_format_no_cues">此条目未存储时间戳；带时间戳的选项将以纯文本分享。</string>
     <string name="share_format_txt_file_audio_name">以音频文件名命名的文本文件 (%1$s)</string>
     <string name="share_format_txt_file_audio_name_date">以音频文件名加日期命名的文本文件 (%1$s)</string>
+    <string name="share_format_original_audio">原始录音</string>
+    <string name="share_audio">分享录音</string>
     <string name="saved_to_folder_nameless">已保存到 %1$s</string>
     <string name="default_prompt_title">默认提示词</string>
     <string name="default_prompt_description">转写时提供给模型的指令。留空则使用内置提示词。</string>

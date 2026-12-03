@@ -535,6 +535,8 @@
     <string name="share_format_no_cues">Esta entrada não tem marcações de tempo salvas; as opções com tempo compartilharão texto simples.</string>
     <string name="share_format_txt_file_audio_name">Arquivo de texto com o nome do áudio (%1$s)</string>
     <string name="share_format_txt_file_audio_name_date">Arquivo de texto com o nome do áudio, com data (%1$s)</string>
+    <string name="share_format_original_audio">Áudio original</string>
+    <string name="share_audio">Compartilhar áudio</string>
     <string name="default_prompt_title">Prompt padrão</string>
     <string name="default_prompt_description">Instrução dada ao modelo durante a transcrição. Vazio usa o prompt integrado.</string>
     <string name="default_prompt_placeholder">ex. Transcreva este discurso:</string>

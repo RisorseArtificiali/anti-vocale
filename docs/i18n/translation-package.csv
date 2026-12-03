@@ -542,6 +542,8 @@ share_format_vtt,WebVTT (.vtt),plain,
 share_format_no_cues,This entry has no timestamps stored; the timed options will share plain text.,plain,
 share_format_txt_file_audio_name,Text file named after the audio (%1$s),formatted,keep verbatim: ['%1$s']
 share_format_txt_file_audio_name_date,"Text file named after the audio, with date (%1$s)",formatted,keep verbatim: ['%1$s']
+share_format_original_audio,Original audio,plain,
+share_audio,Share audio,plain,
 saved_to_folder_nameless,Saved to %1$s,formatted,keep verbatim: ['%1$s']
 default_prompt_title,Default Prompt,plain,
 default_prompt_description,Instruction given to the model during transcription. Leave empty to use the built-in prompt.,plain,

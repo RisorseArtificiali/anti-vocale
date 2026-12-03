@@ -1141,6 +1141,8 @@
     <string name="share_format_srt_word">単語タイミング字幕（.srt）</string>
     <string name="share_format_txt_file_audio_name">音声の名前のテキストファイル（%1$s）</string>
     <string name="share_format_txt_file_audio_name_date">音声の名前と日付のテキストファイル（%1$s）</string>
+    <string name="share_format_original_audio">元の音声</string>
+    <string name="share_audio">音声を共有</string>
     <string name="app_icon_scope_note">このバリアントはランチャーアイコンにのみ適用されます。通知と共有シートは元のままです</string>
     <string name="benchmark_busy">%1$s で文字起こしが実行中です。アイドル時に再度ベンチマークしてください</string>
     <string name="benchmark_init_failed">%1$s の初期化に失敗しました</string>

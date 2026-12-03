@@ -630,6 +630,8 @@
     <string name="share_format_no_cues">У цьому записі немає збережених міток часу; параметри з часом поділять звичайний текст.</string>
     <string name="share_format_txt_file_audio_name">Текстовий файл із назвою аудіофайлу (%1$s)</string>
     <string name="share_format_txt_file_audio_name_date">Текстовий файл із назвою аудіофайлу та датою (%1$s)</string>
+    <string name="share_format_original_audio">Оригінальне аудіо</string>
+    <string name="share_audio">Поділитися аудіо</string>
 
     <!-- Settings Tab - Default Prompt -->
     <string name="default_prompt_title">Типовий запит розшифровки</string>

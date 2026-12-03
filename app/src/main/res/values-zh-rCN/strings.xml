@@ -1141,6 +1141,8 @@
     <string name="share_format_srt_word">词级时间轴字幕（.srt）</string>
     <string name="share_format_txt_file_audio_name">以音频命名的文本文件（%1$s）</string>
     <string name="share_format_txt_file_audio_name_date">以音频和日期命名的文本文件（%1$s）</string>
+    <string name="share_format_original_audio">原始录音</string>
+    <string name="share_audio">分享录音</string>
     <string name="app_icon_scope_note">此变体仅应用于启动器图标；通知和分享面板保持原样</string>
     <string name="benchmark_busy">%1$s 正在运行转写。请在空闲时再次进行基准测试</string>
     <string name="benchmark_init_failed">初始化 %1$s 失败</string>

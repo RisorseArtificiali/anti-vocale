@@ -569,6 +569,8 @@
     <string name="share_format_no_cues">Tästä merkinnästä ei ole tallennettu aikaleimoja; aikaleimalliset vaihtoehdot jakavat pelkän tekstin.</string>
     <string name="share_format_txt_file_audio_name">Tekstitiedosto äänen tiedostonimellä (%1$s)</string>
     <string name="share_format_txt_file_audio_name_date">Tekstitiedosto äänen tiedostonimellä ja päivämäärällä (%1$s)</string>
+    <string name="share_format_original_audio">Alkuperäinen ääni</string>
+    <string name="share_audio">Jaa ääni</string>
     <string name="saved_to_folder_nameless">Tallennettu kohteeseen %1$s</string>
     <string name="default_prompt_title">Oletuskehote</string>
     <string name="default_prompt_description">Transkription aikana mallille annettava ohje. Jätä tyhjäksi, jos haluat käyttää sisäänrakennettua kehotetta.</string>

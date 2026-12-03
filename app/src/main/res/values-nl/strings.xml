@@ -642,6 +642,8 @@
     <string name="share_format_no_cues">Dit item heeft geen opgeslagen tijdstempels; de tijdstempelopties delen platte tekst.</string>
     <string name="share_format_txt_file_audio_name">Tekstbestand met de naam van het audiobestand (%1$s)</string>
     <string name="share_format_txt_file_audio_name_date">Tekstbestand met de naam van het audiobestand, met datum (%1$s)</string>
+    <string name="share_format_original_audio">Originele audio</string>
+    <string name="share_audio">Audio delen</string>
 
     <!-- Settings Tab - Default Prompt -->
     <string name="default_prompt_title">Standaardprompt</string>

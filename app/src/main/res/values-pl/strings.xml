@@ -628,6 +628,8 @@
     <string name="share_format_no_cues">Ten wpis nie ma zapisanych znaczników czasu; opcje czasowe udostępnią zwykły tekst.</string>
     <string name="share_format_txt_file_audio_name">Plik tekstowy z nazwą pliku audio (%1$s)</string>
     <string name="share_format_txt_file_audio_name_date">Plik tekstowy z nazwą pliku audio, z datą (%1$s)</string>
+    <string name="share_format_original_audio">Oryginalne nagranie</string>
+    <string name="share_audio">Udostępnij audio</string>
 
     <!-- Settings Tab - Default Prompt -->
     <string name="default_prompt_title">Domyślny prompt</string>

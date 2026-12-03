@@ -620,6 +620,8 @@
     <string name="share_format_no_cues">Bu kayıtta saklı zaman damgası yok; zaman damgalı seçenekler düz metin paylaşacak.</string>
     <string name="share_format_txt_file_audio_name">Ses dosyasının adını taşıyan metin dosyası (%1$s)</string>
     <string name="share_format_txt_file_audio_name_date">Ses dosyasının adını ve tarihi taşıyan metin dosyası (%1$s)</string>
+    <string name="share_format_original_audio">Orijinal ses</string>
+    <string name="share_audio">Sesi paylaş</string>
 
     <!-- Settings Tab - Default Prompt -->
     <string name="default_prompt_title">Varsayılan Komut</string>

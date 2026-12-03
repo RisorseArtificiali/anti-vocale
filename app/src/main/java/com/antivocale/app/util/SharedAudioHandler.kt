@@ -1,10 +1,17 @@
 package com.antivocale.app.util
 
 import android.content.Context
+import android.content.Intent
+import android.provider.OpenableColumns
 import com.antivocale.app.R
 import android.net.Uri
 import android.util.Log
 import android.webkit.MimeTypeMap
+import androidx.core.content.FileProvider
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
@@ -437,5 +444,216 @@ object SharedAudioHandler {
         } catch (e: Exception) {
             Log.e(TAG, "Error cleaning up old files", e)
         }
+    }
+
+    /**
+     * TASK-1114 (GH #194): where a History row's stored audio path points,
+     * for the original-audio share option. Text-only rows and blank or
+     * foreign-scheme paths are [AudioShareSource.Unreachable]; the option
+     * simply does not render for them.
+     */
+    sealed interface AudioShareSource {
+        object Unreachable : AudioShareSource
+        data class LocalFile(val file: File) : AudioShareSource
+        data class ContentUri(val uri: Uri) : AudioShareSource
+    }
+
+    private const val AUDIO_SHARE_FALLBACK_NAME = "recording"
+    private const val AUDIO_SHARE_FALLBACK_MIME = "application/octet-stream"
+
+    /** Maps a stored log path to its share source. Pure: no Context touched. */
+    fun audioShareSource(path: String?): AudioShareSource = when {
+        path.isNullOrBlank() -> AudioShareSource.Unreachable
+        path.startsWith("/") -> AudioShareSource.LocalFile(File(path))
+        path.startsWith("content", ignoreCase = true) ->
+            AudioShareSource.ContentUri(Uri.parse(path))
+        else -> AudioShareSource.Unreachable
+    }
+
+    /**
+     * True when the row's audio bytes can be opened right now. Owns its IO
+     * discipline, so callers may invoke it from any dispatcher. A null
+     * openInputStream is unreadable, not a success.
+     */
+    suspend fun isAudioReadable(context: Context, path: String?): Boolean =
+        withContext(Dispatchers.IO) {
+            when (val source = audioShareSource(path)) {
+                is AudioShareSource.LocalFile -> source.file.isFile && source.file.canRead()
+                is AudioShareSource.ContentUri -> runCatching {
+                    val stream = context.contentResolver.openInputStream(source.uri)
+                    stream?.close()
+                    stream != null
+                }.getOrDefault(false)
+                AudioShareSource.Unreachable -> false
+            }
+        }
+
+    /**
+     * The staged copy's name: the source's display name, falling back to the
+     * URI's last segment, then a neutral word. Pure; the provider display
+     * name is resolved eagerly by the caller ([queryAudioDisplayName]) so
+     * the JVM tests need no provider. Every name is normalized the
+     * ExportFileNamer way (separators stripped, "." and ".." rejected),
+     * so a provider-supplied name never stages outside cacheDir/share.
+     */
+    internal fun audioShareDisplayName(
+        source: AudioShareSource,
+        providerDisplayName: String? = null,
+    ): String {
+        val raw = when (source) {
+            is AudioShareSource.LocalFile -> source.file.name
+            is AudioShareSource.ContentUri ->
+                providerDisplayName ?: source.uri.lastPathSegment ?: AUDIO_SHARE_FALLBACK_NAME
+            AudioShareSource.Unreachable -> AUDIO_SHARE_FALLBACK_NAME
+        }
+        return ExportFileNamer.sanitizeBaseName(raw) ?: AUDIO_SHARE_FALLBACK_NAME
+    }
+
+    /** Known audio extensions whose honest type MimeTypeMap routinely
+     *  misses; the constants stand in before octet-stream so an opus share
+     *  does not announce itself as a generic binary blob. */
+    private val KNOWN_AUDIO_MIME = mapOf(
+        "opus" to "audio/opus",
+        "ogg" to "audio/ogg",
+        "oga" to "audio/ogg",
+        "m4a" to "audio/mp4",
+        "mp3" to "audio/mpeg",
+        "wav" to "audio/x-wav",
+        "aac" to "audio/aac",
+        "amr" to "audio/amr",
+        "flac" to "audio/flac",
+    )
+
+    /**
+     * The share intent's MIME type from the shared name's extension; the
+     * mapper is injected so the tests pin the fallback without MimeTypeMap.
+     */
+    internal fun audioShareMime(
+        displayName: String,
+        mimeFromExtension: (String) -> String? = {
+            MimeTypeMap.getSingleton().getMimeTypeFromExtension(it)
+        },
+    ): String {
+        val ext = displayName.substringAfterLast('.', "").lowercase()
+        if (ext.isEmpty()) return AUDIO_SHARE_FALLBACK_MIME
+        return mimeFromExtension(ext) ?: KNOWN_AUDIO_MIME[ext] ?: AUDIO_SHARE_FALLBACK_MIME
+    }
+
+    /**
+     * TASK-1114 (GH #194): share the row's ORIGINAL audio file from the
+     * History format picker. The app's own local file is handed to the
+     * FileProvider in place (no copy); a content source stages into
+     * cacheDir/share under its display name (a re-share replaces the staged
+     * copy; the cache is OS-reclaimed, same as the text-file arms). Guarded
+     * end to end: a share tap must never crash.
+     */
+    fun shareOriginalAudio(
+        scope: CoroutineScope,
+        context: Context,
+        path: String?,
+    ) {
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                when (val source = audioShareSource(path)) {
+                    AudioShareSource.Unreachable ->
+                        Log.w(TAG, "Original audio share without a reachable source: $path")
+                    is AudioShareSource.LocalFile ->
+                        dispatchAudioShare(context, source.file)
+                    is AudioShareSource.ContentUri -> shareContentUri(context, source)
+                }
+            }.onFailure { Log.w(TAG, "Original audio share failed", it) }
+        }
+    }
+
+    /**
+     * The content arm: resolve the display name, gate the cache against the
+     * provider's reported size when it is cheaply available, stage one
+     * complete copy (a failed copy leaves no partial file behind), and
+     * dispatch preferring the provider's own MIME type.
+     */
+    private suspend fun shareContentUri(context: Context, source: AudioShareSource.ContentUri) {
+        val displayName = audioShareDisplayName(
+            source, queryAudioDisplayName(context, source.uri))
+        val staged = stageAudioShareCopy(context, displayName)
+        // Size and stream both come from the AssetFileDescriptor when the
+        // provider offers one; unknown size fails open (the hardened copy
+        // below errors visibly instead).
+        val afd = try {
+            context.contentResolver.openAssetFileDescriptor(source.uri, "r")
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not open AssetFileDescriptor for URI: ${source.uri}", e)
+            null
+        }
+        try {
+            if (afd != null && afd.length > 0 &&
+                !hasFreeSpace(context.cacheDir.usableSpace, afd.length)
+            ) {
+                Log.w(TAG, "Not enough cache space to stage ${source.uri}: needs ${afd.length} bytes")
+                return
+            }
+            val input = afd?.createInputStream()
+                ?: context.contentResolver.openInputStream(source.uri)
+                ?: throw java.io.FileNotFoundException("No stream for ${source.uri}")
+            try {
+                FileOutputStream(staged).use { input.copyTo(it) }
+            } catch (e: Exception) {
+                // A failed copy leaves no partial file for a later share to
+                // hand out as if it were the whole recording.
+                staged.delete()
+                throw e
+            }
+            val providerMime = try {
+                context.contentResolver.getType(source.uri)
+            } catch (e: Exception) {
+                Log.w(TAG, "Could not resolve MIME for URI: ${source.uri}", e)
+                null
+            }
+            dispatchAudioShare(context, staged, providerMime)
+        } finally {
+            afd?.close()
+        }
+    }
+
+    private fun stageAudioShareCopy(context: Context, displayName: String): File {
+        val shareDir = File(context.cacheDir, "share").apply { mkdirs() }
+        return File(shareDir, displayName)
+    }
+
+    /** Failure feedback stays Log.w-only, matching the existing text share arms. */
+    private suspend fun dispatchAudioShare(context: Context, file: File, mime: String? = null) {
+        val sendIntent = Intent().apply {
+            action = Intent.ACTION_SEND
+            type = mime ?: audioShareMime(file.name)
+            putExtra(
+                Intent.EXTRA_STREAM,
+                FileProvider.getUriForFile(
+                    context, context.packageName + ".fileprovider", file))
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            // The share rides the application scope with the APPLICATION
+            // context (it must outlive the row): startActivity outside an
+            // Activity context requires the new-task flag or it throws
+            // (the silent no-chooser failure the device trial caught).
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        withContext(Dispatchers.Main) {
+            // The flag rides the CHOOSER: createChooser builds a fresh
+            // intent and does not carry NEW_TASK over from the inner one,
+            // so flagging only sendIntent still throws from the
+            // application context (the 21:55 device capture).
+            context.startActivity(
+                Intent.createChooser(sendIntent, context.getString(R.string.share_audio))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
+
+    private fun queryAudioDisplayName(context: Context, uri: Uri): String? = try {
+        context.contentResolver.query(
+            uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            if (cursor.moveToFirst() && idx >= 0) cursor.getString(idx) else null
+        }
+    } catch (e: Exception) {
+        Log.w(TAG, "Could not query display name for URI: $uri", e)
+        null
     }
 }

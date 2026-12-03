@@ -653,6 +653,8 @@
     <string name="share_format_no_cues">This entry has no timestamps stored; the timed options will share plain text.</string>
     <string name="share_format_txt_file_audio_name">Text file named after the audio (%1$s)</string>
     <string name="share_format_txt_file_audio_name_date">Text file named after the audio, with date (%1$s)</string>
+    <string name="share_format_original_audio">Original audio</string>
+    <string name="share_audio">Share audio</string>
     <string name="saved_to_folder_nameless">Saved to %1$s</string>
 
     <!-- Settings Tab - Default Prompt -->
