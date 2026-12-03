@@ -367,6 +367,9 @@ fun SettingsTab(
     // the gate's content; mirroring only the outer if would ghost-count)
     // ever composes.
     val speakerIdEnabled by viewModel.speakerIdEnabled.collectAsState()
+    // TASK-1095: the sensitivity group's relevance gate (labels on), for
+    // the same mirroring reason as speakerIdEnabled above.
+    val speakerLabelsEnabled by viewModel.speakerLabelsEnabled.collectAsState()
     // TASK-647: the AI-disclaimer signature on exit surfaces.
     val signatureOn by viewModel.signatureEnabled.collectAsState()
     val signatureTextValue by viewModel.signatureText.collectAsState()
@@ -506,6 +509,7 @@ fun SettingsTab(
             refinementOn = refinementEnabled && refinementAvailable,
             refinementAvailable = refinementAvailable,
             speakerIdEnabled = speakerIdEnabled,
+            speakerLabelsEnabled = speakerLabelsEnabled,
             transcriptionHintRes = transcriptionHintRes,
         )
         @SuppressLint("RememberReturnType")
@@ -4015,6 +4019,8 @@ internal data class SettingsSearchState(
     val refinementAvailable: Boolean,
     /** The TASK-670 privacy switch: the speaker-identities card exists. */
     val speakerIdEnabled: Boolean,
+    /** TASK-1095: labels on, so the page's sensitivity group renders. */
+    val speakerLabelsEnabled: Boolean,
     /** The one hint line the transcription-language card renders, if any. */
     val transcriptionHintRes: Int?,
 )
@@ -4231,18 +4237,30 @@ internal val SETTINGS_SEARCH_CARDS: List<SettingsSearchCard> = listOf(
     // The GH #83 speaker-labels toggle.
     // Maintainer decision 2026-09-30: the diarization hub. Union
     // vocabulary (the search-compat contract): the hub's own strings plus
-    // both children's; the identities strings join only while the privacy
-    // gate would render that card, so the count stays honest.
+    // every child's; the identities strings join only while the privacy
+    // gate would render that card, and the TASK-1095 sensitivity strings
+    // only while the labels toggle would render the stepper, so the count
+    // stays honest.
     SettingsSearchCard(
         SettingsSearchId.DIARIZATION_HUB, SettingsSearchSection.TRANSCRIPTION,
         res = { s ->
-            if (s.speakerIdEnabled) listOf(
-                R.string.speaker_settings_title, R.string.speaker_settings_summary,
-                R.string.speaker_labels_title, R.string.speaker_labels_description,
-                R.string.speaker_id_title, R.string.speaker_id_description)
-            else listOf(
-                R.string.speaker_settings_title, R.string.speaker_settings_summary,
-                R.string.speaker_labels_title, R.string.speaker_labels_description)
+            buildList {
+                add(R.string.speaker_settings_title)
+                add(R.string.speaker_settings_summary)
+                add(R.string.speaker_labels_title)
+                add(R.string.speaker_labels_description)
+                if (s.speakerLabelsEnabled) {
+                    add(R.string.speaker_sensitivity_group_title)
+                    add(R.string.speaker_sensitivity_group_description)
+                    add(R.string.speaker_sensitivity_conservative)
+                    add(R.string.speaker_sensitivity_balanced)
+                    add(R.string.speaker_sensitivity_aggressive)
+                }
+                if (s.speakerIdEnabled) {
+                    add(R.string.speaker_id_title)
+                    add(R.string.speaker_id_description)
+                }
+            }
         },
         advanced = true,
     ),

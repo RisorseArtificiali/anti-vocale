@@ -26,6 +26,7 @@ import com.antivocale.app.transcription.diarization.DiarizedSegment
 import com.antivocale.app.transcription.diarization.SpeakerIdentity
 import com.antivocale.app.transcription.diarization.WindowedDiarization
 import com.antivocale.app.transcription.diarization.WindowedDiarizer
+import com.antivocale.app.transcription.diarization.SpeakerSensitivity
 import com.antivocale.app.transcription.diarization.WindowedDiarizationParams
 import com.antivocale.app.transcription.diarization.SpeakerNamer
 import com.antivocale.app.audio.MemoryReadings
@@ -2541,7 +2542,13 @@ class TranscriptionOrchestrator @Inject constructor(
         // sherpa's num_clusters; the windowed arm's Kotlin cut takes it in
         // its params), so the chip's promise holds on every diarized row.
         val segments = wholeFileDiarization(context, samples, timeline.sampleRate, threads, runSpeakerCountHint)
-        val statsSummary = wholeFileStatsSummary(segments, runSpeakerCountHint)
+        // TASK-1095: the SAME sensitivity preference reaches this arm, but
+        // only as far as the summary: sherpa's native clustering exposes no
+        // absorb or second-stage knob, and its threshold is the clustering
+        // gate the sensitivity design forbids touching, so no step can move
+        // a knob here (the windowed arm is where the steps act).
+        val sensitivity = SpeakerSensitivity.fromName(preferencesManager.speakerSensitivity.first())
+        val statsSummary = wholeFileStatsSummary(segments, runSpeakerCountHint, sensitivity)
         Log.i(TAG, "Speaker labels: whole-file stats $statsSummary")
         // TASK-670 (GH #83): the optional naming pass, AFTER the diarizer's
         // release (review R2: the extractor loads its own titanet; running
@@ -2656,9 +2663,17 @@ class TranscriptionOrchestrator @Inject constructor(
      * arm=whole against the windowed raw=/stage2= markers (the other
      * keys overlap: both carry hint=, thr= and speakers=).
      */
-    private fun wholeFileStatsSummary(segments: List<DiarizedSegment>, speakerCountHint: Int): String =
+    private fun wholeFileStatsSummary(
+        segments: List<DiarizedSegment>,
+        speakerCountHint: Int,
+        sensitivity: SpeakerSensitivity,
+    ): String =
         buildString {
             append("arm=whole hint=$speakerCountHint thr=${SpeakerDiarizer.AUTO_THRESHOLD} ")
+            // TASK-1095 review: the whole-file arm applies no sensitivity
+            // knob (sherpa's clustering has no absorb/stage-2 analog), so
+            // the stamp marks the STORED preference, not an applied one.
+            append("sens=${sensitivity.name.lowercase()}/inert ")
             append("segs=${segments.size} speakers=${segments.distinctBy { it.speaker }.size} ")
             append("labeled=${segments.sumOf { (it.endSec - it.startSec).toDouble() }.toInt()}s")
         }
@@ -2752,13 +2767,16 @@ class TranscriptionOrchestrator @Inject constructor(
             val maxHeapBytes = MemoryReadings.maxHeapBytes()
             // TASK-1060.7: the window buffer and the clustering matrix scale
             // with the same raw budget the retention guard reads.
-            val params = WindowedDiarizationParams.forRetentionBudget(
+            // TASK-1095: the sensitivity step layers its knob variants ON
+            // TOP of the budget-derived params (BALANCED layers nothing).
+            val sensitivity = SpeakerSensitivity.fromName(preferencesManager.speakerSensitivity.first())
+            val params = sensitivity.applyTo(WindowedDiarizationParams.forRetentionBudget(
                 AudioDurationPolicy.retentionBudgetBytes(availableRamBytes, maxHeapBytes),
                 WindowedDiarizer.SAMPLE_RATE,
-            ).copy(speakerCountHint = speakerCountHint)
+            ).copy(speakerCountHint = speakerCountHint))
             val paramsSummary = "hint=${params.speakerCountHint} thr=${params.threshold} " +
                 "gate=${params.absorbMaxDistance} s2=${params.stage2MaxDistance} " +
-                "anti=${params.antiCollapseMaxDistance} " +
+                "anti=${params.antiCollapseMaxDistance} sens=${sensitivity.name.lowercase()} " +
                 "win=${params.windowSec.toInt()}s maxPieces=${params.maxPieces}"
             Log.d(TAG, "Speaker labels: windowed params $paramsSummary")
             val diarizer = WindowedDiarizer.native(

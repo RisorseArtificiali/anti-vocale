@@ -331,6 +331,13 @@ internal class FakePreferencesManager : PreferencesManager {
         _speakerLabelsEnabled.value = enabled
     }
 
+    // TASK-1095: the sensitivity step, default BALANCED like the real impl.
+    val _speakerSensitivity = MutableStateFlow(PreferencesManager.DEFAULT_SPEAKER_SENSITIVITY)
+    override val speakerSensitivity: Flow<String> = _speakerSensitivity
+    override suspend fun saveSpeakerSensitivity(sensitivity: String) {
+        _speakerSensitivity.value = sensitivity
+    }
+
     // TASK-670 (GH #83): the named-labels gate, default off like the real impl.
     val _speakerIdEnabled = MutableStateFlow(PreferencesManager.DEFAULT_SPEAKER_ID_ENABLED)
     override val speakerIdEnabled: Flow<Boolean> = _speakerIdEnabled

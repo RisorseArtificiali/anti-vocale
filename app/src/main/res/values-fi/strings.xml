@@ -1140,6 +1140,12 @@
     </plurals>
     <string name="speaker_settings_title">Puhujien erottelu</string>
     <string name="speaker_settings_summary">Puhujaotsikot ja nimetyt henkilöllisyydet</string>
+    <!-- TASK-1095: the sensitivity stepper (plain labels, no placeholders). -->
+    <string name="speaker_sensitivity_group_title">Puhujien herkkyys</string>
+    <string name="speaker_sensitivity_group_description">Kuinka tiukusti samankaltaisia ääniä pidetään erillään, kun pitkä tallenne käsitellään ikkunoissa: varovainen yhdistää enemmän, aggressiivinen pitää enemmän ääniä erillään. Lyhytallenteisiin ei vaikuta.</string>
+    <string name="speaker_sensitivity_conservative">Konservatiivinen</string>
+    <string name="speaker_sensitivity_balanced">Tasapainoinen</string>
+    <string name="speaker_sensitivity_aggressive">Aggressiivinen</string>
     <string name="performance_settings_title">Suorituskyky ja muisti</string>
     <string name="performance_settings_summary">Säikeet, laskentatausta, muistisuojaus ja diagnostiikka</string>
     <string name="automation_settings_title">Automatisointi ja kuormansiirto</string>

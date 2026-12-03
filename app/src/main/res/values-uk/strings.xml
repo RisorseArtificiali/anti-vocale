@@ -1301,6 +1301,12 @@
   </plurals>
     <string name="speaker_settings_title">Діаризація</string>
     <string name="speaker_settings_summary">Мітки мовців та іменовані профілі</string>
+    <!-- TASK-1095: the sensitivity stepper (plain labels, no placeholders). -->
+    <string name="speaker_sensitivity_group_title">Чутливість мовців</string>
+    <string name="speaker_sensitivity_group_description">Наскільки строго схожі голоси розділяються під час обробки довгого запису вікнами: консервативний об\'єднує більше, агресивний зберігає більше окремих голосів. Короткі записи не зачіпаються.</string>
+    <string name="speaker_sensitivity_conservative">Консервативний</string>
+    <string name="speaker_sensitivity_balanced">Збалансований</string>
+    <string name="speaker_sensitivity_aggressive">Агресивний</string>
     <string name="performance_settings_title">Продуктивність і пам\'ять</string>
     <string name="performance_settings_summary">Потоки, провайдер, захист пам\'яті та діагностика</string>
     <string name="automation_settings_title">Автоматизація та розвантаження</string>

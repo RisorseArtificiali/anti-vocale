@@ -1300,6 +1300,12 @@
   </plurals>
     <string name="speaker_settings_title">Диаризация</string>
     <string name="speaker_settings_summary">Метки говорящих и именованные профили</string>
+    <!-- TASK-1095: the sensitivity stepper (plain labels, no placeholders). -->
+    <string name="speaker_sensitivity_group_title">Чувствительность говорящих</string>
+    <string name="speaker_sensitivity_group_description">Насколько строго похожие голоса разделяются при обработке длинной записи окнами: консервативный объединяет больше, агрессивный сохраняет больше отдельных голосов. Короткие записи не затрагиваются.</string>
+    <string name="speaker_sensitivity_conservative">Консервативный</string>
+    <string name="speaker_sensitivity_balanced">Сбалансированный</string>
+    <string name="speaker_sensitivity_aggressive">Агрессивный</string>
     <string name="performance_settings_title">Производительность и память</string>
     <string name="performance_settings_summary">Потоки, провайдер, защита памяти и диагностика</string>
     <string name="automation_settings_title">Автоматизация и разгрузка</string>

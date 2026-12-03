@@ -1271,6 +1271,12 @@
   </plurals>
     <string name="speaker_settings_title">Diarisierung</string>
     <string name="speaker_settings_summary">Sprecherlabels und benannte Identitäten</string>
+    <!-- TASK-1095: the sensitivity stepper (plain labels, no placeholders). -->
+    <string name="speaker_sensitivity_group_title">Sprecherempfindlichkeit</string>
+    <string name="speaker_sensitivity_group_description">Wie streng ähnliche Stimmen getrennt werden, wenn eine lange Aufnahme in Fenstern verarbeitet wird: konservativ führt mehr zusammen, aggressiv hält mehr Stimmen getrennt. Kurze Aufnahmen sind nicht betroffen.</string>
+    <string name="speaker_sensitivity_conservative">Konservativ</string>
+    <string name="speaker_sensitivity_balanced">Ausgewogen</string>
+    <string name="speaker_sensitivity_aggressive">Aggressiv</string>
     <string name="performance_settings_title">Leistung und Speicher</string>
     <string name="performance_settings_summary">Threads, Anbieter, Speicherschutz und Diagnose</string>
     <string name="automation_settings_title">Automatisierung und Auslagerung</string>

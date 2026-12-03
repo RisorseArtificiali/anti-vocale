@@ -276,6 +276,9 @@ internal class TestSpiOps(
             .put("textScalePreference", preferences.textScalePreference.first())
             .put("refinementEnabled", preferences.refinementEnabled.first())
             .put("speakerLabelsEnabled", preferences.speakerLabelsEnabled.first())
+            // TASK-1095: the diarization sensitivity step (a SpeakerSensitivity
+            // name; device trials flip it without scraping the subpage).
+            .put("speakerSensitivity", preferences.speakerSensitivity.first())
             // TASK-670 (GH #83): the named-labels privacy gate, readable and
             // settable over the SPI so device trials can flip it.
             .put("speakerIdEnabled", preferences.speakerIdEnabled.first())
@@ -363,6 +366,11 @@ internal class TestSpiOps(
             com.antivocale.app.transcription.Language.FILTER_ENTRIES + "",
             preferences::saveModelFilterLanguage),
         "punctuation" to Pair(PUNCTUATION_MODES, preferences::savePunctuationMode),
+        // TASK-1095: validated against the enum's names (a typo'd step must
+        // fail loudly, not silently resolve to BALANCED mid trial).
+        "speaker_sensitivity" to Pair(
+            com.antivocale.app.transcription.diarization.SpeakerSensitivity.entries.map { it.name },
+            preferences::saveSpeakerSensitivity),
         "provider" to Pair(InferenceProvider.options, preferences::saveInferenceProvider),
         "swipe_action" to Pair(PreferencesManager.SWIPE_ACTION_MODES, preferences::saveSwipeActionMode),
         // TASK-993: validated against SummaryPreset's keys (a typo'd preset

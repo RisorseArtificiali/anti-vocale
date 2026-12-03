@@ -78,6 +78,8 @@ object BackupSettingsKeys {
         "summary_prompt",
         // TASK-993: rides with its prompt (both shape the summary pass).
         "summary_preset",
+        // TASK-1095: rides with its speaker family (labels + identities).
+        "speaker_sensitivity",
         "swipe_action_mode",
         "theme_mode",
         "theme_preference",

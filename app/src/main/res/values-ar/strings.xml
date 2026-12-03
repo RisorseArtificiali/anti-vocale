@@ -1076,6 +1076,12 @@
     <string name="external_family_dolphin_help">يتوقع ملفات model و tokens؛ متعدد اللغات (zh/en)</string>
     <string name="speaker_settings_title">تمييز المتحدثين</string>
     <string name="speaker_settings_summary">تسميات المتحدثين والهويات المسماة</string>
+    <!-- TASK-1095: the sensitivity stepper (plain labels, no placeholders). -->
+    <string name="speaker_sensitivity_group_title">حساسية المتحدثين</string>
+    <string name="speaker_sensitivity_group_description">ما مدى صرامة فصل الأصوات المتشابهة عند معالجة تسجيل طويل بنوافذ: المحافظ يدمج أكثر، والعدواني يبقي أصواتًا أكثر انفصالًا. التسجيلات القصيرة غير متأثرة.</string>
+    <string name="speaker_sensitivity_conservative">محافظ</string>
+    <string name="speaker_sensitivity_balanced">متوازن</string>
+    <string name="speaker_sensitivity_aggressive">عدواني</string>
     <string name="performance_settings_title">الأداء والذاكرة</string>
     <string name="performance_settings_summary">الخيوط والمزوّد وحماية الذاكرة والتشخيص</string>
     <string name="automation_settings_title">الأتمتة والتفريغ</string>

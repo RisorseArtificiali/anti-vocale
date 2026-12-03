@@ -44,6 +44,20 @@ interface PreferencesManager {
     suspend fun saveSpeakerLabelsEnabled(enabled: Boolean)
 
     /**
+     * TASK-1095: the diarization sensitivity step (a
+     * [com.antivocale.app.transcription.diarization.SpeakerSensitivity]
+     * name). BALANCED, the default, reproduces the shipped diarization
+     * params exactly; the other steps map only onto the windowed pass's
+     * safe knobs. The whole-file arm reads it too, but its native
+     * clustering exposes no analogous knob, so there the step only reaches
+     * the row's stats summary.
+     */
+    val speakerSensitivity: Flow<String>
+
+    /** TASK-1095: see [speakerSensitivity]. */
+    suspend fun saveSpeakerSensitivity(sensitivity: String)
+
+    /**
      * TASK-670 (GH #83): named speaker labels gate. Voiceprints are
      * biometric-adjacent data, so the whole feature (enrollment UI, the
      * identity store, the matching pass) is OFF until the maintainer signs
@@ -626,6 +640,10 @@ interface PreferencesManager {
         /** TASK-670: speaker identities are off until the maintainer signs the
          *  privacy wording; the flag is the whole switch. */
         const val DEFAULT_SPEAKER_ID_ENABLED = false
+        /** TASK-1095: the sensitivity step's stored default (BALANCED = the
+         *  shipped diarization params, by construction). */
+        const val DEFAULT_SPEAKER_SENSITIVITY =
+            com.antivocale.app.transcription.diarization.SpeakerSensitivity.DEFAULT_NAME
         const val DEFAULT_REMOTE_OMNIVOICE_ENDPOINT = ""
         const val DEFAULT_REMOTE_OMNIVOICE_API_KEY = ""
         /** One source with the backend's own default (the field the server resolves). */

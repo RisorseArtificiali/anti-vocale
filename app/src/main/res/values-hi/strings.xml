@@ -1270,6 +1270,12 @@
   </plurals>
     <string name="speaker_settings_title">वक्ता पहचान</string>
     <string name="speaker_settings_summary">स्पीकर लेबल और नामित पहचान</string>
+    <!-- TASK-1095: the sensitivity stepper (plain labels, no placeholders). -->
+    <string name="speaker_sensitivity_group_title">वक्ता संवेदनशीलता</string>
+    <string name="speaker_sensitivity_group_description">जब लंबी रिकॉर्डिंग को विंडो में संसाधित किया जाता है तो समान आवाज़ें कितनी कड़ाई से अलग रखी जाती हैं: सतर्क अधिक मिलाता है, आक्रामक अधिक अलग आवाज़ें रखता है। छोटी रिकॉर्डिंग प्रभावित नहीं होतीं।</string>
+    <string name="speaker_sensitivity_conservative">सतर्क</string>
+    <string name="speaker_sensitivity_balanced">संतुलित</string>
+    <string name="speaker_sensitivity_aggressive">आक्रामक</string>
     <string name="performance_settings_title">प्रदर्शन और मेमोरी</string>
     <string name="performance_settings_summary">थ्रेड, प्रोवाइडर, मेमोरी सुरक्षा और डायग्नोस्टिक्स</string>
     <string name="automation_settings_title">स्वचालन और ऑफलोड</string>

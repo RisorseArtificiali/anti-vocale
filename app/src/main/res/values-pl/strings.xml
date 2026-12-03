@@ -1299,6 +1299,12 @@
   </plurals>
     <string name="speaker_settings_title">Diatryzacja</string>
     <string name="speaker_settings_summary">Etykiety mówców i tożsamości z imionami</string>
+    <!-- TASK-1095: the sensitivity stepper (plain labels, no placeholders). -->
+    <string name="speaker_sensitivity_group_title">Czułość rozdzielania mówców</string>
+    <string name="speaker_sensitivity_group_description">Jak ściśle podobne głosy są rozdzielane podczas przetwarzania długiego nagrania w oknach: konserwatywnie łączy więcej, agresywnie zachowuje więcej oddzielnych głosów. Krótkie nagrania nie są objęte.</string>
+    <string name="speaker_sensitivity_conservative">Konserwatywny</string>
+    <string name="speaker_sensitivity_balanced">Zrównoważony</string>
+    <string name="speaker_sensitivity_aggressive">Agresywny</string>
     <string name="performance_settings_title">Wydajność i pamięć</string>
     <string name="performance_settings_summary">Wątki, dostawca, ochrona pamięci i diagnostyka</string>
     <string name="automation_settings_title">Automatyzacja i odciążenie</string>

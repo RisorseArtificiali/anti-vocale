@@ -1276,6 +1276,12 @@
   </plurals>
     <string name="speaker_settings_title">تفکیک گویندگان</string>
     <string name="speaker_settings_summary">برچسب‌های گوینده و هویت‌های نام‌دار</string>
+    <!-- TASK-1095: the sensitivity stepper (plain labels, no placeholders). -->
+    <string name="speaker_sensitivity_group_title">حساسیت گویندگان</string>
+    <string name="speaker_sensitivity_group_description">هنگام پردازش ضبط طولانی به صورت پنجره‌ای، صداهای مشابه چقدر جدا نگه داشته می‌شوند: محتاطانه بیشتر ادغام می‌کند، تهاجمی صداهای مجزا بیشتری نگه می‌دارد. ضبط‌های کوتاه تأثیر نمی‌پذیرند.</string>
+    <string name="speaker_sensitivity_conservative">محافظه‌کارانه</string>
+    <string name="speaker_sensitivity_balanced">متعادل</string>
+    <string name="speaker_sensitivity_aggressive">تهاجمی</string>
     <string name="performance_settings_title">عملکرد و حافظه</string>
     <string name="performance_settings_summary">رشته‌ها، ارائه‌دهنده، محافظت از حافظه و تشخیص خطا</string>
     <string name="automation_settings_title">اتوماسیون و بارگذاری خارجی</string>

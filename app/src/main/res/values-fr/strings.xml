@@ -1139,6 +1139,12 @@
   </plurals>
     <string name="speaker_settings_title">Diarisation</string>
     <string name="speaker_settings_summary">Étiquettes des locuteurs et identités nommées</string>
+    <!-- TASK-1095: the sensitivity stepper (plain labels, no placeholders). -->
+    <string name="speaker_sensitivity_group_title">Sensibilité des locuteurs</string>
+    <string name="speaker_sensitivity_group_description">Avec quelle rigueur les voix similaires sont séparées quand un enregistrement long est traité par fenêtres : prudent fusionne davantage, agressif garde davantage de voix distinctes. Les enregistrements courts ne sont pas concernés.</string>
+    <string name="speaker_sensitivity_conservative">Conservateur</string>
+    <string name="speaker_sensitivity_balanced">Équilibré</string>
+    <string name="speaker_sensitivity_aggressive">Agressif</string>
     <string name="performance_settings_title">Performance et mémoire</string>
     <string name="performance_settings_summary">Threads, fournisseur, protection mémoire et diagnostics</string>
     <string name="automation_settings_title">Automatisation et délestage</string>

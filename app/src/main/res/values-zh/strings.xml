@@ -1086,6 +1086,12 @@
     <string name="external_family_dolphin_help">需要 model + tokens 文件；多语言（基础语言为 zh/en）</string>
     <string name="speaker_settings_title">说话人分离</string>
     <string name="speaker_settings_summary">说话人标签与命名身份</string>
+    <!-- TASK-1095: the sensitivity stepper (plain labels, no placeholders). -->
+    <string name="speaker_sensitivity_group_title">说话人灵敏度</string>
+    <string name="speaker_sensitivity_group_description">长录音分窗处理时相似声音的分离严格程度：保守合并更多，激进保持更多独立声音。短录音不受影响。</string>
+    <string name="speaker_sensitivity_conservative">保守</string>
+    <string name="speaker_sensitivity_balanced">平衡</string>
+    <string name="speaker_sensitivity_aggressive">激进</string>
     <string name="performance_settings_title">性能与内存</string>
     <string name="performance_settings_summary">线程、提供程序、内存保护与诊断</string>
     <string name="automation_settings_title">自动化与卸载</string>

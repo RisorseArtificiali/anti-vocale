@@ -1283,6 +1283,12 @@
   </plurals>
     <string name="speaker_settings_title">זיהוי דוברים</string>
     <string name="speaker_settings_summary">תוויות דוברים וזהויות בשם</string>
+    <!-- TASK-1095: the sensitivity stepper (plain labels, no placeholders). -->
+    <string name="speaker_sensitivity_group_title">רגישות דוברים</string>
+    <string name="speaker_sensitivity_group_description">כמה בחוזקה קולות דומים נשמרים נפרדים כשהקלטה ארוכה מעובדת בחלונות: שמרני מאחה יותר, אגרסיבי שומר יותר קולות נפרדים. הקלטות קצרות אינן מושפעות.</string>
+    <string name="speaker_sensitivity_conservative">שמרני</string>
+    <string name="speaker_sensitivity_balanced">מאוזן</string>
+    <string name="speaker_sensitivity_aggressive">אגרסיבי</string>
     <string name="performance_settings_title">ביצועים וזיכרון</string>
     <string name="performance_settings_summary">תהליכונים, ספק, הגנת זיכרון ואבחון</string>
     <string name="automation_settings_title">אוטומציה והאצה חוצה</string>

@@ -1269,6 +1269,12 @@
   </plurals>
     <string name="speaker_settings_title">Diarisatie</string>
     <string name="speaker_settings_summary">Sprekerlabels en benoemde identiteiten</string>
+    <!-- TASK-1095: the sensitivity stepper (plain labels, no placeholders). -->
+    <string name="speaker_sensitivity_group_title">Sprekergevoeligheid</string>
+    <string name="speaker_sensitivity_group_description">Hoe strikt gelijkende stemmen uit elkaar worden gehouden wanneer een lange opname in vensters wordt verwerkt: voorzichtig voegt meer samen, agressief houdt meer stemmen gescheiden. Korte opnamen worden niet beïnvloed.</string>
+    <string name="speaker_sensitivity_conservative">Conservatief</string>
+    <string name="speaker_sensitivity_balanced">Gebalanceerd</string>
+    <string name="speaker_sensitivity_aggressive">Agressief</string>
     <string name="performance_settings_title">Prestatie en geheugen</string>
     <string name="performance_settings_summary">Threads, provider, geheugenbescherming en diagnostiek</string>
     <string name="automation_settings_title">Automatisering en uitbesteding</string>

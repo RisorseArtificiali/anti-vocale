@@ -803,6 +803,12 @@
     <string name="speaker_labels_status">話者を識別しています…</string>
     <string name="speaker_labels_title">話者を識別</string>
     <string name="speaker_settings_summary">話者ラベルと名前付き ID</string>
+    <!-- TASK-1095: the sensitivity stepper (plain labels, no placeholders). -->
+    <string name="speaker_sensitivity_group_title">話者の感度</string>
+    <string name="speaker_sensitivity_group_description">長い録音をウィンドウ処理するときに類似した声をどの程度厳しく分けるか: 控えめはより多く統合し、積極的はより多くの別々の声を保持します。短い録音には影響しません。</string>
+    <string name="speaker_sensitivity_conservative">控えめ</string>
+    <string name="speaker_sensitivity_balanced">バランス</string>
+    <string name="speaker_sensitivity_aggressive">積極的</string>
     <string name="speaker_settings_title">話者分離</string>
     <string name="speed_comparison_distil_it_name">Distil Italian</string>
     <string name="speed_comparison_distil_it_note">イタリア語で最高</string>

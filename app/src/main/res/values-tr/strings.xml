@@ -1271,6 +1271,12 @@
   </plurals>
     <string name="speaker_settings_title">Konuşmacı ayırma</string>
     <string name="speaker_settings_summary">Konuşmacı etiketleri ve adlandırılmış kimlikler</string>
+    <!-- TASK-1095: the sensitivity stepper (plain labels, no placeholders). -->
+    <string name="speaker_sensitivity_group_title">Konuşmacı hassasiyeti</string>
+    <string name="speaker_sensitivity_group_description">Uzun bir kayıt pencereler halinde işlenirken benzer seslerin ne kadar sıkı ayrı tutulduğu: tutucu daha fazlasını birleştirir, agresif daha fazla ayrı ses korur. Kısa kayıtlar etkilenmez.</string>
+    <string name="speaker_sensitivity_conservative">Tutucu</string>
+    <string name="speaker_sensitivity_balanced">Dengeli</string>
+    <string name="speaker_sensitivity_aggressive">Agresif</string>
     <string name="performance_settings_title">Performans ve bellek</string>
     <string name="performance_settings_summary">İş parçacıkları, sağlayıcı, bellek koruması ve tanılama</string>
     <string name="automation_settings_title">Otomasyon ve yük aktarma</string>

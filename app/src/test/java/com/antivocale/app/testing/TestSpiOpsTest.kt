@@ -459,6 +459,7 @@ class TestSpiOpsTest {
         // fails here rather than surfacing mid device session.
         val samples = mapOf(
             "punctuation" to "auto", "provider" to "cpu", "swipe_action" to "REVEAL",
+            "speaker_sensitivity" to "BALANCED",
             "theme" to "DEFAULT", "theme_mode" to "SYSTEM", "text_scale" to "LARGE", "punctuation_prompt" to "p",
             "default_prompt" to "d",
             "summary_prompt" to "s", "summary_preset" to "action_items",

@@ -61,6 +61,9 @@ class TranscriptionOrchestratorSpeakerPassTest : TranscriptionOrchestratorTestBa
         stubDefaultWhisperPreferences()
         every { preferencesManager.speakerLabelsEnabled } returns flowOf(true)
         every { preferencesManager.speakerIdEnabled } returns flowOf(false)
+        // TASK-1095: both arms read the sensitivity step; BALANCED keeps
+        // the pinned expectations on the shipped params.
+        every { preferencesManager.speakerSensitivity } returns flowOf("BALANCED")
         coEvery { backend.transcribeAudio(any(), any(), any()) } returns
             Result.success(TranscriptionResult(text = "Hello world today", tokens = helloTokens))
         every { audioPreprocessor.mergeAndResample(any(), any()) } answers {

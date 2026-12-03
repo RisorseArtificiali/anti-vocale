@@ -92,6 +92,8 @@ class PreferencesManagerImpl(
         private val SETTINGS_TRANSCRIPTION_ADVANCED_EXPANDED =
             booleanPreferencesKey("settings_transcription_advanced_expanded")
         private val SPEAKER_LABELS_ENABLED = booleanPreferencesKey("speaker_labels_enabled")
+        // TASK-1095: the sensitivity step (SpeakerSensitivity enum name).
+        private val SPEAKER_SENSITIVITY = stringPreferencesKey("speaker_sensitivity")
         // TASK-670 (GH #83): the named-labels privacy gate, default off.
         private val SPEAKER_ID_ENABLED = booleanPreferencesKey("speaker_id_enabled")
         private val THEME_MODE = stringPreferencesKey("theme_mode")
@@ -482,6 +484,17 @@ class PreferencesManagerImpl(
     override suspend fun saveSpeakerLabelsEnabled(enabled: Boolean) {
         dataStore.edit { preferences ->
             preferences[SPEAKER_LABELS_ENABLED] = enabled
+        }
+    }
+
+    // TASK-1095: the diarization sensitivity step (enum name; unknown
+    // values resolve to the default at the consumer, SpeakerSensitivity.fromName).
+    override val speakerSensitivity: Flow<String> =
+        prefFlowUnseeded(SPEAKER_SENSITIVITY, default = PreferencesManager.DEFAULT_SPEAKER_SENSITIVITY)
+
+    override suspend fun saveSpeakerSensitivity(sensitivity: String) {
+        dataStore.edit { preferences ->
+            preferences[SPEAKER_SENSITIVITY] = sensitivity
         }
     }
 

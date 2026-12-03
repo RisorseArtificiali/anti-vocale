@@ -1325,6 +1325,12 @@
   </plurals>
     <string name="speaker_settings_title">Diarization</string>
     <string name="speaker_settings_summary">Speaker labels and named identities</string>
+    <!-- TASK-1095: the sensitivity stepper (plain labels, no placeholders). -->
+    <string name="speaker_sensitivity_group_title">Speaker sensitivity</string>
+    <string name="speaker_sensitivity_group_description">How strictly similar voices are kept apart when a long recording is processed in windows: conservative merges more, aggressive keeps more voices separate. Short recordings are not affected.</string>
+    <string name="speaker_sensitivity_conservative">Conservative</string>
+    <string name="speaker_sensitivity_balanced">Balanced</string>
+    <string name="speaker_sensitivity_aggressive">Aggressive</string>
     <string name="performance_settings_title">Performance and memory</string>
     <string name="performance_settings_summary">Threads, provider, memory protection and diagnostics</string>
     <string name="automation_settings_title">Automation and offload</string>
