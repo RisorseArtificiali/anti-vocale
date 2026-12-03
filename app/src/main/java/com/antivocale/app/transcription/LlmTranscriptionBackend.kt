@@ -88,15 +88,37 @@ class LlmTranscriptionBackend @Inject constructor(
             // TASK-872: the VibeVoice multi-turn path; each 3.47s window is one
             // conversation turn, and the model emits "Speaker N: text" per turn.
             val windows = VibeVoiceWindowSlicer.sliceToWavWindows(samples, sampleRate)
-            return llmManager.generateFromAudioWindows(prompt, windows).map { text ->
-                TranscriptionResult(text = text)
-            }
+            return llmManager.generateFromAudioWindows(prompt, windows)
+                .mapLegacyNotInitialized()
+                .map { text -> TranscriptionResult(text = text) }
         }
         val wavBytes = WavUtils.floatSamplesToWav(samples, sampleRate)
-        return llmManager.generateFromAudio(prompt, wavBytes).map { text ->
-            TranscriptionResult(text = text)
-        }
+        return llmManager.generateFromAudio(prompt, wavBytes)
+            .mapLegacyNotInitialized()
+            .map { text -> TranscriptionResult(text = text) }
     }
+
+    /**
+     * TASK-1108 review: LlmManager surfaces a dead engine as a plain
+     * IllegalStateException("Model not initialized"), so the pipeline's
+     * NotInitialized self-heal never recognized it and an idle-unloaded
+     * LLM stint burned every remaining chunk. Map that failure to the
+     * typed [TranscriptionException.NotInitialized] every other backend
+     * throws, so the heal treats all engines alike. Message-matched
+     * deliberately narrow: only the exact not-initialized wording maps.
+     */
+    private fun <T> Result<T>.mapLegacyNotInitialized(): Result<T> =
+        fold(
+            onSuccess = { this },
+            onFailure = { error ->
+                if (error is IllegalStateException &&
+                    error.message?.contains("not initialized", ignoreCase = true) == true) {
+                    Result.failure(TranscriptionException.NotInitialized())
+                } else {
+                    this
+                }
+            },
+        )
 
     override suspend fun generateText(prompt: String): Result<String> {
         return llmManager.generateText(prompt)

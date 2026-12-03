@@ -33,6 +33,28 @@ class NativeKeepAliveTest {
         assertEquals(1, fires)
     }
 
+    /**
+     * TASK-1108 pin: an idle unload resets the adaptive window to COLD, so
+     * the reload a resumed run performs re-arms at the BASE budget (2), not
+     * the warm one (5). This is the budget the resumed stint's bracket-free
+     * pre-transcript phase must fit inside; nobody may silently widen it.
+     */
+    @Test
+    fun `a restart after an idle unload arms the cold base window, not warm`() = runTest {
+        var fires = 0
+        val t = timer { fires++ }
+        t.setAdaptiveTimeouts(baseMinutes = 2, warmMinutes = 5)
+        // Serve once (warm), let the idle fire (the pause longer than the
+        // warm window), then restart the way a reload does.
+        val work = t.beginWork(); t.endWork(work)
+        t.start()
+        advanceTimeBy(5 * 60_000L + 1)
+        assertEquals("the warm window must fire first", 1, fires)
+        t.start() // the reload's re-arm after the idle unload
+        advanceTimeBy(2 * 60_000L + 1)
+        assertEquals("the cold base must now be the budget", 2, fires)
+    }
+
     @Test
     fun `does not fire while work is in flight`() = runTest {
         var fires = 0

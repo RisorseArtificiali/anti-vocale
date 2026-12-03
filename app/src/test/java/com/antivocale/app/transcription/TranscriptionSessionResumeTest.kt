@@ -290,6 +290,74 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
     )
 
     @Test
+    fun `a mid-stint NotInitialized reloads the backend and the retried chunk lands`() = runTest {
+        // TASK-1108 (the 2026-12-03 device regression): the idle timer can
+        // unload the engine during the resumed stint's bracket-free
+        // pre-transcript phase, and the first chunk then met NotInitialized
+        // forever. The bounded self-heal: one NotInitialized triggers the
+        // re-ensure closure and the chunk's retry rides the reloaded
+        // engine. Without the seam the chunk stays failed (a text gap and
+        // a paragraph break where the baseline has none).
+        stubStream()
+        stubDecode { index ->
+            if (index == 2) {
+                assertTrue("a mid-stint pause must arm", orchestrator.requestSessionPause(taskId))
+            }
+            Result.success(TranscriptionResult(text = "w$index"))
+        }
+        request()
+        val parked = sessionDao.sessions[taskId]
+        assertNotNull(parked)
+        sessionDao.upsertSession(parked!!.copy(state = TranscriptionSessionEntity.STATE_PAUSED_SYSTEM))
+
+        stubStream()
+        // The re-ensure closure reads the same preference flows the entry
+        // load does; stub them exactly like the canonical resume test or a
+        // relaxed-mock flow's first() unwinds the collect as stream-end.
+        val reloadDir = java.nio.file.Files.createTempDirectory("whisper-reload")
+        reloadDir.toFile().deleteOnExit()
+        every { preferencesManager.transcriptionBackend } returns flowOf("whisper")
+        every { preferencesManager.sherpaModelPath("whisper") } returns flowOf(reloadDir.toString())
+        every { preferencesManager.threadCount } returns flowOf(4)
+        every { preferencesManager.inferenceProvider } returns flowOf("cpu")
+        every { preferencesManager.keepAliveTimeout } returns flowOf(5)
+        // The real engine's shape: dead until a reload runs. The first
+        // chunk's NotInitialized marks the unload; only setActiveBackend
+        // (the reload the re-ensure performs) revives it, so the plain
+        // retry path cannot self-heal this class (both its attempts meet
+        // the dead engine) while the seam's re-ensure can.
+        var engineAlive = true
+        var unloadArmed = true
+        every { backend.isReady() } answers { engineAlive }
+        coEvery { backendManager.setActiveBackend(any(), any(), any()) } answers {
+            // The reload the re-ensure performs: revives the engine and
+            // disarms the idle timer's pending unload.
+            engineAlive = true
+            unloadArmed = false
+            Result.success(Unit)
+        }
+        // The idle timer's one mid-phase unload fires right after the first
+        // post-resume decode: that chunk lands, every later decode meets the
+        // dead engine until the re-ensure's reload revives it (a plain retry
+        // without a reload stays dead, so the test discriminates).
+        stubDecodeFeed { samples ->
+            if (!engineAlive) {
+                Result.failure(TranscriptionException.NotInitialized())
+            } else {
+                if (unloadArmed) {
+                    unloadArmed = false
+                    engineAlive = false
+                }
+                Result.success(TranscriptionResult(text = "w${samples[0].toInt()}"))
+            }
+        }
+        val resumed = request()
+        // Every remaining chunk lands: the NotInitialized chunk recovered
+        // through the re-ensure retry, so the text equals the baseline.
+        assertEquals((0 until chunkCount).joinToString(" ") { "w$it" }, resumed.getOrNull())
+    }
+
+    @Test
     fun `resumed output equals uninterrupted output in text and cues`() = runTest {
         // Baseline: one uninterrupted run of the whole file.
         stubStream()

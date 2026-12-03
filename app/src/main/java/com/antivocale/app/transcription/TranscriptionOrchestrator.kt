@@ -719,6 +719,13 @@ class TranscriptionOrchestrator @Inject constructor(
             }.onFailure {
                 if (it is kotlinx.coroutines.CancellationException) throw it
             }
+            // TASK-1108 review: snapshot the resolved backend id at LOAD time
+            // for the mid-stint NotInitialized self-heal's closure (the same
+            // load-time-snapshot discipline as the language pin below): a
+            // heal must reload THIS run's backend, never re-read a preference
+            // that a mid-run Settings flip may have moved (the TASK-545
+            // misattribution class).
+            val runBackendId = backendManager.getActiveBackend()?.id ?: backendOverride
 
             // TASK-546 AC3 review F2: snapshot the pin at LOAD time, when the
             // engine's language is decided. Reading the preference at success
@@ -827,6 +834,16 @@ class TranscriptionOrchestrator @Inject constructor(
                         // TASK-681: the override must reach the LAN-offload
                         // arm too (its language is a request field).
                         languageOverride = languageOverride,
+                        // TASK-1108 review: pin the heal to the backend the
+                        // entry load actually resolved (captured after it, not
+                        // re-read from the preference at heal time: a mid-run
+                        // Settings flip must not silently switch models
+                        // mid-transcript, the TASK-545 misattribution class
+                        // completedSessionFromStore freezes against).
+                        reEnsureBackend = {
+                            ensureBackendLoaded(context, runBackendId, languageOverride,
+                                onSiblingSwitch = { runCatching { logDao.setSwitchedToSibling(taskId) } })
+                        },
                         // TASK-1037: the session identity (fresh or resumed)
                         // rides to the pipeline with the dispatch-time prefix
                         // rows (the one chunk-store read).
@@ -2442,6 +2459,13 @@ class TranscriptionOrchestrator @Inject constructor(
             queuePosition = queuePosition, queueTotal = queueTotal,
             context = context, cacheDir = cacheDir,
             listener = listener, coroutineScope = coroutineScope,
+            // TASK-1108: the fast pass's own identity (the id this pass
+            // loaded; a mid-stint NotInitialized reloads it, not the
+            // accurate backend).
+            reEnsureBackend = {
+                ensureBackendLoaded(context, fastId, languageOverride,
+                    onSiblingSwitch = { runCatching { logDao.setSwitchedToSibling(taskId) } })
+            },
         )
         val outcome = result.getOrNull()?.takeIf { it.text.isNotBlank() }
         if (outcome == null) {
@@ -3257,6 +3281,10 @@ class TranscriptionOrchestrator @Inject constructor(
          *  pass's growing partials never overwrite the complete first-pass
          *  text already on the row (design D6: the text never regresses). */
         emitInterim: Boolean = true,
+        /** TASK-1108: the mid-stint NotInitialized self-heal seam, handed
+         *  to the pipeline. Null in the legacy tests (the behavior then
+         *  matches the pre-fix failure accounting exactly). */
+        reEnsureBackend: (suspend () -> Result<Unit>)? = null,
         /** GH #83: when non-null, invoked once with the speaker-labeling
          *  pass's [SpeakerTimeline]. The streaming pipeline (fresh or
          *  resumed) and both whole-file arms invoke it: retained chunks
@@ -3497,6 +3525,7 @@ class TranscriptionOrchestrator @Inject constructor(
                 backend = backend,
                 maxChunkDurationSeconds = pipelineChunkSeconds,
                 streamedWithoutVad = streamedWithoutVadForRun,
+                reEnsureBackend = reEnsureBackend,
                 context = context,
                 coroutineScope = coroutineScope,
                 listener = listener,
@@ -3777,6 +3806,7 @@ class TranscriptionOrchestrator @Inject constructor(
             processParallelChunks(
                 taskId = taskId,
                 context = context,
+                reEnsureBackend = reEnsureBackend,
                 chunkCapSeconds = maxChunkDuration,
                 availableRamBytes = availableRamBytes,
                 vadRequested = vadRequested,
@@ -4152,6 +4182,11 @@ class TranscriptionOrchestrator @Inject constructor(
     private suspend fun processParallelChunks(
         taskId: String,
         context: Context,
+        /** TASK-1108 review: the parallel arm's chunks sit behind the whole
+         *  file's bracket-free preprocessing, which can outlast the idle
+         *  window; without the heal every deferred decode burns on the
+         *  unloaded engine (the same class the sequential arm heals). */
+        reEnsureBackend: (suspend () -> Result<Unit>)? = null,
         chunkCapSeconds: Int?,
         availableRamBytes: Long?,
         vadRequested: Boolean,
@@ -4320,7 +4355,22 @@ class TranscriptionOrchestrator @Inject constructor(
                             return@fold
                         }
                         Log.w(TAG, "Parallel chunk ${index + 1} failed, retrying with memory cleanup", error)
-                        val retried = retryChunkWithGc(backend, chunks[index], sampleRate, prompt)
+                        // TASK-1108 review: the same NotInitialized self-heal
+                        // as the sequential pipeline (the whole file's
+                        // preprocessing is bracket-free, so an idle unload
+                        // during it would burn every deferred decode).
+                        var retryBackend = backend
+                        if (error is TranscriptionException.NotInitialized && reEnsureBackend != null) {
+                            reEnsureBackend().fold(
+                                onSuccess = {
+                                    retryBackend = backendManager.getActiveBackend() ?: backend
+                                    Log.i(TAG, "Parallel chunk ${index + 1}: backend reloaded after NotInitialized, retrying")
+                                },
+                                onFailure = { ensureError ->
+                                    Log.w(TAG, "Parallel chunk ${index + 1}: backend re-ensure failed", ensureError)
+                                })
+                        }
+                        val retried = retryChunkWithGc(retryBackend, chunks[index], sampleRate, prompt)
                         retried.fold(
                             onSuccess = { tr ->
                                 Log.i(TAG, "Parallel chunk ${index + 1} retry succeeded")
@@ -4468,6 +4518,15 @@ class TranscriptionOrchestrator @Inject constructor(
         threadCount: Int,
         resolvedProvider: String,
         prompt: String = "",
+        /** TASK-1108: invoked once per chunk that fails NotInitialized
+         *  mid-stint. The idle timer can unload the engine during the
+         *  bracket-free pre-transcript phase of a resumed run (the cold
+         *  2-minute window an idle unload re-arms), and nothing re-ensures
+         *  per chunk otherwise: the whole stint would burn as instant
+         *  failures. The closure re-ensures THIS run's backend; the retry
+         *  then rides the reloaded engine (the manager's per-id singleton,
+         *  so the captured backend reference stays valid after re-init). */
+        reEnsureBackend: (suspend () -> Result<Unit>)? = null,
         progressiveEnabled: Boolean = false,
         /** TASK-186: the conjoined preview gate (flag plus interim emission);
          *  the collector re-checks only the chunk-0 geometry. */
@@ -5181,7 +5240,19 @@ class TranscriptionOrchestrator @Inject constructor(
                                     throw WedgeAbortException(error, retriedChunks)
                                 }
                                 Log.w(TAG, "Pipeline chunk ${chunk.chunkIndex} failed, retrying with memory cleanup", error)
-                                val retried = retryChunkWithGc(backend, chunk.samples, chunk.sampleRate, resolvedPrompt)
+                                // TASK-1108: NotInitialized mid-stint means the
+                                // idle timer dropped the engine (the resumed
+                                // pre-transcript phase holds no work brackets).
+                                // One bounded re-ensure; the retry rides the
+                                // reloaded singleton.
+                                var retryBackend = backend
+                                if (error is TranscriptionException.NotInitialized && reEnsureBackend != null) {
+                                    reEnsureBackend().onSuccess {
+                                        retryBackend = backendManager.getActiveBackend() ?: backend
+                                        Log.i(TAG, "Pipeline chunk ${chunk.chunkIndex}: backend reloaded after NotInitialized, retrying")
+                                    }
+                                }
+                                val retried = retryChunkWithGc(retryBackend, chunk.samples, chunk.sampleRate, resolvedPrompt)
                                 retried.fold(
                                     onSuccess = { tr ->
                                         Log.i(TAG, "Pipeline chunk ${chunk.chunkIndex} retry succeeded")
