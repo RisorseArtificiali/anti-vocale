@@ -64,6 +64,9 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
         override suspend fun upsertSession(session: TranscriptionSessionEntity) {
             room()
             sessions[session.taskId] = session
+            // TASK-1111: the engaged/frozen cap is observable even after the
+            // row's terminal delete (a completed session removes its row).
+            session.chunkCapSeconds?.let { chunkCaps[session.taskId] = it }
         }
 
         override suspend fun getSession(taskId: String): TranscriptionSessionEntity? {
@@ -84,6 +87,15 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
         override suspend fun getLiveSourcePaths(): List<String> {
             room()
             return sessions.values.map { it.filePath }
+        }
+
+        /** TASK-1111: the ratchet's persisted caps, keyed by task id. */
+        val chunkCaps = mutableMapOf<String, Int>()
+
+        override suspend fun updateChunkCapSeconds(taskId: String, cap: Int) {
+            room()
+            chunkCaps[taskId] = cap
+            sessions[taskId]?.let { sessions[taskId] = it.copy(chunkCapSeconds = cap) }
         }
 
         override suspend fun deleteSessionRow(taskId: String) {
@@ -288,6 +300,75 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
         context = mockk(relaxed = true), cacheDir = java.io.File("/tmp"),
         listener = listener, coroutineScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
     )
+
+    /**
+     * TASK-1111: the session-sticky chunk cap ratchet. The fixture's
+     * chunks cover a 2400s header at 40s per chunk, so a fresh session
+     * engages with chunkCapSeconds = 40 (the cap this run actually served,
+     * frozen at engage by the pipeline). A resumed stint whose fresh
+     * derivation is LARGER must keep the frozen (never widen); one whose
+     * fresh derivation is smaller must ratchet DOWN and persist it (the
+     * OOM guard keeps authority), and the persisted value must always
+     * equal what actually ran.
+     */
+    @Test
+    fun `the chunk-cap ratchet never widens and persists the min`() = runTest {
+        // The relaxed mock answers 0 for the cap, and a 0 cap never takes
+        // the streaming path (no session engage); the fixture pins the caps
+        // per phase. A completed session's row is terminally deleted, so
+        // each phase's persisted cap is read from chunkCaps (the fake
+        // records both the engaged freeze and the ratchet updates).
+        every { backend.maxChunkDurationSeconds } returns 40
+        stubStream()
+        stubDecode { index -> Result.success(TranscriptionResult(text = "w$index")) }
+        request() // fresh run engages and freezes cap 40 (row deleted at completion)
+        assertEquals(40, sessionDao.chunkCaps[taskId])
+
+        // Session B: engage at 30 (phone pressed), park it, then resume with
+        // the phone RECOVERED (fresh 60): never widen, 30 stays.
+        val b = "kill-run-b"
+        every { backend.maxChunkDurationSeconds } returns 30
+        stubStream()
+        stubDecode { index ->
+            if (index == 2) {
+                assertTrue(orchestrator.requestSessionPause(b))
+            }
+            Result.success(TranscriptionResult(text = "b$index"))
+        }
+        request(b)
+        assertEquals(30, sessionDao.chunkCaps[b])
+        val parkedB = sessionDao.sessions[b]
+        assertNotNull(parkedB)
+        sessionDao.upsertSession(
+            parkedB!!.copy(state = TranscriptionSessionEntity.STATE_PAUSED_SYSTEM))
+        stubStream()
+        every { backend.maxChunkDurationSeconds } returns 60
+        stubDecode { index -> Result.success(TranscriptionResult(text = "b$index")) }
+        request(b)
+        assertEquals("never widen mid-session", 30, sessionDao.chunkCaps[b])
+
+        // Session A again: pause it, then resume with the phone MORE pressed
+        // (fresh 30 < frozen 40): the fresh smaller cap wins and persists.
+        every { backend.maxChunkDurationSeconds } returns 40
+        stubStream()
+        stubDecode { index ->
+            if (index == 2) {
+                assertTrue(orchestrator.requestSessionPause(taskId))
+            }
+            Result.success(TranscriptionResult(text = "w$index"))
+        }
+        request()
+        val parked = sessionDao.sessions[taskId]
+        assertNotNull(parked)
+        sessionDao.upsertSession(
+            parked!!.copy(state = TranscriptionSessionEntity.STATE_PAUSED_SYSTEM))
+        stubStream()
+        every { backend.maxChunkDurationSeconds } returns 30
+        stubDecode { index -> Result.success(TranscriptionResult(text = "w$index")) }
+        val resumed = request()
+        assertEquals("the fresh smaller cap must win and persist",
+            30, sessionDao.chunkCaps[taskId])
+    }
 
     @Test
     fun `a mid-stint NotInitialized reloads the backend and the retried chunk lands`() = runTest {

@@ -62,6 +62,10 @@ interface SessionDao {
     @Query("DELETE FROM transcription_sessions WHERE taskId = :taskId")
     suspend fun deleteSessionRow(taskId: String)
 
+    /** TASK-1111: the chunk-cap ratchet (persist min(frozen, fresh)). */
+    @Query("UPDATE transcription_sessions SET chunkCapSeconds = :cap WHERE taskId = :taskId")
+    suspend fun updateChunkCapSeconds(taskId: String, cap: Int)
+
     @Query("DELETE FROM session_chunks WHERE taskId = :taskId")
     suspend fun deleteChunksOf(taskId: String)
 

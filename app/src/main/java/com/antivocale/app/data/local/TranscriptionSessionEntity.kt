@@ -53,6 +53,17 @@ data class TranscriptionSessionEntity(
      * loop instead of asking the user to Cancel their way out.
      */
     val noProgressParkCount: Int = 0,
+    /**
+     * TASK-1111: the session-sticky chunk cap, null until the first stint
+     * computes one (pre-migration rows included: null means re-derive
+     * fresh, no constraint). A ratchet: every stint serves
+     * min(frozen, freshlyDerived) and persists the min back, so the value
+     * is always the smallest cap this session has ever served and a
+     * resumed stint continues the baseline's chunk grid whenever memory
+     * allows. Never widened mid-session (memory safety keeps authority:
+     * a fresh derivation smaller than frozen wins).
+     */
+    val chunkCapSeconds: Int? = null,
     val createdAtMs: Long,
     val updatedAtMs: Long,
 ) {

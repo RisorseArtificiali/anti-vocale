@@ -3267,6 +3267,32 @@ class TranscriptionOrchestrator @Inject constructor(
         }
     }
 
+    /**
+     * TASK-1111: the session-sticky chunk cap (the ratchet). A resumed
+     * stint serves min(frozen, freshlyDerived) and persists the min back,
+     * so the frozen value is always the smallest cap this session has ever
+     * served and a resume continues the baseline's chunk grid whenever
+     * memory allows; a fresh derivation SMALLER than frozen wins, because
+     * memory safety keeps authority over grid consistency (an OOM kills
+     * the stint and possibly the process, a cap divergence costs only the
+     * lab property). Never widened mid-session.
+     */
+    private suspend fun ratchetSessionChunkCap(
+        fresh: Int?,
+        session: TranscriptionSessionEntity?,
+    ): Int? {
+        var capped = fresh
+        session?.chunkCapSeconds?.let { frozen ->
+            if (capped != null && frozen < capped) {
+                Log.i(TAG, "Session chunk-cap ratchet: ${capped}s -> ${frozen}s (frozen)")
+                capped = frozen
+            }
+            runCatching { sessionDao.updateChunkCapSeconds(session.taskId, capped!!) }
+                .onFailure { Log.w(TAG, "Session chunk-cap ratchet persist failed", it) }
+        }
+        return capped
+    }
+
     private suspend fun processAudioRequest(
         taskId: String,
         filePath: String?,
@@ -3390,7 +3416,7 @@ class TranscriptionOrchestrator @Inject constructor(
         // TASK-406: the catalog cap is tightened to what free RAM can hold (attention
         // peak grows with the square of chunk length; both chunk paths below resolve
         // their sizes from this value).
-        val maxChunkDuration = backend.maxChunkDurationSeconds?.let { cap ->
+        var maxChunkDuration = backend.maxChunkDurationSeconds?.let { cap ->
             // avail first: the model-size walk is skipped when memory is unreadable,
             // preserving the TASK-314 rule that the filesystem is not touched when
             // the measurement is unavailable.
@@ -3471,6 +3497,23 @@ class TranscriptionOrchestrator @Inject constructor(
             }
             effective
         }
+        // TASK-1111: the session-sticky chunk cap (the ratchet). A resumed
+        // stint serves min(frozen, fresh) and persists the min back, so the
+        // frozen value is always the smallest cap this session has ever
+        // served and a resume continues the baseline's chunk grid whenever
+        // memory allows; a fresh derivation SMALLER than frozen wins,
+        // because memory safety keeps authority over grid consistency (an
+        // OOM kills the stint, a cap divergence costs only the lab
+        // property). Never widened mid-session.
+        // TASK-1111: the ratchet's persist must survive the stint's
+        // checkpoint upserts: the session entity handed downstream carries
+        // the ratcheted cap, or every checkpoint would re-write the stale
+        // frozen value over the persisted min.
+        maxChunkDuration = ratchetSessionChunkCap(maxChunkDuration, resumeSession)
+        val ratchetedSession = resumeSession?.let { session ->
+            maxChunkDuration?.let { cap -> session.copy(chunkCapSeconds = cap) } ?: session
+        } ?: resumeSession
+
         // streamingChunkSeconds is the single source of the usePipeline rule:
         // the chunk cap when this request streams, null when it decodes whole-file.
         // TASK-450: when the VAD preference routes a file the whole-file path
@@ -3539,7 +3582,7 @@ class TranscriptionOrchestrator @Inject constructor(
                 // the would-be session for an eligible fresh run). Null on
                 // every non-session run: the sink no-ops and the engage
                 // never fires.
-                resumeSession = resumeSession,
+                resumeSession = ratchetedSession,
                 resumePrefixRows = resumePrefixRows,
                 sessionRun = sessionRun,
                 // GH #83: the pipeline is the DEFAULT contiguous path
@@ -5036,6 +5079,9 @@ class TranscriptionOrchestrator @Inject constructor(
                                 // TASK-1088: the declared speaker count, frozen at
                                 // the engage; a resumed stint restores it.
                                 speakerCountHint = runSpeakerCountHint,
+                                // TASK-1111: the first stint's cap frozen at the
+                                // engage; the resume ratchet never widens it.
+                                chunkCapSeconds = maxChunkDurationSeconds,
                                 // Simplify review F2: freeze the RESOLVED
                                 // prompt at the engage, so a resumed stint
                                 // runs under the first stint's prompt, never
