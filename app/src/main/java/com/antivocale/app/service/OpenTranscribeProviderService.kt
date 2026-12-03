@@ -10,6 +10,7 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.antivocale.app.BuildConfig
 import com.antivocale.app.R
+import com.antivocale.app.audio.AudioDurationPolicy
 import com.antivocale.app.data.ActiveModelRepository
 import com.antivocale.app.data.ExternalModelRecord
 import com.antivocale.app.data.ExternalModelStore
@@ -36,6 +37,8 @@ import org.opentranscribe.api.ErrorType
 import org.opentranscribe.api.ITranscriptionCallback
 import org.opentranscribe.api.ITranscriptionService
 import org.opentranscribe.api.ITranscriptionSession
+import org.opentranscribe.api.ITranscriptionStream
+import org.opentranscribe.api.StreamRequest
 import org.opentranscribe.api.TranscriberCapabilities
 import org.opentranscribe.api.TranscriptionError
 import org.opentranscribe.api.TranscriptionRequest
@@ -57,11 +60,13 @@ import javax.inject.Inject
  * clipboard, no auto-save from this surface (the orchestrator's own row
  * bookkeeping is shared with every caller, Tasker included).
  *
- * The service deliberately exposes the v1-shape surface (getCapabilities
- * and transcribe only): omitting openStream keeps the transaction codes
- * canonical, and the contract sanctions unknown-method errors for calls a
- * client gates on contractVersion anyway. capabilities.streaming=false is
- * the honest report; the live-stream path is tracked separately.
+ * TASK-930 (2026-12-02): the v2 openStream arm exists (buffered form,
+ * see openStreamArm); capabilities.streaming is true from this build,
+ * which is the honest report because the contract defines the flag as
+ * "whether openStream may be called at all", not as a real-time decoding
+ * promise. v3's segment callback is emitted; v4's maxSegmentDurationMs is
+ * present but ignored and v5's file-range fields are unimplemented, so
+ * capabilities.contractVersion stays 3 (see OpenTranscribeCapabilities).
  *
  * Run serialization is the orchestrator's own lock (one engine, one run at
  * a time, across every execution site), so a second client request waits
@@ -93,12 +98,14 @@ class OpenTranscribeProviderService : Service() {
         // Defense in depth behind the component gate: a stale component
         // state (or a direct explicit-intent bind) must not reach the API.
         // The flow is cache-seeded, so this reads no disk.
-        val enabled = runCatching {
-            runBlocking { preferencesManager.openTranscribeEnabled.first() }
-        }.getOrDefault(false)
-        if (!enabled) return null
+        if (!gateOpen()) return null
         return binder
     }
+
+    /** The consent gate, shared by the bind and every per-request re-check. */
+    private fun gateOpen(): Boolean = runCatching {
+        runBlocking { preferencesManager.openTranscribeEnabled.first() }
+    }.getOrDefault(false)
 
     override fun onDestroy() {
         serviceScope.cancel()
@@ -130,10 +137,7 @@ class OpenTranscribeProviderService : Service() {
             // disabling the component does not unbind a client that bound
             // while the gate was open, so consent must hold per request,
             // not per binding.
-            val enabled = runCatching {
-                runBlocking { preferencesManager.openTranscribeEnabled.first() }
-            }.getOrDefault(false)
-            if (!enabled) {
+            if (!gateOpen()) {
                 deliverError(callback, ErrorType.UNEXPECTED, "The provider is disabled")
                 runCatching { audio.close() }
                 return null
@@ -159,6 +163,11 @@ class OpenTranscribeProviderService : Service() {
                 }
             }
         }
+
+        override fun openStream(
+            request: StreamRequest?,
+            callback: ITranscriptionCallback?,
+        ): ITranscriptionStream? = openStreamArm(request, callback)
     }
 
     private suspend fun readCapabilities(): TranscriberCapabilities {
@@ -228,6 +237,62 @@ class OpenTranscribeProviderService : Service() {
                 fail("SPOOL_FAILED", "Reading the audio failed", decode = true)
                 return
             }
+            orchestratedRun(
+                jobScope = jobScope,
+                spoolFile = spoolFile,
+                languageOverride = languageOverride(request.languageHint),
+                bridge = bridge,
+                callingPackage = callingPackage,
+                taskId = taskId,
+            )
+        } catch (e: CancellationException) {
+            // The cancel terminal must fire no matter WHERE cancellation
+            // lands: waiting on the engine lock, spooling, or mid-run.
+            // orchestratedRun owns the pipeline region; this arm owns the
+            // pre-pipeline one (promotion, space gate, spooling). The
+            // bridge drops whichever lands second.
+            bridge.deliverCancelled()
+            runCatching { orchestrator.cancelIfPending(taskId, "Cancelled by the client", 0) }
+            throw e
+        } catch (e: Exception) {
+            // Review F2: the pre-pipeline region has no orchestrator
+            // safety net below it (its catch-all lives inside
+            // orchestratedRun, which the early returns never reach), so a
+            // throw from the space gate or the spool would kill the job
+            // with NO terminal and hang the client until its idle timeout.
+            fail("UNEXPECTED", e.message ?: e.javaClass.simpleName)
+        } finally {
+            // The binder handed us OUR dup of the descriptor; the client's
+            // close cannot reach it, so the request settles with ours
+            // closed (one fd per request, never leaked to finalization).
+            runCatching { audio.close() }
+            // Review F1: the early returns (OUT_OF_SPACE, SPOOL_FAILED)
+            // skip orchestratedRun, whose finally owns the delete, so the
+            // pre-pipeline region must clean its own partial spool. The
+            // delete is idempotent across both owners.
+            runCatching { spoolFile.delete() }
+            if (liveJobs.decrementAndGet() == 0) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+            }
+        }
+    }
+
+    /**
+     * TASK-930: the pipeline tail shared by the files arm and the stream
+     * arm: the spool exists, the terminal contract and the History row
+     * bookkeeping are identical from here on. Owns the spool delete (the
+     * stream arm deletes again in its own finally, idempotent) and the
+     * cancel/unexpected terminals of the pipeline region.
+     */
+    private suspend fun orchestratedRun(
+        jobScope: CoroutineScope,
+        spoolFile: File,
+        languageOverride: String?,
+        bridge: OpenTranscribeCallbackBridge,
+        callingPackage: String?,
+        taskId: String,
+    ) {
+        try {
             // The API run gets a History row like a Tasker run (source and
             // calling package land on it); the orchestrator's run-terminal
             // cleanup no longer depends on the row existing.
@@ -245,15 +310,7 @@ class OpenTranscribeProviderService : Service() {
                 overrides = RequestOverrides(
                     source = SOURCE_OPENTRANSCRIBE,
                     sourcePackage = callingPackage,
-                    // Clients speak BCP-47 ("en-US"); the language policy's
-                    // vocabulary is a bare 639-1 code, so the primary subtag
-                    // is the pin and anything that normalizes to blank falls
-                    // back to the untouched auto default.
-                    languageOverride = request.languageHint
-                        ?.substringBefore('-')
-                        ?.trim()
-                        ?.lowercase()
-                        ?.takeIf { it.isNotBlank() },
+                    languageOverride = languageOverride,
                 ),
                 queuePosition = 1,
                 queueTotal = 1,
@@ -263,8 +320,6 @@ class OpenTranscribeProviderService : Service() {
                 coroutineScope = jobScope,
             )
         } catch (e: CancellationException) {
-            // The cancel terminal must fire no matter WHERE cancellation
-            // lands: waiting on the engine lock, spooling, or mid-run.
             bridge.deliverCancelled()
             // The spool file dies with this request, so an interrupted row
             // must not survive to offer a resume on a vanished input.
@@ -277,16 +332,139 @@ class OpenTranscribeProviderService : Service() {
             // its idle timeout; the bridge drops this when a terminal
             // already fired. The row is failed the same way, so no
             // eternally-processing opentranscribe row outlives the throw.
-            fail("UNEXPECTED", e.message ?: e.javaClass.simpleName)
+            bridge.onError(taskId, "UNEXPECTED", e.message ?: e.javaClass.simpleName,
+                isShareRequest = false, isNoModelError = false, durationMs = 0,
+                isMemoryFailure = false, isDecodeError = false)
             runCatching { orchestrator.cancelIfPending(taskId, e.message ?: e.javaClass.simpleName, 0) }
         } finally {
             runCatching { spoolFile.delete() }
-            // The binder handed us OUR dup of the descriptor; the client's
-            // close cannot reach it, so the request settles with ours
-            // closed (one fd per request, never leaked to finalization).
-            runCatching { audio.close() }
-            if (liveJobs.decrementAndGet() == 0) {
-                stopForeground(STOP_FOREGROUND_REMOVE)
+        }
+    }
+
+    /** Clients speak BCP-47 ("en-US"); the language policy's vocabulary is
+     *  a bare 639-1 code, so the primary subtag is the pin and anything
+     *  that normalizes to blank falls back to the untouched auto default. */
+    private fun languageOverride(hint: String?): String? = hint
+        ?.substringBefore('-')
+        ?.trim()
+        ?.lowercase()
+        ?.takeIf { it.isNotBlank() }
+
+    /**
+     * TASK-930: the CONTRACT.md v2 "Live audio" arm, buffered form. The
+     * client writes 16-bit LE PCM through the returned stream; reception
+     * spools it into a disk-backed WAV (backpressure is disk I/O; one
+     * write buffer resident regardless of stream length), and endOfStream
+     * hands the finalized file to the SAME orchestrator pipeline the files
+     * arm uses, so decode, progress, segments, refinement and the
+     * exactly-one-terminal guarantee are one code path. Downmix and the
+     * 0-means-default rate/channels handling live in the spooler; the
+     * bound is the app's own SESSION_MAX_SECONDS at the stream's rate and
+     * channel count. Real-time interim decoding against a streaming
+     * backend is deliberately NOT this spike: the orchestrator's runMutex
+     * owns the engine exclusively, so a live feed would race it; the
+     * contract's per-utterance progress still flows during the final
+     * processing pass (the bridge accumulates onInterimResult).
+     */
+    private fun openStreamArm(
+        request: StreamRequest?,
+        callback: ITranscriptionCallback?,
+    ): ITranscriptionStream? {
+        if (callback == null || request == null) return null
+        if (!gateOpen()) {
+            deliverError(callback, ErrorType.UNEXPECTED, "The provider is disabled")
+            return null
+        }
+        val callingPackage = callingPackageName()
+        val taskId = "opentranscribe-stream-${UUID.randomUUID()}"
+        val spoolFile = File(cacheDir, "$taskId.wav")
+        // The bound uses the spooler companion's defaults: ONE source of
+        // truth for the "0 means default" rule (/simplify F-SIM3).
+        val maxPcmBytes = OpenTranscribePcmSpooler.maxPcmBytes(
+            if (request.sampleRate <= 0) OpenTranscribePcmSpooler.DEFAULT_SAMPLE_RATE else request.sampleRate,
+            if (request.channels <= 0) OpenTranscribePcmSpooler.DEFAULT_CHANNELS else request.channels,
+            AudioDurationPolicy.SESSION_MAX_SECONDS,
+        )
+        val jobRef = java.util.concurrent.atomic.AtomicReference<Job?>(null)
+        val session = OpenTranscribeStreamSession(
+            target = spoolFile,
+            sampleRateHz = request.sampleRate,
+            channelCount = request.channels,
+            maxPcmBytes = maxPcmBytes,
+            // The dead-client rule: a dead callback binder cancels the job,
+            // and a dead job refuses further writes with ISE.
+            writeGate = { jobRef.get()?.isActive != false },
+        )
+        val bridge = OpenTranscribeCallbackBridge(RemoteEmitter(callback) { jobRef.get()?.cancel() })
+        liveJobs.incrementAndGet()
+        val job = serviceScope.launch {
+            try {
+                runCatching {
+                    AppNotificationChannel.INFERENCE.create(this@OpenTranscribeProviderService)
+                    startForeground(NOTIFICATION_ID, buildNotification())
+                }
+                if (session.awaitFinish(SILENT_CLIENT_TIMEOUT_MS) != true) {
+                    // The client cancelled, or went silent past the idle
+                    // bound (review F5): the CANCELLED terminal, the row
+                    // failed, no pipeline run on a stream that will never
+                    // finish.
+                    bridge.deliverCancelled()
+                    runCatching { orchestrator.cancelIfPending(taskId, "Cancelled by the client", 0) }
+                } else {
+                    orchestratedRun(
+                        jobScope = this,
+                        spoolFile = spoolFile,
+                        languageOverride = languageOverride(request.languageHint),
+                        bridge = bridge,
+                        callingPackage = callingPackage,
+                        taskId = taskId,
+                    )
+                }
+            } catch (e: CancellationException) {
+                // Service teardown or the dead-client rule landing while
+                // awaiting the finish: the guarded delivery makes a
+                // CANCELLED attempt to a dead binder a harmless no-op.
+                bridge.deliverCancelled()
+                runCatching { orchestrator.cancelIfPending(taskId, "Cancelled by the client", 0) }
+                throw e
+            } finally {
+                runCatching { spoolFile.delete() }
+                if (liveJobs.decrementAndGet() == 0) {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                }
+            }
+        }
+        jobRef.set(job)
+        if (job.isCancelled) {
+            // Same destroyed-between-bind-and-launch window as the files
+            // arm: the coroutine body never runs, the bracket and the
+            // terminal are ours here.
+            liveJobs.decrementAndGet()
+            deliverError(callback, ErrorType.CANCELLED, null)
+            runCatching { spoolFile.delete() }
+        }
+        return object : ITranscriptionStream.Stub() {
+            override fun write(pcm: ByteArray?, length: Int) {
+                if (pcm == null) return
+                session.write(pcm, length)
+            }
+
+            override fun endOfStream() {
+                // Marks ended, finalizes the WAV header, wakes the job to
+                // run the pipeline; a repeat or a post-cancel call is a
+                // no-op inside the session.
+                session.endOfStream()
+            }
+
+            override fun cancel() {
+                // The session refuses further writes and wakes the job,
+                // which delivers CANCELLED. A no-op session cancel (the
+                // stream is already past endOfStream) must still abort the
+                // multi-minute processing pass, so the job itself is
+                // cancelled too and orchestratedRun's cancellation path
+                // delivers the terminal (review F4).
+                session.cancel()
+                jobRef.get()?.cancel()
             }
         }
     }
@@ -400,5 +578,15 @@ class OpenTranscribeProviderService : Service() {
         internal const val SOURCE_OPENTRANSCRIBE = "opentranscribe"
 
         private const val SPOOL_BUFFER_BYTES = 64 * 1024
+
+        /**
+         * Review F5: the openStream job's INACTIVITY bound, not a total
+         * deadline (every write resets it). A recorder writes continuously,
+         * and even a VAD-gated client pauses minutes at most between
+         * utterances; a client that binds and then goes silent this long
+         * without a finish is treated as gone, and the foreground
+         * notification plus liveJobs release instead of pinning forever.
+         */
+        private const val SILENT_CLIENT_TIMEOUT_MS = 5 * 60 * 1000L
     }
 }

@@ -72,7 +72,7 @@ class OpenTranscribeCapabilitiesTest {
         assertEquals("1.15.0-SNAPSHOT", caps.engineVersion)
         assertTrue(caps.autoDetectLanguage)
         assertTrue(caps.cancellable)
-        assertFalse(caps.streaming)
+        assertTrue(caps.streaming)
     }
 
     @Test

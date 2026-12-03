@@ -24,7 +24,16 @@ import java.io.File
  */
 object OpenTranscribeCapabilities {
 
-    /** The CONTRACT.md v3 shape this provider implements (files only). */
+    /**
+     * The CONTRACT.md version this provider fully implements. v2 shipped
+     * openStream and v3 the segment callback; v4's StreamRequest
+     * maxSegmentDurationMs is present but ignored (a v4 client checks
+     * contractVersion before relying on it, and its default semantics are
+     * what the buffered arm does), and v5's TranscriptionRequest range
+     * fields are not implemented, so reporting 5 would lie to range
+     * clients. The structured-parcelable evolution rules make the
+     * un-read trailing fields safe either way.
+     */
     const val CONTRACT_VERSION = 3
 
     const val ENGINE_ID = "anti-vocale"
@@ -62,7 +71,12 @@ object OpenTranscribeCapabilities {
             autoDetectLanguage = languages == null || languages.size > 1
             cancellable = true
             modelReady = ready
-            streaming = false
+            // TASK-930: openStream exists from this build on, and the
+            // contract defines this flag as "whether openStream may be
+            // called at all", not as a real-time-decoding promise: the
+            // buffered arm is contract-complete (per-utterance progress,
+            // one terminal, cancel), so the flag is unconditional.
+            streaming = true
         }
     }
 }
