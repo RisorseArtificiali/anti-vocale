@@ -52,6 +52,31 @@ class SpeakerResplitTest {
     }
 
     @Test
+    fun `a minority voice starting before the cue splits at its turnover, not the cue start`() {
+        // TASK-1116: speaker 0 opens the cue (0..600, minority) and speaker 1
+        // takes over at 600. The broken geometry returned the cue's own start
+        // edge (interiorStart == cue.startMs), so the split chased the word
+        // gap nearest 0 (425, after "alpha") instead of the 600ms turnover.
+        val turnover = listOf(
+            DiarizedSegment(0f, 0.6f, 0, 0.9f),
+            DiarizedSegment(0.6f, 4.0f, 1, 0.9f),
+        )
+        val tokens = listOf(
+            TimedToken("▁alpha", 0, 400),
+            TimedToken("▁beta", 450, 500),
+            TimedToken("▁gamma", 550, 1500),
+            TimedToken("▁delta", 1600, 4000),
+        )
+        val outcome = SpeakerResplit.resplit(cue, tokens, turnover)
+        assertEquals(SpeakerResplit.Tier.WORD_BOUNDARY, outcome.tier)
+        // Word-gap midpoints 425, 525, 1550: nearest the 600ms turnover is
+        // 525 (after "beta"), not 425.
+        assertEquals(listOf("alpha beta", "gamma delta"), outcome.cues.map { it.text })
+        assertEquals(0, outcome.cues[0].speaker)
+        assertEquals(1, outcome.cues[1].speaker)
+    }
+
+    @Test
     fun `word conservation holds across the split`() {
         val outcome = SpeakerResplit.resplit(cue, fourWordTokens(), straddle)
         val original = cue.text.split(Regex("\\s+")).filter { it.isNotEmpty() }

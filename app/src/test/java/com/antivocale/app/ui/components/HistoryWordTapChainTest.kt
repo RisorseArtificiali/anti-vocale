@@ -120,7 +120,7 @@ class HistoryWordTapChainTest {
 
     @Test
     fun `a re-split half without measured words taps on the envelope estimate`() {
-        // SpeakerResplit's halves never persist word timing; the tap surface
+        // SpeakerResplit's SILENCE_GAP halves never persist word timing (WORD_BOUNDARY halves carry sliced measured spans since TASK-1115); the tap surface
         // estimates them like it does wordsEstimated rows.
         val cues = listOf(
             TimedSegment(0, 6_000, "prima frase", speaker = 0, words = listOf(

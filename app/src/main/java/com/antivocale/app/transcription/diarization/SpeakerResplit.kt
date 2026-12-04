@@ -5,7 +5,6 @@ import com.antivocale.app.transcription.TimedToken
 import com.antivocale.app.transcription.TimedWord
 import com.antivocale.app.transcription.TimedWords
 import kotlin.math.abs
-import kotlin.math.min
 
 /**
  * TASK-678 (GH #83): a cue that straddles two speakers never ships as one
@@ -223,21 +222,25 @@ object SpeakerResplit {
     }
 
     /**
-     * The interior time where the second voice takes over: its segment's
+     * The interior TURNOVER edge of the second voice: its segment's
      * clipped start when it begins inside the cue, its clipped end when it
-     * ends inside. Null when neither is interior (the overlap surrounds the
-     * cue: no boundary to split at, the honest mix).
+     * ends inside (the end marks where the second voice STOPS and the
+     * majority takes over again). Null when neither is interior (the
+     * overlap surrounds the cue: no boundary to split at, the honest mix;
+     * surrounds are excluded from the longest-overlap selection).
      */
     private fun speakerBoundaryMs(
         cue: TimedSegment,
         segments: List<DiarizedSegment>,
         secondVoice: Int,
     ): Long? {
-        // Review: the boundary is the START of the second voice's LONGEST
-        // interior overlap (the takeover moment). Returning the first
-        // interior edge in list order let a brief interjection beat the
-        // sustained run and split at the wrong word.
-        var bestStart: Long? = null
+        // Review: the boundary is the turnover edge of the second voice's
+        // LONGEST interior overlap. Returning the first interior edge in
+        // list order let a brief interjection beat the sustained run, and
+        // returning the clipped START unconditionally handed back the cue's
+        // own start edge when the second voice opens the cue (TASK-1116),
+        // measuring every split from the cue start instead of the turnover.
+        var best: Long? = null
         var bestDuration = 0L
         for (segment in segments.filter { it.speaker == secondVoice }) {
             val startMs = (segment.startSec * 1000).toLong()
@@ -246,12 +249,18 @@ object SpeakerResplit {
             val interiorEnd = minOf(endMs, cue.endMs)
             if (interiorEnd <= interiorStart) continue
             val duration = interiorEnd - interiorStart
-            if (duration > bestDuration) {
+            if (duration <= bestDuration) continue
+            val turnover = when {
+                interiorStart > cue.startMs -> interiorStart
+                interiorEnd < cue.endMs -> interiorEnd
+                else -> null // surrounds the cue: no interior turnover
+            }
+            if (turnover != null) {
                 bestDuration = duration
-                bestStart = interiorStart
+                best = turnover
             }
         }
-        return bestStart
+        return best
     }
 
     private val WHITESPACE = Regex("\\s+")
