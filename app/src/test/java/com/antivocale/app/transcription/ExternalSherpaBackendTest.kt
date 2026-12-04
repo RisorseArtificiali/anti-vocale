@@ -27,6 +27,15 @@ class ExternalSherpaBackendTest {
 
     private val backend = ExternalSherpaBackend(mockk(relaxed = true))
 
+    /** TASK-1119: the streaming arm's FeatureConfig reads the family table,
+     *  not a hardcoded 80. CANARY (128) is the only non-80 family, so it is
+     *  the observable pivot that the streaming dim is table-derived. */
+    @Test
+    fun `streaming featureDim derives from the family table not the hardcoded 80`() {
+        assertEquals(80, ExternalSherpaBackend.streamingFeatureDim(ModelFamily.TRANSDUCER))
+        assertEquals(128, ExternalSherpaBackend.streamingFeatureDim(ModelFamily.CANARY))
+    }
+
     @Test
     fun `transducer dir missing decoder names the decoder role`() = runTest {
         val dir = tmp.newFolder("transducer")

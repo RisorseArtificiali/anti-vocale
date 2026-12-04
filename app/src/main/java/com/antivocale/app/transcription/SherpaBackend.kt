@@ -183,6 +183,15 @@ class SherpaBackend(
         internal const val ONNX_METADATA_SCAN_LIMIT: Long = 2L * 1024 * 1024
 
         /**
+         * ONNX metadata key carrying an export's declared mel-band count.
+         * The importer probes it against the family table at registration
+         * (TASK-1119: a mismatch dies named at import instead of surfacing
+         * later as a native load failure or a garbage decode, the GH #68
+         * class); exports without the key fail open.
+         */
+        const val FEAT_DIM_METADATA_KEY = "feat_dim"
+
+        /**
          * Returns the metadata keys from [requiredKeys] that are NOT present in [file].
          *
          * ONNX stores metadata_props (protobuf key-value pairs); writers place them

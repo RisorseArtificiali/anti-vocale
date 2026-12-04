@@ -45,13 +45,25 @@ class ExternalModelImporterTest {
         key.toByteArray() + byteArrayOf(0x12, value.length.toByte()) + value.toByteArray()
 
     /** Source dir with the four role files; the encoder carries the metadata keys in its tail. */
-    private fun sourceDir(name: String = "gigaam-v3"): File {
+    private fun sourceDir(name: String = "gigaam-v3", featDim: String? = null): File {
         val dir = tmp.newFolder(name)
         File(dir, "some_encoder_int8.onnx").writeBytes(
             ByteArray(2048) { if (it == 0) 8 else 1 } + "vocab_size=1024 subsampling_factor=8 ".toByteArray() +
-                metadataProp("model_type", "nemo_transducer"))
+                metadataProp("model_type", "nemo_transducer") +
+                (featDim?.let { metadataProp("feat_dim", it) } ?: ByteArray(0)))
         File(dir, "some_decoder.onnx").writeBytes(ByteArray(maxOf(16, 2048)) { if (it == 0) 8 else 2 })
         File(dir, "some_joiner.onnx").writeBytes(ByteArray(maxOf(16, 2048)) { if (it == 0) 8 else 3 })
+        File(dir, "tokens.txt").writeText((0..99).joinToString("\n") { "tok$it $it" })
+        return dir
+    }
+
+    /** Canary-shaped source: encoder/decoder/tokens with the EncDecMultiTaskModel discriminator. */
+    private fun canarySourceDir(name: String = "canary", featDim: String? = null): File {
+        val dir = tmp.newFolder(name)
+        File(dir, "canary_encoder.onnx").writeBytes(
+            ByteArray(2048) { if (it == 0) 8 else 1 } + metadataProp("model_type", "EncDecMultiTaskModel") +
+                (featDim?.let { metadataProp("feat_dim", it) } ?: ByteArray(0)))
+        File(dir, "canary_decoder.onnx").writeBytes(ByteArray(maxOf(16, 2048)) { if (it == 0) 8 else 2 })
         File(dir, "tokens.txt").writeText((0..99).joinToString("\n") { "tok$it $it" })
         return dir
     }
@@ -116,6 +128,46 @@ class ExternalModelImporterTest {
         val record = importer.importFromDirectory(src, modelType = "")
         assertEquals(ModelFamily.TRANSDUCER, record.family)
         assertFalse(record.streaming)
+    }
+
+    /** TASK-1119: an export whose feat_dim disagrees with the family table is
+     *  rejected named at import, not surfaced later as a native load failure
+     *  or a garbage decode (GH #68 class). */
+    @Test
+    fun `feat_dim mismatching the family table is rejected at import`() = runTest {
+        val src = sourceDir(featDim = "128")
+
+        val result = runCatching { importer.importFromDirectory(src) }
+
+        assertTrue(result.isFailure)
+        assertTrue(
+            "error must name feat_dim and the family expectation: ${result.exceptionOrNull()?.message}",
+            result.exceptionOrNull()?.message?.contains("feat_dim=128") == true &&
+                result.exceptionOrNull()?.message?.contains("TRANSDUCER") == true)
+        assertEquals(0, store.records().size)
+    }
+
+    @Test
+    fun `canary export declaring 80 bands is rejected at import`() = runTest {
+        val src = canarySourceDir(featDim = "80")
+
+        val result = runCatching { importer.importFromDirectory(src, family = ModelFamily.CANARY) }
+
+        assertTrue(result.isFailure)
+        assertTrue(
+            "error must name feat_dim and the canary expectation: ${result.exceptionOrNull()?.message}",
+            result.exceptionOrNull()?.message?.contains("feat_dim=80") == true)
+        assertEquals(0, store.records().size)
+    }
+
+    @Test
+    fun `feat_dim matching the family table imports clean`() = runTest {
+        val src = sourceDir(featDim = "80")
+
+        val record = importer.importFromDirectory(src)
+
+        assertEquals(ModelFamily.TRANSDUCER, record.family)
+        assertEquals(1, store.records().size)
     }
 
     @Test

@@ -49,6 +49,15 @@ class ExternalSherpaBackend @Inject constructor(
         private const val PLACEHOLDER_ID = "external"
 
         /**
+         * Mel-band count the streaming arm's FeatureConfig carries: the family
+         * table's answer ([ModelFamilySupport.featureDim]), single definition
+         * shared with the offline arm so the two config paths cannot drift
+         * (TASK-1119; the streaming arm used to hardcode 80).
+         */
+        internal fun streamingFeatureDim(family: ModelFamily): Int =
+            ModelFamilySupport.forFamily(family).featureDim
+
+        /**
          * Family-declared chunk cap (TASK-402 whisper 30s, TASK-408 canary 10s;
          * single-pass families have none). Shared by the engine property and the
          * backend manager's cold gate query (TASK-432) so a record's predicted
@@ -330,7 +339,12 @@ class ExternalSherpaBackend @Inject constructor(
                             // loader wants no modelType: "" (Nemotron pattern).
                             modelType = "",
                         ),
-                        featConfig = FeatureConfig(sampleRate = 16000, featureDim = 80),
+                        // TASK-1119: table-derived like the offline arm (the
+                        // streaming families ship 80 today, but a future
+                        // non-80 streaming family must not inherit a stale
+                        // literal; a wrong dim fails the native load or
+                        // decodes garbage).
+                        featConfig = FeatureConfig(sampleRate = 16000, featureDim = streamingFeatureDim(record.family)),
                         // TASK-874: UNARMED stays deliberately GREEDY (the
                         // desktop A/B measured the bundled Nemotron artifact
                         // only; flipping unmeasured user imports to beam is a

@@ -831,6 +831,21 @@ internal fun buildCopyPlan(files: List<String>, family: ModelFamily = ModelFamil
         }
         support.validateImportedModel(metadataValue)
 
+        // TASK-1119: the family table decides the FeatureConfig's mel bands at
+        // engine time, so an export whose feat_dim disagrees would only surface
+        // later as a native load failure or a garbage decode (GH #68 class).
+        // Reject it named, here. Exports without the key fail open: not every
+        // writer declares feat_dim, and the key-presence gate above already
+        // covers the metadata the family actually requires.
+        SherpaBackend.onnxMetadataValue(metadataFile, SherpaBackend.FEAT_DIM_METADATA_KEY)?.let { raw ->
+            raw.trim().toIntOrNull()?.takeIf { it != support.featureDim }?.let { dim ->
+                throw IllegalArgumentException(
+                    "the ${support.metadataFileRole()} declares feat_dim=$dim, but the $family family expects " +
+                        "${support.featureDim}-band features: decoding would fail to load or produce garbage. " +
+                        "Re-export the model with the family's feature dimension, or import it under the matching family.")
+            }
+        }
+
         // TASK-720: streaming flag vs the actual encoder graph (family-routed;
         // plain zipformers; a NeMo export fails open inside the gate, its
         // model_type value starts with "EncDec"). The wrong combination aborts
