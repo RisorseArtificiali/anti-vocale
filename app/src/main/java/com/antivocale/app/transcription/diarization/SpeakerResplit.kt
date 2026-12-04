@@ -105,7 +105,10 @@ object SpeakerResplit {
      * (a marker-less subword stream, Parakeet's BPE), the cue-envelope
      * estimate rides under [TimedSegment.wordsEstimated]: the estimate is
      * TIMING only, never the split decision, and a positional cue (no
-     * tokens) stays wordless. The splitAt halves keep the stricter rule:
+     * tokens) stays wordless; a RESUMED cue (no tokens because tokens are
+     * never serialized, but persisted words present) keeps its words and
+     * flag intact (TASK-1113: the prefill hands back exactly that shape).
+     * The splitAt halves keep the stricter rule:
      * their SILENCE_GAP timing is double-estimated (proportional plus the
      * split point) and never persists.
      */
@@ -119,7 +122,9 @@ object SpeakerResplit {
             words != null -> words to false
             cueTokens.isNotEmpty() ->
                 (TimedWords.proportionalEstimate(text, startMs, endMs).orEmpty()) to true
-            else -> emptyList<TimedWord>() to false
+            // Empty tokens on a words-carrying cue mean resumed, not untimed
+            // (tokens are never serialized): keep the prefilled cue's words.
+            else -> this.words to wordsEstimated
         }
         return copy(
             speaker = speaker,
