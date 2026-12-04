@@ -44,7 +44,7 @@
     <string name="automation_guide_status_off">自動化はオフです: 上の「外部自動化」スイッチをオンにするまで、すべてのブロードキャストが拒否されます。</string>
     <string name="automation_guide_status_on">自動化はオンです: リクエストと事前読み込みのブロードキャストに応答します。</string>
     <string name="automation_guide_title">自動化ガイド</string>
-    <string name="automation_settings_summary">Tasker レシーバー、ブロードキャストガイド、LAN オフロード</string>
+    <string name="automation_settings_summary">Tasker レシーバー、ブロードキャストガイド、リモートオフロード</string>
     <string name="automation_settings_title">自動化とオフロード</string>
     <string name="available_models">利用可能なモデル:</string>
     <string name="back">戻る</string>
@@ -84,9 +84,9 @@
     <string name="cancel_extract">展開をキャンセル</string>
     <string name="cannot_unload_during_transcription">アンロードできません: モデルは文字起こし中です</string>
     <string name="catalog_download_confirm_message">約 %1$d MB をダウンロードします。</string>
-    <string name="catalog_download_confirm_title">%1$s をダウンロードしますか?</string>
+    <string name="catalog_download_confirm_title">%1$s をダウンロードしますか？</string>
     <string name="catalog_extract_confirm_message">モデルファイルはダウンロード済みです。使用するために展開します。</string>
-    <string name="catalog_extract_confirm_title">%1$s を展開しますか?</string>
+    <string name="catalog_extract_confirm_title">%1$s を展開しますか？</string>
     <string name="catalog_model_deleted">%1$s を削除しました</string>
     <string name="catalog_model_downloaded">%1$s のダウンロードが完了しました</string>
     <string name="char_counter">%1$d / %2$d 文字</string>
@@ -113,7 +113,7 @@
     <string name="copy_original">原文をコピー</string>
     <string name="copy_summary">要約をコピー</string>
     <string name="copy_transcription">クリップボードにコピー</string>
-    <string name="create_account_link">アカウントをお持ちではありませんか? huggingface.co で作成できます</string>
+    <string name="create_account_link">アカウントをお持ちではありませんか？ huggingface.co で作成できます</string>
     <string name="create_token">トークンを作成</string>
     <string name="curated_browse_all">すべての言語を表示</string>
     <string name="curated_section_title">お使いの言語向け</string>
@@ -141,13 +141,13 @@
     <string name="dialog_delete_active_model_message">\'%1$s\' は削除できません: このモデルは文字起こしに使用中です。完了するまでお待ちください。</string>
     <string name="dialog_delete_inactive_model_message">文字起こしが進行中です。\'%1$s\' を削除しても文字起こしには影響しませんが、注意して進めてください。</string>
     <string name="dialog_delete_message">\'%1$s\' を端末から完全に削除します。後で再ダウンロードできます。</string>
-    <string name="dialog_delete_title">モデルを削除しますか?</string>
+    <string name="dialog_delete_title">モデルを削除しますか？</string>
     <string name="dialog_long_audio_cancel">キャンセル</string>
     <string name="dialog_long_audio_continue">続行</string>
     <string name="dialog_long_audio_message">この音声は %1$d 分あります。%2$s を使うと約 %3$d 分かかります。完了すると通知が届きます。</string>
     <string name="dialog_long_audio_roughly">概算: この端末は選択したモデル向けにまだ調整中です。</string>
     <string name="dialog_long_audio_title">長い音声</string>
-    <string name="dialog_switch_model_message">現在文字起こしが進行中です。モデルを切り替えると中断される可能性があります。よろしいですか?</string>
+    <string name="dialog_switch_model_message">現在文字起こしが進行中です。モデルを切り替えると中断される可能性があります。よろしいですか？</string>
     <string name="dialog_transcription_active_title">文字起こし中</string>
     <string name="dialog_unload_message">モデル \'%1$s\' がメモリから解放されます。次回の文字起こし時に自動的に再読み込みされます。</string>
     <string name="dialog_unload_title">モデルを解放しますか？</string>
@@ -177,7 +177,7 @@
     <string name="early_preview_description">長い音声の処理中に、大まかな最初のテキストを先行表示します。最初のセグメントの処理が完了すると置き換えられます。</string>
     <string name="early_preview_requires_progressive">段階的表示が必要</string>
     <string name="early_preview_title">早期プレビュー</string>
-    <string name="error_audio_too_long_streaming">2時間を超える音声はサポートされていません。</string>
+    <string name="error_audio_too_long_streaming">4時間を超える音声はサポートされていません。</string>
     <string name="error_audio_too_long_whole_file">この音声は、この端末が一度に処理できる上限の %1$d 分を超えています (上限は空きメモリ量によります)。長い録音では、アプリが自動分割するモデルを使用し、VADをオフにしてください。</string>
     <string name="error_auth_cancelled">認証がキャンセルされました</string>
     <string name="error_backend_no_audio_support">%1$s は音声の文字起こしに対応していません。設定で音声認識モデルに切り替えてください。</string>
@@ -222,7 +222,7 @@
     <string name="example_prompts_title">プロンプトの例</string>
     <string name="expired">期限切れ</string>
     <string name="expires_label">期限: %1$s</string>
-    <string name="export_settings_description">文字起こしを保存するフォルダとファイル形式を選択</string>
+    <string name="export_settings_description">省略可：選んだフォルダに、選んだ形式で各文字起こしも書き出します。すべての文字起こしは必ず履歴タブにも残ります。</string>
     <string name="export_settings_title">自動保存と書き出し</string>
     <string name="external_automation_description">他のアプリ (Tasker など) が自動化APIで文字起こしを開始できるようにします。初期状態はオフです。</string>
     <string name="external_automation_disabled">外部自動化は無効です。設定 &gt; 詳細設定 &gt; 外部自動化で有効にしてください。</string>
@@ -656,7 +656,7 @@
     <string name="qwen3_asr_0_6b_title">Qwen3-ASR 0.6B</string>
     <string name="qwen3_asr_delete_message">Qwen3-ASRモデルを削除しますか？</string>
     <string name="qwen3_asr_deleted">%1$sを削除しました</string>
-    <string name="qwen3_asr_description">%1$d言語 • イタリア語の精度は低い</string>
+    <string name="qwen3_asr_description">%1$d言語</string>
     <string name="qwen3_asr_download">Qwen3-ASRをダウンロード</string>
     <string name="qwen3_asr_download_confirm_title">%1$sをダウンロードしますか？</string>
     <string name="qwen3_asr_downloaded">%1$sのダウンロードが完了しました</string>
@@ -665,8 +665,8 @@
     <string name="refinement_description">高速モデルで即時プレビューを表示し、選択したモデルでバックグラウンドで精度を高めます</string>
     <string name="refinement_title">2段階の文字起こし</string>
     <string name="refining_status">%1$sで精度を高め中…</string>
-    <string name="remote_offload_description">長時間または負荷の大きい文字起こしを、Wi-Fiネットワーク上の自前のOmniVoiceサーバーに委任します。有効にしたら、モデルタブで選択してください。</string>
-    <string name="remote_offload_disclosure">これを有効にして選択した場合、その文字起こしの音声は、以下に入力するサーバーアドレスにのみ送信されます（ご自身のネットワーク内）。それ以外の文字起こしはこの端末で行われます。初期設定では無効です。これをオンにしない限り、端末から何も送信されません。</string>
+    <string name="remote_offload_description">長時間または負荷の大きい文字起こしを、自分で選んだOpenAI互換サーバーに委任します（/v1/audio/transcriptions APIに対応するサーバーならどれでも可。OmniVoiceやwhisper.cppサーバーなど）。</string>
+    <string name="remote_offload_disclosure">これを有効にして選択した場合、その文字起こしの音声は、以下に入力したサーバーアドレスにのみ送信されます。サーバーがどこにあってもかまいません。自宅のネットワーク上でも、インターネット上のどこでも構いません。それ以外の文字起こしはこの端末で行われます。初期設定では無効です。これをオンにしない限り、端末から何も送信されません。</string>
     <string name="remote_offload_endpoint_label">サーバーアドレス</string>
     <string name="remote_offload_endpoint_placeholder">http://192.168.1.10:3900</string>
     <string name="remote_offload_key_label">APIキー</string>
@@ -677,8 +677,8 @@
     <string name="remote_offload_test">接続をテスト</string>
     <string name="remote_offload_test_running">テスト中…</string>
     <string name="remote_offload_test_success">接続は正常です。</string>
-    <string name="remote_offload_title">LANオフロード（試験的）</string>
-    <string name="remote_omnivoice_name">LANオフロード（OmniVoice）</string>
+    <string name="remote_offload_title">リモートオフロード（試験的）</string>
+    <string name="remote_omnivoice_name">リモートオフロード</string>
     <string name="remote_test_reason_auth">サーバーがAPIキーを拒否しました。</string>
     <string name="remote_test_reason_server">サーバーがエラーを返しました（HTTP %1$d）。</string>
     <string name="remote_test_reason_timeout">%1$d秒以内に応答がありません。サーバーがビジーの可能性があります。</string>
@@ -701,7 +701,7 @@
     <string name="saved_model_not_found">保存済みモデルが見つかりません</string>
     <string name="saving">保存中…</string>
     <string name="select_model">モデルファイルを選択</string>
-    <string name="select_model_from_device">ファイルを選択</string>
+    <string name="select_model_from_device">.litertlm ファイルを選択</string>
     <string name="send_to_app">%1$sに送信</string>
     <string name="settings_action">設定</string>
     <string name="settings_feedback_address_copied">メールアプリが見つかりません。アドレスをクリップボードにコピーしました: %1$s</string>
@@ -714,7 +714,7 @@
     <string name="settings_feedback_body_your_message">メッセージ:</string>
     <string name="settings_feedback_license_title">ライセンス</string>
     <string name="settings_feedback_license_value">Apache 2.0</string>
-    <string name="settings_feedback_privacy_note">お客様が操作するまで何も送信されません。このメールはメールアプリから送信されます。</string>
+    <string name="settings_feedback_privacy_note">ご自身が操作しない限り、何も送信されません。このメールはメールアプリから送信されます。</string>
     <string name="settings_feedback_send_description">詳細が入力済みの状態でメールアプリを開きます</string>
     <string name="settings_feedback_send_title">フィードバックを送信／問題を報告</string>
     <string name="settings_feedback_source_title">ソースコード</string>
@@ -952,7 +952,7 @@
     <string name="vad_advisory_description">Parakeet では無音除去は処理時間を増やすだけです。設定でオフにできます。</string>
     <string name="vad_advisory_dismiss">わかりました</string>
     <string name="vad_advisory_title">Parakeet では VAD は不要です</string>
-    <string name="vad_description">文字起こしの前に、音声メッセージから無音部分を取り除きます。処理時間を短縮し、精度を向上させます。</string>
+    <string name="vad_description">文字起こしの前に、音声メッセージから無音部分を取り除きます。通常は処理が速くなります。精度への影響はモデルによります。</string>
     <string name="vad_title">無音を除去 (VAD)</string>
     <string name="validate_and_save">検証して保存</string>
     <string name="validating">検証中…</string>
@@ -973,10 +973,10 @@
     <string name="whisper_distil_large_v3_title">Distil Italian</string>
     <string name="whisper_download">Whisper をダウンロード</string>
     <string name="whisper_download_confirm_message">約 %1$dMB をダウンロードします。Whisper は適切な句読点を伴う優れた多言語対応を提供します。</string>
-    <string name="whisper_download_confirm_title">%1$s をダウンロードしますか?</string>
+    <string name="whisper_download_confirm_title">%1$s をダウンロードしますか？</string>
     <string name="whisper_downloaded">%1$s のダウンロードが完了しました</string>
     <string name="whisper_extract_confirm_message">モデルファイルはダウンロード済みです。これを展開して使用可能にします。</string>
-    <string name="whisper_extract_confirm_title">%1$s を展開しますか?</string>
+    <string name="whisper_extract_confirm_title">%1$s を展開しますか？</string>
     <string name="whisper_medium_description">約%1$dMB • 良好な精度 • 多言語対応</string>
     <string name="whisper_medium_title">Whisper Medium</string>
     <string name="whisper_small_description">約%1$dMB • 精度は低め（特にノイズの多い音声） • 言語の自動検出は不安定（アプリの言語が既定）</string>
@@ -984,7 +984,7 @@
     <string name="whisper_title">Whisper</string>
     <string name="whisper_turbo_description">約%1$dMB • large-v3に近い品質 • バランスの取れた多言語対応</string>
     <string name="whisper_turbo_title">Whisper Turbo</string>
-    <string name="yesterday">%1$s の昨日</string>
+    <string name="yesterday">昨日、%1$s</string>
     <string name="yesterday_label">昨日</string>
     <plurals name="conversation_group_count">
         <item quantity="one">%1$d 件のメッセージ</item>
@@ -1023,8 +1023,8 @@
         <item quantity="other">%1$d 件の一致</item>
     </plurals>
     <plurals name="subtitle_import_skipped_cues">
-        <item quantity="one">%1$d 件のキューをスキップ</item>
-        <item quantity="other">%1$d 件のキューをスキップ</item>
+        <item quantity="one">%1$d 件の字幕行をスキップ</item>
+        <item quantity="other">%1$d 件の字幕行をスキップ</item>
     </plurals>
     <plurals name="timeout_minutes">
         <item quantity="one">%1$d 分</item>
@@ -1041,7 +1041,7 @@
     <string name="external_family_advanced">モデルファミリーを手動で選択</string>
     <string name="external_import_catalog">モデルカタログを見る</string>
     <string name="external_import_device">この端末からインポート</string>
-    <string name="external_models_intro">このセクションには代替モデルが入っています。メモリの少ないスマートフォン向けの小型モデルや、特定の言語向けに調整されたモデルです。多くは当方が管理するコミュニティカタログのもので、サードパーティのカタログを指定したり、独自にホストしたりすることもできます。</string>
+    <string name="external_models_intro">このセクションには代替モデルが入っています。メモリの少ないスマートフォン向けの小型モデルや、特定の言語向けに調整されたモデルです。多くはこのプロジェクトが管理するコミュニティカタログのもので、サードパーティのカタログを指定したり、独自にホストしたりすることもできます。</string>
     <string name="external_section_subtitle">ご自身で追加する追加の音声文字起こしモデルです。内蔵モデルと並んで動作し、インポートすると下のリストに表示されます。</string>
     <string name="folder_watch_add">フォルダを監視</string>
     <string name="folder_watch_description">選択したフォルダを監視し、新しい音声ファイルを自動で文字起こしします。スキャンはシステムが許可するスケジュールで実行されるため、強力な省電力機能では遅れることがあります。手動スキャンはいつでも使えます。</string>
@@ -1073,7 +1073,7 @@
     <string name="share_format_vtt">WebVTT（.vtt）</string>
     <string name="share_transcription_more">共有…</string>
     <string name="variant_more_actions">その他の操作</string>
-    <string name="voice_note_detection_description">アプリの実行中に届いた新しいWhatsAppのボイスメッセージを文字起こしします。Androidがバックグラウンドでの開始をブロックした場合は、通知をタップするだけで開始できます。ボイスメッセージは文字起こしのためだけに、この端末上で読み取られます。オフの間は何も読み取られません。音声へのアクセス権限が必要です。</string>
+    <string name="voice_note_detection_description">各メッセージを手動で共有する代わりの自動モードです。オンにしてWhatsAppのボイスメッセージフォルダを選べば設定は一度だけで、以降は新しいメッセージが届くたびに、追加の操作なしで文字起こしされます。各メッセージは文字起こしのためだけに、この端末上でのみ読み取られます。機能がオフの間は何も読み取られません。音声へのアクセス権限が必要です。</string>
     <string name="voice_note_detection_grant_hint">音声へのアクセスがオフです。タップしてアプリの設定を開き、有効にしてください。許可されると文字起こしが始まります。</string>
     <string name="voice_note_detection_title">ボイスメッセージの文字起こし</string>
     <string name="voice_note_folder_card_desc">ボイスメッセージを読み取るには、WhatsAppが保存先にしているフォルダへのアクセスを一度だけ許可してください:</string>
@@ -1179,7 +1179,7 @@
     <string name="transcript_export_format_srt_word">単語タイミング付きSRT字幕（実験的）</string>
     <string name="voices_chip_label">話者数</string>
     <string name="voices_dialog_title">話者数を指定して再実行</string>
-    <string name="voices_dialog_body">音声を再び文字起こしします。保持する話者の最大数です。検出が多すぎる場合に有用です</string>
+    <string name="voices_dialog_body">音声を再び文字起こしします。話者数は最大この数まで保持されます。検出された数が間違っていた場合に有用です</string>
     <string name="refinement_description_dynamic">%1$s で即時プレビューをストリーミングし、その後 %2$s でバックグラウンド精緻化</string>
     <string name="refinement_locked_reason">2パス文字起こしを有効にするには2つ目のモデルをダウンロードしてください</string>
     <string name="result_play_audio">音声を再生</string>
@@ -1188,7 +1188,7 @@
     <string name="duplicate_found_message">このファイルはすでに %1$s で文字起こしされています。</string>
     <string name="duplicate_found_open">結果を開く</string>
     <string name="duplicate_found_again">もう一度文字起こし</string>
-    <string name="result_language_advisory">このモデルは言語を自動検出します。%1$s に固定するには、設定で言語を選択してください</string>
+    <string name="result_language_advisory">このモデルは言語を自動検出します。%1$s に固定するには、設定で言語を選択してください（Whisperなど、言語設定に従うモデルがそこに表示されます）</string>
     <string name="result_skip_silences">無音をスキップ</string>
     <string name="result_playback_speed">再生速度（%1$s）</string>
     <string name="backup_transfer_title">バックアップと転送</string>
@@ -1210,7 +1210,7 @@
     <string name="backup_disclosure_body">バックアップにはすべての文字起こし、送信者名、話者ラベルが読み取り可能な形で含まれます。安全な場所に保管してください</string>
     <string name="freeze_protection_title">バックグラウンド文字起こしの保護</string>
     <string name="freeze_protection_description">文字起こし中、サイレント音声ストリームを維持し、強力なバッテリー管理がエンジンを止めるのを防ぎます</string>
-    <string name="history_db_recovered">履歴データベースが破損していたためリセットされました。以前の文字起こしは失われました</string>
+    <string name="history_db_recovered">履歴データベースが破損していたためリセットされました。以前の文字起こしはバックアップファイルに保存されています</string>
     <string name="history_variant_switched">モデルの別のインストール済みコピーに切り替えました（選択されたコピーは破損していました）</string>
     <string name="catchup_digest_title">不在中のボイスメモ</string>
     <string name="history_db_recovered_unpreserved">履歴データベースが破損していたためリセットされました。破損ファイルを保存できませんでした</string>
@@ -1233,7 +1233,7 @@
     <string name="wiped_imports_failed_title">モデルの復元に失敗</string>
     <string name="wiped_imports_failed_text">再ダウンロードが完了しませんでした。モデルタブを開いて再度インポートしてください</string>
     <string name="wiped_imports_source_failed_title">モデルのソースが利用不可</string>
-    <string name="wiped_imports_source_failed_text">%1$d 個のモデルは元のソースからダウンロードできなくなりました。これらのエントリを削除してください</string>
+    <string name="wiped_imports_source_failed_text">%1$d 個のモデルは元のソースからダウンロードできなくなりました。壊れたエントリを削除するか、モデルタブから手動で再度インポートしてください</string>
     <string name="wiped_imports_remove_action">削除</string>
     <string name="wiped_imports_removed_text">壊れたモデルエントリ %1$d 個をモデルタブから削除しました。</string>
     <string name="wiped_imports_progress_title">モデル復元中</string>
@@ -1243,7 +1243,7 @@
     <string name="ask_transcripts_no_matches">この質問に一致する文字起こしは見つかりませんでした。</string>
     <string name="ask_transcripts_sources">%1$d 件の文字起こしに基づく</string>
     <string name="ask_transcripts_error">エラー: %1$s</string>
-    <string name="audio_swept_explanation">元の音声はシステムの一時ストレージ整理（約1時間後に強制実行）によって削除されました。履歴の文字起こしは残っています。音声をもう一度書き込むには、ファイルを再共有してください</string>
+    <string name="audio_swept_explanation">元の音声はシステムの一時ストレージ整理（約24時間後に強制実行）によって削除されました。履歴の文字起こしは残っています。音声をもう一度書き込むには、ファイルを再共有してください</string>
     <string name="ask_transcripts_instruction">以下の質問には、これらの文字起こしのみに基づいて答えてください。文字起こしに答えが含まれていない場合は、含まれていないと述べてください</string>
     <string name="ask_transcripts_working">オンモデルに問い合わせ中…</string>
     <string name="models_fit_filter_all">すべてのモデル</string>

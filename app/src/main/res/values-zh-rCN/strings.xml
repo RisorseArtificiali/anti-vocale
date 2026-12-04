@@ -105,7 +105,7 @@
     <string name="transcript_capped_autosave_hint">完整转写可通过自动保存获取：设置 → 自动保存到文件夹</string>
     <string name="transcript_capped_autosave_saved">完整转写已自动保存到您的文件夹</string>
     <string name="export_settings_title">自动保存与导出</string>
-    <string name="export_settings_description">可选：按你选择的格式，把每份转录也写入你选择的文件夹。所有内容始终保留在历史页中。</string>
+    <string name="export_settings_description">可选：按您选择的格式，把每份转写也写入您选择的文件夹。所有内容始终保留在历史页中。</string>
     <string name="error_folder_not_writable">此文件夹无法接收文件。请选择设备存储中的文件夹（而不是“下载”的近期视图）。</string>
     <string name="language_phone_option">手机语言（%1$s）</string>
     <string name="today">今天</string>
@@ -212,7 +212,7 @@
     <string name="error_native">转写过程中发生内部错误。如果持续出现，请尝试其他模型。</string>
     <string name="error_not_initialized">未加载模型。请打开“模型”标签页下载或选择一个模型。</string>
     <string name="error_model_unavailable">所选模型不再可用。请打开“模型”标签页选择其他模型。</string>
-    <string name="error_audio_too_long_streaming">不支持超过 2 小时的音频。</string>
+    <string name="error_audio_too_long_streaming">不支持超过 4 小时的音频。</string>
     <string name="error_audio_too_long_whole_file">此音频超过了此设备单次可处理的 %1$d 分钟上限。</string>
     <string name="error_file_too_large">不支持超过 2GB 的音频文件。</string>
     <string name="error_file_not_found">未找到音频文件</string>
@@ -233,12 +233,12 @@
     <string name="oom_crash_warning">设备内存不足，应用被关闭。请尝试关闭其他应用后重试。</string>
     <string name="native_crash_title">应用意外关闭</string>
     <string name="native_crash_go_to_model">前往“模型”标签页</string>
-    <string name="model_load_low_memory">空闲内存不足以加载此模型（可用约 %1$s，约需 %2$s）。内存保护阻止了加载。</string>
+    <string name="model_load_low_memory">空闲内存不足以加载此模型（可用约 %1$s，约需 %2$s）。内存保护已启用：请关闭其他应用、使用较小的模型，或在设置中将其关闭后强行尝试。</string>
     <string name="memory_margin_warning_title">模型接近此手机的内存上限</string>
     <string name="memory_kill_warning_title">系统为释放内存关闭了应用</string>
     <string name="memory_kill_warning_body">上次转写可能被中断。较小的模型或较短的音频可以避免此问题。</string>
     <string name="memory_margin_warning_body">模型 %1$s 可能接近此手机可承受的极限。转写仍会尝试完成。</string>
-    <string name="transcribe_low_memory">空闲内存不足以用此模型转写（可用约 %1$s，约需 %2$s）。</string>
+    <string name="transcribe_low_memory">空闲内存不足以用此模型转写（可用约 %1$s，约需 %2$s）。内存保护已启用：请关闭其他应用后重试，或在设置中将其关闭后强行尝试。</string>
     <string name="external_model_quarantined_title">外部模型在崩溃后被停用</string>
     <string name="external_model_quarantined_text">加载“%1$s”导致应用关闭，已将其停用以防再次崩溃。请删除并重新导入。</string>
     <string name="memory_protection">内存保护</string>
@@ -256,10 +256,10 @@
     <string name="automation_guide_open">完整指南</string>
     <string name="automation_guide_no_browser">未找到可打开指南的应用</string>
     <string name="no_app_to_open_link">未找到可打开链接的应用</string>
-    <string name="remote_omnivoice_name">远程卸载</string>
-    <string name="remote_offload_title">远程卸载（实验性）</string>
-    <string name="remote_offload_description">把较长或较重的转写委托给您选择的 OpenAI 兼容服务器。</string>
-    <string name="remote_offload_disclosure">启用并选中后，这些转写的音频只会发送到该服务器。未选中时一切都在本地运行。</string>
+    <string name="remote_omnivoice_name">远程分流</string>
+    <string name="remote_offload_title">远程分流（实验性）</string>
+    <string name="remote_offload_description">把较长或较重的转写委托给您选择的 OpenAI 兼容服务器（任何支持 /v1/audio/transcriptions API 的服务器，例如 OmniVoice 或 whisper.cpp 服务器）。</string>
+    <string name="remote_offload_disclosure">启用并选中后，这些转写的音频只会发送到您在下方输入的服务器地址，无论该服务器在哪里：它可能在您的家庭网络上，也可能在互联网上的任何位置。其余一切都在本机上转写。默认为关闭：不开启此功能，任何内容都不会离开您的手机。</string>
     <string name="remote_offload_endpoint_label">服务器地址</string>
     <string name="remote_offload_endpoint_placeholder">http://192.168.1.10:3900</string>
     <string name="remote_offload_key_label">API 密钥</string>
@@ -373,7 +373,7 @@
     <string name="faq_card_queue_title">队列如何工作？</string>
     <string name="faq_card_queue_body">请求按到达顺序逐个运行。一个请求处理期间再分享语音消息会排队而不是被丢弃。</string>
     <string name="faq_card_results_title">结果详情是什么意思？</string>
-    <string name="faq_card_results_body">每条记录保存所用模型、时长和处理时间。长按记录可查看详情。</string>
+    <string name="faq_card_results_body">每条记录保存所用模型、时长和处理时间。长按记录可重试、复制、删除，或通过邮件报告错误结果。</string>
     <string name="faq_card_trouble_title">出了问题</string>
     <string name="faq_card_trouble_body">如果一直没有结果，可能是手机厂商在后台冻结了应用：把 Anti-Vocale 排除出电池优化。</string>
     <string name="settings_feedback_address_copied">未找到邮件应用。地址已复制到剪贴板：%1$s</string>
@@ -511,7 +511,7 @@
     <string name="language_system">跟随系统</string>
     <string name="transcription_language_title">转写语言</string>
     <string name="transcription_language_auto">自动检测</string>
-    <string name="transcription_language_no_conditioning">当前模型会自动检测语言。此设置适用于 Whisper 微调版本；其他模型会忽略。</string>
+    <string name="transcription_language_no_conditioning">当前模型会自动检测语言。此设置适用于 Whisper 模型和流式模型。</string>
     <string name="transcription_language_unsupported_pin">当前模型不支持此语言。请选择受支持的语言或“自动检测”。</string>
     <string name="transcription_language_forced_hint">强制使用此语言：其他语言的音频可能质量下降或被翻译。仅当您知道音频语言时使用。</string>
     <string name="theme_title">主题</string>
@@ -882,7 +882,7 @@
     <string name="a11y_collapse">收起</string>
     <string name="litertlm_importing">正在导入…</string>
     <string name="model_ram_warning">%1$s 在此设备上可能内存不足。可能加载失败或崩溃；更轻的模型更可靠。</string>
-    <string name="error_oom_transcription">内存不足以转写此音频。请尝试较短的文件、较小的模型，或关闭内存保护后重试。</string>
+    <string name="error_oom_transcription">内存不足以转写此音频。请尝试较短的文件、较小的模型，或关闭其他应用。要完全避免这种尝试，请在设置 > 高级中启用内存保护。</string>
     <string name="error_oom_transcription_protected">即使开启内存保护，内存也不足以转写此音频。请尝试较短的文件或较小的模型。</string>
     <string name="external_family_detected">检测到：%1$s</string>
     <string name="external_family_pick_title">这个模型属于哪个家族？</string>
@@ -964,7 +964,7 @@
     <string name="performance_settings_title">性能与内存</string>
     <string name="performance_settings_summary">线程、提供程序、内存保护和诊断</string>
     <string name="automation_settings_title">自动化与卸载</string>
-    <string name="automation_settings_summary">Tasker 接收器、广播指南和远程卸载</string>
+    <string name="automation_settings_summary">Tasker 接收器、广播指南和远程分流</string>
     <string name="settings_group_appearance">外观</string>
     <string name="settings_group_history">历史</string>
     <string name="settings_group_decoding">解码与预览</string>
@@ -991,24 +991,24 @@
         <item quantity="one">%1$d 条消息</item>
     </plurals>
     <plurals name="interrupted_runs_oom_text">
-        <item quantity="other">%1$d 个任务</item>
-        <item quantity="one">有 %1$d 次转录因应用内存不足而在完成前中断。请尝试较短的文件、较小的模型，或关闭其他应用。详情请查看历史记录。</item>
+        <item quantity="other">有 %1$d 次转写因应用内存不足而在完成前中断。请尝试较短的文件、较小的模型，或关闭其他应用。详情请查看历史记录。</item>
+        <item quantity="one">有 %1$d 次转写因应用内存不足而在完成前中断。请尝试较短的文件、较小的模型，或关闭其他应用。详情请查看历史记录。</item>
     </plurals>
     <plurals name="interrupted_runs_text">
-        <item quantity="other">%1$d 个被中断的转写</item>
-        <item quantity="one">有 %1$d 次转录在完成前中断。详情请查看历史记录。</item>
+        <item quantity="other">有 %1$d 次转写在完成前中断。详情请查看历史记录。</item>
+        <item quantity="one">有 %1$d 次转写在完成前中断。详情请查看历史记录。</item>
     </plurals>
     <plurals name="logs_entries_deleted">
         <item quantity="other">已删除 %1$d 条记录</item>
-        <item quantity="one">已删除 %d 条记录</item>
+        <item quantity="one">已删除 %1$d 条记录</item>
     </plurals>
     <plurals name="model_info_languages_count">
         <item quantity="other">%1$d 种语言</item>
-        <item quantity="one">%d 种语言</item>
+        <item quantity="one">%1$d 种语言</item>
     </plurals>
     <plurals name="model_info_max_audio_seconds">
         <item quantity="other">%1$d 秒</item>
-        <item quantity="one">%d 秒</item>
+        <item quantity="one">%1$d 秒</item>
     </plurals>
     <plurals name="performance_stats_samples_count">
         <item quantity="other">%1$d 个样本</item>
@@ -1032,7 +1032,7 @@
     </plurals>
     <plurals name="transcription_partial">
         <item quantity="other">转写不完整（%1$d 个分块失败）</item>
-        <item quantity="one">转录未完成（%1$d 个分块失败）</item>
+        <item quantity="one">转写未完成（%1$d 个分块失败）</item>
     </plurals>
     <string name="advanced_share_formats_description">在结果上添加第二个“分享…”按钮，提供字幕和时间戳格式，以及默认的纯文本分享。</string>
     <string name="advanced_share_formats_title">分享为…</string>
@@ -1041,8 +1041,8 @@
     <string name="external_family_advanced">手动选择模型家族</string>
     <string name="external_import_catalog">浏览我们的模型目录</string>
     <string name="external_import_device">从此设备导入</string>
-    <string name="external_models_intro">本区块是备选模型：适合内存较小手机的小体积版本，以及针对特定语言优化的模型。其中许多来自我们维护的社区目录，但你也可以让应用指向第三方目录，或自建目录。</string>
-    <string name="external_section_subtitle">你自行添加的额外语音转写模型。它们与内置模型并行运行，导入后会出现在下方列表中。</string>
+    <string name="external_models_intro">本区块是备选模型：适合内存较小手机的小体积版本，以及针对特定语言优化的模型。其中许多来自我们维护的社区目录，但您也可以让应用指向第三方目录，或自建目录。</string>
+    <string name="external_section_subtitle">您自行添加的额外语音转写模型。它们与内置模型并行运行，导入后会出现在下方列表中。</string>
     <string name="folder_watch_add">监视一个文件夹</string>
     <string name="folder_watch_description">监视您选择的文件夹并自动转写新的音频文件。按计划间隔扫描。</string>
     <string name="folder_watch_empty">尚未监视任何文件夹。</string>
@@ -1053,7 +1053,7 @@
     <string name="folder_watch_title">定时文件夹监视</string>
     <string name="gemma_entry_subtitle">完整的 AI 助手模型：语音转写 + 文本摘要、两遍精修、离线聊天</string>
     <string name="gemma_entry_title">Gemma AI 模型</string>
-    <string name="litert_card_description">手动添加你已有的 Gemma 模型文件（.litertlm），可从此设备或 Hugging Face URL 导入。大多数用户使用上方的下载即可。</string>
+    <string name="litert_card_description">手动添加您已有的 Gemma 模型文件（.litertlm），可从此设备或 Hugging Face URL 导入。大多数用户使用上方的下载即可。</string>
     <string name="litert_card_title">添加 Gemma 模型（LiteRT）</string>
     <string name="models_active_model_line">使用中：%1$s</string>
     <string name="open_transcribe_description">允许其他应用（如 Forkgram）将 Anti-Vocale 用作离线转写器。默认关闭。</string>
@@ -1073,16 +1073,16 @@
     <string name="share_format_vtt">WebVTT (.vtt)</string>
     <string name="share_transcription_more">分享…</string>
     <string name="variant_more_actions">更多操作</string>
-    <string name="voice_note_detection_description">在应用运行时自动转录新到达的 WhatsApp 语音消息。若 Android 阻止后台启动，一键通知即可开始。仅在转录时读取消息，且在本机进行；关闭时不读取任何内容。需要音频访问权限。</string>
-    <string name="voice_note_detection_grant_hint">音频访问已关闭。点按可打开应用设置并启用；授权后转录随即开始。</string>
-    <string name="voice_note_detection_title">语音消息转录</string>
+    <string name="voice_note_detection_description">在应用运行时自动转写新到达的 WhatsApp 语音消息。若 Android 阻止后台启动，一键通知即可开始。仅在转写时读取消息，且在本机进行；关闭时不读取任何内容。需要音频访问权限。</string>
+    <string name="voice_note_detection_grant_hint">音频访问已关闭。点按可打开应用设置并启用；授权后转写随即开始。</string>
+    <string name="voice_note_detection_title">语音消息转写</string>
     <string name="voice_note_folder_card_desc">如需读取语音消息，请一次性授权访问 WhatsApp 保存它们的文件夹：</string>
     <string name="voice_note_folder_card_state_granted">已授权</string>
     <string name="voice_note_folder_card_state_missing">未授权</string>
     <string name="voice_note_folder_card_title">语音消息文件夹</string>
     <string name="voice_note_folder_change">更改文件夹</string>
     <string name="voice_note_folder_choose">选择文件夹</string>
-    <string name="voice_note_folder_grant_rejected">That is not the WhatsApp Voice Notes folder. Pick the folder named WhatsApp Voice Notes and try again.</string>
+    <string name="voice_note_folder_grant_rejected">这不是 WhatsApp 语音消息文件夹。请选择名为 WhatsApp Voice Notes 的文件夹，然后重试。</string>
     <string name="voice_note_folder_remove">移除访问权限</string>
     <string name="voice_note_folder_sheet_open">打开选择器</string>
     <string name="voice_note_folder_sheet_step1">在打开的选择器中进入内部存储（左侧菜单；若看不到请点按显示存储）。</string>
@@ -1091,8 +1091,8 @@
     <string name="voice_note_folder_sheet_title">授予文件夹访问权限</string>
     <string name="voice_note_folder_storage_root">内部存储</string>
     <string name="voice_note_settings_summary_limited">语音消息发送者识别</string>
-    <string name="voice_note_settings_summary_off">自动转录 WhatsApp 语音消息 · 关闭</string>
-    <string name="voice_note_settings_summary_on">自动转录 WhatsApp 语音消息 · 开启</string>
+    <string name="voice_note_settings_summary_off">自动转写 WhatsApp 语音消息 · 关闭</string>
+    <string name="voice_note_settings_summary_on">自动转写 WhatsApp 语音消息 · 开启</string>
     <string name="voice_note_settings_title">语音消息</string>
     <plurals name="folder_watch_period_value">
         <item quantity="other">每 %1$d 小时</item>
@@ -1122,7 +1122,7 @@
     <string name="external_model_wiped_notice">已被系统存储清理删除。请从上方的导入操作重新导入</string>
     <string name="keyword_biasing_title">个人词典</string>
     <string name="keyword_biasing_description">应用应遵循的名称、地点或术语，每行一个。</string>
-    <string name="keyword_biasing_summary">识别应按你的写法拼写的名称和术语。</string>
+    <string name="keyword_biasing_summary">识别应按您的写法拼写的名称和术语。</string>
     <string name="keyword_biasing_where_title">适用范围</string>
     <string name="keyword_biasing_where_recognition">识别：Whistle、Qwen3、Parakeet、GigaAM 和流式 Nemotron。</string>
     <string name="keyword_biasing_where_passes">AI 润色和摘要阶段；保守润色保留固定提示词。</string>
@@ -1210,9 +1210,9 @@
     <string name="backup_disclosure_body">备份以可读形式包含所有转写、发送者姓名和说话人标签。请妥善保管</string>
     <string name="freeze_protection_title">后台转写保护</string>
     <string name="freeze_protection_description">在转写期间保持静音音频流，防止激进的电池管理停止引擎</string>
-    <string name="history_db_recovered">历史数据库已损坏并被重置。你之前的转写已丢失</string>
+    <string name="history_db_recovered">历史数据库已损坏并被重置。您之前的转写已保留在备份文件中</string>
     <string name="history_variant_switched">已切换到模型的另一个已安装副本（所选副本已损坏）</string>
-    <string name="catchup_digest_title">你不在时的语音留言</string>
+    <string name="catchup_digest_title">您不在时的语音留言</string>
     <string name="history_db_recovered_unpreserved">历史数据库已损坏并被重置。损坏的文件无法保存</string>
     <string name="bundle_restore_download_active">此模型的下载仍在进行中。请等待完成或取消后重试</string>
     <string name="model_download_restore_active">此模型的恢复正在进行中。请等待完成后再下载</string>
@@ -1223,9 +1223,9 @@
     <string name="wiped_imports_title">系统清理器删除了模型文件</string>
     <string name="wiped_imports_text">系统存储清理器删除了 %1$d 个导入模型的文件：%2$s</string>
     <string name="wiped_banner_title">导入模型丢失了文件</string>
-    <string name="wiped_banner_text">系统存储清理器删除了你 %1$d 个导入模型的文件。恢复会重新下载</string>
+    <string name="wiped_banner_text">系统存储清理器删除了您 %1$d 个导入模型的文件。恢复会重新下载</string>
     <string name="wiped_forgot_title">已移除导入模型</string>
-    <string name="wiped_forgot_text">已移除 %1$d 个导入模型。你可以随时重新导入。</string>
+    <string name="wiped_forgot_text">已移除 %1$d 个导入模型。您可以随时重新导入。</string>
     <string name="wiped_imports_names_overflow">+ 另外 %1$d 个</string>
     <string name="wiped_imports_recover_action">恢复</string>
     <string name="wiped_imports_recovered_title">模型恢复完成</string>
@@ -1239,17 +1239,17 @@
     <string name="wiped_imports_progress_title">模型恢复进行中</string>
     <string name="wiped_imports_progress_text">正在重新下载被删除的模型文件。可能需要几分钟。</string>
     <string name="ask_transcripts_chip">问 AI</string>
-    <string name="ask_transcripts_title">向你的转写提问</string>
+    <string name="ask_transcripts_title">向您的转写提问</string>
     <string name="ask_transcripts_no_matches">没有找到与此问题匹配的转写。</string>
     <string name="ask_transcripts_sources">基于 %1$d 条转写</string>
     <string name="ask_transcripts_error">错误：%1$s</string>
-    <string name="audio_swept_explanation">原始音频已被系统临时存储清理（约一小时后强制执行）删除。历史转写已保留。要再次写入音频，请重新分享文件</string>
+    <string name="audio_swept_explanation">原始音频已被系统临时存储清理（约24小时后强制执行）删除。历史转写已保留。要再次写入音频，请重新分享文件</string>
     <string name="ask_transcripts_instruction">请仅根据这些转写内容回答以下问题。如果转写中不包含答案，请说明不包含</string>
     <string name="ask_transcripts_working">正在询问本地模型…</string>
     <string name="models_fit_filter_all">所有模型</string>
-    <string name="models_fit_filter_suggested">为你的手机推荐</string>
-    <string name="models_fit_summary_on">适合你手机的模型：%1$d 个。其余在“所有模型”后面</string>
-    <string name="models_fit_summary_off">适合你手机的模型：%2$d 个中的 %1$d 个</string>
+    <string name="models_fit_filter_suggested">为您的手机推荐</string>
+    <string name="models_fit_summary_on">适合您手机的模型：%1$d 个。其余在“所有模型”后面</string>
+    <string name="models_fit_summary_off">适合您手机的模型：%2$d 个中的 %1$d 个</string>
     <string name="models_fit_badge_heavy">重量级</string>
     <string name="models_header_toggle_title">筛选与设备适配</string>
     <plurals name="session_paused_remaining_minutes">
