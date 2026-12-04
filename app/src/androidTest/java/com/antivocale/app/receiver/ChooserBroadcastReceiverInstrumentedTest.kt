@@ -72,29 +72,31 @@ class ChooserBroadcastReceiverInstrumentedTest {
     private fun componentInfo(packageName: String) =
         "ComponentInfo{$packageName/$packageName.SomeActivity}"
 
+    // androidTest names must dex: spaces in a SimpleName are illegal before
+    // DEX 040, and minSdk 26 targets 038, so these use underscores.
     @Test
-    fun `WhatsApp ComponentInfo sends broadcast with correct package`() {
+    fun `whats_app_componentInfo_sends_broadcast_with_correct_package`() {
         val result = sendChooserAndWait(componentInfo(PerAppPreferencesManager.WHATSAPP))
 
         assertEquals(PerAppPreferencesManager.WHATSAPP, result)
     }
 
     @Test
-    fun `Telegram ComponentInfo sends broadcast with correct package`() {
+    fun `telegram_componentInfo_sends_broadcast_with_correct_package`() {
         val result = sendChooserAndWait(componentInfo(PerAppPreferencesManager.TELEGRAM))
 
         assertEquals(PerAppPreferencesManager.TELEGRAM, result)
     }
 
     @Test
-    fun `blank componentInfo does not send broadcast`() {
+    fun `blank_componentInfo_does_not_send_broadcast`() {
         val result = sendChooserAndWait("   ", timeoutSeconds = 1)
 
         assertNull("No broadcast should be received for blank componentInfo", result)
     }
 
     @Test
-    fun `null intent does not crash`() {
+    fun `null_intent_does_not_crash`() {
         receiver.onReceive(context, null)
     }
 }
