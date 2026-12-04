@@ -20,8 +20,9 @@ import kotlin.math.abs
  *    count-mismatched against the text): words are timed proportionally
  *    across the cue and the split lands at the word nearest the boundary;
  * 3. [Tier.MIXED_LABEL] no split is possible (a single word, a half too
- *    short, or the token words and the cue text disagree): the cue stays
- *    whole and is marked [TimedSegment.mixedSpeakers] so no surface
+ *    short, the token words and the cue text disagree, or both halves
+ *    re-vote to one voice so the split would separate nothing): the cue
+ *    stays whole and is marked [TimedSegment.mixedSpeakers] so no surface
  *    attributes it to one voice.
  *
  * Word conservation is BY CONSTRUCTION in tiers 1 and 2: both halves are cut
@@ -43,8 +44,11 @@ object SpeakerResplit {
     )
 
     /**
-     * A second voice must hold this much of the cue before the cue counts as
-     * straddling (short overlaps are diarization jitter, one speaker's cue).
+     * A second voice must hold this much of the cue in ONE CONTIGUOUS
+     * overlap before the cue counts as straddling (short overlaps are
+     * diarization jitter, one speaker's cue). The gate measures the same
+     * quantity the boundary is chosen from, the longest single overlap:
+     * fragmented sub-floor blips never stack into a straddle (TASK-1117).
      */
     private const val MIN_SECOND_VOICE_MS = 300L
 
@@ -71,7 +75,13 @@ object SpeakerResplit {
         // equal overlap), so the "second voice" is deterministic.
         val ranked = votes.entries.sortedWith(
             compareByDescending<Map.Entry<Int, Long>> { it.value }.thenBy { it.key })
-        if (ranked.size < 2 || ranked[1].value < MIN_SECOND_VOICE_MS) {
+        // TASK-1117: the gate tests the longest single interior overlap, the
+        // segment the boundary will be picked from, not the summed total:
+        // two sub-floor blips sum past the floor while each is jitter, and
+        // the split would chase one blip's edge.
+        if (ranked.size < 2 ||
+            longestInteriorOverlapMs(cue, segments, ranked[1].key) < MIN_SECOND_VOICE_MS
+        ) {
             return Outcome(
                 listOf(cue.untimedCopy(cueTokens, speaker = fallbackSpeaker)), null)
         }
@@ -95,8 +105,10 @@ object SpeakerResplit {
         if (measuredSpans != null) {
             val index = nearestWordBoundary(measuredSpans, boundaryMs, cue)
                 ?.takeIf { bothHalvesViable(measuredSpans, it) }
-            return if (index != null) splitAt(cue, words, measuredSpans, index, Tier.WORD_BOUNDARY, segments, unknown)
-            else mixed(cue, cueTokens)
+            return if (index != null) {
+                splitAt(cue, words, measuredSpans, index, Tier.WORD_BOUNDARY, segments, unknown)
+                    ?: mixed(cue, cueTokens)
+            } else mixed(cue, cueTokens)
         }
 
         // No measured boundaries (no tokens, no usable persisted words):
@@ -105,8 +117,10 @@ object SpeakerResplit {
         val spans = proportionalSpans(cue, words.size)
         val index = nearestWordBoundary(spans, boundaryMs, cue)
             ?.takeIf { bothHalvesViable(spans, it) }
-        return if (index != null) splitAt(cue, words, spans, index, Tier.SILENCE_GAP, segments, unknown)
-        else mixed(cue, cueTokens)
+        return if (index != null) {
+            splitAt(cue, words, spans, index, Tier.SILENCE_GAP, segments, unknown)
+                ?: mixed(cue, cueTokens)
+        } else mixed(cue, cueTokens)
     }
 
     /**
@@ -152,6 +166,15 @@ object SpeakerResplit {
         Tier.MIXED_LABEL,
     )
 
+    /**
+     * Null when both halves re-vote to the SAME speaker (TASK-1117: a
+     * strictly-interior minority interjection, or a minority opening and
+     * closing the cue) or when BOTH halves re-vote null (speakerless
+     * halves refuse the split): the split separates nothing either way,
+     * it only fragments the cue (in the same-voice case, attributing the
+     * minority's words to the majority twice), so the caller takes the
+     * honest mix instead.
+     */
     private fun splitAt(
         cue: TimedSegment,
         words: List<String>,
@@ -160,7 +183,7 @@ object SpeakerResplit {
         tier: Tier,
         segments: List<DiarizedSegment>,
         unknown: List<TimeSpan>,
-    ): Outcome {
+    ): Outcome? {
         val boundary = ((spans[splitIndex - 1].endMs + spans[splitIndex].startMs) / 2)
             .coerceIn(cue.startMs + 1, cue.endMs - 1)
         // Each half is re-voted against the diarized segments for ITS OWN
@@ -184,13 +207,10 @@ object SpeakerResplit {
             Tier.WORD_BOUNDARY -> spans.subList(0, splitIndex) to spans.subList(splitIndex, spans.size)
             else -> emptyList<TimedWord>() to emptyList()
         }
-        return Outcome(
-            listOf(
-                half(cue.startMs, boundary, words.subList(0, splitIndex).joinToString(" "), halfWords.first),
-                half(boundary, cue.endMs, words.subList(splitIndex, words.size).joinToString(" "), halfWords.second),
-            ),
-            tier,
-        )
+        val first = half(cue.startMs, boundary, words.subList(0, splitIndex).joinToString(" "), halfWords.first)
+        val second = half(boundary, cue.endMs, words.subList(splitIndex, words.size).joinToString(" "), halfWords.second)
+        if (first.speaker == second.speaker) return null
+        return Outcome(listOf(first, second), tier)
     }
 
     private fun nearestWordBoundary(spans: List<TimedWord>, boundaryMs: Long, cue: TimedSegment): Int? {
@@ -222,6 +242,39 @@ object SpeakerResplit {
     }
 
     /**
+     * The second voice's longest single overlap clipped to the cue, the
+     * same quantity [speakerBoundaryMs] picks the turnover from, so the
+     * straddle gate and the boundary measure one thing (TASK-1117).
+     * Touching same-speaker pieces merge first: one interjection cut by
+     * a diarizer window seam arrives as two sub-floor halves, and the
+     * seam must not demote a real straddle to jitter. Overlaps that
+     * surround the cue are skipped, the same exclusion the boundary
+     * scan applies (a surround offers no turnover edge).
+     */
+    private fun longestInteriorOverlapMs(
+        cue: TimedSegment,
+        segments: List<DiarizedSegment>,
+        speaker: Int,
+    ): Long {
+        val merged = mutableListOf<Pair<Long, Long>>()
+        for ((startMs, endMs) in segments.asSequence()
+            .filter { it.speaker == speaker }
+            .map { (it.startSec * 1000).toLong() to (it.endSec * 1000).toLong() }
+            .filter { (startMs, endMs) -> startMs > cue.startMs || endMs < cue.endMs }
+            .sortedBy { it.first }) {
+            val last = merged.lastOrNull()
+            if (last != null && startMs <= last.second) {
+                merged[merged.lastIndex] = last.first to maxOf(last.second, endMs)
+            } else {
+                merged.add(startMs to endMs)
+            }
+        }
+        return merged.maxOfOrNull { (startMs, endMs) ->
+            (minOf(endMs, cue.endMs) - maxOf(startMs, cue.startMs)).coerceAtLeast(0L)
+        } ?: 0L
+    }
+
+    /**
      * The interior TURNOVER edge of the second voice: its segment's
      * clipped start when it begins inside the cue, its clipped end when it
      * ends inside (the end marks where the second voice STOPS and the
@@ -249,13 +302,17 @@ object SpeakerResplit {
             val interiorEnd = minOf(endMs, cue.endMs)
             if (interiorEnd <= interiorStart) continue
             val duration = interiorEnd - interiorStart
-            if (duration <= bestDuration) continue
             val turnover = when {
                 interiorStart > cue.startMs -> interiorStart
                 interiorEnd < cue.endMs -> interiorEnd
                 else -> null // surrounds the cue: no interior turnover
             }
-            if (turnover != null) {
+            // Review: equal-duration ties break to the EARLIEST turnover
+            // edge, never list order: the diarizer's segment order is not
+            // a signal (bestDuration only ever grows past a set best, so
+            // the null guard never fires on a real tie).
+            if (turnover != null && (duration > bestDuration ||
+                    (duration == bestDuration && turnover < (best ?: Long.MAX_VALUE)))) {
                 bestDuration = duration
                 best = turnover
             }

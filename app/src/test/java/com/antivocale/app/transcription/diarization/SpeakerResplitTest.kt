@@ -77,6 +77,37 @@ class SpeakerResplitTest {
     }
 
     @Test
+    fun `a minority interjection the halves cannot separate stays whole and mixed`() {
+        // TASK-1117: speaker 1 interjects strictly inside the cue (500ms,
+        // above the floor) but every split half re-votes to speaker 0, so a
+        // split would attribute the interjection to the majority twice and
+        // fragment the cue for nothing. The honest outcome is the tier-three
+        // mix: one whole cue, no voice claimed, timing kept.
+        val interjection = listOf(
+            DiarizedSegment(0f, 3.5f, 0, 0.9f),
+            DiarizedSegment(0.5f, 1.0f, 1, 0.9f),
+        )
+        val outcome = SpeakerResplit.resplit(cue, fourWordTokens(), interjection)
+        assertEquals(SpeakerResplit.Tier.MIXED_LABEL, outcome.tier)
+        val whole = outcome.cues.single()
+        assertEquals("alpha beta gamma delta", whole.text)
+        assertTrue(whole.mixedSpeakers)
+        assertNull(whole.speaker)
+        assertNull(whole.speakerName)
+        // Only the fragmentation is refused: the measured token timing the
+        // split would have sliced is still shipped on the whole cue.
+        assertEquals(
+            listOf(
+                com.antivocale.app.transcription.TimedWord(0, 800),
+                com.antivocale.app.transcription.TimedWord(1000, 1800),
+                com.antivocale.app.transcription.TimedWord(2000, 2800),
+                com.antivocale.app.transcription.TimedWord(3000, 4000),
+            ),
+            whole.words,
+        )
+    }
+
+    @Test
     fun `word conservation holds across the split`() {
         val outcome = SpeakerResplit.resplit(cue, fourWordTokens(), straddle)
         val original = cue.text.split(Regex("\\s+")).filter { it.isNotEmpty() }
@@ -147,6 +178,28 @@ class SpeakerResplitTest {
             )),
             outcome.cues,
         )
+    }
+
+    @Test
+    fun `two sub-floor second-voice blips are jitter even when they sum past the floor`() {
+        // TASK-1117: the straddle gate must test the overlap the boundary is
+        // chosen from, the longest single one. Two 200ms blips sum to 400ms
+        // but each sits under the 300ms jitter floor, so the cue is one
+        // speaker's and ships whole, exactly like a single sub-floor blip.
+        val blips = listOf(
+            DiarizedSegment(0f, 0.5f, 0, 0.9f),
+            DiarizedSegment(0.5f, 0.7f, 1, 0.9f), // 200ms blip
+            DiarizedSegment(0.7f, 2.0f, 0, 0.9f),
+            DiarizedSegment(2.0f, 2.2f, 1, 0.9f), // 200ms blip
+            DiarizedSegment(2.2f, 4.0f, 0, 0.9f),
+        )
+        val outcome = SpeakerResplit.resplit(cue, fourWordTokens(), blips)
+        assertNull(outcome.tier)
+        val whole = outcome.cues.single()
+        assertEquals("alpha beta gamma delta", whole.text)
+        assertFalse(whole.mixedSpeakers)
+        // No fallbackSpeaker passed: the id waits for the caller's label.
+        assertNull(whole.speaker)
     }
 
     @Test
@@ -352,5 +405,68 @@ class SpeakerResplitTest {
         assertEquals(listOf("alpha beta gamma", "delta"), outcome.cues.map { it.text })
         assertNull(outcome.cues[0].speaker)
         assertEquals(1, outcome.cues[1].speaker)
+    }
+
+    @Test
+    fun `speakerless halves refuse the split and ship the honest mix`() {
+        // Review (TASK-1117): each half is mostly unlabeled voice, so both
+        // halves re-vote null; two speakerless fragments separate nothing,
+        // the same bail the same-voice case takes, and the cue stays whole
+        // under the mixed flag.
+        val segments = listOf(
+            DiarizedSegment(0f, 0.4f, 0, 0.9f),
+            DiarizedSegment(3.6f, 4.0f, 1, 0.9f),
+        )
+        val unknown = listOf(TimeSpan(0.4, 3.6))
+        val outcome = SpeakerResplit.resplit(cue, fourWordTokens(), segments, null, unknown)
+        assertEquals(SpeakerResplit.Tier.MIXED_LABEL, outcome.tier)
+        val whole = outcome.cues.single()
+        assertEquals("alpha beta gamma delta", whole.text)
+        assertTrue(whole.mixedSpeakers)
+        assertNull(whole.speaker)
+    }
+
+    @Test
+    fun `touching second-voice pieces across a window seam pass the straddle gate`() {
+        // Review (TASK-1117): one 400ms interjection can arrive as two
+        // touching 200ms pieces when a diarizer window boundary cuts it.
+        // Merged first, the gate measures the interjection (above the
+        // floor), not the seam (each piece under it): the straddle splits
+        // instead of reading as jitter.
+        val seam = listOf(
+            DiarizedSegment(0f, 0.5f, 0, 0.9f),
+            DiarizedSegment(0.5f, 0.7f, 1, 0.9f),
+            DiarizedSegment(0.7f, 0.9f, 1, 0.9f),
+            DiarizedSegment(0.9f, 1.0f, 0, 0.9f),
+        )
+        val short = TimedSegment(0, 1000, "alpha beta", speaker = 0)
+        val tokens = listOf(
+            TimedToken("▁alpha", 0, 400),
+            TimedToken("▁beta", 450, 1000),
+        )
+        val outcome = SpeakerResplit.resplit(short, tokens, seam)
+        assertEquals(SpeakerResplit.Tier.WORD_BOUNDARY, outcome.tier)
+        assertEquals(listOf("alpha", "beta"), outcome.cues.map { it.text })
+        assertEquals(0, outcome.cues[0].speaker)
+        assertEquals(1, outcome.cues[1].speaker)
+    }
+
+    @Test
+    fun `a minority opening and closing the cue stays whole and mixed`() {
+        // Review (TASK-1117): the second voice brackets the cue (opens and
+        // closes it) while the majority holds the middle; every split half
+        // re-votes to the majority, so the split separates nothing and the
+        // honest mix ships the whole text under the flag.
+        val bracket = listOf(
+            DiarizedSegment(0f, 0.35f, 1, 0.9f),
+            DiarizedSegment(0.35f, 3.65f, 0, 0.9f),
+            DiarizedSegment(3.65f, 4.0f, 1, 0.9f),
+        )
+        val outcome = SpeakerResplit.resplit(cue, fourWordTokens(), bracket)
+        assertEquals(SpeakerResplit.Tier.MIXED_LABEL, outcome.tier)
+        val whole = outcome.cues.single()
+        assertEquals("alpha beta gamma delta", whole.text)
+        assertTrue(whole.mixedSpeakers)
+        assertNull(whole.speaker)
     }
 }
