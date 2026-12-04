@@ -177,8 +177,8 @@
     <string name="early_preview_description">長い音声の処理中に、大まかな最初のテキストを先行表示します。最初のセグメントの処理が完了すると置き換えられます。</string>
     <string name="early_preview_requires_progressive">段階的表示が必要</string>
     <string name="early_preview_title">早期プレビュー</string>
-    <string name="error_audio_too_long_streaming">4時間を超える音声はサポートされていません。</string>
-    <string name="error_audio_too_long_whole_file">この音声は、この端末が一度に処理できる上限の %1$d 分を超えています (上限は空きメモリ量によります)。長い録音では、アプリが自動分割するモデルを使用し、VADをオフにしてください。</string>
+    <string name="error_audio_too_long_streaming">4時間を超える音声はサポートされていません。ストリーミング経路には4時間というハードなセッション上限があります。</string>
+    <string name="error_audio_too_long_whole_file">この音声は、この端末が一度に処理できる上限の %1$d 分を超えています (上限は空きメモリ量によります)。長い録音では、アプリが自動分割するモデルを使用し、VADをオフにしてください。その経路では最長4時間の録音を処理できます。</string>
     <string name="error_auth_cancelled">認証がキャンセルされました</string>
     <string name="error_backend_no_audio_support">%1$s は音声の文字起こしに対応していません。設定で音声認識モデルに切り替えてください。</string>
     <string name="error_chunk_failed">チャンク %1$d の処理に失敗しました: %2$s</string>

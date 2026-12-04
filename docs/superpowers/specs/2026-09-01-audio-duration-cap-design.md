@@ -28,6 +28,15 @@ Path facts (verified 2026-09-01):
   peak). Emits chunks through an in-memory Channel; nothing is written to disk
   (the `cacheDir` parameter is unused on this path). A long-duration cap here
   is a practical valve (battery, expectations), not a memory necessity.
+  TASK-1037 (2026-12) settled that valve at 4 hours and gave it a hard
+  mechanism: the ceiling is CursorWindow-bounded, not memory-relaxable. Room
+  reads a history row into a 2 MB CursorWindow; the heaviest row (text plus
+  segment timings) measured ~3.9 KB per minute of audio on the 11-22 spike,
+  so 4 h projects ~0.95 MB safely under the window, 6 h (~1.4 MB) sits
+  borderline, and 12 h (~2.8 MB) breaks the read. Lifting the ceiling needs
+  paged row reads (TASK-1034), not a memory change; the streaming decode
+  itself is chunked and stays heap-flat, and resumable sessions checkpoint
+  and resume everything at or above the session engage threshold.
 - WHOLE_FILE_PCM path (`prepareAudioForMediaPipe`, used when VAD is ON or the
   backend does not chunk): decodes the entire PCM into a FloatArray, 64KB per
   second of audio (16kHz mono float), with a 2x peak during the merge
@@ -55,6 +64,10 @@ Path facts (verified 2026-09-01):
    min(availMem x 0.25, maxHeap x 0.5) / (3 x 64KB/s), clamped to
    [600s, 7200s], fail-open to 600s when a reading is unavailable.
 4. Streaming path ceiling: 7200s (2 hours), a documented practical valve.
+   TASK-1037 (2026-12, GH #190) superseded this value with the 4-hour
+   session valve (SESSION_MAX_SECONDS = 4 x 3600s), still a practical
+   valve and now CursorWindow-bounded, not memory-relaxable (see the
+   path facts above).
 
 ## Design
 
@@ -65,9 +78,10 @@ pure Kotlin object, no Android imports:
 
 ```kotlin
 object AudioDurationPolicy {
-    const val STREAMING_MAX_SECONDS = 7200       // practical valve (2h)
+    const val SESSION_MAX_SECONDS = 4 * 3600L    // session valve (4h, CursorWindow-bounded)
+    const val STREAMING_MAX_SECONDS = SESSION_MAX_SECONDS
     const val VAD_MIN_SECONDS = 600              // fail-open floor
-    const val VAD_MAX_SECONDS = 7200             // clamp ceiling (2h)
+    const val VAD_MAX_SECONDS = SESSION_MAX_SECONDS  // clamp ceiling (reached only on a huge heap)
     const val PCM_BYTES_PER_SECOND = 64 * 1024L  // 16kHz mono FloatArray
     const val PCM_PEAK_COPIES = 3L               // final + 2x merge peak + VAD copy
     const val RAM_BUDGET_FRACTION = 0.25         // share of available RAM
@@ -133,9 +147,10 @@ The orchestrator's metadata read for the warning dialog uses the same
 point.
 
 FILE-SIZE GUARD (the review's second blocking point): `MAX_FILE_SIZE_BYTES`
-100MB fires before any duration logic and makes the 7200s streaming valve
+100MB fires before any duration logic and makes the streaming valve
 unreachable for exactly the files it exists for (a 2h AAC at 128kbps is
-~115MB; WAV containers far more). The flat size guard's original purpose was
+~115MB, so a file inside even the original 2-hour valve exceeded it;
+WAV containers far more). The flat size guard's original purpose was
 a decode-cost proxy, which the path-aware duration policy now owns. It is
 REPLACED by a generous absolute sanity bound of 2GB (protects MediaExtractor
 patience and filesystem reality), message i18n'd with the others.
@@ -200,7 +215,9 @@ Error messages move from the hardcoded English strings in the
 `PreprocessingError` sealed class to string resources, with per-path
 actionable text:
 
-- Streaming valve: "Audio longer than 2 hours is not supported."
+- Streaming valve: "Audio longer than 4 hours is not supported: 4 hours is
+  the hard session limit of the streaming path." (TASK-1037 lifted the
+  valve from the original 2 hours and named its mechanism.)
 - WHOLE_FILE_PCM: "With VAD enabled the maximum length depends on your
   device's memory (here: N minutes). Turn VAD off, or use a chunked model,
   for long recordings."
@@ -219,7 +236,9 @@ New strings land in `values/strings.xml` plus the 10 maintained locales
 `model_limit_chunked`).
 
 The catalog label `model_limit_chunked` stays as is: "Any length" becomes true
-within the documented 2-hour valve.
+within the documented valve (4 hours since TASK-1037; the Models tab renders
+the hours from `AudioDurationPolicy`, so the label follows without a string
+edit).
 
 ### 4. Testing and verification
 
@@ -253,7 +272,8 @@ Device gate (RMX3853, wireless, mDNS serial as per project rules):
   ceiling is known before the run (the refusal message prints it anyway:
   a mismatch self-diagnoses). The refusal IS the honest-behavior test, not
   a failure.
-- A file above 7200s: refused by the metadata pre-read BEFORE any decode,
+- A file above the streaming valve (7200s at design time, 4 hours since
+  TASK-1037): refused by the metadata pre-read BEFORE any decode,
   correct per-path message.
 - A file above 2GB: refused with the sanity-bound message.
 - Storage: an import on a simulated-full cache (or verified by code

@@ -224,8 +224,8 @@
     <string name="error_native">Ocorreu um erro interno durante a transcrição. Se persistir, tente outro modelo.</string>
     <string name="error_not_initialized">Nenhum modelo carregado. Abra a aba Modelo para baixar ou selecionar um.</string>
     <string name="error_model_unavailable">O modelo selecionado não está mais disponível. Abra a aba Modelo e escolha outro.</string>
-    <string name="error_audio_too_long_streaming">Áudio com mais de 4 horas não é compatível.</string>
-    <string name="error_audio_too_long_whole_file">Este áudio ultrapassa o limite de %1$d minutos que este dispositivo consegue processar em uma única passada (o limite depende da memória disponível). Para gravações longas, use um modelo que o app divide automaticamente, com o VAD desativado.</string>
+    <string name="error_audio_too_long_streaming">Áudio com mais de 4 horas não é compatível: o caminho de streaming tem um limite de sessão rígido de 4 horas.</string>
+    <string name="error_audio_too_long_whole_file">Este áudio ultrapassa o limite de %1$d minutos que este dispositivo consegue processar em uma única passada (o limite depende da memória disponível). Para gravações longas, use um modelo que o app divide automaticamente, com o VAD desativado: esse caminho aceita gravações de até 4 horas.</string>
     <string name="error_file_too_large">Arquivos de áudio maiores que 2 GB não são suportados.</string>
     <string name="error_file_not_found">Arquivo de áudio não encontrado</string>
     <string name="error_invalid_format">Não foi possível determinar o formato do áudio</string>
