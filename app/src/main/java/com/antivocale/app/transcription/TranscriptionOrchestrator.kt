@@ -2568,12 +2568,14 @@ class TranscriptionOrchestrator @Inject constructor(
      * so its segments share the cues' timeline, and names clusters by their
      * piece-embedding centroids.
      *
-     * Resumed sessions degrade the re-split: cues rebuilt from the session
-     * store (TimedSegmentsConverter.fromJson) carry no tokens, which are
-     * transient and never serialized, so a straddling cue from an earlier
-     * stint cannot reach [SpeakerResplit.Tier.WORD_BOUNDARY] and falls to
-     * the proportional SILENCE_GAP tier or the honest mixed label. Only the
-     * last stint's freshly decoded cues keep their tokens.
+     * Resumed sessions keep the measured re-split when their persisted cues
+     * carry measured words (TASK-1115): cues rebuilt from the session store
+     * (TimedSegmentsConverter.fromJson) carry no tokens, which are transient
+     * and never serialized, but the persisted words back the same
+     * [SpeakerResplit.Tier.WORD_BOUNDARY] split. Only cues whose words are
+     * estimated, count-mismatched against the text, or absent (rows before
+     * TASK-928, positional cues) fall to the proportional SILENCE_GAP tier
+     * or the honest mixed label.
      */
     private suspend fun applyWindowedSpeakerLabels(
         context: Context,

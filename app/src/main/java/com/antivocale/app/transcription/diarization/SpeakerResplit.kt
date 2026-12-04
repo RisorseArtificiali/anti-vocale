@@ -11,12 +11,15 @@ import kotlin.math.min
  * TASK-678 (GH #83): a cue that straddles two speakers never ships as one
  * voice. This pass re-splits such cues with a tiered, honesty-first chain:
  *
- * 1. [Tier.WORD_BOUNDARY] the cue carries token timestamps: the split lands
+ * 1. [Tier.WORD_BOUNDARY] the cue carries measured word boundaries: live
+ *    token timestamps, or the persisted measured [TimedSegment.words] of a
+ *    RESUMED cue (tokens are never serialized, TASK-1115); the split lands
  *    at the WORD nearest the speaker boundary (words are timed by
  *    [com.antivocale.app.transcription.TimedWords], the one token-to-word
  *    derivation the cues serializer's plain path shares);
- * 2. [Tier.SILENCE_GAP] no tokens: words are timed proportionally across the
- *    cue and the split lands at the word nearest the boundary;
+ * 2. [Tier.SILENCE_GAP] no measured words (absent, estimated, or
+ *    count-mismatched against the text): words are timed proportionally
+ *    across the cue and the split lands at the word nearest the boundary;
  * 3. [Tier.MIXED_LABEL] no split is possible (a single word, a half too
  *    short, or the token words and the cue text disagree): the cue stays
  *    whole and is marked [TimedSegment.mixedSpeakers] so no surface
@@ -82,15 +85,24 @@ object SpeakerResplit {
         if (words.size < 2) return mixed(cue, cueTokens)
 
         val tokenSpans = TimedWords.ofCue(cue.text, cueTokens)
-        if (tokenSpans != null) {
-            val index = nearestWordBoundary(tokenSpans, boundaryMs, cue)
-                ?.takeIf { bothHalvesViable(tokenSpans, it) }
-            return if (index != null) splitAt(cue, words, tokenSpans, index, Tier.WORD_BOUNDARY, segments, unknown)
+        // TASK-1115: a RESUMED cue carries no tokens (never serialized) but
+        // its persisted measured words are the same boundaries this tier
+        // splits on, so they back the split decision instead of a
+        // fabrication. An estimated prefill (interpolated interiors) never
+        // qualifies, and the size gate keeps the words index-aligned with
+        // THIS text, the same count check the token derivation enforces.
+        val measuredSpans = tokenSpans
+            ?: cue.words.takeIf { !cue.wordsEstimated && it.size == words.size }
+        if (measuredSpans != null) {
+            val index = nearestWordBoundary(measuredSpans, boundaryMs, cue)
+                ?.takeIf { bothHalvesViable(measuredSpans, it) }
+            return if (index != null) splitAt(cue, words, measuredSpans, index, Tier.WORD_BOUNDARY, segments, unknown)
             else mixed(cue, cueTokens)
         }
 
-        // No usable tokens: proportional word timing, the word nearest the
-        // boundary (tier 2); still not viable lands on the honest mix.
+        // No measured boundaries (no tokens, no usable persisted words):
+        // proportional word timing, the word nearest the boundary (tier 2);
+        // still not viable lands on the honest mix.
         val spans = proportionalSpans(cue, words.size)
         val index = nearestWordBoundary(spans, boundaryMs, cue)
             ?.takeIf { bothHalvesViable(spans, it) }
@@ -155,10 +167,12 @@ object SpeakerResplit {
         // Each half is re-voted against the diarized segments for ITS OWN
         // span (the straddle means the halves belong to different voices);
         // naming rides the orchestrator's later id->name pass, so the
-        // halves carry ids only. WORD_BOUNDARY halves slice the exact token
-        // spans; SILENCE_GAP halves are proportional estimates, and a
-        // proportional estimate never persists (TASK-928), so those halves
-        // carry no word timing.
+        // halves carry ids only. WORD_BOUNDARY halves slice the exact
+        // measured spans, token-derived or persisted (TASK-1115): the
+        // slices and the split point are both measured, so they persist.
+        // SILENCE_GAP halves are proportional estimates, and a proportional
+        // estimate never persists (TASK-928), so those halves carry no word
+        // timing.
         fun half(startMs: Long, endMs: Long, text: String, words: List<TimedWord>) =
             TimedSegment(
                 startMs = startMs, endMs = endMs, text = text,

@@ -211,6 +211,106 @@ class SpeakerResplitTest {
     }
 
     @Test
+    fun `a resumed cue with persisted measured words splits on them`() {
+        // TASK-1115: resume prefill restores words but never the transient
+        // tokens, so a straddling cue must split on its persisted measured
+        // spans instead of discarding them for a proportional fabrication.
+        val prefilled = cue.copy(
+            words = listOf(
+                com.antivocale.app.transcription.TimedWord(0, 800),
+                com.antivocale.app.transcription.TimedWord(1000, 1800),
+                com.antivocale.app.transcription.TimedWord(2000, 2800),
+                com.antivocale.app.transcription.TimedWord(3000, 4000),
+            ),
+        )
+        val outcome = SpeakerResplit.resplit(prefilled, emptyList(), straddle)
+        assertEquals(SpeakerResplit.Tier.WORD_BOUNDARY, outcome.tier)
+        val (first, second) = outcome.cues
+        // The halves slice the exact persisted spans; the split point is
+        // the midpoint of a measured inter-word gap, so the timing is not
+        // an estimate and may persist.
+        assertEquals(listOf(com.antivocale.app.transcription.TimedWord(0, 800)), first.words)
+        assertEquals(
+            listOf(
+                com.antivocale.app.transcription.TimedWord(1000, 1800),
+                com.antivocale.app.transcription.TimedWord(2000, 2800),
+                com.antivocale.app.transcription.TimedWord(3000, 4000),
+            ),
+            second.words,
+        )
+    }
+
+    @Test
+    fun `an estimated-word prefill never feeds the measured tier`() {
+        // The estimate flag marks interpolated interiors: those words must
+        // not back a measured split nor persist on the halves (the
+        // TASK-928 estimate-never-persists rule), so the straddle stays on
+        // the proportional tier.
+        val estimated = cue.copy(
+            words = listOf(
+                com.antivocale.app.transcription.TimedWord(0, 1000),
+                com.antivocale.app.transcription.TimedWord(1000, 2000),
+                com.antivocale.app.transcription.TimedWord(2000, 3000),
+                com.antivocale.app.transcription.TimedWord(3000, 4000),
+            ),
+            wordsEstimated = true,
+        )
+        val outcome = SpeakerResplit.resplit(estimated, emptyList(), straddle)
+        assertEquals(SpeakerResplit.Tier.SILENCE_GAP, outcome.tier)
+        assertTrue(outcome.cues.all { it.words.isEmpty() })
+    }
+
+    @Test
+    fun `a count-mismatched measured prefill falls to the proportional tier`() {
+        // The collapse-drift shape: the cue text lost a word after the words
+        // were persisted, so the counts no longer index-align and the size
+        // gate refuses the measured tier (the same count check the token
+        // derivation enforces). The straddle degrades to proportional
+        // timing: wordless halves, never a split on misaligned words.
+        val drifted = cue.copy(
+            text = "alpha beta gamma",
+            words = listOf(
+                com.antivocale.app.transcription.TimedWord(0, 800),
+                com.antivocale.app.transcription.TimedWord(1000, 1800),
+                com.antivocale.app.transcription.TimedWord(2000, 2800),
+                com.antivocale.app.transcription.TimedWord(3000, 4000),
+            ),
+        )
+        val outcome = SpeakerResplit.resplit(drifted, emptyList(), straddle)
+        assertEquals(SpeakerResplit.Tier.SILENCE_GAP, outcome.tier)
+        assertEquals(2, outcome.cues.size)
+        assertTrue(outcome.cues.all { it.words.isEmpty() })
+    }
+
+    @Test
+    fun `sparse measured words degrade to the mixed label without trying proportional`() {
+        // All four words sit in the first 600ms: every measured split leaves
+        // a half under the 400ms floor, so the measured tier fails its
+        // viability gate and the chain must stop at the honest mix, NOT
+        // retry with proportional timing: an even spread over 0..2000ms
+        // WOULD split at the 1000ms boundary (the word-2 gap), so MIXED
+        // here proves the measured spans were tried and rejected, the same
+        // no-fallthrough the token path pins.
+        val sparse = TimedSegment(
+            startMs = 0, endMs = 2000,
+            text = "alpha beta gamma delta",
+            words = listOf(
+                com.antivocale.app.transcription.TimedWord(0, 150),
+                com.antivocale.app.transcription.TimedWord(150, 300),
+                com.antivocale.app.transcription.TimedWord(300, 450),
+                com.antivocale.app.transcription.TimedWord(450, 600),
+            ),
+        )
+        val lateStraddle = listOf(
+            DiarizedSegment(0f, 1.0f, 0, 0.9f),
+            DiarizedSegment(1.0f, 2.0f, 1, 0.9f),
+        )
+        val outcome = SpeakerResplit.resplit(sparse, emptyList(), lateStraddle)
+        assertEquals(SpeakerResplit.Tier.MIXED_LABEL, outcome.tier)
+        assertTrue(outcome.cues.single().mixedSpeakers)
+    }
+
+    @Test
     fun `a split half that is mostly an unlabeled voice carries no speaker`() {
         // TASK-1060.9: A 0-0.5 s, unknown 0.5-3.5 s, B 3.5-4 s. The labeler
         // gives the cue no speaker; the straddle still splits at the B turn,
