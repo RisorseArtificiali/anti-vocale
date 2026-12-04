@@ -132,6 +132,11 @@ data class LogEntry(
      *  the source exposed an honest moment (see LogEntity's twin); null on
      *  rows whose source has none. */
     val originTimestampMs: Long? = null,
+    /** TASK-1122 (GH #190): true when [result] is only the inline prefix of
+     *  a spilled transcript (see LogEntity's twin). Display surfaces render
+     *  the prefix by design; copy/share arms that need the whole text go
+     *  through [fullTextOf]. */
+    val resultInParts: Boolean = false,
 ) {
     enum class Type { TEXT, AUDIO }
 
@@ -193,6 +198,9 @@ class LogsViewModel @Inject constructor(
      *  would), and TASK-1114's original-audio share must outlive its row.
      *  Tests omit this parameter; production gets @ApplicationScope. */
     @com.antivocale.app.di.ApplicationScope private val appScope: CoroutineScope = CoroutineScope(Dispatchers.IO),
+    /** TASK-1122 (GH #190): the transcript-parts seam (the full-text
+     *  consumers' one owner; see [fullTextOf]). */
+    private val transcriptTextStore: com.antivocale.app.data.local.TranscriptTextStore,
 ) : ViewModel() {
     companion object {
         private const val TAG = "LogsViewModel"
@@ -294,6 +302,14 @@ class LogsViewModel @Inject constructor(
                     // Default because scoring 500 rows is real CPU and
                     // stateIn collects on the main thread.
                     else -> logDao.getAll()
+                        // TASK-1122 (GH #190): the scorer's source is the
+                        // assembled full text (a spilled row's list field
+                        // is the prefix; scoring it would drift from the
+                        // pre-parts golden for exactly the rows that
+                        // spill). The store's reassembledRows is the ONE
+                        // shared shape; the SPI search oracle rides it too,
+                        // so the pinned one-ranking contract holds.
+                        .map { rows -> transcriptTextStore.reassembledRows(rows) }
                         .map { rows ->
                             TranscriptFuzzySearch.scoreRanked(rows, query) { it.result }.map { it.second }
                         }
@@ -784,7 +800,7 @@ class LogsViewModel @Inject constructor(
         segmentsByRow.remove(id)
         viewModelScope.launch {
             val entity = logDao.getById(id)
-            logDao.deleteById(id)
+            logDao.deleteByIdWithParts(id)
             // TASK-1037 phase 4 review: a PAUSED row's session must not
             // outlive its row (the paused notification would stay posted
             // with nothing behind it).
@@ -802,7 +818,7 @@ class LogsViewModel @Inject constructor(
         firstPassByRow.clear()
         segmentsByRow.clear()
         viewModelScope.launch {
-            logDao.deleteAll()
+            logDao.deleteAllWithParts()
             // TASK-1037 phase 4 review: the wipe takes the sessions too.
             orchestrator.discardAllSessions(appContext)
         }
@@ -1028,7 +1044,10 @@ class LogsViewModel @Inject constructor(
         // TASK-598 F2: the derivation needs the stored transcript too (the
         // punctuation pass rewrote it while the cues keep the pre-polish
         // texts); the lean per-row read rides the same lifecycle.
-        combine(logDao.getSegments(id), logDao.getResult(id)) { json, text -> json to text }
+        // TASK-1122 (GH #190): the text arm is the parts seam's observed
+        // read (the old getResult flow would hand the derivation a spilled
+        // row's prefix alone).
+        combine(logDao.getSegments(id), transcriptTextStore.fullTextFlow(id)) { json, text -> json to text }
             .distinctUntilChanged()
             .map { (json, text) ->
                 withContext(Dispatchers.Default) {
@@ -1038,6 +1057,33 @@ class LogsViewModel @Inject constructor(
                 }
             }
             .stateIn(viewModelScope, rowSharingStarted, null)
+    }
+
+    /**
+     * TASK-1122 (GH #190): the row's FULL transcript. [annotated] (the
+     * collected speaker-annotated derivation) wins when present; otherwise
+     * an inline row's [LogEntry.result] is already whole, and only a
+     * spilled row pays the seam's reassembly. The copy/share exits ride
+     * this, never the bare list field (which is the prefix by design).
+     */
+    suspend fun fullTextOf(entry: LogEntry, annotated: String?): String = when {
+        !annotated.isNullOrEmpty() -> annotated
+        !entry.resultInParts -> entry.result
+        else -> transcriptTextStore.fullTextOf(entry.taskId)
+    }
+
+    /** [fullTextOf] for non-suspend onClick sites. TASK-1122 review: the
+     *  app scope, not viewModelScope and not the row's: a spilled row's
+     *  reassembly can outrun the row's composition (a scroll away must not
+     *  cancel a copy the user asked for), the [shareOriginalAudio]
+     *  convention. Resolution runs on IO ([ApplicationScope] carries no
+     *  dispatcher); the callback hops back to Main, where the clipboard
+     *  write, the toast and the chooser live. */
+    fun launchFullText(entry: LogEntry, annotated: String?, onReady: (String) -> Unit) {
+        appScope.launch(Dispatchers.IO) {
+            val text = fullTextOf(entry, annotated)
+            withContext(Dispatchers.Main) { onReady(text) }
+        }
     }
 
     /** TASK-601: the fast model's DISPLAY name for the first-pass header

@@ -28,6 +28,8 @@ abstract class TranscriptionOrchestratorTestBase {
     protected lateinit var listener: TranscriptionListener
     protected lateinit var llmManager: com.antivocale.app.manager.LlmManager
     protected lateinit var orchestrator: TranscriptionOrchestrator
+    /** TASK-1122: the parts-seam stand-in (inline arm only; see baseSetUp). */
+    protected lateinit var transcriptTextStore: com.antivocale.app.data.local.TranscriptTextStore
 
     /** Fake store backed by FakePreferencesManager so add()/byId() work in tests. */
     protected val fakeStore: ExternalModelStore = ExternalModelStore(
@@ -72,6 +74,10 @@ abstract class TranscriptionOrchestratorTestBase {
         logDao = mockk(relaxed = true) {
             coEvery { getByTaskId(any()) } returns null
         }
+        // TASK-1122: the parts seam's shared inline stand-in (see
+        // TranscriptPartsTestStands: a bare relaxed mock would swallow the
+        // terminal write).
+        transcriptTextStore = inlinePartsStoreStandIn()
         transcriptionCalibrator = mockk(relaxed = true)
         backendManager = mockk(relaxed = true)
         audioPreprocessor = mockk(relaxed = true)
@@ -105,6 +111,7 @@ abstract class TranscriptionOrchestratorTestBase {
             io.mockk.mockk<com.antivocale.app.data.local.SessionDao>(relaxed = true) {
                 io.mockk.coEvery { getSession(any()) } returns null
             },
+            transcriptTextStore,
         )
         // Default the opt-in memory protection to off in tests so it does not interfere with
         // orchestrator behaviour assertions. (The check itself is fail-open on a mock Context

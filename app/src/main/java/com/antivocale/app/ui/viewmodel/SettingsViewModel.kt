@@ -122,6 +122,9 @@ class SettingsViewModel @Inject constructor(
     // simplify F2: the pipeline itself lives in SpeakerEnroller).
     private val speakerEnroller: SpeakerEnroller,
     private val speakerIdentityStore: SpeakerIdentityStore,
+    // TASK-1122 (GH #190): the transcript-parts seam (the backup arms'
+    // full-text read and spill-aware write).
+    private val transcriptTextStore: com.antivocale.app.data.local.TranscriptTextStore,
 ) : AndroidViewModel(application) {
 
     companion object {
@@ -1947,9 +1950,15 @@ class SettingsViewModel @Inject constructor(
                 ZipOutputStream(it).use { zip ->
                     BackupArchiveCodec.writeSettingsEntries(
                         zip, values, BuildConfig.VERSION_NAME, System.currentTimeMillis())
-                    BackupHistoryCodec.writeHistoryEntry(zip) { before, limit ->
-                        logDao.pageBefore(before, limit)
-                    }
+                    // TASK-1122 (GH #190): lean paged rows plus the parts
+                    // seam's assembled text (a full-row SELECT * page is the
+                    // 2MB CursorWindow wall on marathon rows).
+                    BackupHistoryCodec.writeHistoryEntry(
+                        zip,
+                        pageFetcher = { before, limit ->
+                            transcriptTextStore.pageExportRows(before, limit)
+                        },
+                        fullTextOf = { row -> transcriptTextStore.fullTextOf(row.taskId) })
                 }
             }
             Log.i(TAG, "backup exported -> $uri (${values.size} settings keys)")
@@ -1991,7 +2000,11 @@ class SettingsViewModel @Inject constructor(
                     BackupArchiveCodec.openHistoryReader(stream)?.let { reader ->
                         BackupHistoryCodec.readHistoryEntryChunked(reader) { chunk ->
                             imported += chunk.size
-                            logDao.insertAll(chunk)
+                            // TASK-1122 (GH #190): the spill-aware merge
+                            // (REPLACE on id stays idempotent; rows past the
+                            // threshold land prefix + parts, never a big
+                            // inline blob the reads could not open).
+                            transcriptTextStore.importRows(chunk)
                         }
                     } ?: 0
                 } ?: 0

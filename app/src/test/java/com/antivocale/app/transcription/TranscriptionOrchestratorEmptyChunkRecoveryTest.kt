@@ -102,10 +102,10 @@ class TranscriptionOrchestratorEmptyChunkRecoveryTest : TranscriptionOrchestrato
 
     /** Captures the row writes; call the getter after the run for the SUCCESS row's context JSON. */
     private fun stubRowCapture(): () -> String? {
-        val captured = mutableListOf<LogEntity>()
+        val captured = mutableListOf<com.antivocale.app.data.local.RunTerminalColumns>()
         coEvery { logDao.getByTaskId(any()) } returns
             LogEntity(id = "row", timestamp = 0L, taskId = "row", type = "AUDIO", status = "PROCESSING")
-        coEvery { logDao.update(capture(captured)) } returns Unit
+        coEvery { logDao.updateRunTerminal(any(), capture(captured)) } returns 0
         return { captured.lastOrNull { it.status == "SUCCESS" }?.processingContext }
     }
 

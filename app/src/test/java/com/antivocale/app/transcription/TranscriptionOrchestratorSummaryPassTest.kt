@@ -139,7 +139,7 @@ class TranscriptionOrchestratorSummaryPassTest : TranscriptionOrchestratorTestBa
         }
         // the summary lands on the log row as metadata next to the unchanged result
         coVerify {
-            logDao.update(match {
+            logDao.updateRunTerminal(any(), match {
                 it.result == longTranscript && it.summary == summary && it.rawTranscript == null
             })
         }
@@ -221,7 +221,7 @@ class TranscriptionOrchestratorSummaryPassTest : TranscriptionOrchestratorTestBa
         assertTrue(result.isSuccess)
         assertEquals(longTranscript, result.getOrNull())
         coVerify {
-            logDao.update(match {
+            logDao.updateRunTerminal(any(), match {
                 it.result == longTranscript && it.summary == null &&
                     // An exception is a failed attempt, not a guard verdict.
                     it.summarySkipReason == SummaryPolicy.SKIP_REASON_FAILED
@@ -246,7 +246,7 @@ class TranscriptionOrchestratorSummaryPassTest : TranscriptionOrchestratorTestBa
         assertEquals(longTranscript, result.getOrNull())
         // TASK-494: the entry must NAME the cause, not swallow it.
         coVerify {
-            logDao.update(match {
+            logDao.updateRunTerminal(any(), match {
                 it.result == longTranscript && it.summary == null &&
                     it.summarySkipReason == SummaryPolicy.SKIP_REASON_GUARDS
             })
@@ -268,7 +268,7 @@ class TranscriptionOrchestratorSummaryPassTest : TranscriptionOrchestratorTestBa
         assertTrue(result.isSuccess)
         assertEquals(longTranscript, result.getOrNull())
         coVerify {
-            logDao.update(match {
+            logDao.updateRunTerminal(any(), match {
                 it.result == longTranscript && it.summary == null &&
                     it.summarySkipReason == SummaryPolicy.SKIP_REASON_GUARDS
             })
@@ -319,7 +319,7 @@ class TranscriptionOrchestratorSummaryPassTest : TranscriptionOrchestratorTestBa
         // The retry stays inside the SAME backend bracket: one swap, not two.
         coVerify(exactly = 1) { backendManager.setActiveBackend(eq(LlmTranscriptionBackend.BACKEND_ID), any(), any()) }
         coVerify {
-            logDao.update(match { it.summary == summary && it.summarySkipReason == null })
+            logDao.updateRunTerminal(any(), match { it.summary == summary && it.summarySkipReason == null })
         }
     }
 
@@ -340,7 +340,7 @@ class TranscriptionOrchestratorSummaryPassTest : TranscriptionOrchestratorTestBa
         assertTrue(result.isSuccess)
         coVerify(exactly = 2) { llmBackend.generateText(any()) }
         coVerify {
-            logDao.update(match { it.summary == summary && it.summarySkipReason == null })
+            logDao.updateRunTerminal(any(), match { it.summary == summary && it.summarySkipReason == null })
         }
     }
 
@@ -360,7 +360,7 @@ class TranscriptionOrchestratorSummaryPassTest : TranscriptionOrchestratorTestBa
         assertEquals(longTranscript, result.getOrNull())
         coVerify(exactly = 2) { llmBackend.generateText(any()) }
         coVerify {
-            logDao.update(match {
+            logDao.updateRunTerminal(any(), match {
                 it.summary == null && it.summarySkipReason == SummaryPolicy.SKIP_REASON_GUARDS
             })
         }
@@ -386,7 +386,7 @@ class TranscriptionOrchestratorSummaryPassTest : TranscriptionOrchestratorTestBa
         // nothing to retry with (single generation).
         coVerify(exactly = 1) { llmBackend.generateText(any()) }
         coVerify {
-            logDao.update(match { it.summarySkipReason == SummaryPolicy.SKIP_REASON_GUARDS })
+            logDao.updateRunTerminal(any(), match { it.summarySkipReason == SummaryPolicy.SKIP_REASON_GUARDS })
         }
     }
 
@@ -412,7 +412,7 @@ class TranscriptionOrchestratorSummaryPassTest : TranscriptionOrchestratorTestBa
         // Identical instructions must not run the same generation twice.
         coVerify(exactly = 1) { llmBackend.generateText(any()) }
         coVerify {
-            logDao.update(match { it.summarySkipReason == SummaryPolicy.SKIP_REASON_GUARDS })
+            logDao.updateRunTerminal(any(), match { it.summarySkipReason == SummaryPolicy.SKIP_REASON_GUARDS })
         }
     }
 
@@ -435,7 +435,7 @@ class TranscriptionOrchestratorSummaryPassTest : TranscriptionOrchestratorTestBa
         assertTrue(result.isSuccess)
         assertEquals(longTranscript, result.getOrNull())
         coVerify {
-            logDao.update(match {
+            logDao.updateRunTerminal(any(), match {
                 it.summary == null && it.summarySkipReason == SummaryPolicy.SKIP_REASON_FAILED
             })
         }
@@ -496,7 +496,7 @@ class TranscriptionOrchestratorSummaryPassTest : TranscriptionOrchestratorTestBa
         val row = logDao.getByTaskId("summ-map")!!
         // logSuccess persists via the captured entity: assert through the
         // update captures instead (the base stub returns a fixed entity).
-        coVerify(atLeast = 1) { logDao.update(match { e ->
+        coVerify(atLeast = 1) { logDao.updateRunTerminal(any(), match { e ->
             e.summary == "Riunione su budget e scadenze del progetto vocale." &&
                 e.summarySkipReason == null
         }) }
@@ -525,7 +525,7 @@ class TranscriptionOrchestratorSummaryPassTest : TranscriptionOrchestratorTestBa
         // would deliver a dangling blank line and these expectations would
         // follow it down green.
         assertTrue(withPartialNote("").trim().isNotEmpty())
-        coVerify(atLeast = 1) { logDao.update(match { e ->
+        coVerify(atLeast = 1) { logDao.updateRunTerminal(any(), match { e ->
             e.summary == withPartialNote("Riassunto dalle parti disponibili della riunione.")
         }) }
     }
@@ -544,7 +544,7 @@ class TranscriptionOrchestratorSummaryPassTest : TranscriptionOrchestratorTestBa
         assertEquals(hugeTranscript, delivered.getOrNull())
         // TASK-538: nothing was dropped, so the exact reduce output ships with
         // no disclosure appended.
-        coVerify(atLeast = 1) { logDao.update(match { e -> e.summary == reduce }) }
+        coVerify(atLeast = 1) { logDao.updateRunTerminal(any(), match { e -> e.summary == reduce }) }
     }
 
     @Test
@@ -567,7 +567,7 @@ class TranscriptionOrchestratorSummaryPassTest : TranscriptionOrchestratorTestBa
         assertEquals(hugeTranscript, delivered.getOrNull())
         // TASK-538: the lone partial delivers as the summary AND carries the
         // chunks.size - 1 drops as the appended note.
-        coVerify(atLeast = 1) { logDao.update(match { e ->
+        coVerify(atLeast = 1) { logDao.updateRunTerminal(any(), match { e ->
             e.summary == withPartialNote(lone)
         }) }
         // A lone partial is never reduced over itself: no extra generation.
@@ -587,7 +587,7 @@ class TranscriptionOrchestratorSummaryPassTest : TranscriptionOrchestratorTestBa
         assertEquals(hugeTranscript, delivered.getOrNull())
         // The crash must surface as FAILED, not misfiled as a guards
         // rejection (the review finding this test pins).
-        coVerify(atLeast = 1) { logDao.update(match {
+        coVerify(atLeast = 1) { logDao.updateRunTerminal(any(), match {
             it.summary == null && it.summarySkipReason == SummaryPolicy.SKIP_REASON_FAILED
         }) }
     }
@@ -602,7 +602,7 @@ class TranscriptionOrchestratorSummaryPassTest : TranscriptionOrchestratorTestBa
         val delivered = runAudioRequest("summ-map-all-fail")
 
         assertEquals(hugeTranscript, delivered.getOrNull())
-        coVerify(atLeast = 1) { logDao.update(match {
+        coVerify(atLeast = 1) { logDao.updateRunTerminal(any(), match {
             it.summary == null && it.summarySkipReason == SummaryPolicy.SKIP_REASON_FAILED
         }) }
     }
@@ -653,7 +653,7 @@ class TranscriptionOrchestratorSummaryPassTest : TranscriptionOrchestratorTestBa
         val delivered = runAudioRequest("summ-map-halving-clean")
 
         assertEquals(hugeTranscript, delivered.getOrNull())
-        coVerify(atLeast = 1) { logDao.update(match { e ->
+        coVerify(atLeast = 1) { logDao.updateRunTerminal(any(), match { e ->
             e.summary != null && e.summarySkipReason == null
         }) }
     }
@@ -669,7 +669,7 @@ class TranscriptionOrchestratorSummaryPassTest : TranscriptionOrchestratorTestBa
         val delivered = runAudioRequest("summ-map-halving-drop")
 
         assertEquals(hugeTranscript, delivered.getOrNull())
-        coVerify(atLeast = 1) { logDao.update(match { e ->
+        coVerify(atLeast = 1) { logDao.updateRunTerminal(any(), match { e ->
             e.summary != null && e.summary!!.endsWith(
                 androidx.test.core.app.ApplicationProvider.getApplicationContext<Context>().getString(R.string.summary_partial_note).trim())
         }) }
@@ -690,7 +690,7 @@ class TranscriptionOrchestratorSummaryPassTest : TranscriptionOrchestratorTestBa
         // No overflow signal: the chunk drops once, nothing regenerates at a
         // smaller budget (exactly chunks + reduce generations).
         coVerify(exactly = expectedChunks + 1) { llmBackend.generateText(any()) }
-        coVerify(atLeast = 1) { logDao.update(match { e ->
+        coVerify(atLeast = 1) { logDao.updateRunTerminal(any(), match { e ->
             e.summary == withPartialNote("Riassunto dalle parti disponibili della riunione.")
         }) }
     }
@@ -712,7 +712,7 @@ class TranscriptionOrchestratorSummaryPassTest : TranscriptionOrchestratorTestBa
         assertEquals(hugeTranscript, delivered.getOrNull())
         // The abort fires on the wedge, exactly two generations in.
         coVerify(exactly = 2) { llmBackend.generateText(any()) }
-        coVerify(atLeast = 1) { logDao.update(match {
+        coVerify(atLeast = 1) { logDao.updateRunTerminal(any(), match {
             it.summary == null && it.summarySkipReason == SummaryPolicy.SKIP_REASON_FAILED
         }) }
     }

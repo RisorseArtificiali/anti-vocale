@@ -49,6 +49,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 internal class SettingsViewModelTestHelper(
     val fakePrefs: FakePreferencesManager = FakePreferencesManager(),
     val logDao: LogDao = mockk(relaxed = true),
+    /** TASK-1122: the backup arms' parts seam (paged export + spill-aware
+     *  import); relaxed default, the backup tests stub it. */
+    val transcriptTextStore: com.antivocale.app.data.local.TranscriptTextStore = mockk(relaxed = true),
     externalRecords: MutableStateFlow<List<ExternalModelRecord>> =
         MutableStateFlow(emptyList()),
     val application: Application = mockk(relaxed = true),
@@ -124,5 +127,6 @@ internal class SettingsViewModelTestHelper(
         voiceNoteTreeGrant = mockk(relaxed = true),
         speakerIdentityStore = com.antivocale.app.transcription.diarization.SpeakerIdentityStore(
             speakerIdsDir),
+        transcriptTextStore = transcriptTextStore,
     )
 }

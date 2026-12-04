@@ -67,9 +67,9 @@ class TranscriptionOrchestratorCuePersistenceTest : TranscriptionOrchestratorTes
             coroutineScope = this,
         )
 
-    private fun lastPersistedRow(): LogEntity {
-        val rows = mutableListOf<LogEntity>()
-        coVerify { logDao.update(capture(rows)) }
+    private fun lastPersistedRow(): com.antivocale.app.data.local.RunTerminalColumns {
+        val rows = mutableListOf<com.antivocale.app.data.local.RunTerminalColumns>()
+        coVerify { logDao.updateRunTerminal(any(), capture(rows)) }
         return rows.last()
     }
 

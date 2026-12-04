@@ -93,6 +93,10 @@ class LogDaoProjectionTest {
             contentHash = "abc123",
             // TASK-1040: same rule for the original-message moment.
             originTimestampMs = 1_789_999_000_000L,
+            // TASK-1122: same rule for the storage-shape flag, set TRUE so
+            // a projection that silently defaults it to false fails here
+            // (false would read false-with-or-without the column).
+            resultInParts = true,
         )
         dao.insert(full)
 
@@ -183,5 +187,28 @@ class LogDaoProjectionTest {
         assertTrue(und.isEmpty())
         // Normal queries still work through the escape path.
         assertEquals(listOf("id2"), dao.searchAll("plain").first().map { it.id })
+    }
+
+    @Test
+    fun `a phrase living only in a spilled part is found by the literal search`() = runBlocking {
+        // TASK-1122 (GH #190): a flag-1 row's `result` column holds only
+        // the inline prefix; the EXISTS arm over transcript_parts must
+        // cover the spilled tail or the History literal search would go
+        // blind on exactly the marathon rows the spill exists for.
+        dao.insert(LogEntity(
+            id = "spilled", timestamp = 3_000_000L, taskId = "t-spill-search",
+            type = "AUDIO", status = "SUCCESS", result = "the inline prefix mentions alpha",
+            resultInParts = true))
+        db.transcriptPartDao().insertAll(listOf(
+            TranscriptPartEntity("t-spill-search", 0, "while the tail hides the word kappa"),
+            TranscriptPartEntity("t-spill-search", 1, "and a last slice")))
+        // The tail-only phrase finds the row through the parts arm.
+        assertEquals(listOf("spilled"),
+            dao.searchAll("hides the word kappa").first().map { it.id })
+        // The prefix phrase still matches through the inline arm.
+        assertEquals(listOf("spilled"),
+            dao.searchAll("mentions alpha").first().map { it.id })
+        // A phrase in neither shape matches nothing.
+        assertTrue(dao.searchAll("omega").first().isEmpty())
     }
 }

@@ -69,6 +69,8 @@ class MemoryMarginWarningTest {
             io.mockk.mockk<com.antivocale.app.data.local.SessionDao>(relaxed = true) {
                 io.mockk.coEvery { getSession(any()) } returns null
             },
+            // TASK-1122: parts seam, inline arm (no spill in these tests).
+            inlinePartsStoreStandIn(),
         )
     }
 

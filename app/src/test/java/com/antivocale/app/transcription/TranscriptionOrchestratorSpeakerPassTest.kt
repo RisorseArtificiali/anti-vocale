@@ -142,8 +142,8 @@ class TranscriptionOrchestratorSpeakerPassTest : TranscriptionOrchestratorTestBa
             com.antivocale.app.data.local.LogEntity(
                 id = "id-speakers", timestamp = 1L, taskId = "speakers",
                 type = "AUDIO", status = "PROCESSING", filePath = "x", result = "")
-        val written = slot<com.antivocale.app.data.local.LogEntity>()
-        coEvery { logDao.update(capture(written)) } returns Unit
+        val written = io.mockk.slot<com.antivocale.app.data.local.RunTerminalColumns>()
+        coEvery { logDao.updateRunTerminal(any(), capture(written)) } returns 0
         every { audioPreprocessor.getAudioDuration(any()) } returns 1.0
         stubStream(FloatArray(16000))
 
@@ -166,8 +166,8 @@ class TranscriptionOrchestratorSpeakerPassTest : TranscriptionOrchestratorTestBa
             com.antivocale.app.data.local.LogEntity(
                 id = "id-speakers", timestamp = 1L, taskId = "speakers",
                 type = "AUDIO", status = "PROCESSING", filePath = "x", result = "")
-        val written = slot<com.antivocale.app.data.local.LogEntity>()
-        coEvery { logDao.update(capture(written)) } returns Unit
+        val written = io.mockk.slot<com.antivocale.app.data.local.RunTerminalColumns>()
+        coEvery { logDao.updateRunTerminal(any(), capture(written)) } returns 0
         every { audioPreprocessor.getAudioDuration(any()) } returns 2 * 3600.0
         stubStream(FloatArray(16000))
 

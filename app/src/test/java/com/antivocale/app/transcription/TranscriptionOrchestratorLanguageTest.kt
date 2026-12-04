@@ -392,7 +392,7 @@ class TranscriptionOrchestratorLanguageTest : TranscriptionOrchestratorTestBase(
         )
 
         // The override pins as itself; the persisted "it" never ran.
-        coVerify(atLeast = 1) { logDao.update(match { it.languagePin == "de" }) }
+        coVerify(atLeast = 1) { logDao.updateRunTerminal(any(), match { it.languagePin == "de" }) }
     }
 
     /**

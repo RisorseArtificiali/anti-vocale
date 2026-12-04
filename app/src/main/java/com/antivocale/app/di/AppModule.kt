@@ -305,6 +305,12 @@ object AppModule {
         return database.sessionDao()
     }
 
+    /** TASK-1122 (GH #190): the transcript-parts spill table's DAO (same singleton). */
+    @Provides
+    fun provideTranscriptPartDao(database: AppDatabase): com.antivocale.app.data.local.TranscriptPartDao {
+        return database.transcriptPartDao()
+    }
+
     @Provides
     @Singleton
     fun provideHuggingFaceTokenManager(@ApplicationContext context: Context): HuggingFaceTokenManager {

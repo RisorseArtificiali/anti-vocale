@@ -101,6 +101,10 @@ class TranscriptionOrchestrator @Inject constructor(
     // TASK-1037 (GH #190) phase 3: the resumable-session store the pipeline
     // checkpoints into and the resume path rehydrates from.
     private val sessionDao: SessionDao,
+    // TASK-1122 (GH #190): the transcript-parts seam the terminal landing
+    // rides (inline below threshold, prefix + parts above; the reader law's
+    // one owner).
+    private val transcriptTextStore: com.antivocale.app.data.local.TranscriptTextStore,
 ) {
     companion object {
         private const val TAG = "TranscriptionOrchestrator"
@@ -6247,23 +6251,34 @@ class TranscriptionOrchestrator @Inject constructor(
         // no session exists, so every success arm (including non-session
         // paths) is covered without a session-specific branch.
         deleteSessionQuietly(taskId, "success")
-        val entity = logDao.getByTaskId(taskId) ?: return
-        logDao.update(entity.toLogEntry().copy(
-            status = LogEntry.Status.SUCCESS, result = result, durationMs = durationMs,
-            // Phase 6 device-leg finding: a parked row's cause line must
-            // not survive its own completion (the 3h proof's SUCCESS row
-            // carried "Interrupted by app restart").
-            errorMessage = null,
-            isPartial = isPartial, failedChunkCount = failedChunkCount,
-            rawTranscript = rawTranscript,
-            summary = summary,
-            summarySkipReason = summarySkipReason,
-            segments = TimedSegmentsConverter.toJson(segments),
-            processingContext = ProcessingContextConverter.toJson(processing),
-            firstPassTranscript = firstPassTranscript,
-            detectedLanguage = detectedLanguage,
-            languagePin = languagePin
-        ).toEntity())
+        // TASK-1122 (GH #190): the column-scoped landing. The previous
+        // getByTaskId SELECT * + whole-row update read the just-written
+        // result back through the window, which is the first CursorWindow
+        // wall a marathon run hits; the store now decides the inline-vs-
+        // parts shape (spill lands parts first, flag last, one
+        // transaction) and the UPDATE writes only the terminal columns.
+        // An absent row stays absent (affected count 0): the old `?: return`
+        // guarded the same deleted-stays-deleted contract.
+        transcriptTextStore.withLandedText(taskId, result) { resultColumn, resultInParts ->
+            logDao.updateRunTerminal(taskId, com.antivocale.app.data.local.RunTerminalColumns(
+                status = LogEntry.Status.SUCCESS.name,
+                result = resultColumn,
+                resultInParts = resultInParts,
+                durationMs = durationMs,
+                // Phase 6 device-leg finding: a parked row's cause line must
+                // not survive its own completion (the 3h proof's SUCCESS row
+                // carried "Interrupted by app restart").
+                errorMessage = null,
+                isPartial = isPartial, failedChunkCount = failedChunkCount,
+                rawTranscript = rawTranscript,
+                summary = summary,
+                summarySkipReason = summarySkipReason,
+                segments = TimedSegmentsConverter.toJson(segments),
+                processingContext = ProcessingContextConverter.toJson(processing),
+                firstPassTranscript = firstPassTranscript,
+                detectedLanguage = detectedLanguage,
+                languagePin = languagePin)) > 0
+        }
         // TASK-713's first-note seeding (GH #112 second half) was REMOVED by
         // maintainer direction (2026-10-08 road test): the Models filter
         // default is "All languages" and only an explicit user pick changes
@@ -6283,17 +6298,18 @@ class TranscriptionOrchestrator @Inject constructor(
         // the one that fired on a session stint's real failure) cleans up,
         // so no orphan session can outlive its row.
         deleteSessionQuietly(taskId, "error")
-        val entity = logDao.getByTaskId(taskId) ?: return
         // TASK-568: durationMs on an ERROR row is the decoded-at-failure
         // seconds written by the streaming catches (updateFailureDecodedMs),
         // not the wall-clock elapsed the callers used to pass (the very
         // confusion of the v1.5.x reports: four failures, four different
         // "lengths" that were processing time). A positive param still wins
         // (the non-streaming entry sites have no decoded figure).
-        logDao.update(entity.toLogEntry().copy(
-            status = LogEntry.Status.ERROR, errorMessage = errorMessage,
-            durationMs = if (durationMs > 0) durationMs else entity.durationMs
-        ).toEntity())
+        // TASK-1122: column-scoped like the success landing; the fallback
+        // figure rides the small-column projection (a whole-row read here
+        // would pull the salvaged interim text through the window for one
+        // Long). A null read means the row is gone: deleted stays deleted.
+        val storedDurationMs = logDao.durationMsByTaskId(taskId) ?: return
+        logDao.closeAsError(taskId, errorMessage, if (durationMs > 0) durationMs else storedDurationMs)
     }
 
     /**

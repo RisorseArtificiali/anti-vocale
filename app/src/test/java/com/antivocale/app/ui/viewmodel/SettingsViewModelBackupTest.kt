@@ -95,8 +95,8 @@ class SettingsViewModelBackupTest : ViewModelTeardownTest() {
     private fun validArchive(): ByteArray = archive(
         settings = mapOf("auto_copy_enabled" to true),
         historyLines = listOf(
-            BackupHistoryCodec.rowToJson(row("r1", 100L)).toString(),
-            BackupHistoryCodec.rowToJson(row("r2", 200L)).toString()))
+            BackupHistoryCodec.rowToJson(row("r1", 100L), row("r1", 100L).result).toString(),
+            BackupHistoryCodec.rowToJson(row("r2", 200L), row("r2", 200L).result).toString()))
 
     private fun row(id: String, timestamp: Long) = LogEntity(
         id = id, timestamp = timestamp, taskId = "t-$id", type = "AUDIO",
@@ -126,7 +126,7 @@ class SettingsViewModelBackupTest : ViewModelTeardownTest() {
     @Test
     fun `a history write failure keeps the settings and reports its own outcome`() = runBlocking {
         stubArchiveBytes(validArchive())
-        io.mockk.coEvery { logDao.insertAll(any()) } throws RuntimeException("disk full")
+        io.mockk.coEvery { harness.transcriptTextStore.importRows(any()) } throws RuntimeException("disk full")
 
         viewModel.importBackup(testUri)
         val state = awaitTerminal()
@@ -146,11 +146,11 @@ class SettingsViewModelBackupTest : ViewModelTeardownTest() {
         stubArchiveBytes(archive(
             settings = mapOf("auto_copy_enabled" to true),
             historyLines = listOf(
-                BackupHistoryCodec.rowToJson(row("r1", 100L)).toString(),
-                BackupHistoryCodec.rowToJson(row("r2", 200L)).toString(),
+                BackupHistoryCodec.rowToJson(row("r1", 100L), row("r1", 100L).result).toString(),
+                BackupHistoryCodec.rowToJson(row("r2", 200L), row("r2", 200L).result).toString(),
                 "{ not json")))
         val chunks = slot<List<LogEntity>>()
-        io.mockk.coEvery { logDao.insertAll(capture(chunks)) } returns Unit
+        io.mockk.coEvery { harness.transcriptTextStore.importRows(capture(chunks)) } returns Unit
 
         viewModel.importBackup(testUri)
         val state = awaitTerminal()
@@ -162,7 +162,7 @@ class SettingsViewModelBackupTest : ViewModelTeardownTest() {
                 args = listOf(2, 1)),
             state)
         assertEquals(listOf("r1", "r2"), chunks.captured.map { it.id })
-        io.mockk.coVerify(exactly = 1) { logDao.insertAll(any()) }
+        io.mockk.coVerify(exactly = 1) { harness.transcriptTextStore.importRows(any()) }
         assertEquals(mapOf<String, Any>("auto_copy_enabled" to true),
             fakePrefs._portableSettings.value)
     }
@@ -173,9 +173,11 @@ class SettingsViewModelBackupTest : ViewModelTeardownTest() {
         every { resolver.openOutputStream(any<Uri>()) } answers { written }
         // ONE page of two rows: a short page ends the keyset walk (the
         // codec breaks before re-querying), so there is no second call to
-        // answer.
-        io.mockk.coEvery { logDao.pageBefore(any(), any()) } returns
+        // answer. TASK-1122: the export arms ride the parts seam (lean
+        // paged rows + fullTextOf), not the retired full-row pageBefore.
+        io.mockk.coEvery { harness.transcriptTextStore.pageExportRows(any(), any()) } returns
             listOf(row("e1", 10L), row("e2", 20L))
+        io.mockk.coEvery { harness.transcriptTextStore.fullTextOf(any()) } returns "exported text"
         fakePrefs._portableSettings.value = mapOf<String, Any>("auto_copy_enabled" to true)
 
         viewModel.exportBackup(testUri)

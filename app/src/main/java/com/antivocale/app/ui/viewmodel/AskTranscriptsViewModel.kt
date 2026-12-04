@@ -41,6 +41,10 @@ class AskTranscriptsViewModel @Inject constructor(
     private val logDao: LogDao,
     private val preferencesManager: PreferencesManager,
     private val llmManager: LlmManager,
+    // TASK-1122 (GH #190): the retrieval's reassembly (a spilled row's
+    // list field is the prefix; ranking and budgeting over it would ask
+    // Gemma from a truncated transcript).
+    private val transcriptTextStore: com.antivocale.app.data.local.TranscriptTextStore,
     @ApplicationContext private val appContext: Context,
 ) : ViewModel() {
 
@@ -152,8 +156,10 @@ class AskTranscriptsViewModel @Inject constructor(
         // ONE table scan: the OR-of-LIKEs union of all terms; per-term hit
         // counts (the ranking signal) are computed in memory over the union
         // rows, so one Ask tap costs one scan plus an in-memory pass, not
-        // one full scan per term.
-        val union = logDao.searchAnyRaw(logDao.searchAnySql(terms))
+        // one full scan per term. TASK-1122: the count runs over the
+        // ASSEMBLED text (a term living only in a spilled row's tail must
+        // still count, and the row's prefix alone cannot see it).
+        val union = transcriptTextStore.reassembledRows(logDao.searchAnyRaw(logDao.searchAnySql(terms)))
         val ranked = union
             .map { row -> row to terms.count { row.result.contains(it, ignoreCase = true) } }
             .filter { it.second > 0 }
@@ -161,7 +167,10 @@ class AskTranscriptsViewModel @Inject constructor(
                 .thenByDescending { it.first.timestamp })
             .map { it.first }
         if (ranked.isNotEmpty()) return ranked.take(MAX_SOURCES)
-        return logDao.searchAll(question).first()
+        // The verbatim fallback reassembles too: a phrase matched inside a
+        // spilled part (the search query's EXISTS arm) must reach the
+        // prompt as its full text, not the matched row's prefix.
+        return transcriptTextStore.reassembledRows(logDao.searchAll(question).first())
             .sortedByDescending { it.timestamp }
             .take(MAX_SOURCES)
     }
@@ -187,6 +196,9 @@ class AskTranscriptsViewModel @Inject constructor(
             var label = 0
             for (log in sources) {
                 if (budget <= 0) break
+                // TASK-1122: sources arrive reassembled (retrieve swaps a
+                // spilled row's prefix for its full text), so the take
+                // budget still applies to the ASSEMBLED text.
                 val candidate = log.result.take(budget)
                 if (candidate.isBlank()) continue
                 val header = "[Transcript ${label + 1}" +

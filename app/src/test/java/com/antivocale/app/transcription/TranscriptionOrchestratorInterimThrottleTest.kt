@@ -124,8 +124,8 @@ class TranscriptionOrchestratorInterimThrottleTest : TranscriptionOrchestratorTe
 
         val interimTexts = mutableListOf<String>()
         coVerify(atLeast = 0) { logDao.updateInterimResult("throttle-task", capture(interimTexts), any()) }
-        val finals = mutableListOf<com.antivocale.app.data.local.LogEntity>()
-        coVerify(atLeast = 0) { logDao.update(capture(finals)) }
+        val finals = mutableListOf<com.antivocale.app.data.local.RunTerminalColumns>()
+        coVerify(atLeast = 0) { logDao.updateRunTerminal(any(), capture(finals)) }
         // logSuccess is not throttled: the full text is persisted even when all interim writes but the first were skipped.
         assertTrue(finals.any { it.result == "first second third" && it.status == "SUCCESS" })
     }

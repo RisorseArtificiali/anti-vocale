@@ -94,6 +94,15 @@ data class LogEntity(
      * the staging copy's mtime (that is the copy time, not the message's).
      */
     val originTimestampMs: Long? = null,
+    /**
+     * TASK-1122 (GH #190): the storage-shape flag of [result]. 0 (legacy,
+     * the migration default): result IS the whole text. 1: result is the
+     * inline PREFIX and the full text is prefix + transcript_parts by
+     * partIndex ([TranscriptTextStore] owns the reader law). Load-bearing
+     * on every whole-row rewrite: a round-trip that drops this to false on
+     * a spilled row silently truncates the row to its prefix.
+     */
+    val resultInParts: Boolean = false,
 )
 
 fun LogEntity.toLogEntry(): LogEntry = LogEntry(
@@ -131,6 +140,7 @@ fun LogEntity.toLogEntry(): LogEntry = LogEntry(
     contentHash = contentHash,
     switchedToSibling = switchedToSibling,
     originTimestampMs = originTimestampMs,
+    resultInParts = resultInParts,
 )
 
 fun LogEntry.toEntity(): LogEntity = LogEntity(
@@ -165,4 +175,5 @@ fun LogEntry.toEntity(): LogEntity = LogEntity(
     contentHash = contentHash,
     switchedToSibling = switchedToSibling,
     originTimestampMs = originTimestampMs,
+    resultInParts = resultInParts,
 )

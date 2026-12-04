@@ -32,13 +32,15 @@ object BackupHistoryCodec {
 
     /**
      * Streams the whole history into the archive: the caller supplies a
-     * suspend page fetcher (the DAO's keyset query) so the codec never
-     * holds more than one page in memory; rows are written one JSON line
-     * at a time.
+     * suspend page fetcher (the store's lean+parts paging) plus the
+     * full-text seam ([com.antivocale.app.data.local.TranscriptTextStore.fullTextOf])
+     * so the codec never holds more than one page in memory; rows are
+     * written one JSON line at a time.
      */
     suspend fun writeHistoryEntry(
         zip: ZipOutputStream,
         pageFetcher: suspend (beforeTimestamp: Long, limit: Int) -> List<LogEntity>,
+        fullTextOf: suspend (LogEntity) -> String,
     ) {
         zip.putNextEntry(ZipEntry(HISTORY_ENTRY))
         val buffer = ByteArrayOutputStream()
@@ -47,14 +49,14 @@ object BackupHistoryCodec {
             val page = pageFetcher(before, PAGE_SIZE)
             if (page.isEmpty()) break
             page.forEach { row ->
-                buffer.write(rowToJson(row).toString().toByteArray(Charsets.UTF_8))
+                buffer.write(rowToJson(row, fullTextOf(row)).toString().toByteArray(Charsets.UTF_8))
                 buffer.write('\n'.code)
             }
             zip.write(buffer.toByteArray())
             buffer.reset()
             before = page.last().timestamp
             if (page.size < PAGE_SIZE) break
-            // Keyset walk: pageBefore uses timestamp < before, so two rows
+            // Keyset walk: the pager uses timestamp < before, so two rows
             // sharing the exact same timestamp would strand the second one;
             // the nudge keeps the walk total (the timestamp index keeps it
             // cheap).
@@ -138,8 +140,16 @@ object BackupHistoryCodec {
      * any salvaged mid-stream failure (Status.valueOf on an unknown value
      * would crash the import). Session tables are deliberately excluded
      * from the archive: they describe in-flight work bound to a local file.
+     *
+     * TASK-1122 (GH #190): [fullText] is the ASSEMBLED transcript (the
+     * caller routes it through the parts seam; a spilled row's raw
+     * `result` column is only the prefix). The storage-shape flag itself
+     * is deliberately NOT exported: the flag describes THIS device's
+     * storage, not the row's content, and the import re-derives it from
+     * the text length (a flag fabricated on import could lie about parts
+     * the archive does not carry).
      */
-    internal fun rowToJson(row: LogEntity): JSONObject {
+    internal fun rowToJson(row: LogEntity, fullText: String): JSONObject {
         // The UI enum's name is the row's stored spelling (aliased because
         // this file's LogEntity import is the Room entity).
         val paused = row.status == UiLogEntry.Status.PAUSED.name
@@ -150,7 +160,7 @@ object BackupHistoryCodec {
             .put("type", row.type)
             .put("status", if (paused) UiLogEntry.Status.ERROR.name else row.status)
             .put("prompt", row.prompt)
-            .put("result", row.result)
+            .put("result", fullText)
             // Code review: a paused row carries a null errorMessage, which
             // renders as "unknown error" on the importing device. The
             // degraded export states the honest reason instead.

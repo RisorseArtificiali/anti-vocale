@@ -3,6 +3,7 @@ package com.antivocale.app.data.local
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
+import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
@@ -52,7 +53,7 @@ private val ALL_MIGRATIONS = arrayOf(
     AppDatabase.MIGRATION_13_14, AppDatabase.MIGRATION_14_15,
     AppDatabase.MIGRATION_15_16, AppDatabase.MIGRATION_16_17, AppDatabase.MIGRATION_17_18,
     AppDatabase.MIGRATION_18_19, AppDatabase.MIGRATION_19_20,
-    AppDatabase.MIGRATION_20_21,
+    AppDatabase.MIGRATION_20_21, AppDatabase.MIGRATION_21_22,
 )
 
 @RunWith(AndroidJUnit4::class)
@@ -77,6 +78,13 @@ class AppDatabaseMigrationTest {
         try { db?.close() } catch (_: Exception) {}
         db = null
         if (dbFile.exists()) dbFile.delete()
+        // The TASK-1122 helper fixtures live under their own names; same
+        // directory, same cleanup contract.
+        File(dbFile.parentFile, "mig-3-22.db").delete()
+        File(dbFile.parentFile, "mig-8-22.db").delete()
+        File(dbFile.parentFile, "mig-14-22.db").delete()
+        File(dbFile.parentFile, "mig-17-22.db").delete()
+        File(dbFile.parentFile, "mig-21-22.db").delete()
     }
 
     @Test
@@ -466,6 +474,194 @@ class AppDatabaseMigrationTest {
         assertNotNull(row)
         assertEquals(true, row!!.isPartial)
         assertEquals(2, row.failedChunkCount)
+    }
+
+    // ---- TASK-1122 (GH #190): legacy-inline fixtures at the EXPORTED
+    // schemas, migrated to v22 through the real chain. The 900KB fixture
+    // is the honest upper bound of pre-parts rows; the 1.13.x crash
+    // shapes (ERROR + isPartial + failureContext; SUCCESS with null
+    // segments) and the v17+ PAUSED row pin the states a real device
+    // upgrades from. Every row must come out byte-identical, flag 0
+    // (legacy inline), readable through the parts seam unchanged.
+    //
+    // Fixture base: the DDL is read from the EXPORTED schema JSONs
+    // (entities + indices verbatim, ${TABLE_NAME} expanded), not
+    // hand-copied SQL. MigrationTestHelper's asset plumbing does not
+    // reach AGP 9's unit-test package (the local-test APK carries only
+    // the main variant's assets), so the schemas come off the repo tree
+    // through RepoFiles instead; Room's open-time schema validation at
+    // v22 below is the same check runMigrationsAndValidate would make.
+
+    /** A deterministic ~900KB text with a distinguishable head and tail. */
+    private fun bigLegacyText(): String =
+        "HEAD-" + "a".repeat(899_990) + "-TAIL"
+
+    /** Creates an empty version-N database from the exported N.json. */
+    private fun createAtExportedVersion(name: String, version: Int) {
+        val schema = org.json.JSONObject(
+            com.antivocale.app.testing.RepoFiles.readText(
+                "schemas/com.antivocale.app.data.local.AppDatabase/$version.json"))
+            .getJSONObject("database")
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(context.getDatabasePath(name).absolutePath)
+                .callback(object : SupportSQLiteOpenHelper.Callback(version) {
+                    override fun onCreate(db: SupportSQLiteDatabase) {
+                        val entities = schema.getJSONArray("entities")
+                        for (i in 0 until entities.length()) {
+                            val entity = entities.getJSONObject(i)
+                            db.execSQL(entity.getString("createSql")
+                                .replace("\${TABLE_NAME}", entity.getString("tableName")))
+                            val indices = entity.optJSONArray("indices") ?: continue
+                            for (j in 0 until indices.length()) {
+                                val index = indices.getJSONObject(j)
+                                db.execSQL(index.getString("createSql")
+                                    .replace("\${TABLE_NAME}", entity.getString("tableName")))
+                            }
+                        }
+                    }
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build())
+        helper.writableDatabase.use { raw ->
+            raw.execSQL("PRAGMA user_version = $version")
+        }
+        helper.close()
+    }
+
+    /** Seeds one small and one 900KB legacy row into the version-N schema
+     *  (columns present at every version under test), plus the version's
+     *  extra shapes when the schema has the columns. Every INSERT carries
+     *  the NOT NULL-without-default columns the version's schema has
+     *  (isPartial and failedChunkCount since v3, switchedToSibling since
+     *  v16). */
+    private fun seedLegacyRows(db: SupportSQLiteDatabase, version: Int) {
+        val notNull = if (version >= 16) ", isPartial, failedChunkCount, switchedToSibling" else ", isPartial, failedChunkCount"
+        val notNullValues = if (version >= 16) ", 0, 0, 0" else ", 0, 0"
+        db.execSQL(
+            "INSERT INTO logs (id, timestamp, taskId, type, status, prompt, result, durationMs, audioDurationSeconds$notNull) VALUES " +
+                "('small-1', 1001, 't-small', 'AUDIO', 'SUCCESS', '', 'ciao piccolo', 42, 1.5$notNullValues)")
+        db.execSQL(
+            "INSERT INTO logs (id, timestamp, taskId, type, status, prompt, result, durationMs, audioDurationSeconds$notNull) VALUES " +
+                "('big-1', 1002, 't-big', 'AUDIO', 'SUCCESS', '', '${bigLegacyText().replace("'", "''")}', 4200, 3600.0$notNullValues)")
+        if (version >= 9) {
+            // 1.13.x crash shape 1: a partial ERROR row with diagnostics.
+            db.execSQL(
+                "INSERT INTO logs (id, timestamp, taskId, type, status, prompt, result, durationMs, audioDurationSeconds, isPartial, failedChunkCount${
+                    if (version >= 16) ", switchedToSibling" else ""}, failureContext) VALUES " +
+                    "('crash-err', 1003, 't-crash-err', 'AUDIO', 'ERROR', '', 'salvaged prefix', 99, 60.0, 1, 2${
+                        if (version >= 16) ", 0" else ""}, '{\"errorClass\":\"PipelineFailure\",\"decodedSeconds\":1380.0}')")
+            // 1.13.x crash shape 2: SUCCESS with null segments.
+            db.execSQL(
+                "INSERT INTO logs (id, timestamp, taskId, type, status, prompt, result, durationMs, audioDurationSeconds, isPartial, failedChunkCount${
+                    if (version >= 16) ", switchedToSibling" else ""}, segments) VALUES " +
+                    "('crash-ok', 1004, 't-crash-ok', 'AUDIO', 'SUCCESS', '', 'survived run', 7, 30.0, 0, 0${
+                        if (version >= 16) ", 0" else ""}, NULL)")
+        }
+        if (version >= 17) {
+            db.execSQL(
+                "INSERT INTO logs (id, timestamp, taskId, type, status, prompt, result, durationMs, audioDurationSeconds$notNull) VALUES " +
+                    "('paused-1', 1005, 't-paused', 'AUDIO', 'PAUSED', '', 'interim text of a parked run', 5, 120.0$notNullValues)")
+        }
+    }
+
+    /** Reopens the version-N file with the framework helper for seeding,
+     *  then runs the REAL migration chain to 22 and opens Room on the
+     *  result (open-time validation included). */
+    private fun migrateTo22(name: String, version: Int, vararg chain: Migration) {
+        FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(context.getDatabasePath(name).absolutePath)
+                .callback(object : SupportSQLiteOpenHelper.Callback(version) {
+                    override fun onCreate(db: SupportSQLiteDatabase) = Unit
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build())
+            .let { helper ->
+                helper.writableDatabase.use { raw -> seedLegacyRows(raw, version) }
+                helper.close()
+            }
+        FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(context.getDatabasePath(name).absolutePath)
+                .callback(object : SupportSQLiteOpenHelper.Callback(22) {
+                    override fun onCreate(db: SupportSQLiteDatabase) = Unit
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
+                        chain.filter { it.startVersion >= oldVersion }.forEach { it.migrate(db) }
+                    }
+                })
+                .build())
+            .let { helper ->
+                helper.writableDatabase.use { raw ->
+                    org.junit.Assert.assertEquals("user_version lands at 22", 22, raw.query("PRAGMA user_version").use { c -> c.moveToFirst(); c.getInt(0) })
+                }
+                helper.close()
+            }
+        db = Room.databaseBuilder(context, AppDatabase::class.java, name)
+            .allowMainThreadQueries()
+            .addMigrations(*ALL_MIGRATIONS)
+            .build()
+    }
+
+    private fun assertLegacyRowsSurviveV22(expectedPaused: Boolean, crashShapes: Boolean) = runBlocking {
+        val store = TranscriptTextStore(db!!, db!!.logDao(), db!!.transcriptPartDao())
+        assertEquals("ciao piccolo", store.fullTextOf("t-small"))
+        assertEquals(bigLegacyText(), store.fullTextOf("t-big"))
+        assertFalse("legacy rows are flag 0 (inline)", db!!.logDao().getResultMetaByTaskId("t-big")!!.resultInParts)
+        if (crashShapes) {
+            assertEquals("salvaged prefix", store.fullTextOf("t-crash-err"))
+            assertEquals("survived run", store.fullTextOf("t-crash-ok"))
+        }
+        if (expectedPaused) {
+            assertEquals("interim text of a parked run", store.fullTextOf("t-paused"))
+        }
+    }
+
+    @Test
+    fun migrate_3_to_22_legacyInlineRowsStayByteIdentical() {
+        createAtExportedVersion("mig-3-22.db", 3)
+        migrateTo22("mig-3-22.db", 3, *ALL_MIGRATIONS)
+        assertLegacyRowsSurviveV22(expectedPaused = false, crashShapes = false)
+    }
+
+    @Test
+    fun migrate_8_to_22_legacyInlineRowsStayByteIdentical() {
+        createAtExportedVersion("mig-8-22.db", 8)
+        migrateTo22("mig-8-22.db", 8, *ALL_MIGRATIONS)
+        assertLegacyRowsSurviveV22(expectedPaused = false, crashShapes = false)
+    }
+
+    @Test
+    fun migrate_14_to_22_crashShapesAndLegacyInlineSurvive() {
+        createAtExportedVersion("mig-14-22.db", 14)
+        migrateTo22("mig-14-22.db", 14, *ALL_MIGRATIONS)
+        assertLegacyRowsSurviveV22(expectedPaused = false, crashShapes = true)
+    }
+
+    @Test
+    fun migrate_17_to_22_pausedRowSurvives() {
+        createAtExportedVersion("mig-17-22.db", 17)
+        migrateTo22("mig-17-22.db", 17, *ALL_MIGRATIONS)
+        assertLegacyRowsSurviveV22(expectedPaused = true, crashShapes = true)
+    }
+
+    @Test
+    fun migrate_21_to_22_orphanPartsAreInvisibleAndLazilyDeleted() {
+        createAtExportedVersion("mig-21-22.db", 21)
+        migrateTo22("mig-21-22.db", 21, AppDatabase.MIGRATION_21_22)
+        runBlocking {
+            val partsDao = db!!.transcriptPartDao()
+            // A torn state a crash could leave behind: parts rows under a
+            // flag-0 row (the flag, not the table, decides the shape).
+            partsDao.insertAll(listOf(
+                TranscriptPartEntity("t-big", 0, "orphan slice one"),
+                TranscriptPartEntity("t-big", 1, "orphan slice two")))
+            val store = TranscriptTextStore(db!!, db!!.logDao(), partsDao)
+            assertEquals("orphan parts under a flag-0 row are invisible: the inline text is the whole text",
+                bigLegacyText(), store.fullTextOf("t-big"))
+            assertEquals("the reader law lazily deletes the orphans on first read",
+                0, partsDao.countByTaskId("t-big"))
+        }
     }
 
     /**

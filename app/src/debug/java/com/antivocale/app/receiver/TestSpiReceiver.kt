@@ -60,6 +60,9 @@ class TestSpiReceiver : BroadcastReceiver() {
     // TASK-1037: the session ops (state reads the store; pause and resume
     // dispatch through the service and need only the appContext).
     @Inject lateinit var sessionDao: com.antivocale.app.data.local.SessionDao
+    // TASK-1122: the search op's similar arm reassembles spilled rows
+    // through the same seam the ViewModel uses.
+    @Inject lateinit var transcriptTextStore: com.antivocale.app.data.local.TranscriptTextStore
     // TASK-984: op=import dispatches on the process-lifetime scope instead of
     // holding the broadcast window for a multi-minute download (two am_kills
     // at ~300s were the evidence; see TestSpiOps' asyncImportScope KDoc).
@@ -338,7 +341,8 @@ class TestSpiReceiver : BroadcastReceiver() {
             },
             // TASK-1037: the session ops read the store and dispatch through
             // the service (named: follows asyncImportOutcome in the constructor).
-            sessionDao = sessionDao)
+            sessionDao = sessionDao,
+            transcriptTextStore = transcriptTextStore)
         val key = intent.getStringExtra(EXTRA_KEY)
         val value = intent.getStringExtra(EXTRA_VALUE)
         val entry = intent.getStringExtra(EXTRA_ENTRY)

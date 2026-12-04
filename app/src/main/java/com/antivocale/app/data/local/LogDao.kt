@@ -8,6 +8,44 @@ import androidx.room.Query
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
+/**
+ * TASK-1122 (GH #190): the result column plus its storage-shape flag, the
+ * reader law's read-side inputs ([TranscriptTextStore.fullTextOf] /
+ * [fullTextFlow]). NEVER read `result` and its parts separately from a
+ * full-text consumer: the flag decides the shape, and the seam owns the
+ * torn-state degradation.
+ */
+data class StoredResultMeta(
+    val taskId: String,
+    val result: String,
+    val resultInParts: Boolean,
+)
+
+/**
+ * TASK-1122 (GH #190): the terminal columns of a run's landing, the ONLY
+ * columns [LogDao.updateRunTerminal] writes. A whole-row read-modify-write
+ * landing (the pre-1122 shape) reads the just-written 1MB+ result back
+ * through a SELECT *, which is the CursorWindow wall itself; this payload
+ * carries exactly what the success/error close owns and nothing else.
+ */
+data class RunTerminalColumns(
+    val status: String,
+    val result: String,
+    val resultInParts: Boolean,
+    val durationMs: Long,
+    val errorMessage: String?,
+    val isPartial: Boolean,
+    val failedChunkCount: Int,
+    val rawTranscript: String?,
+    val summary: String?,
+    val summarySkipReason: String?,
+    val segments: String?,
+    val processingContext: String?,
+    val firstPassTranscript: String?,
+    val detectedLanguage: String?,
+    val languagePin: String?,
+)
+
 @Dao
 interface LogDao {
 
@@ -22,18 +60,6 @@ interface LogDao {
 
     @Query("DELETE FROM logs")
     suspend fun deleteAll()
-
-    /**
-     * TASK-844 (GH #158): the backup export's paged FULL-ROW read. Every
-     * LogEntity column (the lean list queries above intentionally drop
-     * segments and firstPassTranscript; an archive that dropped them would
-     * lose cues and two-pass text on migration). Keyset-paged on timestamp
-     * DESC: never load the whole history into the heap (the 256MB lesson
-     * two comments up). [beforeTimestamp] = Long.MAX_VALUE starts the walk.
-     */
-    @Query("SELECT * FROM logs WHERE timestamp < :beforeTimestamp " +
-        "ORDER BY timestamp DESC LIMIT :limit")
-    suspend fun pageBefore(beforeTimestamp: Long, limit: Int): List<LogEntity>
 
     /**
      * TASK-842 (GH #157 part 3): the duplicate guard's lookup, newest match
@@ -57,15 +83,6 @@ interface LogDao {
     suspend fun findLatestByTaskId(taskId: String): LogEntity?
 
     /**
-     * TASK-844: the import's batch write. OnConflictStrategy.REPLACE keyed
-     * on id makes a re-import of the same archive a no-op (idempotent
-     * merge, never a duplicate) and a same-id row a replace, both the
-     * designed semantics.
-     */
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertAll(rows: List<LogEntity>)
-
-    /**
      * Bounded recent-first query for the Logs UI (TASK-340 Fix 2a): the previous
      * unbounded getAll let the whole history pile into the 256MB heap, and the
      * ViewModel remaps the full list into new objects on every interim Room write.
@@ -85,7 +102,7 @@ interface LogDao {
      */
     @Query("SELECT id, timestamp, taskId, type, status, prompt, result, errorMessage, durationMs, " +
         "filePath, audioDurationSeconds, sourcePackageName, isPartial, failedChunkCount, " +
-        "senderName, modelName, rawTranscript, summary, summarySkipReason, failureContext, processingContext, detectedLanguage, languagePin, savedFolderName, savedFileName, saveFailureReason, contentHash, switchedToSibling, originTimestampMs FROM logs ORDER BY timestamp DESC LIMIT 500")
+        "senderName, modelName, rawTranscript, summary, summarySkipReason, failureContext, processingContext, detectedLanguage, languagePin, savedFolderName, savedFileName, saveFailureReason, contentHash, switchedToSibling, originTimestampMs, resultInParts FROM logs ORDER BY timestamp DESC LIMIT 500")
     fun getAll(): Flow<List<LogEntity>>
 
     // TASK-613: RAW query, ESCAPE-clause-aware. Room interfaces cannot give a
@@ -96,9 +113,16 @@ interface LogDao {
     // guarantee is this convention plus review: a future caller reaching for
     // searchAllRaw with user text re-opens the TASK-613 wildcard bug (a bare
     // "%" matching the newest 500 rows regardless of the query).
+    // TASK-1122: the EXISTS arm covers the spilled tail (a flag-1 row's
+    // `result` column holds only the prefix; without it, a phrase living
+    // solely in a part would be unfindable). The same escaped :query binds
+    // into both arms, so the literal semantics hold on either side.
     @Query("SELECT id, timestamp, taskId, type, status, prompt, result, errorMessage, durationMs, " +
         "filePath, audioDurationSeconds, sourcePackageName, isPartial, failedChunkCount, " +
-        "senderName, modelName, rawTranscript, summary, summarySkipReason, failureContext, processingContext, detectedLanguage, languagePin, savedFolderName, savedFileName, saveFailureReason, contentHash, switchedToSibling, originTimestampMs FROM logs WHERE result LIKE '%' || :query || '%' ESCAPE '\\' " +
+        "senderName, modelName, rawTranscript, summary, summarySkipReason, failureContext, processingContext, detectedLanguage, languagePin, savedFolderName, savedFileName, saveFailureReason, contentHash, switchedToSibling, originTimestampMs, resultInParts FROM logs " +
+        "WHERE (result LIKE '%' || :query || '%' ESCAPE '\\' " +
+        "OR EXISTS (SELECT 1 FROM transcript_parts WHERE transcript_parts.taskId = logs.taskId " +
+        "AND transcript_parts.text LIKE '%' || :query || '%' ESCAPE '\\')) " +
         "ORDER BY timestamp DESC LIMIT 500")
     fun searchAllRaw(query: String): Flow<List<LogEntity>>
 
@@ -139,12 +163,9 @@ interface LogDao {
     @Query("UPDATE logs SET savedFolderName = :savedFolderName, savedFileName = :savedFileName, saveFailureReason = :saveFailureReason WHERE taskId = :taskId")
     suspend fun setSaveOutcome(taskId: String, savedFolderName: String?, savedFileName: String?, saveFailureReason: String?)
 
-    /** TASK-598 F2: the stored transcript of ONE row (the punctuation
-     *  pass's output) for the annotated derivation; see the lean-projection
-     *  note above for why it stays out of the lists. */
-    @Query("SELECT result FROM logs WHERE id = :id")
-    fun getResult(id: String): Flow<String?>
-
+    /** TASK-598 F2's stored-transcript read was superseded by
+     *  [getResultMeta] + the parts seam in TASK-1122 (a bare result read
+     *  hands a spilled row's consumer the prefix alone). */
     @Query("SELECT * FROM logs WHERE taskId = :taskId LIMIT 1")
     suspend fun getByTaskId(taskId: String): LogEntity?
 
@@ -154,7 +175,7 @@ interface LogDao {
      *  their null defaults; the partial-entity column list is compile-checked). */
     @Query("SELECT id, timestamp, taskId, type, status, prompt, result, errorMessage, durationMs, " +
         "filePath, audioDurationSeconds, sourcePackageName, isPartial, failedChunkCount, " +
-        "senderName, modelName, rawTranscript, summary, summarySkipReason, failureContext, processingContext, detectedLanguage, languagePin, savedFolderName, savedFileName, saveFailureReason, contentHash, switchedToSibling, originTimestampMs FROM logs WHERE id = :id LIMIT 1")
+        "senderName, modelName, rawTranscript, summary, summarySkipReason, failureContext, processingContext, detectedLanguage, languagePin, savedFolderName, savedFileName, saveFailureReason, contentHash, switchedToSibling, originTimestampMs, resultInParts FROM logs WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): LogEntity?
 
     /** TASK-912: the SPI log_delete sweep (marker parameterized; the SPI owns the literal). */
@@ -270,6 +291,157 @@ interface LogDao {
     /** Same TASK-390 contract as [updateInterimResult], for the duration column. */
     @Query("UPDATE logs SET audioDurationSeconds = :seconds WHERE taskId = :taskId")
     suspend fun updateAudioDuration(taskId: String, seconds: Double)
+
+    /**
+     * TASK-1122 (GH #190): the success landing, column-scoped (the
+     * TASK-390 rule extended to the terminal close). The previous
+     * read-modify-write (getByTaskId SELECT * + whole-row update) read the
+     * row's full payload back through the window, which is the first wall
+     * a marathon run hits; this writes exactly the terminal columns the
+     * orchestrator's logSuccess owns. Returns the affected-row count: 0
+     * means the row is gone and stays gone (deleted-stays-deleted, no
+     * resurrect; the pre-1122 `?: return` read guarded the same thing).
+     * The result column and flag arrive pre-decided by
+     * [TranscriptTextStore.withLandedText], which runs this INSIDE its
+     * spill transaction. The id subquery pins the write to ONE row
+     * (getByTaskId's first-match semantics): a bare taskId match would
+     * clobber every row sharing the taskId.
+     */
+    @Query("UPDATE logs SET status = :status, result = :result, resultInParts = :resultInParts, " +
+        "durationMs = :durationMs, errorMessage = :errorMessage, isPartial = :isPartial, " +
+        "failedChunkCount = :failedChunkCount, rawTranscript = :rawTranscript, summary = :summary, " +
+        "summarySkipReason = :summarySkipReason, segments = :segments, " +
+        "processingContext = :processingContext, firstPassTranscript = :firstPassTranscript, " +
+        "detectedLanguage = :detectedLanguage, languagePin = :languagePin " +
+        "WHERE taskId = :taskId AND id = (SELECT id FROM logs WHERE taskId = :taskId LIMIT 1)")
+    suspend fun updateRunTerminalRaw(
+        taskId: String,
+        status: String,
+        result: String,
+        resultInParts: Boolean,
+        durationMs: Long,
+        errorMessage: String?,
+        isPartial: Boolean,
+        failedChunkCount: Int,
+        rawTranscript: String?,
+        summary: String?,
+        summarySkipReason: String?,
+        segments: String?,
+        processingContext: String?,
+        firstPassTranscript: String?,
+        detectedLanguage: String?,
+        languagePin: String?,
+    ): Int
+
+    /** [updateRunTerminalRaw]'s POJO arm (Room @Query strings cannot bind
+     *  parameter fields, so the columns flatten here; the raw method is the
+     *  generated binding, this is the caller surface). */
+    suspend fun updateRunTerminal(taskId: String, t: RunTerminalColumns): Int =
+        updateRunTerminalRaw(
+            taskId = taskId,
+            status = t.status,
+            result = t.result,
+            resultInParts = t.resultInParts,
+            durationMs = t.durationMs,
+            errorMessage = t.errorMessage,
+            isPartial = t.isPartial,
+            failedChunkCount = t.failedChunkCount,
+            rawTranscript = t.rawTranscript,
+            summary = t.summary,
+            summarySkipReason = t.summarySkipReason,
+            segments = t.segments,
+            processingContext = t.processingContext,
+            firstPassTranscript = t.firstPassTranscript,
+            detectedLanguage = t.detectedLanguage,
+            languagePin = t.languagePin,
+        )
+
+    /**
+     * TASK-1122: the error close, column-scoped like [updateRunTerminal]
+     * (logError's whole-row rewrite read the row back for the durationMs
+     * fallback alone; the fallback now rides [durationMsByTaskId]).
+     */
+    @Query("UPDATE logs SET status = 'ERROR', errorMessage = :errorMessage, durationMs = :durationMs " +
+        "WHERE taskId = :taskId")
+    suspend fun closeAsError(taskId: String, errorMessage: String, durationMs: Long): Int
+
+    /** TASK-1122: logError's durationMs fallback source (the decoded-at-
+     *  failure figure updateFailureDecodedMs wrote); null when the row is
+     *  gone (deleted stays deleted). */
+    @Query("SELECT durationMs FROM logs WHERE taskId = :taskId LIMIT 1")
+    suspend fun durationMsByTaskId(taskId: String): Long?
+
+    /** TASK-1122: the reader law's inputs, by taskId (suspend arm). */
+    @Query("SELECT taskId, result, resultInParts FROM logs WHERE taskId = :taskId LIMIT 1")
+    suspend fun getResultMetaByTaskId(taskId: String): StoredResultMeta?
+
+    /** TASK-1122: the reader law's inputs, observed by row id (the detail
+     *  view's flow arm; Room tracks `logs` for invalidation). */
+    @Query("SELECT taskId, result, resultInParts FROM logs WHERE id = :id LIMIT 1")
+    fun getResultMeta(id: String): Flow<StoredResultMeta?>
+
+    /**
+     * TASK-1122: the backup export's paged read. Deliberately NOT the
+     * full-row [pageBefore] shape: a SELECT * sums every length-scaling
+     * TEXT column of a marathon row into one window read, which is the
+     * 2MB wall. This drops result (the archive writes the assembled full
+     * text through [TranscriptTextStore.fullTextOf]) plus the three heavy
+     * columns the export fetches per row instead
+     * ([rawTranscriptOf]/[segmentsOf]/[firstPassTranscriptOf]).
+     */
+    @Query("SELECT id, timestamp, taskId, type, status, prompt, '' AS result, errorMessage, durationMs, " +
+        "filePath, audioDurationSeconds, sourcePackageName, isPartial, failedChunkCount, " +
+        "senderName, modelName, summary, summarySkipReason, failureContext, processingContext, " +
+        "detectedLanguage, languagePin, savedFolderName, savedFileName, saveFailureReason, " +
+        "contentHash, switchedToSibling, originTimestampMs, resultInParts FROM logs " +
+        "WHERE timestamp < :beforeTimestamp ORDER BY timestamp DESC LIMIT :limit")
+    suspend fun pageExportLean(beforeTimestamp: Long, limit: Int): List<LogEntity>
+
+    /** TASK-1122: the export's per-row heavy-column reads (one column per
+     *  read keeps each under the window; a three-column projection would
+     *  re-sum them). */
+    @Query("SELECT rawTranscript FROM logs WHERE id = :id")
+    suspend fun rawTranscriptOf(id: String): String?
+
+    @Query("SELECT segments FROM logs WHERE id = :id")
+    suspend fun segmentsOf(id: String): String?
+
+    @Query("SELECT firstPassTranscript FROM logs WHERE id = :id")
+    suspend fun firstPassTranscriptOf(id: String): String?
+
+    // ---- TASK-1122: row deletes cascade to their spill parts ----
+    // The reader law makes orphan parts invisible, so a torn delete window
+    // never corrupts a read; the cascade keeps the storage reclaimed. The
+    // @Transaction default methods pair the two statements atomically.
+
+    @Query("DELETE FROM transcript_parts WHERE taskId IN (SELECT taskId FROM logs WHERE id = :id)")
+    suspend fun deletePartsOfLogId(id: String)
+
+    @androidx.room.Transaction
+    suspend fun deleteByIdWithParts(id: String): Int {
+        deletePartsOfLogId(id)
+        return deleteById(id)
+    }
+
+    @Query("DELETE FROM transcript_parts WHERE taskId IN (SELECT taskId FROM logs WHERE modelName = :modelName)")
+    suspend fun deletePartsOfModelName(modelName: String)
+
+    @androidx.room.Transaction
+    suspend fun deleteByModelNameWithParts(modelName: String): Int {
+        // Parts first: the subquery reads the taskIds off the logs rows
+        // this same transaction is about to delete.
+        deletePartsOfModelName(modelName)
+        return deleteByModelName(modelName)
+    }
+
+    @Query("DELETE FROM transcript_parts")
+    suspend fun deleteAllParts()
+
+    @androidx.room.Transaction
+    suspend fun deleteAllWithParts() {
+        deleteAllParts()
+        deleteAll()
+    }
 
     /** TASK-336: rows closed by the cold-start sweep = the process died mid-transcription (OEM background kill).
      * TASK-684: suspension rows count too. The failureContext marker is the

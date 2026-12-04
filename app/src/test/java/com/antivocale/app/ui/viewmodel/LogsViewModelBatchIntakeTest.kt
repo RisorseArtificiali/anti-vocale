@@ -77,6 +77,7 @@ class LogsViewModelBatchIntakeTest : ViewModelTeardownTest() {
             orchestrator = mockk(relaxed = true),
             duplicateGuard = duplicateGuard,
             appScope = appScope,
+            transcriptTextStore = viewModelPartsStore(),
         ))
     }
 

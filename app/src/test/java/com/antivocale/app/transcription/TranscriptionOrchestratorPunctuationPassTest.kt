@@ -104,7 +104,7 @@ class TranscriptionOrchestratorPunctuationPassTest : TranscriptionOrchestratorTe
         assertEquals(punctuatedTranscript, result.getOrNull())
         // AC3: the row's original is the pre-polish ASR text
         coVerify {
-            logDao.update(match {
+            logDao.updateRunTerminal(any(), match {
                 it.result == punctuatedTranscript && it.rawTranscript == rawTranscript
             })
         }
@@ -186,7 +186,7 @@ class TranscriptionOrchestratorPunctuationPassTest : TranscriptionOrchestratorTe
         // the conservative fences: the override never reached the engine
         coVerify { llmBackend.generateText(match { !it.contains("translate this to english") }) }
         coVerify {
-            logDao.update(match {
+            logDao.updateRunTerminal(any(), match {
                 it.result == punctuatedTranscript && it.rawTranscript == rawTranscript
             })
         }
@@ -215,7 +215,7 @@ class TranscriptionOrchestratorPunctuationPassTest : TranscriptionOrchestratorTe
 
         assertTrue(result.isSuccess)
         assertEquals(rawTranscript, result.getOrNull())
-        coVerify { logDao.update(match { it.rawTranscript == null }) }
+        coVerify { logDao.updateRunTerminal(any(), match { it.rawTranscript == null }) }
     }
 
     // ---- TASK-666.2: the chunked pass over the Gemma context guard ----

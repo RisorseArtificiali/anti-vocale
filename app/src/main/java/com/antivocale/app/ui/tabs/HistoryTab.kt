@@ -403,12 +403,16 @@ private fun shareTranscription(context: Context, text: String) {
  *
  * GH #185: [outputFileName] forces the FILE arm with that exact name (the
  * audio-derived txt options; null keeps the per-format behavior above).
+ *
+ * TASK-1122 (GH #190): [transcript] is a provider because the stored text
+ * of a spilled row is prefix-only; the caller's seam resolves the full
+ * text off-main inside the existing IO launch.
  */
 private fun shareInFormat(
     scope: kotlinx.coroutines.CoroutineScope,
     context: Context,
     format: com.antivocale.app.util.SubtitleFormatter.Format,
-    transcript: String,
+    transcript: suspend () -> String,
     segmentsJson: String?,
     failedChunkCount: Int,
     outputFileName: String? = null,
@@ -419,9 +423,10 @@ private fun shareInFormat(
         // hops back to the main thread.
         val sig = com.antivocale.app.util.TranscriptSignature.lastResolved
         val outcome = runCatching {
+            val transcriptText = transcript()
             val segments = com.antivocale.app.data.local.TimedSegmentsConverter.fromJson(segmentsJson)
             val decision = com.antivocale.app.util.SubtitleFormatter.resolveExport(
-                format, transcript, segments, failedChunkCount)
+                format, transcriptText, segments, failedChunkCount)
             // Review F6: ONE signature-assembly path; signedExport covers
             // both the inline-txt and the file arms.
             val signed = com.antivocale.app.util.TranscriptFileSaver.signedExport(
@@ -767,8 +772,11 @@ private fun buildSwipeActions(
                 onClick = {
                     // GH #107/TASK-598 F3: the swipe copy hands off the
                     // speaker-annotated text when the row carries labels.
-                    copyTranscriptionToClipboard(
-                        context, speakerAnnotated ?: log.result)
+                    // TASK-1122: through the seam, so a spilled row copies
+                    // its whole text, not the list projection's prefix.
+                    viewModel.launchFullText(log, speakerAnnotated) { text ->
+                        copyTranscriptionToClipboard(context, text)
+                    }
                 }
             )
         )
@@ -781,8 +789,10 @@ private fun buildSwipeActions(
                 tint = colors.onSecondaryContainer,
                 background = colors.secondaryContainer,
                 onClick = {
-                    shareTranscription(
-                        context, speakerAnnotated ?: log.result)
+                    // TASK-1122: same seam as the copy action.
+                    viewModel.launchFullText(log, speakerAnnotated) { text ->
+                        shareTranscription(context, text)
+                    }
                 }
             )
         )
@@ -1754,6 +1764,18 @@ fun LogEntryItem(
      *  compile error, not a silently dead arm. Backed by the app scope (via
      *  the ViewModel), not the row's: the share must outlive the row. */
     onShareOriginalAudio: (String?) -> Unit,
+    /** TASK-1122 (GH #190): resolve this row's FULL transcript (the
+     *  collected [speakerAnnotated] form wins; a spilled row reassembles
+     *  through the parts seam). No default, same convention: a surface
+     *  that copies or shares the list projection's prefix alone re-opens
+     *  silent truncation on marathon rows. */
+    resolveFullText: suspend (String?) -> String,
+    /** TASK-1122 review: the copy/share arms' launcher for [resolveFullText].
+     *  No default, same convention. Backed by the app scope via the
+     *  ViewModel, NOT the row's: the resolution must outlive the row (a
+     *  scroll during a spilled row's reassembly must not cancel a copy the
+     *  user asked for), the [onShareOriginalAudio] shape. */
+    launchFullText: (String?, (String) -> Unit) -> Unit,
     /** TASK-616: render the technical processing-context line. No default:
      *  a call site that forgets the pass-through must be a compile error,
      *  not a silently dropped diagnostics line. */
@@ -1828,10 +1850,13 @@ fun LogEntryItem(
                             when (action) {
                                 ContextMenuAction.RETRANSCRIBE -> onRetranscribe?.invoke()
                                 ContextMenuAction.CANCEL -> onCancel?.invoke()
-                                ContextMenuAction.COPY -> copyTranscriptionToClipboard(
+                                ContextMenuAction.COPY -> launchFullText(speakerAnnotated) { text ->
                                     // GH #107/TASK-598 F3: the stateless row
                                     // already receives the annotated text.
-                                    context, speakerAnnotated ?: log.result)
+                                    // TASK-1122: through the seam (spilled
+                                    // rows copy the whole text).
+                                    copyTranscriptionToClipboard(context, text)
+                                }
                                 ContextMenuAction.REPORT -> reportTranscription(context, log)
                                 ContextMenuAction.DELETE -> onDelete?.invoke()
                             }
@@ -2416,7 +2441,14 @@ fun LogEntryItem(
                                 // Copy button
                                 ResultActionButton(
                                     compact = compactActions,
-                                    onClick = { copyTranscriptionToClipboard(context, displayResult) },
+                                    // TASK-1122: the seam, not the display
+                                    // string (spilled rows copy whole), and
+                                    // the app-scoped launch, not the row's.
+                                    onClick = {
+                                        launchFullText(speakerAnnotated) { text ->
+                                            copyTranscriptionToClipboard(context, text)
+                                        }
+                                    },
                                     icon = Icons.Default.ContentCopy,
                                     labelRes = R.string.copy,
                                     contentDescriptionRes = R.string.copy_transcription
@@ -2430,7 +2462,11 @@ fun LogEntryItem(
                                 var shareFormatOpen by remember { mutableStateOf(false) }
                                 ResultActionButton(
                                     compact = compactActions,
-                                    onClick = { shareTranscription(context, displayResult) },
+                                    onClick = {
+                                        launchFullText(speakerAnnotated) { text ->
+                                            shareTranscription(context, text)
+                                        }
+                                    },
                                     icon = Icons.Default.Share,
                                     labelRes = R.string.share_transcription
                                 )
@@ -2477,7 +2513,8 @@ fun LogEntryItem(
                                                         // timed formats are cue-derived regardless.
                                                         shareInFormat(
                                                             rowScope, context, fmt,
-                                                            log.result, rowSegmentsJson ?: log.segments, log.failedChunkCount)
+                                                            { resolveFullText(null) },
+                                                            rowSegmentsJson ?: log.segments, log.failedChunkCount)
                                                     }
                                                 }
                                                 // GH #185: the audio-derived txt file names,
@@ -2504,7 +2541,8 @@ fun LogEntryItem(
                                                             shareInFormat(
                                                                 rowScope, context,
                                                                 com.antivocale.app.util.SubtitleFormatter.Format.TXT,
-                                                                log.result, rowSegmentsJson ?: log.segments, log.failedChunkCount,
+                                                                { resolveFullText(null) },
+                                                                rowSegmentsJson ?: log.segments, log.failedChunkCount,
                                                                 outputFileName = fileName)
                                                         }
                                                     }
@@ -2923,6 +2961,10 @@ private fun LogEntryWithSwipe(
                 onReRunWithLanguage = { code -> viewModel.reTranscribeWithLanguage(log, code, context) },
                 onReRunWithSpeakerCount = { k -> viewModel.reTranscribeWithSpeakerCount(log, k, context) },
                 onShareOriginalAudio = viewModel::shareOriginalAudio,
+                resolveFullText = { annotated -> viewModel.fullTextOf(log, annotated) },
+                launchFullText = { annotated, onReady ->
+                    viewModel.launchFullText(log, annotated, onReady)
+                },
                 showTechnicalDetails = showTechnicalDetails,
                 wordTapSeek = wordTapSeek,
                         minuteTick = minuteTick,
@@ -2992,6 +3034,10 @@ private fun LogEntryWithSwipe(
                 onReRunWithLanguage = { code -> viewModel.reTranscribeWithLanguage(log, code, context) },
                 onReRunWithSpeakerCount = { k -> viewModel.reTranscribeWithSpeakerCount(log, k, context) },
                 onShareOriginalAudio = viewModel::shareOriginalAudio,
+                resolveFullText = { annotated -> viewModel.fullTextOf(log, annotated) },
+                launchFullText = { annotated, onReady ->
+                    viewModel.launchFullText(log, annotated, onReady)
+                },
                 showTechnicalDetails = showTechnicalDetails,
                 wordTapSeek = wordTapSeek,
                         minuteTick = minuteTick,

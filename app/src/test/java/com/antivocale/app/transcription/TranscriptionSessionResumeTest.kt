@@ -264,6 +264,7 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
             com.antivocale.app.transcription.diarization.SpeakerIdentityStore(
                 java.io.File.createTempFile("speaker-ids", null).let { f -> f.delete(); f.mkdirs(); f }),
             sessionDao,
+            transcriptTextStore,
         )
         // Capture the segments the success funnel delivers (arg 10 of onSuccess)
         // and the partial flags (args 7/8: isPartial, failedChunkCount).
@@ -821,8 +822,8 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
         stubStream()
         stubDecode { index -> Result.success(TranscriptionResult(text = "w$index")) }
         stubRow(taskId, status = "PROCESSING")
-        val written = io.mockk.slot<com.antivocale.app.data.local.LogEntity>()
-        io.mockk.coEvery { logDao.update(capture(written)) } returns Unit
+        val written = io.mockk.slot<com.antivocale.app.data.local.RunTerminalColumns>()
+        io.mockk.coEvery { logDao.updateRunTerminal(any(), capture(written)) } returns 0
         val resumed = request()
         assertEquals("the resume starts past the blank chunk", 5 * chunkSamples, lastStreamOffset)
         assertEquals(expectedText(setOf(1)), resumed.getOrNull())

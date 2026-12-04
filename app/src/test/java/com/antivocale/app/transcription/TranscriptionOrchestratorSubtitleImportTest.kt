@@ -61,7 +61,7 @@ class TranscriptionOrchestratorSubtitleImportTest : TranscriptionOrchestratorTes
 
         // The cues ride the row (segments JSON) exactly as parsed, so History
         // can offer the timed exports immediately.
-        coVerify(atLeast = 1) { logDao.update(match { e ->
+        coVerify(atLeast = 1) { logDao.updateRunTerminal(any(), match { e ->
             e.status == "SUCCESS" &&
                 e.segments?.let { TimedSegmentsConverter.fromJson(it).size } == 2 &&
                 ProcessingContextConverter.isSubtitleSourced(e.processingContext)
@@ -92,9 +92,9 @@ class TranscriptionOrchestratorSubtitleImportTest : TranscriptionOrchestratorTes
         val result = call(file.absolutePath, context)
 
         assertTrue(result.isFailure)
-        coVerify(atLeast = 1) { logDao.update(match { e ->
-            e.status == "ERROR" && e.errorMessage == "bad-subtitle-msg"
-        }) }
+        // TASK-1122: the error close is column-scoped; the message rides
+        // closeAsError's argument, not a whole-row write.
+        coVerify(atLeast = 1) { logDao.closeAsError(eq("imp-1"), eq("bad-subtitle-msg"), any()) }
         verify {
             listener.onError(
                 eq("imp-1"), eq("SUBTITLE_IMPORT_FAILED"), eq("bad-subtitle-msg"),

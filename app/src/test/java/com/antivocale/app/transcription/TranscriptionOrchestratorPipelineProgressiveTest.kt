@@ -220,7 +220,7 @@ class TranscriptionOrchestratorPipelineProgressiveTest : TranscriptionOrchestrat
         }
         // TASK-622: the blank chunk is counted on the persisted row (the
         // source-side wiring the converter tests cannot see).
-        coVerify(atLeast = 1) { logDao.update(match { e ->
+        coVerify(atLeast = 1) { logDao.updateRunTerminal(any(), match { e ->
             val pc = com.antivocale.app.data.local.ProcessingContextConverter.fromJson(e.processingContext)
             pc?.blankChunks == 1 && pc.totalChunks == 3
         }) }
@@ -333,7 +333,7 @@ class TranscriptionOrchestratorPipelineProgressiveTest : TranscriptionOrchestrat
         verify { listener.onSuccess(eq("test-pipeline"), eq("Hello world from pipeline"), any(), any(), any(), segments = any()) }
         // TASK-512: the row write carries the run's provenance (path, chunk
         // count, cap; the codec itself is unit-tested separately).
-        coVerify(atLeast = 1) { logDao.update(match { e ->
+        coVerify(atLeast = 1) { logDao.updateRunTerminal(any(), match { e ->
             val pc = com.antivocale.app.data.local.ProcessingContextConverter.fromJson(e.processingContext)
             pc?.decodePath == "pipeline" && pc.totalChunks == 4 && pc.chunkCapSeconds != null &&
                 pc.vadRequested != null
@@ -416,7 +416,10 @@ class TranscriptionOrchestratorPipelineProgressiveTest : TranscriptionOrchestrat
             id = "1", timestamp = 0L, taskId = "test-pipeline",
             type = "AUDIO", status = "PROCESSING", prompt = "",
             durationMs = 125L)
+        // TASK-1122: the error close reads the stored duration through the
+        // small-column projection (the whole-row read is gone).
         coEvery { logDao.getByTaskId("test-pipeline") } returns entity
+        coEvery { logDao.durationMsByTaskId("test-pipeline") } returns 125L
 
         every {
             audioPreprocessor.prepareAudioStream(
@@ -442,12 +445,13 @@ class TranscriptionOrchestratorPipelineProgressiveTest : TranscriptionOrchestrat
         val result = runPipelineRequest()
 
         assertTrue(result.isFailure)
-        val slot = slot<com.antivocale.app.data.local.LogEntity>()
-        coVerify(atLeast = 1) { logDao.update(capture(slot)) }
-        val errorWrite = slot.captured.status == "ERROR"
-        assertTrue("no ERROR write captured", errorWrite)
+        // TASK-1122: the error close is column-scoped (closeAsError +
+        // durationMsByTaskId), so the decoded figure is asserted on the
+        // fallback read the close consumed, not on a whole-row write.
+        val closed = io.mockk.slot<Long>()
+        coVerify(atLeast = 1) { logDao.closeAsError(eq("test-pipeline"), any(), capture(closed)) }
         assertEquals("decoded-at-failure ms must survive the error writeback",
-            125L, slot.captured.durationMs)
+            125L, closed.captured)
     }
 
     /** A failure with NOTHING transcribed must not write an empty result. */
@@ -570,7 +574,7 @@ class TranscriptionOrchestratorPipelineProgressiveTest : TranscriptionOrchestrat
         coVerify(exactly = 1) { logDao.updateInterimResult("test-pipeline", "rough head", true) }
         // The final text and the final row carry ONLY the real chunk texts.
         assertEquals("first second third", result.getOrNull())
-        coVerify(atLeast = 1) { logDao.update(match { e -> e.result == "first second third" }) }
+        coVerify(atLeast = 1) { logDao.updateRunTerminal(any(), match { e -> e.result == "first second third" }) }
     }
 
     @Test

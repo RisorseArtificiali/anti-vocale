@@ -87,7 +87,10 @@ object TranscriptFuzzySearch {
      * ViewModel and the SPI search op): matching items with their scores,
      * best-first, from a single scoring pass per item. Sharing it keeps a
      * device-trial oracle and the shipped ranking from diverging by
-     * construction.
+     * construction. TASK-1122: both consumers also feed it the ASSEMBLED
+     * full text through the shared TranscriptTextStore.reassembledRows,
+     * never a spilled row's prefix alone, so the oracle stays faithful for
+     * the rows that spill.
      */
     fun <T> scoreRanked(items: List<T>, query: String, textOf: (T) -> String): List<Pair<Double, T>> =
         items.mapNotNull { item ->

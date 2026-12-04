@@ -127,7 +127,7 @@ class TranscriptionOrchestratorAudioTest : TranscriptionOrchestratorTestBase() {
         }
         // TASK-512: with VAD off this request routes through the pipeline
         // (single chunk); the row carries the run's provenance either way.
-        coVerify(atLeast = 1) { logDao.update(match { e ->
+        coVerify(atLeast = 1) { logDao.updateRunTerminal(any(), match { e ->
             val pc = com.antivocale.app.data.local.ProcessingContextConverter.fromJson(e.processingContext)
             pc?.decodePath == "pipeline" && pc.totalChunks == 1 && pc.chunkCapSeconds != null
         }) }

@@ -100,7 +100,7 @@ class TranscriptionOrchestratorRepetitionCollapseTest : TranscriptionOrchestrato
         // AC4: the row's original is the pre-collapse transcript, the raw
         // the TASK-583 warning and the annotated lineage must keep seeing.
         coVerify {
-            logDao.update(match {
+            logDao.updateRunTerminal(any(), match {
                 it.result == collapsedTranscript && it.rawTranscript == loopTranscript
             })
         }
@@ -124,7 +124,7 @@ class TranscriptionOrchestratorRepetitionCollapseTest : TranscriptionOrchestrato
         assertTrue(result.isSuccess)
         assertEquals(cleanTranscript, result.getOrNull())
         coVerify {
-            logDao.update(match { it.result == cleanTranscript && it.rawTranscript == null })
+            logDao.updateRunTerminal(any(), match { it.result == cleanTranscript && it.rawTranscript == null })
         }
     }
 
@@ -156,7 +156,7 @@ class TranscriptionOrchestratorRepetitionCollapseTest : TranscriptionOrchestrato
         assertTrue("request failed: ${result.exceptionOrNull()}", result.isSuccess)
         assertEquals("Guarda questo url e dimmi.", result.getOrNull())
         coVerify {
-            logDao.update(match {
+            logDao.updateRunTerminal(any(), match {
                 it.result == "Guarda questo url e dimmi." && it.rawTranscript == rawUnpunctuated
             })
         }
@@ -213,7 +213,7 @@ class TranscriptionOrchestratorRepetitionCollapseTest : TranscriptionOrchestrato
         assertTrue("request failed: ${result.exceptionOrNull()}", result.isSuccess)
         assertEquals("prologue url", result.getOrNull()?.trim())
         coVerify {
-            logDao.update(match {
+            logDao.updateRunTerminal(any(), match {
                 it.result == "prologue url" &&
                     it.rawTranscript == "prologue url url url url url url url url"
             })

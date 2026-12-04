@@ -110,6 +110,12 @@ internal class TestSpiOps(
      *  Debug receiver passes the real dao; the shared unit fakes answer the
      *  error envelope (the same null-under-fakes story as the params above). */
     private val sessionDao: com.antivocale.app.data.local.SessionDao? = null,
+    /** TASK-1122 (GH #190): the similar arm's reassembly must match the
+     *  ViewModel's (a spilled row's list field is the prefix; scoring it
+     *  would rank a different corpus than the shipped search). Debug
+     *  receiver passes the real store; the shared unit fakes answer the
+     *  error envelope (the same null-under-fakes story as [logDao]). */
+    private val transcriptTextStore: com.antivocale.app.data.local.TranscriptTextStore? = null,
 ) {
     /** TASK-974: the record_delete op runs the shared delete semantics over
      *  the same store+preferences pair every other op uses. */
@@ -907,6 +913,12 @@ internal class TestSpiOps(
             "history ops require the log dao; this construction is debug-only"
         }
 
+    /** TASK-1122: the search op's reassembly seam, same guard story. */
+    private val partsStore: com.antivocale.app.data.local.TranscriptTextStore
+        get() = requireNotNull(transcriptTextStore) {
+            "history ops require the transcript text store; this construction is debug-only"
+        }
+
     /** One rendered search hit: the full result rides so the preview can cap. */
     private data class SearchHit(val id: String, val score: Double?, val result: String)
 
@@ -925,9 +937,12 @@ internal class TestSpiOps(
             throw IllegalArgumentException("unknown mode '$mode' (use literal or similar)")
         }
         val rows = if (arm == "similar") {
-            // The SAME ranking pipeline the ViewModel uses, so the op is a
-            // faithful trial oracle, not a parallel implementation.
-            TranscriptFuzzySearch.scoreRanked(dao.getAll().first(), query) { it.result }
+            // The SAME ranking pipeline AND the same reassembly the
+            // ViewModel uses (a spilled row's list field is the prefix),
+            // so the op is a faithful trial oracle, not a parallel
+            // implementation.
+            TranscriptFuzzySearch.scoreRanked(
+                partsStore.reassembledRows(dao.getAll().first()), query) { it.result }
                 .map { (score, row) -> SearchHit(row.id, score, row.result) }
         } else {
             dao.searchAll(query).first().map { row -> SearchHit(row.id, null, row.result) }
@@ -1026,9 +1041,9 @@ internal class TestSpiOps(
             throw IllegalArgumentException("missing 'value' extra (a row id, or 'planted')")
         }
         val deleted = if (value.equals("planted", ignoreCase = true)) {
-            dao.deleteByModelName(PLANTED_MARKER)
+            dao.deleteByModelNameWithParts(PLANTED_MARKER)
         } else {
-            dao.deleteById(value)
+            dao.deleteByIdWithParts(value)
         }
         return JSONObject().put("op", OP_LOG_DELETE).put("deleted", deleted).toString()
     }
