@@ -58,6 +58,18 @@ object AudioDurationPolicy {
      * copies, clamped to [VAD_MIN_SECONDS, VAD_MAX_SECONDS]. Either reading null
      * or <= 0 fails open to the floor, matching the pre-1.12 flat cap.
      */
+    /**
+     * Fable adversarial review (GH #91 class): the measured-decode overrun
+     * decision. A container whose DECLARED duration under-reports the
+     * stream passes both pre-decode gates on the lie, so the decode loop
+     * decides on the DECODED sample count alone; this returns the measured
+     * seconds when they exceed the ceiling, null while within budget.
+     */
+    fun overrunSeconds(decodedSamples: Int, sampleRate: Int, ceilingSeconds: Long): Double? {
+        val measured = decodedSamples.toDouble() / sampleRate
+        return if (measured > ceilingSeconds) measured else null
+    }
+
     fun ceilingSeconds(path: DecodePath, availableRamBytes: Long?, maxHeapBytes: Long?): Long {
         if (path == DecodePath.STREAMING) return STREAMING_MAX_SECONDS
         // The fail-open default (VAD_MIN_SECONDS of bytes / 3 copies = 200s,

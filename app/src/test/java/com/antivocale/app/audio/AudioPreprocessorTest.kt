@@ -94,6 +94,20 @@ class AudioPreprocessorTest {
     }
 
     @Test
+    fun `lying metadata is caught by the measured-decode overrun`() {
+        // Fable adversarial review (GH #91 class): a container whose
+        // declared duration under-reports the stream passes both pre-decode
+        // gates on the lie; the in-loop bound must decide on the DECODED
+        // sample count alone.
+        val ceiling = 600L // 10 minutes
+        assertNull(AudioDurationPolicy.overrunSeconds(600 * 16000, 16000, ceiling))
+        val overrun = AudioDurationPolicy.overrunSeconds(600 * 16000 + 1, 16000, ceiling)
+        assertNotNull(overrun)
+        assertTrue("the refusal carries the MEASURED duration",
+            overrun!! > 600.0 && overrun < 600.1)
+    }
+
+    @Test
     fun `a metadata-less container above 2GB is refused before decode`() {
         // TASK-1126 review: the duration pre-read fails open when the
         // container carries no metadata, so bytes are the only pre-decode

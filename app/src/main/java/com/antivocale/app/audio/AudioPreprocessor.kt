@@ -286,7 +286,7 @@ class AudioPreprocessor @Inject constructor() {
         }
 
         // Extract and resample audio
-        val audioData = extractToMonoFloat(inputPath)
+        val audioData = extractToMonoFloat(inputPath, ceiling)
 
         // Get duration
         val duration = audioData.samples.size.toDouble() / audioData.sampleRate
@@ -295,9 +295,9 @@ class AudioPreprocessor @Inject constructor() {
         // open when KEY_DURATION is absent, so for those files this decoded
         // length is the only ceiling evidence (the PCM is already resident here,
         // but that matches the pre-1.12 behavior instead of capping nothing).
-        if (duration > ceiling) {
-            Log.e(TAG, "Audio too long (post-decode): ${duration}s > ${ceiling}s ceiling")
-            throw PreprocessingError.DurationTooLong(ceiling, AudioDurationPolicy.DecodePath.WHOLE_FILE_PCM, duration)
+        AudioDurationPolicy.overrunSeconds(audioData.samples.size, audioData.sampleRate, ceiling)?.let { measured ->
+            Log.e(TAG, "Audio too long (post-decode): ${measured}s > ${ceiling}s ceiling")
+            throw PreprocessingError.DurationTooLong(ceiling, AudioDurationPolicy.DecodePath.WHOLE_FILE_PCM, measured)
         }
 
         Log.d(TAG, "Audio duration: ${duration}s")
@@ -1022,7 +1022,7 @@ class AudioPreprocessor @Inject constructor() {
      * Resamples to 16kHz when input differs — avoids forcing backends to
      * process ratio× more data than necessary.
      */
-    private fun extractToMonoFloat(inputPath: String): MonoAudioData {
+    private fun extractToMonoFloat(inputPath: String, decodeCeilingSeconds: Long): MonoAudioData {
         val extractor = MediaExtractor()
 
         try {
@@ -1055,6 +1055,7 @@ class AudioPreprocessor @Inject constructor() {
                 if (decodeRate != TARGET_SAMPLE_RATE)
                     SincStreamResampler(decodeRate.toDouble() / TARGET_SAMPLE_RATE) else null
             val sampleChunks = mutableListOf<FloatArray>()
+            var decodedSamples = 0
             try {
                 decoder.configure(inputFormat, null, null, 0)
                 decoder.start()
@@ -1093,7 +1094,23 @@ class AudioPreprocessor @Inject constructor() {
                         if (outputBuffer != null && bufferInfo.size > 0) {
                             val chunk = decodeChunkToMonoFloat(outputBuffer, bufferInfo, inputChannels)
                             val targetRateChunk = streamResampler?.process(chunk) ?: chunk
-                            if (targetRateChunk.isNotEmpty()) sampleChunks.add(targetRateChunk)
+                            if (targetRateChunk.isNotEmpty()) {
+                                sampleChunks.add(targetRateChunk)
+                                // Fable adversarial review (GH #91 precedent): a
+                                // container whose DECLARED duration under-reports
+                                // the stream passes both pre-decode gates on the
+                                // lie; this in-loop bound measures the ACTUAL
+                                // decoded seconds and refuses at the ceiling,
+                                // while the PCM is still only the ceiling's worth
+                                // (the budget the ceiling was derived from).
+                                decodedSamples += targetRateChunk.size
+                                AudioDurationPolicy.overrunSeconds(decodedSamples, TARGET_SAMPLE_RATE, decodeCeilingSeconds)?.let { measuredSeconds ->
+                                    Log.e(TAG, "Audio too long (in-decode, declared metadata lied): " +
+                                        "$measuredSeconds decoded > $decodeCeilingSeconds ceiling")
+                                    throw PreprocessingError.DurationTooLong(
+                                        decodeCeilingSeconds, AudioDurationPolicy.DecodePath.WHOLE_FILE_PCM, measuredSeconds)
+                                }
+                            }
                         }
 
                         decoder.releaseOutputBuffer(outputBufferIndex, false)

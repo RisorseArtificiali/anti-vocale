@@ -215,6 +215,7 @@ object SharedAudioHandler {
      * drift between them.
      */
     private fun performCopy(context: Context, uri: Uri, outputFile: File): CopyResult {
+        var neededBytes = 0L
         return try {
             // Size and stream both come from the AssetFileDescriptor when
             // the provider offers one; unknown size fails open (the copy
@@ -227,7 +228,7 @@ object SharedAudioHandler {
             }
             if (afd != null) {
                 afd.use {
-                    val neededBytes = it.length
+                    neededBytes = it.length
                     if (neededBytes > 0 && !hasFreeSpace(context.filesDir.usableSpace, neededBytes)) {
                         Log.e(TAG, "Not enough free space for $uri: needs $neededBytes bytes")
                         return CopyResult.OutOfSpace(neededMb(neededBytes))
@@ -258,7 +259,18 @@ object SharedAudioHandler {
         } catch (e: Exception) {
             // Clean up any partially-written file so a flaky/revoked content provider
             // can't leak partial files into shared_audio/ until the 24h cleanup runs.
+            val partialBytes = outputFile.length()
             outputFile.delete()
+            // Fable adversarial review: a disk that fills MID-copy surfaces as
+            // ENOSPC in the IOException; reporting that as Unreadable would be
+            // a false reason. The bytes written so far are a lower bound on
+            // what the copy needs.
+            if (e is java.io.IOException && e.message?.contains("ENOSPC") == true) {
+                Log.e(TAG, "Disk filled copying $uri after $partialBytes of ${if (neededBytes > 0) neededBytes else "unknown"} bytes", e)
+                // Prefer the provider-declared size: the partial count alone
+                // understates what a retry will need (free-that, fail-deeper).
+                return CopyResult.OutOfSpace(neededMb(maxOf(neededBytes, partialBytes)))
+            }
             Log.e(TAG, "Error copying file from URI: $uri", e)
             CopyResult.Unreadable
         }
