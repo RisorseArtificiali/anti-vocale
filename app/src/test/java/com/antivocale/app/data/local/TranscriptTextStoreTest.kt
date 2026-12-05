@@ -546,6 +546,65 @@ class TranscriptTextStoreTest {
         assertEquals(text, store.fullTextOf("t-import"))
     }
 
+    @Test
+    fun `a duplicate-taskId archive line is dropped at import, not torn`() = runBlocking {
+        // TASK-1131: taskId is the parts namespace key ((taskId, kind,
+        // partIndex)), so two archive lines sharing one taskId would tear
+        // each other: the second line's deleteAllByTaskId wipes the
+        // first's parts while the first row keeps its flag-1 shape. The
+        // bijection guard keeps the FIRST line per taskId and drops the
+        // rest of the batch wholesale (no row insert, no parts churn).
+        val textA = "A".repeat(TranscriptTextStore.SPILL_MAX_INLINE_BYTES + 5_000)
+        val textB = "B".repeat(TranscriptTextStore.SPILL_MAX_INLINE_BYTES + 7_000)
+        val lineA = LogEntity(id = "dup-a", timestamp = 1L, taskId = "t-dup",
+            type = "AUDIO", status = "SUCCESS", result = textA)
+        val lineB = LogEntity(id = "dup-b", timestamp = 2L, taskId = "t-dup",
+            type = "AUDIO", status = "SUCCESS", result = textB)
+        store.importRows(listOf(lineA, lineB))
+        assertEquals("only the first line's row exists",
+            "dup-a", logDao.getById("dup-a")?.id)
+        assertEquals("the duplicate line inserted nothing",
+            null, logDao.getById("dup-b"))
+        assertEquals("the parts namespace holds line A's spill only",
+            1, partsDao.countByTaskId("t-dup", TranscriptPartEntity.KIND_TEXT))
+        assertEquals(textA, store.fullTextOf("t-dup"))
+    }
+
+    @Test
+    fun `blank-taskId archive lines mint their own namespaces and never drop`() = runBlocking {
+        // rowFromJson defaults a missing taskId key to "", so legacy or
+        // foreign archive lines lacking the key all share the empty-string
+        // namespace: keying the dedup on the raw id would drop all but the
+        // first blank line per batch. The store mints each blank row a
+        // unique namespace BEFORE the seen-set check and lets the minted
+        // id flow into the inserted row, so both import whole (no torn
+        // parts) while a real duplicate still drops.
+        val textB1 = "C".repeat(TranscriptTextStore.SPILL_MAX_INLINE_BYTES + 3_000)
+        val textB2 = "D".repeat(TranscriptTextStore.SPILL_MAX_INLINE_BYTES + 4_000)
+        val blank1 = LogEntity(id = "blank-a", timestamp = 1L, taskId = "",
+            type = "AUDIO", status = "SUCCESS", result = textB1)
+        val blank2 = LogEntity(id = "blank-b", timestamp = 2L, taskId = "",
+            type = "AUDIO", status = "SUCCESS", result = textB2)
+        val realDup = LogEntity(id = "dup-a", timestamp = 3L, taskId = "t-blank-dup",
+            type = "AUDIO", status = "SUCCESS", result = "x")
+        val realDupTwin = realDup.copy(id = "dup-b", timestamp = 4L)
+        store.importRows(listOf(blank1, realDup, blank2, realDupTwin))
+        val mintedA = logDao.getById("blank-a")!!.taskId
+        val mintedB = logDao.getById("blank-b")!!.taskId
+        assertTrue(mintedA.startsWith("import-"))
+        assertTrue(mintedB.startsWith("import-"))
+        assertTrue("distinct minted namespaces", mintedA != mintedB)
+        assertEquals("each blank row keeps its own spill under the minted id",
+            1, partsDao.countByTaskId(mintedA, TranscriptPartEntity.KIND_TEXT))
+        assertEquals(1, partsDao.countByTaskId(mintedB, TranscriptPartEntity.KIND_TEXT))
+        assertTrue(logDao.getById("blank-a")!!.resultInParts)
+        assertTrue(logDao.getById("blank-b")!!.resultInParts)
+        assertEquals("the real duplicate still drops", "dup-a", logDao.getById("dup-a")?.id)
+        assertEquals(null, logDao.getById("dup-b"))
+        assertEquals(textB1, store.fullTextOf(mintedA))
+        assertEquals(textB2, store.fullTextOf(mintedB))
+    }
+
     // ---- scenario (f): a torn backup's import lands and obeys the law ----
 
     @Test

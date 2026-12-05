@@ -174,6 +174,37 @@ class SettingsViewModelBackupTest : ViewModelTeardownTest() {
     }
 
     @Test
+    fun `a duplicate-taskId archive line drops and counts across chunks`() = runBlocking {
+        // TASK-1131: two lines sharing one taskId (a corrupt merge or a
+        // foreign archive) tear each other at the store, so the chunk
+        // stream drops every line whose taskId a previous line of THIS
+        // import run already claimed; the duplicate counts as dropped.
+        val first = row("dup-a", 100L)
+        val twin = row("dup-b", 200L).copy(taskId = first.taskId)
+        stubArchiveBytes(archive(
+            settings = mapOf("auto_copy_enabled" to true),
+            historyLines = listOf(
+                BackupHistoryCodec.rowToJson(first, first.result, first.segments).toString(),
+                BackupHistoryCodec.rowToJson(twin, twin.result, twin.segments).toString())))
+        val chunks = mutableListOf<List<LogEntity>>()
+        io.mockk.coEvery { harness.transcriptTextStore.importRows(any()) } answers {
+            chunks.addFirst(arg(0)); Unit
+        }
+
+        viewModel.importBackup(testUri)
+        val state = awaitTerminal()
+
+        assertEquals(
+            SettingsViewModel.BackupState.Done(
+                export = false,
+                messageRes = R.string.backup_import_done,
+                args = listOf(1, 1)),
+            state)
+        assertEquals("only the first line reaches the store",
+            listOf("dup-a"), chunks.single().map { it.id })
+    }
+
+    @Test
     fun `export writes a readable archive and reports under its own card`() = runBlocking {
         val written = ByteArrayOutputStream()
         every { resolver.openOutputStream(any<Uri>()) } answers { written }

@@ -5,6 +5,7 @@ import androidx.room.withTransaction
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -287,12 +288,29 @@ class TranscriptTextStore @Inject constructor(
      * The backup import's batch write (REPLACE semantics, idempotent on
      * re-import): each payload spills independently past the byte cap, the
      * rest exactly as stored. One transaction per chunk, mirroring the
-     * single-statement insert the path used before parts existed.
+     * single-statement insert the path used before parts existed. The
+     * TASK-1131 bijection guard keeps the first row per taskId (see the
+     * inline comment; the cross-batch layer lives at
+     * SettingsViewModel.importBackup).
      */
     suspend fun importRows(rows: List<LogEntity>) {
         if (rows.isEmpty()) return
+        // TASK-1131 bijection guard: taskId is the parts namespace key, so
+        // the FIRST row per taskId wins and duplicates drop wholesale (a
+        // second line's deleteAllByTaskId would tear the first line's
+        // spill). This pins one batch; the chunk stream's cross-batch dedup
+        // lives at the archive boundary (SettingsViewModel.importBackup).
+        val seenTaskIds = HashSet<String>()
         db.withTransaction {
-            rows.forEach { row ->
+            rows.forEach { rawRow ->
+                // Blank taskIds (legacy/foreign lines missing the key) share
+                // the empty-string namespace; mint each its own so the dedup
+                // never drops them and the spill lands under the minted id.
+                val effectiveTaskId = rawRow.taskId.ifBlank {
+                    "import-${UUID.randomUUID()}"
+                }
+                if (!seenTaskIds.add(effectiveTaskId)) return@forEach
+                val row = rawRow.copy(taskId = effectiveTaskId)
                 // ONE invariant with withLanded: a stored row's parts are
                 // exactly what its last landing spilled. Re-importing a
                 // taskId whose payload shrank below the cap must
@@ -324,6 +342,17 @@ class TranscriptTextStore @Inject constructor(
      * per row read. `result` is deliberately NOT filled here (the archive
      * writes the assembled full text through [fullTextOf]); `segments` is
      * the assembled full cues through [fullCuesOf] since increment 2.
+     * TASK-1131 precondition: one row per taskId. The parts table keys on
+     * (taskId, kind, partIndex), so [fullCuesOf] is a namespace read, not
+     * a row read; no production path mints a duplicate taskId (every
+     * minter is request-fresh: the share prefix, the Tasker receiver's
+     * UUID arm, the OpenTranscribe prefix, the orchestrator's per-request
+     * ids), so the export keeps the taskId read. A foreign archive or a
+     * caller-supplied Tasker task_id can still produce the duplicate in
+     * the DB, and its export then carries one shared cue payload for both
+     * lines; the import-side bijection guards (here in [importRows] and at
+     * the archive boundary) keep any such restore lossless-first instead
+     * of torn.
      */
     suspend fun pageExportRows(beforeTimestamp: Long, limit: Int): List<LogEntity> =
         logDao.pageExportLean(beforeTimestamp, limit).map { row ->

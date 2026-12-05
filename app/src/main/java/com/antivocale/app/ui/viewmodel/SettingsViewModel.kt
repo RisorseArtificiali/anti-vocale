@@ -1983,6 +1983,9 @@ class SettingsViewModel @Inject constructor(
      * write failure after the settings applied leaves the settings
      * applied and reports its OWN outcome (the generic read-failure
      * string would misreport what happened); the retry is idempotent.
+     * The store's own importRows bijection guard is NOT counted here by
+     * design: it is defense in depth for non-VM callers, and this
+     * run-scoped set is the counted layer.
      */
     fun importBackup(uri: Uri) = viewModelScope.launch(Dispatchers.IO) {
         _backupState.value = BackupState.Importing
@@ -1999,19 +2002,37 @@ class SettingsViewModel @Inject constructor(
             preferencesManager.importPortableSettings(settings)
             try {
                 var imported = 0
-                val dropped = resolver.openInputStream(uri)?.use { stream ->
+                // TASK-1131 bijection guard: taskId is the parts namespace
+                // key, so two archive lines sharing one taskId tear each
+                // other at the store. This run-scoped set drops every line
+                // whose taskId a previous chunk of THIS import already
+                // claimed (the store's own importRows guard pins one batch;
+                // duplicates here count as dropped, like malformed lines).
+                val seenTaskIds = HashSet<String>()
+                var duplicateDropped = 0
+                var malformedDropped = 0
+                resolver.openInputStream(uri)?.use { stream ->
                     BackupArchiveCodec.openHistoryReader(stream)?.let { reader ->
-                        BackupHistoryCodec.readHistoryEntryChunked(reader) { chunk ->
-                            imported += chunk.size
+                        malformedDropped = BackupHistoryCodec.readHistoryEntryChunked(reader) { chunk ->
+                            // A blank taskId (legacy/foreign lines missing the
+                            // key) is a meaningless identifier: blank rows never
+                            // claim the namespace (importRows mints each its own),
+                            // so only real ids dedup here.
+                            val fresh = chunk.filter { it.taskId.isBlank() || seenTaskIds.add(it.taskId) }
+                            duplicateDropped += chunk.size - fresh.size
+                            imported += fresh.size
                             // TASK-1122 (GH #190): the spill-aware merge
                             // (REPLACE on id stays idempotent; rows past the
                             // threshold land prefix + parts, never a big
                             // inline blob the reads could not open).
-                            transcriptTextStore.importRows(chunk)
+                            transcriptTextStore.importRows(fresh)
                         }
-                    } ?: 0
-                } ?: 0
-                Log.i(TAG, "backup imported: ${settings.size} keys, $imported rows, $dropped dropped")
+                    }
+                }
+                val dropped = malformedDropped + duplicateDropped
+                Log.i(TAG, "backup imported: ${settings.size} keys, $imported rows, " +
+                    "$duplicateDropped duplicate rows dropped, $malformedDropped malformed " +
+                    "lines dropped ($dropped dropped total)")
                 _backupState.value = BackupState.Done(
                     export = false,
                     messageRes = R.string.backup_import_done,
