@@ -3,7 +3,6 @@ package com.antivocale.app.ui.viewmodel
 import android.content.Context
 import android.net.Uri
 import com.antivocale.app.data.VoiceNoteDuplicateGuard
-import com.antivocale.app.data.local.LogEntity
 import com.antivocale.app.receiver.SubtitleChoice
 import com.antivocale.app.transcription.BackendRegistry
 import com.antivocale.app.transcription.TranscriptionBackendManager
@@ -98,7 +97,7 @@ class LogsViewModelBatchIntakeTest : ViewModelTeardownTest() {
 
     private fun hit(existingTaskId: String, modelName: String) =
         VoiceNoteDuplicateGuard.DuplicateHit(
-            row = mockk<LogEntity> { every { taskId } returns existingTaskId },
+            existingTaskId = existingTaskId,
             modelName = modelName,
             contentHash = "hash",
         )

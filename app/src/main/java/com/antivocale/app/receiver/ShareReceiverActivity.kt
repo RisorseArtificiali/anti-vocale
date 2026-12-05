@@ -798,18 +798,17 @@ class ShareReceiverActivity : ComponentActivity() {
         val hit = duplicateGuard
             .lookup(this, transcriptionOrchestrator, contentHash, backendOverride)
             ?: return false
-        val existing = hit.row
         // Three suspension points sit between the entry check and the
         // append: re-check here so a destroy in that window cannot leave a
         // prompt pointing at a dead window.
         if (isFinishing || isDestroyed) return false
-        Log.i(TAG, "Duplicate content for model=${hit.modelName}: opening-or-reprompting taskId=${existing.taskId}")
+        Log.i(TAG, "Duplicate content for model=${hit.modelName}: opening-or-reprompting taskId=${hit.existingTaskId}")
 
         ensureDialogSurface()
         pendingDialogs.add(
             PendingDialog.Duplicate(
                 modelName = hit.modelName,
-                existingTaskId = existing.taskId,
+                existingTaskId = hit.existingTaskId,
                 taskId = taskId,
                 localPath = localPath,
                 backendOverride = backendOverride,

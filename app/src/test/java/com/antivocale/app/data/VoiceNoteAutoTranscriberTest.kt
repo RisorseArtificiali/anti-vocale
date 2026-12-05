@@ -282,9 +282,14 @@ class VoiceNoteAutoTranscriberTest {
 
     @Test
     fun `an unresolvable note enqueues nothing`() = runBlocking {
-        // resolve returns null (no grant, folder moved, file deleted): the
-        // honest skip, and nothing may start.
-        impl(resolveResult = unresolved).enqueue("/gone/PTT-1.opus", 1_000L, treeUri = "content://tree/test")
+        // resolve returns Unresolved (no grant, folder moved, file deleted,
+        // or a retryable refusal since TASK-1130): the retryable
+        // skip, and nothing may start. The outcome stays UNRESOLVABLE so
+        // the consumed-mark never drops the note; notification redelivery
+        // re-offers it.
+        val outcome = impl(resolveResult = unresolved)
+            .enqueue("/gone/PTT-1.opus", 1_000L, treeUri = "content://tree/test")
+        assertEquals(VoiceNoteAutoTranscriber.EnqueueOutcome.UNRESOLVABLE, outcome)
         assertEquals(
             "no service may start for an unresolvable note",
             null,

@@ -175,7 +175,7 @@ class ScheduledFolderWorker @AssistedInject constructor(
                             is ScanFileOutcome.Retry -> {
                                 // The demote-not-drop contract: the entry keeps
                                 // its size baseline and retries next scan.
-                                Log.w(TAG, "Copy/enqueue failed for ${child.name}; demoting to retry next scan")
+                                Log.w(TAG, "Copy/enqueue failed or memory-ceiling refused for ${child.name}; demoting to retry next scan")
                                 stamped = settled.snapshot
                                 failed++
                             }
@@ -289,15 +289,17 @@ internal sealed interface ScanFileOutcome {
     /** Handed over: the planner's never-again stamp (enqueuedAt). */
     data class Enqueued(val snapshot: FileSnapshot) : ScanFileOutcome
 
-    /** A pre-copy refusal (duration over the whole-file ceiling, or the
-     *  metadata-less byte bound): terminal, because the same gate refuses
-     *  the same bytes on every later scan - a demote would re-probe the
-     *  same verdict forever. The never-again stamp settles the file; no
-     *  notification, because no refused-file notification path exists. */
+    /** A terminal policy pre-copy refusal
+     *  ([SharedAudioHandler.CopyResult.isTerminalPolicyRefusal] owns which):
+     *  the never-again stamp settles the file; no notification, because no
+     *  refused-file notification path exists. */
     data class Refused(val snapshot: FileSnapshot) : ScanFileOutcome
 
-    /** A transient copy or enqueue failure: keep the size baseline and
-     *  retry next scan (enqueuedAt = null). */
+    /** A transient copy or enqueue failure - including the memory-derived
+     *  duration ceiling (TASK-1130:
+     *  [SharedAudioHandler.CopyResult.isTerminalPolicyRefusal] keeps it off
+     *  the permanent list): keep the size baseline and retry next
+     *  scan (enqueuedAt = null). */
     data class Retry(val snapshot: FileSnapshot) : ScanFileOutcome
 }
 
@@ -311,8 +313,9 @@ internal fun scanFileOutcome(
     copy is SharedAudioHandler.CopyResult.Success &&
         enqueueOutcome !is InferenceEnqueue.Outcome.Failed ->
         ScanFileOutcome.Enqueued(FileSnapshot(name, size, now))
-    copy is SharedAudioHandler.CopyResult.DurationTooLong ||
-        copy is SharedAudioHandler.CopyResult.FileTooLarge ->
+    // TASK-1130: [SharedAudioHandler.CopyResult.isTerminalPolicyRefusal]
+    // owns which refusals stamp never-again.
+    copy.isTerminalPolicyRefusal ->
         ScanFileOutcome.Refused(FileSnapshot(name, size, now))
     else -> ScanFileOutcome.Retry(FileSnapshot(name, size, null))
 }

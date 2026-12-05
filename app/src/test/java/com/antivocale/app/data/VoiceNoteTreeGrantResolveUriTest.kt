@@ -134,16 +134,25 @@ class VoiceNoteTreeGrantResolveUriTest {
     }
 
     /**
-     * TASK-1129 review F3: the two pre-copy refusals are terminal for the
-     * note (the same gate refuses the same file again on redelivery), so
-     * they must map to a DISTINCT non-retryable outcome - never the same
-     * null-arm a stale note lands in.
+     * TASK-1129 review F3 + TASK-1130: a terminal policy refusal maps to a
+     * DISTINCT non-retryable outcome, never the same null-arm a stale note
+     * lands in; what is terminal vs retryable is
+     * [SharedAudioHandler.CopyResult.isTerminalPolicyRefusal]'s call.
      */
     @Test
-    fun `a pre-copy duration refusal is a distinct non-retryable outcome`() = runBlocking {
+    fun `an absolute-clamp duration refusal is a distinct non-retryable outcome`() = runBlocking {
         assertEquals(
             VoiceNoteTreeGrant.ResolveOutcome.Refused,
-            refusedResolveReturns(SharedAudioHandler.CopyResult.DurationTooLong(600)))
+            refusedResolveReturns(SharedAudioHandler.CopyResult.DurationTooLong(
+                com.antivocale.app.audio.AudioDurationPolicy.SESSION_MAX_SECONDS)))
+    }
+
+    @Test
+    fun `a memory-derived duration refusal stays the retryable outcome`() = runBlocking {
+        assertEquals(
+            VoiceNoteTreeGrant.ResolveOutcome.Unresolved,
+            refusedResolveReturns(SharedAudioHandler.CopyResult.DurationTooLong(
+                com.antivocale.app.audio.AudioDurationPolicy.SESSION_MAX_SECONDS - 1)))
     }
 
     @Test

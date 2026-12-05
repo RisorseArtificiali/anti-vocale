@@ -80,10 +80,35 @@ object SharedAudioHandler {
         /** TASK-1129: the pre-copy duration gate caught what the decode
          *  path's whole-file ceiling would refuse after staging; carries the
          *  same ceiling the post-copy refusal reports. */
-        data class DurationTooLong(val ceilingSeconds: Long) : CopyResult()
+        data class DurationTooLong(val ceilingSeconds: Long) : CopyResult() {
+            /**
+             * TASK-1130: true when the refusal used the ABSOLUTE whole-file
+             * clamp ([AudioDurationPolicy.SESSION_MAX_SECONDS], policy, not
+             * memory): the same file is refused on every later attempt, so
+             * the refusal is terminal. A LOWER ceiling is the
+             * MemoryReadings-derived clamp at probe time, which frees with
+             * memory pressure: such a refusal is transient and every caller
+             * that stamps permanence on it must instead retry.
+             */
+            val isAbsolutelyOver: Boolean
+                get() = ceilingSeconds == AudioDurationPolicy.SESSION_MAX_SECONDS
+        }
         /** TASK-1129: metadata-less container over the decode path's byte
          *  bound, caught before staging. */
         object FileTooLarge : CopyResult()
+
+        /**
+         * TASK-1130: the ONE owner of which refusals are permanent. The
+         * 2GiB-class byte bound and a duration over the whole-file clamp's
+         * absolute top are POLICY: the same bytes are refused on every later
+         * attempt, so the caller may stamp never-again or consume the note.
+         * A memory-derived duration ceiling frees with memory pressure: it is
+         * NOT here, and callers must retry it instead. The per-variant
+         * reasoning lives on [DurationTooLong.isAbsolutelyOver].
+         */
+        val isTerminalPolicyRefusal: Boolean
+            get() = this is DurationTooLong && isAbsolutelyOver ||
+                this is FileTooLarge
 
         /**
          * The localized user message for this outcome (TASK-500): one

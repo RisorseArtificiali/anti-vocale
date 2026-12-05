@@ -22,7 +22,7 @@ import kotlinx.coroutines.withContext
  * The interactive leg (the open-or-reprocess dialog at SHARE and BROWSE
  * intake; the Tasker arm is non-interactive by design and stamps the
  * hash only) rides [hashOf] +
- * LogDao.findByContentHashAndModel: filePath
+ * LogDao.findTaskIdByContentHashAndModel: filePath
  * cannot identify a re-share (sandbox copies get fresh random names), so
  * the guard hashes the CONTENT. It runs on the caller's IO dispatcher;
  * call sites must never hash on the main thread.
@@ -32,11 +32,13 @@ class VoiceNoteDuplicateGuard @Inject constructor(
     private val logDao: LogDao,
 ) {
 
-    /** A duplicate hit: the row to open, plus the model name the dialog
-     *  copy shows (the DERIVED name the lookup keyed on, so both arms'
-     *  dialogs agree even when the row's own stamp drifted). */
+    /** A duplicate hit: the taskId of the row to open, plus the model name
+     *  the dialog copy shows (the DERIVED name the lookup keyed on, so both
+     *  arms' dialogs agree even when the row's own stamp drifted). TASK-1130:
+     *  taskId is the only field any consumer reads off the hit, so the hit
+     *  carries the identifier and not the whole (possibly multi-MB) row. */
     data class DuplicateHit(
-        val row: com.antivocale.app.data.local.LogEntity,
+        val existingTaskId: String,
         val modelName: String,
         /** The intake hash, reused by the reprocess arm (no re-hash). */
         val contentHash: String,
@@ -68,8 +70,8 @@ class VoiceNoteDuplicateGuard @Inject constructor(
         backendOverride: String? = null,
     ): DuplicateHit? {
         val modelName = orchestrator.displayNameForRequest(context, backendOverride)
-        return logDao.findByContentHashAndModel(contentHash, modelName)
-            ?.let { DuplicateHit(row = it, modelName = modelName, contentHash = contentHash) }
+        return logDao.findTaskIdByContentHashAndModel(contentHash, modelName)
+            ?.let { DuplicateHit(existingTaskId = it, modelName = modelName, contentHash = contentHash) }
     }
 
     /**
@@ -79,8 +81,8 @@ class VoiceNoteDuplicateGuard @Inject constructor(
      * dedup, so a restart race re-enqueues rather than silently dropping.
      */
     suspend fun alreadyTranscribed(taskId: String): Boolean {
-        val row = logDao.findLatestByTaskId(taskId) ?: return false
-        return row.status == "SUCCESS" || row.status == "ERROR"
+        val status = logDao.findLatestStatusByTaskId(taskId) ?: return false
+        return status == "SUCCESS" || status == "ERROR"
     }
 
     companion object {

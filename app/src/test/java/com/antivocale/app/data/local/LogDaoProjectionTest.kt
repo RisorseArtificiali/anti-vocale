@@ -144,19 +144,100 @@ class LogDaoProjectionTest {
         // TASK-842: the interactive dialog's lookup. ERROR rows must NOT
         // match (their re-share retries naturally), PROCESSING rows must
         // NOT match (an in-flight duplicate queues, no false dialog), and
-        // among SUCCESS rows the newest wins.
+        // among SUCCESS rows the newest wins. TASK-1130: the hit is the
+        // taskId alone (the dialog's "open this row" field), so distinct
+        // taskIds are what the assertion reads.
         val base = LogEntity(
             id = "base", timestamp = 0L,
             taskId = "dup", type = "AUDIO", status = "SUCCESS",
             contentHash = "hash-x", modelName = "Parakeet TDT")
-        dao.insert(base.copy(id = "err", timestamp = 1L, status = "ERROR"))
-        dao.insert(base.copy(id = "old", timestamp = 2L))
-        dao.insert(base.copy(id = "new", timestamp = 3L))
-        dao.insert(base.copy(id = "proc", timestamp = 4L, status = "PROCESSING"))
-        val hit = dao.findByContentHashAndModel("hash-x", "Parakeet TDT")
-        assertEquals("newest SUCCESS row wins", "new", hit?.id)
+        dao.insert(base.copy(id = "err", timestamp = 1L, status = "ERROR", taskId = "dup-err"))
+        dao.insert(base.copy(id = "old", timestamp = 2L, taskId = "dup-old"))
+        dao.insert(base.copy(id = "new", timestamp = 3L, taskId = "dup-new"))
+        dao.insert(base.copy(id = "proc", timestamp = 4L, status = "PROCESSING", taskId = "dup-proc"))
+        val hit = dao.findTaskIdByContentHashAndModel("hash-x", "Parakeet TDT")
+        assertEquals("newest SUCCESS row wins", "dup-new", hit)
         assertNull("null-hash rows never match",
-            dao.findByContentHashAndModel("absent", "Parakeet TDT"))
+            dao.findTaskIdByContentHashAndModel("absent", "Parakeet TDT"))
+    }
+
+    /**
+     * TASK-1130: a marathon two-pass row's rawTranscript and
+     * firstPassTranscript stay multi-MB inline (only `result`/`segments`
+     * spill through the parts seam). Robolectric runs real SQLite with the
+     * Android CursorWindow default, so a SELECT * over this row throws
+     * SQLiteBlobTooBigException; each test below is red against the
+     * pre-1130 whole-row queries and proves the surviving query moves no
+     * payload column through the window. The probe on the CURRENT tree
+     * (2026-12-05) threw android.database.sqlite.SQLiteBlobTooBigException,
+     * so these are behavioral, not column-list pins.
+     */
+    private fun fatRow(
+        id: String, taskId: String, timestamp: Long,
+        result: String = "the needle in the haystack",
+        status: String = "SUCCESS",
+    ) = LogEntity(
+        id = id, timestamp = timestamp, taskId = taskId, type = "AUDIO",
+        status = status, prompt = "p", result = result,
+        errorMessage = "e", durationMs = 16_000L, filePath = "/f",
+        audioDurationSeconds = 2.0, sourcePackageName = "pkg", isPartial = false,
+        failedChunkCount = 0, modelName = "m", senderName = "Chiara",
+        rawTranscript = "r".repeat(1_200_000),
+        summary = "s", summarySkipReason = "skip",
+        processingContext = "{}", firstPassTranscript = "f".repeat(1_200_000),
+        contentHash = "hash-fat",
+    )
+
+    @Test
+    fun `the Ask term scan survives a fat row`() = runBlocking {
+        dao.insert(fatRow("fat", "task-fat", 1L))
+        dao.insert(LogEntity(id = "lean", timestamp = 2L, taskId = "task-lean",
+            type = "AUDIO", status = "SUCCESS", prompt = "p", result = "the needle here too"))
+        val hits = dao.searchAnyRaw(dao.searchAnySql(listOf("needle")))
+        assertEquals(listOf("task-lean", "task-fat"), hits.map { it.taskId })
+        // The columns the Ask consumer actually reads arrive intact.
+        assertEquals("the needle in the haystack", hits.last().result)
+        assertEquals("Chiara", hits.last().senderName)
+    }
+
+    @Test
+    fun `the Ask term scan reaches a term living only past a spilled row's prefix`() = runBlocking {
+        // TASK-1130: searchAnySql's OR-of-LIKEs matched only `result`,
+        // which on a flag-1 row holds the preview prefix, so a term living
+        // solely in the spilled tail never matched even though
+        // searchAllRaw's EXISTS arm already covered exactly that case.
+        // Red first: against the pre-fix SQL this returns nothing.
+        dao.insert(LogEntity(
+            id = "ask-spilled", timestamp = 6_000_000L, taskId = "t-ask-spill",
+            type = "AUDIO", status = "SUCCESS", result = "the inline prefix mentions alpha",
+            resultInParts = true))
+        db.transcriptPartDao().insertAll(listOf(
+            TranscriptPartEntity("t-ask-spill", TranscriptPartEntity.KIND_TEXT, 0, "while the tail hides the word kappa")))
+        val hits = dao.searchAnyRaw(dao.searchAnySql(listOf("hides the word kappa")))
+        assertEquals(listOf("t-ask-spill"), hits.map { it.taskId })
+        // The prefix phrase still matches through the inline arm.
+        assertEquals(
+            listOf("t-ask-spill"),
+            dao.searchAnyRaw(dao.searchAnySql(listOf("mentions alpha"))).map { it.taskId })
+        // A phrase in neither shape matches nothing.
+        assertTrue(dao.searchAnyRaw(dao.searchAnySql(listOf("omega"))).isEmpty())
+    }
+
+    @Test
+    fun `the duplicate guard's hash lookup survives a fat row`() = runBlocking {
+        dao.insert(fatRow("fat", "task-fat", 1L))
+        assertEquals("task-fat",
+            dao.findTaskIdByContentHashAndModel("hash-fat", "m"))
+        assertNull(dao.findTaskIdByContentHashAndModel("absent", "m"))
+    }
+
+    @Test
+    fun `the voice-note dedup status read survives a fat row`() = runBlocking {
+        dao.insert(fatRow("fat", "task-fat", 1L))
+        assertEquals("SUCCESS", dao.findLatestStatusByTaskId("task-fat"))
+        dao.insert(fatRow("fat-err", "task-err", 2L, status = "ERROR"))
+        assertEquals("ERROR", dao.findLatestStatusByTaskId("task-err"))
+        assertNull(dao.findLatestStatusByTaskId("absent"))
     }
 
     @Test

@@ -7,14 +7,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * TASK-1129 review F3: the per-file scan policy. A pre-copy refusal
- * (DurationTooLong / FileTooLarge) is TERMINAL - the same gate refuses the
- * same bytes on every later scan, so the old demote-not-drop branch
- * re-planned and re-probed the file forever, silently, scan after scan.
- * The refusal must stamp the planner's never-again fact (a non-null
- * enqueuedAt), exactly like a successful enqueue; every transient copy or
- * enqueue failure keeps the demote-to-retry shape. Pure: the scan loop's
- * decision is a function of the copy and enqueue outcomes.
+ * TASK-1129 review F3: the per-file scan policy. A terminal policy pre-copy
+ * refusal stamps the planner's never-again fact (a non-null enqueuedAt),
+ * exactly like a successful enqueue; a memory-derived duration ceiling and
+ * every other transient copy or enqueue failure keep the retry shape. What
+ * is terminal vs retryable is
+ * [SharedAudioHandler.CopyResult.isTerminalPolicyRefusal]'s call
+ * (TASK-1130). Pure: the scan loop's decision is a function of the copy
+ * and enqueue outcomes.
  */
 class ScheduledFolderWorkerPreCopyRefusalTest {
 
@@ -27,10 +27,21 @@ class ScheduledFolderWorkerPreCopyRefusalTest {
     ) = scanFileOutcome("rec.m4a", 1234L, now, copy, enqueue)
 
     @Test
-    fun `a duration refusal stamps the never-again fact`() {
+    fun `an absolute-clamp duration refusal stamps the never-again fact`() {
         assertEquals(
             ScanFileOutcome.Refused(FileSnapshot("rec.m4a", 1234L, now)),
-            outcome(SharedAudioHandler.CopyResult.DurationTooLong(600)))
+            outcome(SharedAudioHandler.CopyResult.DurationTooLong(
+                com.antivocale.app.audio.AudioDurationPolicy.SESSION_MAX_SECONDS)))
+    }
+
+    @Test
+    fun `a memory-derived duration refusal demotes to retry`() {
+        // TASK-1130: below the absolute clamp = the memory-derived ceiling,
+        // which isTerminalPolicyRefusal keeps off the permanent list.
+        assertEquals(
+            ScanFileOutcome.Retry(FileSnapshot("rec.m4a", 1234L, null)),
+            outcome(SharedAudioHandler.CopyResult.DurationTooLong(
+                com.antivocale.app.audio.AudioDurationPolicy.SESSION_MAX_SECONDS - 1)))
     }
 
     @Test

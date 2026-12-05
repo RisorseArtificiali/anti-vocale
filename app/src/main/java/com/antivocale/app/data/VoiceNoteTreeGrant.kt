@@ -49,10 +49,8 @@ class VoiceNoteTreeGrant @Inject constructor(
          *  redelivery of the note may retry. */
         object Unresolved : ResolveOutcome
 
-        /** The pre-copy duration gate refused the note (over the
-         *  whole-file ceiling, or the metadata-less byte bound). The same
-         *  gate refuses the same bytes again on every redelivery: the
-         *  verdict is terminal, not a transient resolve failure. */
+        /** The pre-copy gate refused the note terminally
+         *  ([SharedAudioHandler.CopyResult.isTerminalPolicyRefusal]). */
         object Refused : ResolveOutcome
     }
 
@@ -160,7 +158,10 @@ class VoiceNoteTreeGrant @Inject constructor(
      * ExternalStorageProvider requires "volume:path" docIds; a bare
      * "counter/name" throws inside the provider). A stale note fails the
      * copy, which maps to the same honest [ResolveOutcome.Unresolved]; a
-     * pre-copy gate refusal maps to [ResolveOutcome.Refused].
+     * terminal policy refusal maps to [ResolveOutcome.Refused] and
+     * everything else retries (TASK-1130:
+     * [SharedAudioHandler.CopyResult.isTerminalPolicyRefusal] owns the
+     * split).
      */
     private suspend fun resolveToSandbox(
         treeUri: Uri,
@@ -178,21 +179,26 @@ class VoiceNoteTreeGrant @Inject constructor(
         if (existing.isFile && existing.length() > 0) {
             return ResolveOutcome.Resolved(existing.absolutePath)
         }
-        return when (
-            val result = SharedAudioHandler.copyToAppStorage(
-                context, noteUri, outputName = localName,
-                preCopyGate = transcriptionBackendManager.preCopyGateForActiveBackend(
-                    backendRegistry, preferencesManager))
-        ) {
+        val result = SharedAudioHandler.copyToAppStorage(
+            context, noteUri, outputName = localName,
+            preCopyGate = transcriptionBackendManager.preCopyGateForActiveBackend(
+                backendRegistry, preferencesManager))
+        fun refused(): ResolveOutcome {
+            Log.i(TAG, "Pre-copy gate refused $whatsappPath: $result")
+            return ResolveOutcome.Refused
+        }
+        return when (result) {
             is SharedAudioHandler.CopyResult.Success ->
                 ResolveOutcome.Resolved(result.path)
-            is SharedAudioHandler.CopyResult.DurationTooLong,
-            is SharedAudioHandler.CopyResult.FileTooLarge,
-            -> {
-                Log.i(TAG, "Pre-copy gate refused $whatsappPath: $result")
-                ResolveOutcome.Refused
+            // TASK-1130: [SharedAudioHandler.CopyResult.isTerminalPolicyRefusal]
+            // owns which refusals are permanent.
+            is SharedAudioHandler.CopyResult.DurationTooLong if result.isTerminalPolicyRefusal ->
+                refused()
+            is SharedAudioHandler.CopyResult.FileTooLarge -> refused()
+            else -> {
+                Log.i(TAG, "note copy failed transiently: $whatsappPath: $result")
+                ResolveOutcome.Unresolved
             }
-            else -> ResolveOutcome.Unresolved
         }
     }
 

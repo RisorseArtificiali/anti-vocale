@@ -46,8 +46,11 @@ class VoiceNoteAutoTranscriber @Inject constructor(
     /** TASK-912: enqueue's observable outcome, so a scripted trial (and a
      *  future caller) can tell a dispatched note from a silent no-op.
      *  TASK-1129 review F3: REFUSED is the pre-copy gate's terminal
-     *  verdict (the same gate refuses the same note again), kept apart
-     *  from UNRESOLVABLE's transient shape. */
+     *  verdict, kept apart from UNRESOLVABLE's transient shape. TASK-1130:
+     *  the grant maps only the terminal policy refusals to Refused
+     *  ([SharedAudioHandler.CopyResult.isTerminalPolicyRefusal] owns the
+     *  split); everything else arrives as Unresolved, so the consumed-mark
+     *  does not drop the note and notification redelivery re-offers it. */
     enum class EnqueueOutcome { ENQUEUED, DEDUPED, UNRESOLVABLE, REFUSED, FAILED }
 
     suspend fun enqueue(
@@ -76,7 +79,7 @@ class VoiceNoteAutoTranscriber @Inject constructor(
         val localPath = when (val resolved = treeGrant.resolve(treeUri, whatsappPath, source)) {
             is VoiceNoteTreeGrant.ResolveOutcome.Resolved -> resolved.path
             VoiceNoteTreeGrant.ResolveOutcome.Refused -> {
-                Log.i(TAG, "note refused by the pre-copy duration gate, terminal: $whatsappPath")
+                Log.i(TAG, "note refused by the pre-copy policy gate, terminal: $whatsappPath")
                 return EnqueueOutcome.REFUSED
             }
             VoiceNoteTreeGrant.ResolveOutcome.Unresolved -> {

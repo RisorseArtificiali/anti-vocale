@@ -84,18 +84,28 @@ interface LogDao {
      * match: the guard is off for them by construction. SUCCESS-only (review
      * F1): the dialog's copy promises a result to open; a FAILED run must
      * retry naturally and an in-flight duplicate must queue, not prompt.
+     *
+     * TASK-1130: the only consumer is the dialog's "open this row" arm, so
+     * the query returns the taskId alone (TASK-390 column-scoped rule,
+     * read side): a SELECT * dragged a marathon row's multi-MB payload
+     * through the CursorWindow just to hand the dialog one identifier.
      */
-    @Query("SELECT * FROM logs WHERE contentHash = :contentHash AND modelName = :modelName " +
+    @Query("SELECT taskId FROM logs WHERE contentHash = :contentHash AND modelName = :modelName " +
         "AND status = 'SUCCESS' ORDER BY timestamp DESC LIMIT 1")
-    suspend fun findByContentHashAndModel(contentHash: String, modelName: String): LogEntity?
+    suspend fun findTaskIdByContentHashAndModel(contentHash: String, modelName: String): String?
 
     /**
      * TASK-842: the automatic voice-note leg. A completed row with the same
      * stable voicenote taskId means this exact note already transcribed
      * (PTT names are unique per note): the silent dedup skips it.
+     *
+     * TASK-1130: the guard branches on the status alone (TASK-390
+     * column-scoped rule, read side); the newest-row LIMIT 1 shape is kept
+     * verbatim so the multi-row-per-taskId semantics do not drift into an
+     * EXISTS over older terminal rows.
      */
-    @Query("SELECT * FROM logs WHERE taskId = :taskId ORDER BY timestamp DESC LIMIT 1")
-    suspend fun findLatestByTaskId(taskId: String): LogEntity?
+    @Query("SELECT status FROM logs WHERE taskId = :taskId ORDER BY timestamp DESC LIMIT 1")
+    suspend fun findLatestStatusByTaskId(taskId: String): String?
 
     /**
      * Bounded recent-first query for the Logs UI (TASK-340 Fix 2a): the previous
@@ -138,6 +148,10 @@ interface LogDao {
     // inline twin never exposes. The resultInParts = 1 guard applies the
     // reader law: only a flagged row consults its parts, so parts left
     // stale under a row that re-landed inline can never surface a match.
+    // TWIN ARM: [searchAnySql] builds the same EXISTS over transcript_parts
+    // with the same reader-law guards (kind = 'text' AND resultInParts = 1);
+    // the pairing cannot be hoisted into a shared literal (Room annotations
+    // need compile-time strings), so it is review-enforced - edit both.
     @Query("SELECT id, timestamp, taskId, type, status, prompt, result, errorMessage, durationMs, " +
         "filePath, audioDurationSeconds, sourcePackageName, isPartial, failedChunkCount, " +
         "senderName, modelName, rawTranscript, summary, summarySkipReason, failureContext, processingContext, detectedLanguage, languagePin, savedFolderName, savedFileName, saveFailureReason, contentHash, switchedToSibling, originTimestampMs, resultInParts, segmentsInParts FROM logs " +
@@ -158,12 +172,41 @@ interface LogDao {
     @androidx.room.RawQuery(observedEntities = [LogEntity::class])
     abstract suspend fun searchAnyRaw(query: androidx.sqlite.db.SupportSQLiteQuery): List<LogEntity>
 
-    /** The OR-of-LIKEs SQL for [searchAnyRaw]; one literal-escaped LIKE per term. */
+    /** The OR-of-LIKEs SQL for [searchAnyRaw]; one literal-escaped LIKE per term.
+     *  TASK-1130: the ONLY consumer (AskTranscriptsViewModel.retrieve) reads
+     *  taskId, timestamp, senderName, result and resultInParts off the hits
+     *  (reassembledRows swaps the prefix for the full text via the parts
+     *  seam), so the projection names those five columns and leaves the
+     *  heavy rawTranscript / firstPassTranscript / segments payloads out of
+     *  the window: a SELECT * here died on the first 12h two-pass marathon
+     *  row the term scan matched. `id` and the identity columns ride along
+     *  because LogEntity's non-null String fields get NO partial-row
+     *  fallback (Room honors JVM-default primitives only: durationMs, a
+     *  Long, is droppable; prompt, a non-null String, is not - the
+     *  generated converter errors on a missing column). The same rule the
+     *  list projections already carry. */
     fun searchAnySql(terms: List<String>): androidx.sqlite.db.SupportSQLiteQuery {
-        val clauses = terms.joinToString(" OR ") { "result LIKE ? ESCAPE '\\'" }
-        val args = terms.map { "%" + likeLiteral(it) + "%" }.toTypedArray()
+        // TASK-1130: a spilled row's `result` column holds only the inline
+        // prefix, so the WHERE also carries the TASK-1122 EXISTS arm over
+        // transcript_parts, the twin of searchAllRaw's EXISTS arm (same
+        // shape and reader-law guards: kind 'text' on a flag-1 row;
+        // annotations cannot share the literal, so the pairing is
+        // review-enforced). The terms' text-LIKEs OR-group INSIDE one
+        // EXISTS instead of one EXISTS per term: identical match
+        // semantics, one seek per row instead of one per term.
+        // logs.resultInParts = 1 leads the non-join conjuncts: a plain
+        // outer read with no seek, and spilled rows are the minority, so
+        // most rows bail before the parts index lookup.
+        val patterns = terms.map { "%" + likeLiteral(it) + "%" }
+        val inlineLikes = patterns.joinToString(" OR ") { "result LIKE ? ESCAPE '\\'" }
+        val partsLikes = patterns.joinToString(" OR ") { "transcript_parts.text LIKE ? ESCAPE '\\'" }
+        val args = (patterns + patterns).toTypedArray()
         return androidx.sqlite.db.SimpleSQLiteQuery(
-            "SELECT * FROM logs WHERE $clauses ORDER BY timestamp DESC", args)
+            "SELECT id, timestamp, taskId, type, status, prompt, result, senderName, resultInParts FROM logs " +
+                "WHERE ($inlineLikes OR EXISTS (SELECT 1 FROM transcript_parts " +
+                "WHERE transcript_parts.taskId = logs.taskId AND logs.resultInParts = 1 " +
+                "AND transcript_parts.kind = 'text' AND ($partsLikes))) " +
+                "ORDER BY timestamp DESC", args)
     }
 
     /** TASK-613: escapes SQL LIKE wildcards for [searchAllRaw]'s ESCAPE clause. */

@@ -108,10 +108,9 @@ data class LogEntry(
      *  WRITE-PATH ONLY (TASK-595): excluded from both list projections
      *  (it duplicates the transcript and rides every interim re-emit), so
      *  structurally null on the UI side; reads go exclusively through
-     *  LogsViewModel.firstPassFlow / LogDao.getFirstPass. It is load-bearing
-     *  on the updateLog round-trip: getByTaskId is a full SELECT and the
-     *  whole-row @Update must write the column back, so do NOT drop it, and
-     *  do NOT add it back to the projections (pinned, LogDaoProjectionTest). */
+     *  LogsViewModel.firstPassFlow / LogDao.getFirstPass. Do NOT add it back
+     *  to the projections (pinned, LogDaoProjectionTest); the column-scoped
+     *  write family (TASK-390/TASK-1130) keeps it out of every round-trip. */
     val firstPassTranscript: String? = null,
     /** TASK-546: backend-reported language (null on old rows and text entries). */
     val detectedLanguage: String? = null,
@@ -378,8 +377,9 @@ class LogsViewModel @Inject constructor(
                     _interruptedTranscription.value = text
                     preferencesManager.clearPartialTranscriptionState()
                 }
-                // else: fresh → leave the state; logSuccess/logError clears it on completion,
-                // or a later init re-evaluates it as stale.
+                // else: fresh → leave the state; the orchestrator's terminal
+                // clear wipes it on completion, or a later init re-evaluates
+                // it as stale.
             }
         }
     }
@@ -545,7 +545,7 @@ class LogsViewModel @Inject constructor(
                     intakeMutex.withLock {
                         val dialogResolved = CompletableDeferred<Unit>()
                         _pendingBrowseDuplicate.value = PendingBrowseDuplicate(
-                            existingTaskId = hit.row.taskId,
+                            existingTaskId = hit.existingTaskId,
                             modelName = hit.modelName,
                             localPath = localPath,
                             continueRequest = {
@@ -795,13 +795,6 @@ class LogsViewModel @Inject constructor(
         }
     }
 
-    fun updateLog(taskId: String, update: (LogEntry) -> LogEntry) {
-        viewModelScope.launch {
-            val entity = logDao.getByTaskId(taskId) ?: return@launch
-            logDao.update(update(entity.toLogEntry()).toEntity())
-        }
-    }
-
     /** TASK-1114 (GH #194): share a row's original audio. Rides the app
      *  scope, not viewModelScope: the chooser dispatch must outlive the row
      *  that launched it (leaving History mid-share must not cancel it). */
@@ -859,40 +852,6 @@ class LogsViewModel @Inject constructor(
                 sourcePackageName = sourcePackageName
             )
         )
-    }
-
-    fun logSuccess(
-        taskId: String,
-        result: String,
-        durationMs: Long,
-        isPartial: Boolean = false,
-        failedChunkCount: Int = 0
-    ) {
-        updateLog(taskId) { log ->
-            log.copy(
-                status = LogEntry.Status.SUCCESS,
-                result = result,
-                durationMs = durationMs,
-                isPartial = isPartial,
-                failedChunkCount = failedChunkCount
-            )
-        }
-    }
-
-    fun updateAudioDuration(taskId: String, audioDurationSeconds: Double) {
-        updateLog(taskId) { log ->
-            log.copy(audioDurationSeconds = audioDurationSeconds)
-        }
-    }
-
-    fun logError(taskId: String, errorMessage: String, durationMs: Long = 0) {
-        updateLog(taskId) { log ->
-            log.copy(
-                status = LogEntry.Status.ERROR,
-                errorMessage = errorMessage,
-                durationMs = durationMs
-            )
-        }
     }
 
     /**
