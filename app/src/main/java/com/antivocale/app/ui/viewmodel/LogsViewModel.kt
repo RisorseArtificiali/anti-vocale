@@ -39,6 +39,7 @@ import com.antivocale.app.transcription.TranscriptionBackendManager
 import com.antivocale.app.transcription.TranscriptionOrchestrator
 import com.antivocale.app.transcription.TranscriptFuzzySearch
 import com.antivocale.app.transcription.TranscriptionLanguagePolicy
+import com.antivocale.app.transcription.preCopyGateForActiveBackend
 import com.antivocale.app.transcription.variantAwareDisplayName
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -505,7 +506,13 @@ class LogsViewModel @Inject constructor(
         withContext(Dispatchers.IO) {
             // copyToAppStorage never throws: every path lands in a
             // CopyResult variant (the FGS start below is the throwing step).
-            val result = SharedAudioHandler.copyToAppStorage(appContext, uri)
+            // TASK-1129: the gate rides the ACTIVE backend (the one the
+            // orchestrator will pick for the enqueue below).
+            val result = SharedAudioHandler.copyToAppStorage(
+                appContext, uri,
+                preCopyGate = transcriptionBackendManager.preCopyGateForActiveBackend(
+                    backendRegistry, preferencesManager),
+            )
             val localPath = when (result) {
                 is SharedAudioHandler.CopyResult.Success -> result.path
                 // Every failure variant carries its own localized message

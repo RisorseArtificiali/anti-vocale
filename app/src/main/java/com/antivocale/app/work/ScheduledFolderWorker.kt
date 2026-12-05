@@ -19,10 +19,14 @@ import androidx.work.WorkerParameters
 import com.antivocale.app.data.CallRecordingFilenames
 import com.antivocale.app.data.FileSnapshot
 import com.antivocale.app.data.FolderScanPlanner
+import com.antivocale.app.data.PreferencesManager
 import com.antivocale.app.data.ScheduledFolderStore
 import com.antivocale.app.service.AudioRequestIntent
 import com.antivocale.app.service.InferenceEnqueue
 import com.antivocale.app.service.InferenceService
+import com.antivocale.app.transcription.BackendRegistry
+import com.antivocale.app.transcription.TranscriptionBackendManager
+import com.antivocale.app.transcription.preCopyGateForActiveBackend
 import com.antivocale.app.util.SharedAudioHandler
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
@@ -58,6 +62,9 @@ class ScheduledFolderWorker @AssistedInject constructor(
     private val store: ScheduledFolderStore,
     /** TASK-1037: the live-session sources the share-dir sweep must exempt. */
     private val sessionDao: com.antivocale.app.data.local.SessionDao,
+    private val transcriptionBackendManager: TranscriptionBackendManager,
+    private val backendRegistry: BackendRegistry,
+    private val preferencesManager: PreferencesManager,
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
@@ -127,7 +134,17 @@ class ScheduledFolderWorker @AssistedInject constructor(
             val working = plan.nextSnapshot.toMutableList()
             var enqueued = 0
             var failed = 0
+            var refused = 0
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                // TASK-1129: one gate resolution per scan. A per-scan
+                // snapshot may lag a mid-scan backend flip; a flip to a
+                // non-streaming backend leaves the probe skipped
+                // (fail-open: the post-copy decode gates still refuse the
+                // staged file).
+                val preCopyGate = if (plan.toEnqueue.isNotEmpty()) {
+                    transcriptionBackendManager.preCopyGateForActiveBackend(
+                        backendRegistry, preferencesManager)
+                } else null
                 for (child in plan.toEnqueue) {
                     val uri = childrenWithUris.firstOrNull { it.first.name == child.name }?.second
                     val stamped: com.antivocale.app.data.FileSnapshot
@@ -138,20 +155,30 @@ class ScheduledFolderWorker @AssistedInject constructor(
                         stamped = FileSnapshot(child.name, child.size, null)
                         failed++
                     } else {
-                        val copy = SharedAudioHandler.copyToAppStorage(applicationContext, uri)
+                        val copy = SharedAudioHandler.copyToAppStorage(
+                            applicationContext, uri, preCopyGate = preCopyGate)
                         val outcome = (copy as? SharedAudioHandler.CopyResult.Success)
                             ?.let { InferenceEnqueue.start(applicationContext, buildServiceIntent(it.path, child.name, treeUriString)) }
-                        if (copy is SharedAudioHandler.CopyResult.Success &&
-                            outcome !is InferenceEnqueue.Outcome.Failed
+                        when (val settled = scanFileOutcome(
+                            child.name, child.size, System.currentTimeMillis(), copy, outcome)
                         ) {
-                            stamped = FileSnapshot(child.name, child.size, System.currentTimeMillis())
-                            enqueued++
-                        } else {
-                            // The demote-not-drop contract: the entry keeps
-                            // its size baseline and retries next scan.
-                            Log.w(TAG, "Copy/enqueue failed for ${child.name}; demoting to retry next scan")
-                            stamped = FileSnapshot(child.name, child.size, null)
-                            failed++
+                            is ScanFileOutcome.Enqueued -> {
+                                stamped = settled.snapshot
+                                enqueued++
+                            }
+                            is ScanFileOutcome.Refused -> {
+                                stamped = settled.snapshot
+                                refused++
+                                Log.i(TAG, "Pre-copy gate refused ${child.name}; " +
+                                    "stamped terminal (never re-enqueued)")
+                            }
+                            is ScanFileOutcome.Retry -> {
+                                // The demote-not-drop contract: the entry keeps
+                                // its size baseline and retries next scan.
+                                Log.w(TAG, "Copy/enqueue failed for ${child.name}; demoting to retry next scan")
+                                stamped = settled.snapshot
+                                failed++
+                            }
                         }
                     }
                     val idx = working.indexOfFirst { it.name == child.name }
@@ -170,8 +197,9 @@ class ScheduledFolderWorker @AssistedInject constructor(
             Log.i(
                 TAG,
                 "Scanned $treeUriString${if (scanNow) " (manual)" else ""}: " +
-                    "$enqueued enqueued, $failed failed and demoted, " +
-                    "${plan.awaitingStability.size} awaiting stability" +
+                    "$enqueued enqueued, $failed failed and demoted" +
+                    (if (refused > 0) ", $refused refused (terminal)" else "") +
+                    ", ${plan.awaitingStability.size} awaiting stability" +
                     if (plan.morePending) ", batch cap deferred the tail" else "",
             )
             return Result.success()
@@ -249,6 +277,44 @@ class ScheduledFolderWorker @AssistedInject constructor(
         /** The per-folder serialization (see the class KDoc). */
         private val scanMutexes = java.util.concurrent.ConcurrentHashMap<String, Mutex>()
     }
+}
+
+/**
+ * One planned file's scan-loop outcome (TASK-1129 review F3): the snapshot
+ * entry to persist plus which counter the scan log credits. Pure, so the
+ * terminal-vs-retry policy is JVM-testable without WorkManager (this
+ * worker's only JVM harness covers its non-loop halves).
+ */
+internal sealed interface ScanFileOutcome {
+    /** Handed over: the planner's never-again stamp (enqueuedAt). */
+    data class Enqueued(val snapshot: FileSnapshot) : ScanFileOutcome
+
+    /** A pre-copy refusal (duration over the whole-file ceiling, or the
+     *  metadata-less byte bound): terminal, because the same gate refuses
+     *  the same bytes on every later scan - a demote would re-probe the
+     *  same verdict forever. The never-again stamp settles the file; no
+     *  notification, because no refused-file notification path exists. */
+    data class Refused(val snapshot: FileSnapshot) : ScanFileOutcome
+
+    /** A transient copy or enqueue failure: keep the size baseline and
+     *  retry next scan (enqueuedAt = null). */
+    data class Retry(val snapshot: FileSnapshot) : ScanFileOutcome
+}
+
+internal fun scanFileOutcome(
+    name: String,
+    size: Long,
+    now: Long,
+    copy: SharedAudioHandler.CopyResult,
+    enqueueOutcome: InferenceEnqueue.Outcome?,
+): ScanFileOutcome = when {
+    copy is SharedAudioHandler.CopyResult.Success &&
+        enqueueOutcome !is InferenceEnqueue.Outcome.Failed ->
+        ScanFileOutcome.Enqueued(FileSnapshot(name, size, now))
+    copy is SharedAudioHandler.CopyResult.DurationTooLong ||
+        copy is SharedAudioHandler.CopyResult.FileTooLarge ->
+        ScanFileOutcome.Refused(FileSnapshot(name, size, now))
+    else -> ScanFileOutcome.Retry(FileSnapshot(name, size, null))
 }
 
 /**

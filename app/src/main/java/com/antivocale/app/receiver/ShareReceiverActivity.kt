@@ -28,6 +28,8 @@ import com.antivocale.app.service.InferenceEnqueue
 import com.antivocale.app.service.InferenceService
 import com.antivocale.app.service.ResultNotificationFactory
 import com.antivocale.app.transcription.BackendRegistry
+import com.antivocale.app.transcription.TranscriptionBackendManager
+import com.antivocale.app.transcription.preCopyGateFor
 import com.antivocale.app.ui.dialogs.DuplicateFoundDialog
 import com.antivocale.app.ui.dialogs.ExternalModelChooserDialog
 import com.antivocale.app.ui.theme.AntiVocaleTheme
@@ -95,6 +97,7 @@ class ShareReceiverActivity : ComponentActivity() {
     @javax.inject.Inject lateinit var voiceNoteIdentityCache: VoiceNoteIdentityCache
     @javax.inject.Inject lateinit var audioPreprocessor: com.antivocale.app.audio.AudioPreprocessor
     @javax.inject.Inject lateinit var transcriptionOrchestrator: com.antivocale.app.transcription.TranscriptionOrchestrator
+    @javax.inject.Inject lateinit var transcriptionBackendManager: TranscriptionBackendManager
     @javax.inject.Inject lateinit var duplicateGuard: com.antivocale.app.data.VoiceNoteDuplicateGuard
     @javax.inject.Inject lateinit var preferencesManager: PreferencesManager
 
@@ -565,9 +568,23 @@ class ShareReceiverActivity : ComponentActivity() {
             // TASK-927 review V5: the free-space gate passes per copy, so N
             // concurrent batch copies could collectively exhaust storage
             // mid-stream; one copy at a time (uncontended in the single case).
+            // Resolve the backend override once, BEFORE the copy (applies to
+            // both the ASR path and the subtitle choice's "Transcribe audio"
+            // action; TASK-1129's pre-copy gate reads it too). A share-target
+            // alias forces a specific backend.
+            val backendOverride: String? = intent?.component?.className?.let { alias ->
+                backendIdForAlias(alias, backendRegistry)?.also { backendId ->
+                    Log.i(TAG, "Share target alias detected: $alias -> backend: $backendId")
+                }
+            }
             val result = batchCopyGate.withPermit {
                 withContext(Dispatchers.IO) {
-                    SharedAudioHandler.copyToAppStorage(applicationContext, uri, mimeType)
+                    SharedAudioHandler.copyToAppStorage(
+                        applicationContext, uri, mimeType,
+                        preCopyGate = transcriptionBackendManager.preCopyGateFor(
+                            backendOverride ?: transcriptionBackendManager.activeBackendId.value,
+                            backendRegistry, preferencesManager),
+                    )
                 }
             }
 
@@ -598,14 +615,6 @@ class ShareReceiverActivity : ComponentActivity() {
             if (SharedAudioHandler.isSubtitleFile(localPath)) {
                 dispatchSubtitleImport(taskId, localPath)
                 return@launchShareFlow
-            }
-
-            // Resolve the backend override once (applies to both the ASR path and the subtitle
-            // choice's "Transcribe audio" action). A share-target alias forces a specific backend.
-            val backendOverride: String? = intent?.component?.className?.let { alias ->
-                backendIdForAlias(alias, backendRegistry)?.also { backendId ->
-                    Log.i(TAG, "Share target alias detected: $alias -> backend: $backendId")
-                }
             }
 
             // TASK-842: the intake content hash, once, on IO (the

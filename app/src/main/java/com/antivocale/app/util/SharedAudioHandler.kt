@@ -4,6 +4,11 @@ import android.content.Context
 import android.content.Intent
 import android.provider.OpenableColumns
 import com.antivocale.app.R
+import com.antivocale.app.audio.AudioDurationPolicy
+import com.antivocale.app.audio.AudioPreprocessor
+import com.antivocale.app.audio.MemoryReadings
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.net.Uri
 import android.util.Log
 import android.webkit.MimeTypeMap
@@ -72,6 +77,13 @@ object SharedAudioHandler {
         object Unreadable : CopyResult()
         /** Target storage cannot hold the source plus margin (TASK-432 pre-copy gate). */
         data class OutOfSpace(val neededMb: Int) : CopyResult()
+        /** TASK-1129: the pre-copy duration gate caught what the decode
+         *  path's whole-file ceiling would refuse after staging; carries the
+         *  same ceiling the post-copy refusal reports. */
+        data class DurationTooLong(val ceilingSeconds: Long) : CopyResult()
+        /** TASK-1129: metadata-less container over the decode path's byte
+         *  bound, caught before staging. */
+        object FileTooLarge : CopyResult()
 
         /**
          * The localized user message for this outcome (TASK-500): one
@@ -83,6 +95,9 @@ object SharedAudioHandler {
             is Success -> error("Success carries no error message")
             Unreadable -> context.getString(R.string.failed_to_process_audio)
             is OutOfSpace -> context.getString(R.string.error_storage_full, neededMb)
+            is DurationTooLong ->
+                context.getString(R.string.error_audio_too_long_whole_file, ceilingSeconds / 60)
+            FileTooLarge -> context.getString(R.string.error_file_too_large)
         }
     }
 
@@ -107,6 +122,12 @@ object SharedAudioHandler {
      *   TASK-271 SAF tree-grant resolve route: the note's own name, so a
      *   second tap on the same offer reuses the copy). When set, extension
      *   resolution is skipped: the caller owns the name.
+     * @param preCopyGate TASK-1129: when the request's backend cannot stream,
+     *   the SAF URI's duration metadata is probed BEFORE the staging copy and
+     *   refuses early exactly what the decode path would refuse after it (a
+     *   readable duration above the whole-file ceiling; a metadata-less
+     *   container over the byte bound). Every other outcome, including any
+     *   probe failure, fails toward the copy; null skips the probe entirely.
      * @return [CopyResult]; [CopyResult.Success] yields the local path, the others
      *   describe the specific failure for a clear user-facing message.
      */
@@ -115,11 +136,25 @@ object SharedAudioHandler {
         uri: Uri,
         mimeType: String? = null,
         outputName: String? = null,
+        preCopyGate: PreCopyDurationGate? = null,
+    ): CopyResult = copyToAppStorage(context, uri, mimeType, outputName, preCopyGate) {
+        probeUriDuration(context, it)
+    }
+
+    /** The JVM-testable form: [durationProbe] stands in for the extractor
+     *  open so every probe outcome is drivable without a container. */
+    internal fun copyToAppStorage(
+        context: Context,
+        uri: Uri,
+        mimeType: String?,
+        outputName: String?,
+        preCopyGate: PreCopyDurationGate?,
+        durationProbe: (Uri) -> UriDurationProbe,
     ): CopyResult {
         Log.d(TAG, "copyToAppStorage: URI=$uri, MIME=$mimeType")
 
         if (outputName != null) {
-            return copyNamed(context, uri, outputName)
+            return copyNamed(context, uri, outputName, preCopyGate, durationProbe)
         }
 
         return try {
@@ -167,7 +202,7 @@ object SharedAudioHandler {
             val outputFile = File(outputDir, fileName)
 
             // One copy sequence, shared with the fixed-name arm below.
-            performCopy(context, uri, outputFile)
+            performCopy(context, uri, outputFile, preCopyGate, durationProbe)
 
         } catch (e: SecurityException) {
             Log.e(TAG, "Permission denied for URI: $uri", e)
@@ -187,13 +222,19 @@ object SharedAudioHandler {
      * interrupted run, and two near-simultaneous taps on the same offer
      * must not interleave their writes into one file.
      */
-    private fun copyNamed(context: Context, uri: Uri, fileName: String): CopyResult {
+    private fun copyNamed(
+        context: Context,
+        uri: Uri,
+        fileName: String,
+        preCopyGate: PreCopyDurationGate?,
+        durationProbe: (Uri) -> UriDurationProbe,
+    ): CopyResult {
         val outputDir = File(context.filesDir, SHARED_AUDIO_DIR).apply {
             if (!exists()) mkdirs()
         }
         val outputFile = File(outputDir, fileName)
         val tempFile = File(outputDir, "$fileName.${UUID.randomUUID().toString().take(8)}.part")
-        val result = performCopy(context, uri, tempFile)
+        val result = performCopy(context, uri, tempFile, preCopyGate, durationProbe)
         return when {
             result is CopyResult.Success && tempFile.renameTo(outputFile) ->
                 CopyResult.Success(outputFile.absolutePath)
@@ -209,12 +250,199 @@ object SharedAudioHandler {
     }
 
     /**
-     * The ONE copy sequence (TASK-432 pre-copy gate over one provider
-     * session, partial-file delete on failure, empty-file check): the
-     * random-name and fixed-name arms share it so the sequence cannot
-     * drift between them.
+     * TASK-1129: the backend facts the pre-copy duration gate needs. The
+     * pair mirrors TranscriptionBackendManager.GateInputs (chunk-cap
+     * null-ness plus forced VAD-aligned chunking), so a caller resolves it
+     * with the same cold query the long-audio dialog uses; the VAD
+     * preference itself is deliberately absent, because it cannot change
+     * the refusal (see [backendCannotStream]).
      */
-    private fun performCopy(context: Context, uri: Uri, outputFile: File): CopyResult {
+    data class PreCopyDurationGate(
+        val forcesVadAlignedChunking: Boolean,
+        val maxChunkDurationSeconds: Int?,
+    ) {
+        /**
+         * The orchestrator's canStreamWithoutVad, inverted. Such a backend
+         * streams every duration (directly when VAD is off, via the
+         * TASK-450 fallback when on), so the whole-file duration gates can
+         * never fire for it and the probe refuses nothing.
+         */
+        val backendCannotStream: Boolean
+            get() = forcesVadAlignedChunking || maxChunkDurationSeconds == null
+    }
+
+    /** One probe of the SAF URI's duration metadata. */
+    internal sealed interface UriDurationProbe {
+        data class Duration(val seconds: Double) : UriDurationProbe
+
+        /**
+         * The container opened but no audio track reported a positive
+         * duration: the metadata-less class the decode path bounds by
+         * bytes (including a container with no audio track at all, which
+         * getAudioDuration reports as the same 0.0 post-copy).
+         */
+        object NoDurationMetadata : UriDurationProbe
+
+        /**
+         * Review F2: the container carries a text-subtitle track. The
+         * cue-import arm never decodes audio, so BOTH refusals stand down
+         * (the copy proceeds; if the user declines subtitles, the
+         * post-copy decode gates still refuse the audio honestly).
+         */
+        object SubtitleTrackPresent : UriDurationProbe
+
+        /** The extractor could not open the URI at all. */
+        object Unopenable : UriDurationProbe
+    }
+
+    /**
+     * Review F1/F2: the probe's per-container decision, pure. An opus
+     * audio track demotes to the metadata-less class because the
+     * extractor's KEY_DURATION is exactly the tag the decode path
+     * distrusts for Opus-in-Ogg (GH #91: the granule wins post-copy, and
+     * Telegram/WhatsApp voice notes are this container), so an
+     * over-reporting tag must not refuse what decode would accept;
+     * Matroska-wrapped opus shares the mime, and its tag distrust merely
+     * fails toward the copy. A text-subtitle track overrides everything:
+     * the subtitle arm imports cues without decoding audio.
+     */
+    internal fun containerProbe(
+        audioMime: String?,
+        audioDurationUs: Long,
+        hasTextSubtitleTrack: Boolean,
+    ): UriDurationProbe = when {
+        hasTextSubtitleTrack -> UriDurationProbe.SubtitleTrackPresent
+        audioMime == "audio/opus" -> UriDurationProbe.NoDurationMetadata
+        audioDurationUs > 0L -> UriDurationProbe.Duration(audioDurationUs / 1_000_000.0)
+        else -> UriDurationProbe.NoDurationMetadata
+    }
+
+    /**
+     * TASK-1129's refusal decision, pure: null means proceed with the copy.
+     * Refuses exactly what the decode path would refuse after staging, and
+     * only when [PreCopyDurationGate.backendCannotStream]: a readable
+     * duration strictly above the whole-file ceiling (the same comparison
+     * AudioPreprocessor.validateDuration makes), and a metadata-less
+     * container whose provider size exceeds the byte bound
+     * AudioPreprocessor.checkUnknownDurationSize applies. A missing size or
+     * an unopenable probe proceeds: the post-copy gates still own those.
+     *
+     * The ceiling is read ONCE, pre-copy (see [performCopy]): under
+     * transient memory pressure the probe can refuse a file the decode
+     * path would have accepted later. That fail-closed window is the
+     * deliberate price of refusing BEFORE the staging copy;
+     * re-evaluating after staging would reintroduce the copy the gate
+     * exists to prevent.
+     */
+    internal fun preCopyRefusal(
+        gate: PreCopyDurationGate,
+        probe: UriDurationProbe,
+        providerSizeBytes: Long?,
+        wholeFileCeilingSeconds: Long,
+    ): CopyResult? {
+        if (!gate.backendCannotStream) return null
+        return when (probe) {
+            is UriDurationProbe.Duration ->
+                if (probe.seconds > wholeFileCeilingSeconds) {
+                    CopyResult.DurationTooLong(wholeFileCeilingSeconds)
+                } else null
+            UriDurationProbe.NoDurationMetadata ->
+                if (providerSizeBytes != null &&
+                    providerSizeBytes > AudioPreprocessor.UNKNOWN_DURATION_MAX_FILE_BYTES
+                ) CopyResult.FileTooLarge else null
+            UriDurationProbe.SubtitleTrackPresent -> null
+            UriDurationProbe.Unopenable -> null
+        }
+    }
+
+    /**
+     * TASK-1129: one bounded extractor open, no content reads beyond the
+     * metadata (mirrors AudioPreprocessor's staged-file reads). The
+     * per-container decision is [containerProbe]'s; this arm only gathers
+     * the first audio track's mime and duration plus whether any track is
+     * a text-subtitle track ([SubtitleExtractor.isTextSubtitleMime], so
+     * the probe and the cue-import arm share one mime vocabulary). Any
+     * open failure is [UriDurationProbe.Unopenable]: the gate fails toward
+     * the copy, never refuses.
+     */
+    private fun probeUriDuration(context: Context, uri: Uri): UriDurationProbe {
+        val extractor = MediaExtractor()
+        return try {
+            extractor.setDataSource(context, uri, null)
+            var audioMime: String? = null
+            var audioDurationUs = 0L
+            var hasTextSubtitleTrack = false
+            for (i in 0 until extractor.trackCount) {
+                val format = extractor.getTrackFormat(i)
+                val mime = format.getString(MediaFormat.KEY_MIME)
+                if (com.antivocale.app.transcription.SubtitleExtractor.isTextSubtitleMime(mime)) {
+                    hasTextSubtitleTrack = true
+                }
+                if (audioMime == null && mime?.startsWith("audio/") == true) {
+                    audioMime = mime
+                    // A track with no KEY_DURATION is the metadata-less
+                    // class, not a probe failure (getLong throws on a
+                    // missing key).
+                    audioDurationUs = runCatching { format.getLong(MediaFormat.KEY_DURATION) }
+                        .getOrDefault(0L)
+                }
+            }
+            containerProbe(audioMime, audioDurationUs, hasTextSubtitleTrack)
+        } catch (e: Exception) {
+            Log.w(TAG, "Duration probe could not open $uri", e)
+            UriDurationProbe.Unopenable
+        } finally {
+            runCatching { extractor.release() }
+        }
+    }
+
+    /** The provider's SIZE for the URI, or null when the provider reports
+     *  none (the metadata-less byte bound then stays post-copy). */
+    private fun queryProviderSizeBytes(context: Context, uri: Uri): Long? = try {
+        context.contentResolver.query(
+            uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+            val idx = cursor.getColumnIndex(OpenableColumns.SIZE)
+            if (cursor.moveToFirst() && idx >= 0 && !cursor.isNull(idx)) cursor.getLong(idx) else null
+        }
+    } catch (e: Exception) {
+        Log.w(TAG, "Could not query size for URI: $uri", e)
+        null
+    }
+
+    /**
+     * The ONE copy sequence (TASK-432 pre-copy gate over one provider
+     * session, partial-file delete on failure, empty-file check; TASK-1129
+     * duration gate first, before any provider IO): the random-name and
+     * fixed-name arms share it so the sequence cannot drift between them.
+     */
+    private fun performCopy(
+        context: Context,
+        uri: Uri,
+        outputFile: File,
+        preCopyGate: PreCopyDurationGate?,
+        durationProbe: (Uri) -> UriDurationProbe,
+    ): CopyResult {
+        // A streaming-capable request is never refused, so it must not even
+        // pay the extractor open.
+        if (preCopyGate?.backendCannotStream == true) {
+            val probe = runCatching { durationProbe(uri) }
+                .getOrDefault(UriDurationProbe.Unopenable)
+            val refusal = preCopyRefusal(
+                preCopyGate,
+                probe,
+                // preCopyRefusal reads the size only for the
+                // metadata-less class; the other variants ignore it.
+                queryProviderSizeBytes(context, uri),
+                AudioDurationPolicy.ceilingSeconds(
+                    AudioDurationPolicy.DecodePath.WHOLE_FILE_PCM,
+                    MemoryReadings.availableRamBytes(context),
+                    MemoryReadings.maxHeapBytes()),
+            )
+            if (refusal != null) {
+                Log.i(TAG, "Pre-copy duration gate refused $uri before staging: $refusal")
+                return refusal
+            }
+        }
         var neededBytes = 0L
         return try {
             // Size and stream both come from the AssetFileDescriptor when

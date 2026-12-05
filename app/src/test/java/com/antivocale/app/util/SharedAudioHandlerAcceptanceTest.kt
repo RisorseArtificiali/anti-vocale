@@ -90,11 +90,14 @@ class SharedAudioHandlerAcceptanceTest {
     @Test
     fun `CopyResult carries exactly the copy-level outcomes (no format rejection)`() {
         // GH #18 pin: format support is decided by the decoder, not the copy,
-        // so no UnsupportedFormat/UnknownFormat variant may come back.
+        // so no UnsupportedFormat/UnknownFormat variant may come back. The
+        // TASK-1129 duration gate adds the two pre-copy refusals.
         val variants = SharedAudioHandler.CopyResult::class.sealedSubclasses
             .mapNotNull { it.simpleName }
             .toSet()
-        assertEquals(setOf("Success", "Unreadable", "OutOfSpace"), variants)
+        assertEquals(
+            setOf("Success", "Unreadable", "OutOfSpace", "DurationTooLong", "FileTooLarge"),
+            variants)
     }
 
     @Test
