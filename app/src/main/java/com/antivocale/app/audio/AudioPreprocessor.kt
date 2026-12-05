@@ -6,6 +6,7 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.util.Log
 import com.antivocale.app.util.concatFloatArrays
+import com.antivocale.app.util.formatFileSize
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.channels.trySendBlocking
@@ -1250,7 +1251,15 @@ class AudioPreprocessor @Inject constructor() {
         val inputFile = File(inputPath)
         if (!inputFile.exists()) throw PreprocessingError.FileNotFound
         val fileSize = inputFile.length()
-        if (fileSize > MAX_FILE_SIZE_BYTES) throw PreprocessingError.FileTooLarge
+        if (fileSize > MAX_FILE_SIZE_BYTES) {
+            // The rejection is user-visible but size-blind; this line makes
+            // the mechanism self-diagnosing in a bug-report logcat (GH #206:
+            // "long video fails" is duration-correlated only through the
+            // video bitrate, and the observed size settles it in one read).
+            Log.w(TAG, "rejecting ${formatToken(inputPath)} input: ${formatFileSize(fileSize)} " +
+                "exceeds the ${formatFileSize(MAX_FILE_SIZE_BYTES)} container bound")
+            throw PreprocessingError.FileTooLarge
+        }
         if (fileSize == 0L) throw PreprocessingError.InvalidFormat
     }
 
