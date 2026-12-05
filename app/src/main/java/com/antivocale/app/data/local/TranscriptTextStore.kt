@@ -20,9 +20,10 @@ import javax.inject.Singleton
  *   lazily deleted on the next [fullTextOf].
  * - flag = 1: `result` is the prefix; the full text is prefix + parts
  *   concatenated by [partIndex] ascending. A torn state (missing or short
- *   parts, an index gap, a prefix that is not exactly
- *   [SPILL_THRESHOLD_CHARS]) DEGRADES to the prefix, surfaced with a Log.w
- *   naming the taskId, never a crash and never doubled text.
+ *   parts, an index gap, a prefix that is not the maximal
+ *   [SPILL_MAX_INLINE_BYTES]-capped prefix) DEGRADES to the prefix,
+ *   surfaced with a Log.w naming the taskId, never a crash and never
+ *   doubled text.
  *
  * TASK-1122 increment 2: the SAME law governs the cues payload. The cues
  * JSON ([LogEntity.segments]) grows at the same rate as the text in the
@@ -35,9 +36,9 @@ import javax.inject.Singleton
  * contract, not an empty payload).
  *
  * WRITE LAW: the spill lands parts FIRST and the flag LAST, in ONE
- * transaction ([withLanded]); text at or below the threshold writes
+ * transaction ([withLanded]); text at or below the byte cap writes
  * exactly the legacy inline shape (flag 0, no parts rows ever); the cues
- * spill is independent (sub-threshold cues write no cue parts even when
+ * spill is independent (sub-cap cues write no cue parts even when
  * the text spills). A failure inside a spill transaction (disk full at the
  * parts insert) falls back to the legacy inline landing of BOTH payloads
  * in full, flags 0, with no orphan parts (the transaction rolled back):
@@ -48,9 +49,14 @@ import javax.inject.Singleton
  * The spike numbers this shape answers (2026-12-04): a row whose heaviest
  * column read exceeds ~2MB kills every read that names it with
  * SQLiteBlobTooBigException (the CursorWindow wall behind GH #190), while
- * writes never fail on size alone. Parts of [PART_CHARS] chars and a prefix
- * of [SPILL_THRESHOLD_CHARS] chars stay comfortably under the window; the
- * valve/ceiling conversion is a later increment of the task.
+ * writes never fail on size alone. The CursorWindow bounds BYTES, and a
+ * char count under-counts non-Latin text (Cyrillic 2 bytes per char, CJK
+ * 3): a 1M-char Cyrillic prefix is ~2MB UTF-8 and still walls the read, on
+ * exactly the marathon rows the spill exists to protect. The cap is
+ * therefore the payload's encoded size, with headroom under the window for
+ * the row's adjacent columns; each part stays char-sliced ([PART_CHARS]
+ * chars are at most ~300KB UTF-8). The valve/ceiling conversion is a later
+ * increment of the task.
  */
 @Singleton
 class TranscriptTextStore @Inject constructor(
@@ -127,7 +133,7 @@ class TranscriptTextStore @Inject constructor(
     /**
      * TASK-1122 increment 2: the two-payload landing. [text] spills under
      * [resultInParts]; [cues] spills independently under the cues flag
-     * (null cues stays null, sub-threshold cues land inline with no cue
+     * (null cues stays null, sub-cap cues land inline with no cue
      * parts even when the text spills). One transaction carries both spills
      * so the flags land together, last. [rowWrite] receives the inline
      * columns and the flags, and answers whether the write LANDED (a
@@ -146,9 +152,9 @@ class TranscriptTextStore @Inject constructor(
             cuesInParts: Boolean,
         ) -> Boolean,
     ) {
-        val textSpills = text.length > SPILL_THRESHOLD_CHARS
-        val cuesSpills = cues != null && cues.length > SPILL_THRESHOLD_CHARS
-        if (!textSpills && !cuesSpills) {
+        val textPlan = spillPlan(text)
+        val cuesPlan = cues?.let { spillPlan(it) }
+        if (textPlan == null && cuesPlan == null) {
             landInline(taskId, text, cues, rowWrite)
             return
         }
@@ -163,10 +169,10 @@ class TranscriptTextStore @Inject constructor(
                 // re-spills.
                 partsDao.deleteAllByTaskId(taskId)
                 val landed = rowWrite(
-                    if (textSpills) spillRemainder(taskId, TranscriptPartEntity.KIND_TEXT, text) else text,
-                    textSpills,
-                    if (cuesSpills) spillRemainder(taskId, TranscriptPartEntity.KIND_CUES, cues) else cues,
-                    cuesSpills,
+                    if (textPlan != null) spillRemainder(taskId, TranscriptPartEntity.KIND_TEXT, textPlan) else text,
+                    textPlan != null,
+                    if (cuesPlan != null) spillRemainder(taskId, TranscriptPartEntity.KIND_CUES, cuesPlan) else cues,
+                    cuesPlan != null,
                 )
                 if (!landed) {
                     // The row is gone (the enqueued close raced a delete).
@@ -209,14 +215,13 @@ class TranscriptTextStore @Inject constructor(
     }
 
     /**
-     * The ONE spill-shape decision: stores the payload's remainder past the
-     * threshold as parts of [kind] and returns the inline prefix.
-     * [withLanded] and [importRows] share it so the threshold and split
-     * rule live in a single site for the later increments of this task.
+     * Stores the plan's remainder as parts of [kind] and returns the inline
+     * prefix. [withLanded] and [importRows] share it, so the parts shape has
+     * one site.
      */
-    private suspend fun spillRemainder(taskId: String, kind: String, payload: String): String {
-        partsDao.insertAll(splitParts(taskId, kind, payload.substring(SPILL_THRESHOLD_CHARS)))
-        return payload.substring(0, SPILL_THRESHOLD_CHARS)
+    private suspend fun spillRemainder(taskId: String, kind: String, plan: SpillPlan): String {
+        partsDao.insertAll(splitParts(taskId, kind, plan.payload, plan.cut))
+        return plan.prefix
     }
 
     /**
@@ -235,7 +240,7 @@ class TranscriptTextStore @Inject constructor(
 
     /**
      * The backup import's batch write (REPLACE semantics, idempotent on
-     * re-import): each payload spills independently past the threshold, the
+     * re-import): each payload spills independently past the byte cap, the
      * rest exactly as stored. One transaction per chunk, mirroring the
      * single-statement insert the path used before parts existed.
      */
@@ -245,20 +250,21 @@ class TranscriptTextStore @Inject constructor(
             rows.forEach { row ->
                 // ONE invariant with withLanded: a stored row's parts are
                 // exactly what its last landing spilled. Re-importing a
-                // taskId whose payload shrank below the threshold must
+                // taskId whose payload shrank below the cap must
                 // clear the old parts, so both kinds go before either
                 // payload re-spills.
                 partsDao.deleteAllByTaskId(row.taskId)
                 var landed = row.copy(resultInParts = false, segmentsInParts = false)
-                if (row.result.length > SPILL_THRESHOLD_CHARS) {
+                val textPlan = spillPlan(row.result)
+                if (textPlan != null) {
                     landed = landed.copy(
-                        result = spillRemainder(row.taskId, TranscriptPartEntity.KIND_TEXT, row.result),
+                        result = spillRemainder(row.taskId, TranscriptPartEntity.KIND_TEXT, textPlan),
                         resultInParts = true)
                 }
-                val segments = row.segments
-                if (segments != null && segments.length > SPILL_THRESHOLD_CHARS) {
+                val cuesPlan = row.segments?.let { spillPlan(it) }
+                if (cuesPlan != null) {
                     landed = landed.copy(
-                        segments = spillRemainder(row.taskId, TranscriptPartEntity.KIND_CUES, segments),
+                        segments = spillRemainder(row.taskId, TranscriptPartEntity.KIND_CUES, cuesPlan),
                         segmentsInParts = true)
                 }
                 logDao.insert(landed)
@@ -286,17 +292,100 @@ class TranscriptTextStore @Inject constructor(
     companion object {
         private const val TAG = "TranscriptTextStore"
 
-        /** Text longer than this lands as prefix + parts. 1MB in chars. */
-        const val SPILL_THRESHOLD_CHARS = 1_000_000
+        /** Payloads whose UTF-8 encoding exceeds this land as prefix +
+         *  parts. The Android CursorWindow walls reads near 2MB per column
+         *  value and bounds bytes, not chars: non-Latin text runs 2 bytes
+         *  per char (Cyrillic) to 3 (CJK), so a char cap under-counts
+         *  exactly the marathon rows the spill protects. 900k leaves the
+         *  window headroom for the row's adjacent columns. */
+        const val SPILL_MAX_INLINE_BYTES = 900_000
 
-        /** Slice size of the spilled remainder. ~100k chars per part. */
+        /** Slice size of the spilled remainder. ~100k chars per part, at
+         *  most ~300KB UTF-8, inside the read window per part. A part holds
+         *  at most [PART_CHARS] chars; a non-last part holds [PART_CHARS]
+         *  or [PART_CHARS] - 1. */
         const val PART_CHARS = 100_000
 
-        /** The writer's shape, shared by the landing and the import. */
+        /**
+         * The writer's shape, shared by the landing and the import. Slicing
+         * is code-point aware: a non-last part never ends on a high
+         * surrogate, because its low partner would open the next part and
+         * each half mangles through real UTF-8 storage, corrupting the
+         * reassembly at that position. A pair straddling the
+         * [PART_CHARS] boundary moves whole into the next part, so a
+         * non-last part is [PART_CHARS] chars or [PART_CHARS] - 1; the
+         * reader's torn-state check in [assembleFullText] accepts exactly
+         * those two shapes, and the last part may end on anything.
+         */
         internal fun splitParts(taskId: String, kind: String, remainder: String): List<TranscriptPartEntity> =
-            remainder.chunked(PART_CHARS).mapIndexed { index, chunk ->
-                TranscriptPartEntity(taskId = taskId, kind = kind, partIndex = index, text = chunk)
+            splitParts(taskId, kind, remainder, 0)
+
+        private fun splitParts(taskId: String, kind: String, payload: String, from: Int): List<TranscriptPartEntity> {
+            val parts = ArrayList<TranscriptPartEntity>((payload.length - from) / PART_CHARS + 1)
+            var start = from
+            var index = 0
+            while (start < payload.length) {
+                var end = minOf(start + PART_CHARS, payload.length)
+                if (end < payload.length && Character.isHighSurrogate(payload[end - 1])) {
+                    end--
+                }
+                parts.add(TranscriptPartEntity(
+                    taskId = taskId, kind = kind, partIndex = index++,
+                    text = payload.substring(start, end)))
+                start = end
             }
+            return parts
+        }
+
+        /**
+         * The spill's split, held as (payload, cut) so neither half is
+         * copied until used: the prefix materializes for the row write,
+         * the parts slice straight off the payload, and a landing whose
+         * transaction falls back to inline never copies the remainder at
+         * all.
+         */
+        internal class SpillPlan(internal val payload: String, internal val cut: Int) {
+            /** The inline prefix: a verbatim substring, no encoding round trip. */
+            val prefix: String get() = payload.substring(0, cut)
+        }
+
+        /**
+         * The ONE spill decision, on the payload's encoded size: a payload
+         * that fits [SPILL_MAX_INLINE_BYTES] inline returns null. The walk
+         * accumulates encoded width per char with no payload-sized
+         * allocation (toByteArray here copied the whole payload, 3x char
+         * count on CJK, on exactly the monster-transcript path) and exits
+         * early at the first char that would cross the cap. A surrogate
+         * pair is consumed as one 4-byte unit, so no well-formed pair ever
+         * straddles the cut BY CONSTRUCTION and the cut needs no byte-wise
+         * back-up. A lone high surrogate counts as 1 char, the width of the
+         * '?' the JVM encodes it as, so the counted width matches the
+         * prefix's real encoding for the reader's maximality check. The
+         * prefix is a VERBATIM substring of the payload, no encoding round
+         * trip: an unpaired surrogate anywhere in the prefix region is
+         * preserved as-is, never substituted, and the never-splits-a-pair
+         * guarantee carries over (a straddling pair rides the remainder
+         * whole).
+         */
+        internal fun spillPlan(payload: String): SpillPlan? {
+            // A BMP char is at most 3 UTF-8 bytes and a pair is 4 per 2
+            // chars, so any payload of at most a third of the cap cannot
+            // exceed it: the common sub-300k-char transcript skips the walk.
+            if (payload.length <= SPILL_MAX_INLINE_BYTES / 3) return null
+            var width = 0
+            var i = 0
+            while (i < payload.length) {
+                val isPair = Character.isHighSurrogate(payload[i]) &&
+                    i + 1 < payload.length && Character.isLowSurrogate(payload[i + 1])
+                val w = charWidth(payload[i], isPair)
+                if (width + w > SPILL_MAX_INLINE_BYTES) {
+                    return SpillPlan(payload, i)
+                }
+                width += w
+                i += if (isPair) 2 else 1
+            }
+            return null
+        }
 
         /**
          * The reader law's pure core (JVM-testable without a database).
@@ -314,19 +403,85 @@ class TranscriptTextStore @Inject constructor(
                 Log.w(TAG, "$label degraded to the inline prefix for task $taskId ($reason)")
                 return prefix
             }
-            if (prefix.length != SPILL_THRESHOLD_CHARS) return degrade("prefix is ${prefix.length} chars, expected $SPILL_THRESHOLD_CHARS")
+            // The byte-side well-formedness contract: the prefix is the
+            // MAXIMAL capped prefix [spillPlan] would have written, at most
+            // [SPILL_MAX_INLINE_BYTES] and not extendable by even the
+            // parts' head code point. The width walk (never an encode) and
+            // the head width share [charWidth] with the writer, so the two
+            // byte arithmetics cannot drift apart.
             if (parts.isEmpty()) return degrade("flag set but no parts stored")
+            val prefixBytes = utf8WidthUpTo(prefix, SPILL_MAX_INLINE_BYTES.toLong())
+                ?: return degrade("prefix encodes over the $SPILL_MAX_INLINE_BYTES inline cap")
+            val headBytes = headWidth(parts.first().text)
+            if (prefixBytes + headBytes <= SPILL_MAX_INLINE_BYTES) {
+                return degrade("prefix is $prefixBytes bytes and the head code point still fits the $SPILL_MAX_INLINE_BYTES cap")
+            }
             parts.forEachIndexed { index, part ->
                 if (part.partIndex != index) return degrade("part index ${part.partIndex} at position $index")
                 if (part.text.isEmpty()) return degrade("part $index is empty")
-                if (index < parts.lastIndex && part.text.length != PART_CHARS) {
-                    return degrade("part $index is ${part.text.length} chars, expected $PART_CHARS")
+                if (index < parts.lastIndex) {
+                    // A non-last part is exactly PART_CHARS chars, or one
+                    // char less when [splitParts] moved a surrogate pair
+                    // whole past the boundary. Anything shorter is torn.
+                    val len = part.text.length
+                    if (len != PART_CHARS && len != PART_CHARS - 1) {
+                        return degrade("part $index is $len chars, expected $PART_CHARS (or $PART_CHARS - 1 with a pair moved whole)")
+                    }
                 }
             }
             val sb = StringBuilder(prefix.length + parts.sumOf { it.text.length })
             sb.append(prefix)
             parts.forEach { sb.append(it.text) }
             return sb.toString()
+        }
+
+        /**
+         * The width one char contributes to a UTF-8 encoding: a surrogate
+         * [pair] is one 4-byte unit, a lone high surrogate counts as the 1
+         * byte of the '?' the JVM encodes it as, and a BMP char is 1 to 3
+         * bytes. Writer ([spillPlan], [splitParts] shape) and reader (the
+         * maximality check) share it, so their byte arithmetic can never
+         * drift apart.
+         */
+        private fun charWidth(c: Char, pair: Boolean): Int = when {
+            pair -> 4
+            Character.isHighSurrogate(c) -> 1
+            c.code <= 0x7F -> 1
+            c.code <= 0x7FF -> 2
+            else -> 3
+        }
+
+        /**
+         * The encoded width of [text] while it stays within [limit]; null
+         * the moment it would exceed. No allocation: the reader's
+         * well-formedness check runs this over the stored prefix on every
+         * flag-1 read instead of re-encoding ~900KB of it.
+         */
+        private fun utf8WidthUpTo(text: String, limit: Long): Int? {
+            var width = 0
+            var i = 0
+            while (i < text.length) {
+                val isPair = Character.isHighSurrogate(text[i]) &&
+                    i + 1 < text.length && Character.isLowSurrogate(text[i + 1])
+                val w = charWidth(text[i], isPair)
+                if (width + w > limit) return null
+                width += w
+                i += if (isPair) 2 else 1
+            }
+            return width
+        }
+
+        /**
+         * The width of [text]'s leading unit (a pair or a single char), 0
+         * when empty. Coherent with the writer's cut arithmetic by
+         * [charWidth]: a remainder whose head is a lone high surrogate
+         * counted 1 at the cut counts 1 here too.
+         */
+        private fun headWidth(text: String): Int = when {
+            text.isEmpty() -> 0
+            else -> charWidth(
+                text[0],
+                text.length > 1 && Character.isLowSurrogate(text[1]))
         }
 
         /**

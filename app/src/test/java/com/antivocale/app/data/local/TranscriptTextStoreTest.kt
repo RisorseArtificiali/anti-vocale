@@ -22,12 +22,14 @@ import org.junit.runner.RunWith
 
 /**
  * TASK-1122 (GH #190) increment 1's gate: the reader law (torn states
- * degrade, never crash, never double text), the landing (inline below
- * threshold, spill above, disk-full fallback), the deleted-stays-deleted
+ * degrade, never crash, never double text), the landing (inline below the
+ * byte cap, spill above, disk-full fallback), the deleted-stays-deleted
  * column-scoped close, and the backup codec's spill round-trip over the
- * seam. The six-scenario matrix's a/b/e arms live in
- * [AppDatabaseMigrationTest] (schema fixtures) and the later increments'
- * device batteries.
+ * seam. The cap is UTF-8 bytes (the CursorWindow walls bytes, not chars:
+ * Cyrillic runs 2 bytes per char, CJK 3), so the boundary and non-Latin
+ * fixtures pin the byte regime. The six-scenario matrix's a/b/e arms live
+ * in [AppDatabaseMigrationTest] (schema fixtures) and the later
+ * increments' device batteries.
  */
 @RunWith(AndroidJUnit4::class)
 class TranscriptTextStoreTest {
@@ -74,7 +76,7 @@ class TranscriptTextStoreTest {
     // ---- the landing ----
 
     @Test
-    fun `a sub-threshold landing writes no parts rows`() = runBlocking {
+    fun `a sub-cap landing writes no parts rows`() = runBlocking {
         insertRow("t-inline")
         store.withLanded("t-inline", "short transcript", null) { resultColumn, inParts, _, _ ->
             logDao.updateRunTerminal("t-inline", terminal(resultColumn, inParts)) > 0
@@ -89,13 +91,14 @@ class TranscriptTextStoreTest {
     @Test
     fun `a spill landing keeps the prefix inline and the remainder in parts`() = runBlocking {
         insertRow("t-spill")
-        val text = "P".repeat(TranscriptTextStore.SPILL_THRESHOLD_CHARS + 25_000)
+        val text = "P".repeat(TranscriptTextStore.SPILL_MAX_INLINE_BYTES + 25_000)
         store.withLanded("t-spill", text, null) { resultColumn, inParts, _, _ ->
             logDao.updateRunTerminal("t-spill", terminal(resultColumn, inParts)) > 0
         }
         val meta = logDao.getResultMetaByTaskId("t-spill")!!
         assertTrue("the flag lands last, inside the same transaction", meta.resultInParts)
-        assertEquals(TranscriptTextStore.SPILL_THRESHOLD_CHARS, meta.result.length)
+        assertEquals(TranscriptTextStore.SPILL_MAX_INLINE_BYTES,
+            utf8Bytes(meta.result))
         assertEquals("25k of remainder = one part", 1, partsDao.countByTaskId("t-spill"))
         assertEquals(text, store.fullTextOf("t-spill"))
     }
@@ -103,9 +106,9 @@ class TranscriptTextStoreTest {
     @Test
     fun `a re-landing over a spilled row replaces its parts`() = runBlocking {
         insertRow("t-reland")
-        val first = "A".repeat(TranscriptTextStore.SPILL_THRESHOLD_CHARS + 150_000)
+        val first = "A".repeat(TranscriptTextStore.SPILL_MAX_INLINE_BYTES + 150_000)
         store.withLanded("t-reland", first, null) { c, f, _, _ -> logDao.updateRunTerminal("t-reland", terminal(c, f)) > 0 }
-        val second = "B".repeat(TranscriptTextStore.SPILL_THRESHOLD_CHARS + 50_000)
+        val second = "B".repeat(TranscriptTextStore.SPILL_MAX_INLINE_BYTES + 50_000)
         store.withLanded("t-reland", second, null) { c, f, _, _ -> logDao.updateRunTerminal("t-reland", terminal(c, f)) > 0 }
         assertEquals("the two old parts are replaced by the one the new text needs",
             1, partsDao.countByTaskId("t-reland"))
@@ -115,8 +118,8 @@ class TranscriptTextStoreTest {
     @Test
     fun `a re-landing that stops spilling clears the parts it no longer needs`() = runBlocking {
         insertRow("t-shrink")
-        val bigText = "A".repeat(TranscriptTextStore.SPILL_THRESHOLD_CHARS + 10_000)
-        val bigCues = "C".repeat(TranscriptTextStore.SPILL_THRESHOLD_CHARS + 10_000)
+        val bigText = "A".repeat(TranscriptTextStore.SPILL_MAX_INLINE_BYTES + 10_000)
+        val bigCues = "C".repeat(TranscriptTextStore.SPILL_MAX_INLINE_BYTES + 10_000)
         store.withLanded("t-shrink", bigText, bigCues) { c, cf, s, sf ->
             logDao.updateRunTerminal("t-shrink", terminal(c, cf, s, sf)) > 0
         }
@@ -137,13 +140,192 @@ class TranscriptTextStoreTest {
         // The enqueued close racing a user delete: no row exists when the
         // landing runs. The just-written parts must not outlive the
         // transaction (review finding: no row, no parts).
-        val text = "G".repeat(TranscriptTextStore.SPILL_THRESHOLD_CHARS + 5_000)
+        val text = "G".repeat(TranscriptTextStore.SPILL_MAX_INLINE_BYTES + 5_000)
         store.withLanded("t-deleted", text, null) { c, f, _, _ ->
             logDao.updateRunTerminal("t-deleted", terminal(c, f)) > 0
         }
         assertEquals("the spill transaction leaves no parts for a row that does not exist",
             0, partsDao.countByTaskId("t-deleted"))
         assertEquals("deleted stays deleted", null, logDao.getResultMetaByTaskId("t-deleted"))
+    }
+
+    // ---- the byte cap: the CursorWindow bounds bytes, not chars ----
+
+    @Test
+    fun `a payload of exactly cap ASCII bytes stays inline`() = runBlocking {
+        // The boundary is strictly greater: exactly the cap does not spill.
+        insertRow("t-cap-exact")
+        val text = "E".repeat(TranscriptTextStore.SPILL_MAX_INLINE_BYTES)
+        store.withLanded("t-cap-exact", text, null) { c, f, _, _ ->
+            logDao.updateRunTerminal("t-cap-exact", terminal(c, f)) > 0
+        }
+        assertEquals(0, partsDao.countByTaskId("t-cap-exact"))
+        val meta = logDao.getResultMetaByTaskId("t-cap-exact")!!
+        assertFalse(meta.resultInParts)
+        assertEquals(text, store.fullTextOf("t-cap-exact"))
+    }
+
+    @Test
+    fun `one ASCII byte over the cap spills`() = runBlocking {
+        insertRow("t-cap-over")
+        val text = "E".repeat(TranscriptTextStore.SPILL_MAX_INLINE_BYTES + 1)
+        store.withLanded("t-cap-over", text, null) { c, f, _, _ ->
+            logDao.updateRunTerminal("t-cap-over", terminal(c, f)) > 0
+        }
+        val meta = logDao.getResultMetaByTaskId("t-cap-over")!!
+        assertTrue("one byte over the cap is already the spill shape", meta.resultInParts)
+        assertEquals(TranscriptTextStore.SPILL_MAX_INLINE_BYTES,
+            utf8Bytes(meta.result))
+        assertEquals(text, store.fullTextOf("t-cap-over"))
+    }
+
+    @Test
+    fun `a Cyrillic payload under the old char wall but over the byte cap spills`() = runBlocking {
+        // 500k Cyrillic chars are 1M UTF-8 bytes: under the old 1M-char
+        // threshold, over the byte cap. The char regime left exactly these
+        // marathon rows walled.
+        insertRow("t-cyr")
+        val text = "ж".repeat(500_000)
+        assertEquals("the fixture is the 2-bytes-per-char shape", 1_000_000,
+            utf8Bytes(text))
+        store.withLanded("t-cyr", text, null) { c, f, _, _ ->
+            logDao.updateRunTerminal("t-cyr", terminal(c, f)) > 0
+        }
+        val meta = logDao.getResultMetaByTaskId("t-cyr")!!
+        assertTrue("the byte cap decides, not the char count", meta.resultInParts)
+        assertTrue("the prefix is capped in bytes",
+            utf8Bytes(meta.result) <= TranscriptTextStore.SPILL_MAX_INLINE_BYTES)
+        assertEquals("byte-identical round trip", text, store.fullTextOf("t-cyr"))
+    }
+
+    @Test
+    fun `a CJK payload spills with a byte-capped prefix`() = runBlocking {
+        // 3 bytes per char: 300,001 chars are 900,003 bytes.
+        insertRow("t-cjk")
+        val text = "漢".repeat(300_001)
+        store.withLanded("t-cjk", text, null) { c, f, _, _ ->
+            logDao.updateRunTerminal("t-cjk", terminal(c, f)) > 0
+        }
+        val meta = logDao.getResultMetaByTaskId("t-cjk")!!
+        assertTrue(meta.resultInParts)
+        assertEquals(TranscriptTextStore.SPILL_MAX_INLINE_BYTES,
+            utf8Bytes(meta.result))
+        assertEquals(text, store.fullTextOf("t-cjk"))
+    }
+
+    @Test
+    fun `a surrogate pair straddling the byte cut survives whole`() = runBlocking {
+        // 899,998 ASCII bytes then a 4-byte emoji: the cap cut lands inside
+        // the emoji's sequence, so the cut backs out of it whole. The
+        // prefix never ends on an unpaired surrogate (a pair is one 4-byte
+        // sequence) and the assembly is byte-identical.
+        insertRow("t-sur")
+        val text = "a".repeat(TranscriptTextStore.SPILL_MAX_INLINE_BYTES - 2) + "😀"
+        store.withLanded("t-sur", text, null) { c, f, _, _ ->
+            logDao.updateRunTerminal("t-sur", terminal(c, f)) > 0
+        }
+        val meta = logDao.getResultMetaByTaskId("t-sur")!!
+        assertTrue(meta.resultInParts)
+        assertFalse("the cut backed out of the emoji: no unpaired high surrogate",
+            Character.isHighSurrogate(meta.result.last()))
+        assertTrue(utf8Bytes(meta.result) <= TranscriptTextStore.SPILL_MAX_INLINE_BYTES)
+        assertEquals("the emoji rides the parts, whole", text, store.fullTextOf("t-sur"))
+    }
+
+    @Test
+    fun `a non-maximal prefix with valid parts degrades to the prefix`() = runBlocking {
+        // The writer only ever stores the maximal capped prefix; a shorter
+        // one whose head code point would still fit under the cap is a torn
+        // state (the byte-side restatement of the old exact-length check).
+        val prefix = "P".repeat(100)
+        tornRow("t-torn-5", prefix, flag = true, parts = listOf(
+            TranscriptPartEntity("t-torn-5", TranscriptPartEntity.KIND_TEXT, 0,
+                "x".repeat(TranscriptTextStore.PART_CHARS))))
+        assertEquals(prefix, store.fullTextOf("t-torn-5"))
+    }
+
+    // ---- the surrogate pair at the part boundary (review F3) ----
+
+    @Test
+    fun `splitParts never ends a non-last part on a high surrogate`() {
+        // A pair straddling the PART_CHARS char boundary: the chunked
+        // writer left the high half closing part 0, and each half mangled
+        // through UTF-8 storage on its way back out.
+        val remainder = "b".repeat(TranscriptTextStore.PART_CHARS - 1) + "😀" + "c".repeat(10)
+        val parts = TranscriptTextStore.splitParts(
+            "t-split", TranscriptPartEntity.KIND_TEXT, remainder)
+        assertEquals("two parts", 2, parts.size)
+        assertEquals(TranscriptTextStore.PART_CHARS - 1, parts[0].text.length)
+        assertEquals("the pair moved whole into the next part", "😀" + "c".repeat(10), parts[1].text)
+        parts.dropLast(1).forEachIndexed { i, part ->
+            assertFalse("non-last part $i ends on a high surrogate",
+                part.text.isNotEmpty() && Character.isHighSurrogate(part.text.last()))
+        }
+        assertEquals("slicing is lossless", remainder, parts.joinToString("") { it.text })
+    }
+
+    @Test
+    fun `an emoji straddling the part boundary lands and reassembles byte-identical`() = runBlocking {
+        insertRow("t-partboundary")
+        val text = "a".repeat(TranscriptTextStore.SPILL_MAX_INLINE_BYTES) +
+            "b".repeat(TranscriptTextStore.PART_CHARS - 1) + "😀" + "c".repeat(10)
+        store.withLanded("t-partboundary", text, null) { c, f, _, _ ->
+            logDao.updateRunTerminal("t-partboundary", terminal(c, f)) > 0
+        }
+        val parts = partsDao.byTaskId("t-partboundary", TranscriptPartEntity.KIND_TEXT)
+            .sortedBy { it.partIndex }
+        parts.dropLast(1).forEach { part ->
+            assertFalse("no stored non-last part ends on a high surrogate",
+                Character.isHighSurrogate(part.text.last()))
+        }
+        assertEquals("byte-identical round trip through the spill", text, store.fullTextOf("t-partboundary"))
+    }
+
+    @Test
+    fun `the reader accepts a pair-moved short non-last part`() = runBlocking {
+        // The PART_CHARS - 1 shape is the writer's legal pair-move, not a
+        // torn state: it assembles, it does not degrade.
+        val prefix = "P".repeat(TranscriptTextStore.SPILL_MAX_INLINE_BYTES)
+        val pairMoved = "x".repeat(TranscriptTextStore.PART_CHARS - 1)
+        tornRow("t-pairshort", prefix, flag = true, parts = listOf(
+            TranscriptPartEntity("t-pairshort", TranscriptPartEntity.KIND_TEXT, 0, pairMoved),
+            TranscriptPartEntity("t-pairshort", TranscriptPartEntity.KIND_TEXT, 1, "y".repeat(10))))
+        assertEquals("no degradation: the pair-moved shape assembles whole",
+            prefix + pairMoved + "y".repeat(10), store.fullTextOf("t-pairshort"))
+    }
+
+    @Test
+    fun `a genuinely short non-last part still degrades`() = runBlocking {
+        val prefix = "P".repeat(TranscriptTextStore.SPILL_MAX_INLINE_BYTES)
+        tornRow("t-torn-6", prefix, flag = true, parts = listOf(
+            TranscriptPartEntity("t-torn-6", TranscriptPartEntity.KIND_TEXT, 0,
+                "x".repeat(TranscriptTextStore.PART_CHARS - 5)),
+            TranscriptPartEntity("t-torn-6", TranscriptPartEntity.KIND_TEXT, 1, "y".repeat(10))))
+        assertEquals(prefix, store.fullTextOf("t-torn-6"))
+    }
+
+    // ---- the verbatim prefix (review F4: no encoding round trip) ----
+
+    @Test
+    fun `a lone high surrogate in the prefix region survives the spill verbatim`() = runBlocking {
+        // Malformed-model-output shape: the payload carries an unpaired
+        // surrogate early in the prefix region. The old byte rebuild
+        // silently replaced it; the substring prefix preserves it.
+        insertRow("t-lonesur")
+        val sb = StringBuilder("a".repeat(TranscriptTextStore.SPILL_MAX_INLINE_BYTES + 10))
+        sb.setCharAt(5, '\uD83D')
+        val text = sb.toString()
+        val plan = TranscriptTextStore.spillPlan(text)!!
+        assertEquals("the cut is unchanged by the lone surrogate",
+            TranscriptTextStore.SPILL_MAX_INLINE_BYTES, plan.prefix.length)
+        assertEquals("the lone surrogate is preserved, not substituted",
+            '\uD83D', plan.prefix[5])
+        assertFalse("no '?' substitution in the prefix", plan.prefix.contains('?'))
+        assertEquals(text, plan.prefix + text.substring(plan.cut))
+        // The seam's verbatim guarantee ends at the split: through the real
+        // SQLite binding an unpaired surrogate substitutes to '?' anyway,
+        // a storage-layer conversion that predates the spill and mangles
+        // inline text the same way, so the landed row is not pinned here.
     }
 
     // ---- scenario (d): disk-full at the parts insert ----
@@ -163,7 +345,7 @@ class TranscriptTextStoreTest {
         insertRow("t-full")
         val failing = FailingPartsDao(partsDao)
         val storeWithFailure = TranscriptTextStore(db, logDao, failing)
-        val text = "F".repeat(TranscriptTextStore.SPILL_THRESHOLD_CHARS + 10_000)
+        val text = "F".repeat(TranscriptTextStore.SPILL_MAX_INLINE_BYTES + 10_000)
         storeWithFailure.withLanded("t-full", text, null) { resultColumn, inParts, _, _ ->
             logDao.updateRunTerminal("t-full", terminal(resultColumn, inParts)) > 0
         }
@@ -183,14 +365,14 @@ class TranscriptTextStoreTest {
         // tail (invisible by the reader law, but a standing disk leak and
         // a search-guard away from surfacing).
         insertRow("t-refull")
-        val first = "A".repeat(TranscriptTextStore.SPILL_THRESHOLD_CHARS + 10_000)
+        val first = "A".repeat(TranscriptTextStore.SPILL_MAX_INLINE_BYTES + 10_000)
         store.withLanded("t-refull", first, null) { c, f, _, _ ->
             logDao.updateRunTerminal("t-refull", terminal(c, f)) > 0
         }
         assertEquals(1, partsDao.countByTaskId("t-refull"))
         val failing = FailingPartsDao(partsDao)
         val storeWithFailure = TranscriptTextStore(db, logDao, failing)
-        val second = "B".repeat(TranscriptTextStore.SPILL_THRESHOLD_CHARS + 5_000)
+        val second = "B".repeat(TranscriptTextStore.SPILL_MAX_INLINE_BYTES + 5_000)
         storeWithFailure.withLanded("t-refull", second, null) { resultColumn, inParts, _, _ ->
             logDao.updateRunTerminal("t-refull", terminal(resultColumn, inParts)) > 0
         }
@@ -205,10 +387,10 @@ class TranscriptTextStoreTest {
     fun `a re-import that stops spilling clears the row's old parts`() = runBlocking {
         // ONE invariant with withLanded: importRows must clear both kinds
         // too, or re-importing a taskId whose payload shrank below the
-        // threshold leaves flag-0 stale parts behind the REPLACE insert.
+        // cap leaves flag-0 stale parts behind the REPLACE insert.
         val spilled = LogEntity(
             id = "i-reimp", timestamp = 1L, taskId = "t-reimp", type = "AUDIO", status = "SUCCESS",
-            result = "R".repeat(TranscriptTextStore.SPILL_THRESHOLD_CHARS + 10_000))
+            result = "R".repeat(TranscriptTextStore.SPILL_MAX_INLINE_BYTES + 10_000))
         store.importRows(listOf(spilled))
         assertEquals(1, partsDao.countByTaskId("t-reimp"))
         store.importRows(listOf(spilled.copy(result = "small now")))
@@ -236,7 +418,7 @@ class TranscriptTextStoreTest {
 
     @Test
     fun `the flag without parts degrades to the prefix, surfaced`() = runBlocking {
-        val prefix = "P".repeat(TranscriptTextStore.SPILL_THRESHOLD_CHARS)
+        val prefix = "P".repeat(TranscriptTextStore.SPILL_MAX_INLINE_BYTES)
         tornRow("t-torn-2", prefix, flag = true, parts = emptyList())
         assertEquals("no crash, no doubled text: exactly the prefix",
             prefix, store.fullTextOf("t-torn-2"))
@@ -244,7 +426,7 @@ class TranscriptTextStoreTest {
 
     @Test
     fun `a short middle part degrades to the prefix`() = runBlocking {
-        val prefix = "P".repeat(TranscriptTextStore.SPILL_THRESHOLD_CHARS)
+        val prefix = "P".repeat(TranscriptTextStore.SPILL_MAX_INLINE_BYTES)
         tornRow("t-torn-3", prefix, flag = true, parts = listOf(
             TranscriptPartEntity("t-torn-3", TranscriptPartEntity.KIND_TEXT, 0, "x".repeat(TranscriptTextStore.PART_CHARS)),
             TranscriptPartEntity("t-torn-3", TranscriptPartEntity.KIND_TEXT, 1, "torn short"),
@@ -254,7 +436,7 @@ class TranscriptTextStoreTest {
 
     @Test
     fun `an index gap degrades to the prefix`() = runBlocking {
-        val prefix = "P".repeat(TranscriptTextStore.SPILL_THRESHOLD_CHARS)
+        val prefix = "P".repeat(TranscriptTextStore.SPILL_MAX_INLINE_BYTES)
         tornRow("t-torn-4", prefix, flag = true, parts = listOf(
             TranscriptPartEntity("t-torn-4", TranscriptPartEntity.KIND_TEXT, 0, "x".repeat(TranscriptTextStore.PART_CHARS)),
             TranscriptPartEntity("t-torn-4", TranscriptPartEntity.KIND_TEXT, 2, "the writer never skips an index")))
@@ -264,7 +446,7 @@ class TranscriptTextStoreTest {
     @Test
     fun `the observed flow reassembles a spilled row`() = runBlocking {
         insertRow("t-flow")
-        val text = "W".repeat(TranscriptTextStore.SPILL_THRESHOLD_CHARS + 5_000)
+        val text = "W".repeat(TranscriptTextStore.SPILL_MAX_INLINE_BYTES + 5_000)
         store.withLanded("t-flow", text, null) { c, f, _, _ -> logDao.updateRunTerminal("t-flow", terminal(c, f)) > 0 }
         assertEquals(text, store.fullTextFlow("id-t-flow").first())
     }
@@ -318,7 +500,7 @@ class TranscriptTextStoreTest {
     @Test
     fun `deleting a spilled row cascades to its parts`() = runBlocking {
         insertRow("t-del")
-        store.withLanded("t-del", "K".repeat(TranscriptTextStore.SPILL_THRESHOLD_CHARS + 5_000), null) { c, f, _, _ ->
+        store.withLanded("t-del", "K".repeat(TranscriptTextStore.SPILL_MAX_INLINE_BYTES + 5_000), null) { c, f, _, _ ->
             logDao.updateRunTerminal("t-del", terminal(c, f)) > 0
         }
         assertEquals(1, partsDao.countByTaskId("t-del"))
@@ -332,7 +514,7 @@ class TranscriptTextStoreTest {
     @Test
     fun `the archive carries the assembled full text and never the storage flag`() = runBlocking {
         insertRow("t-codec")
-        val text = "C".repeat(TranscriptTextStore.SPILL_THRESHOLD_CHARS + 5_000)
+        val text = "C".repeat(TranscriptTextStore.SPILL_MAX_INLINE_BYTES + 5_000)
         store.withLanded("t-codec", text, null) { c, f, _, _ -> logDao.updateRunTerminal("t-codec", terminal(c, f)) > 0 }
         val lean = logDao.pageExportLean(Long.MAX_VALUE, 10).single()
         val json = BackupHistoryCodec.rowToJson(lean, store.fullTextOf("t-codec"), store.fullCuesOf("t-codec"))
@@ -342,10 +524,10 @@ class TranscriptTextStoreTest {
 
     @Test
     fun `a 40-part row round-trips byte-for-byte through archive import`() = runBlocking {
-        // 1M prefix + 40 full parts + a short tail: 41 parts stored, the
-        // TASK-913 rule generalized to the spill shape.
+        // Cap-sized prefix + 40 full parts + a short tail: 41 parts
+        // stored, the TASK-913 rule generalized to the spill shape.
         val text = "R".repeat(
-            TranscriptTextStore.SPILL_THRESHOLD_CHARS +
+            TranscriptTextStore.SPILL_MAX_INLINE_BYTES +
                 40 * TranscriptTextStore.PART_CHARS + 1_234)
         val exported = BackupHistoryCodec.rowToJson(
             LogEntity(id = "x", timestamp = 1L, taskId = "t-import", type = "AUDIO",
@@ -374,7 +556,7 @@ class TranscriptTextStoreTest {
         // The export's fullTextOf degrades to the prefix, and that honest
         // text is what the archive carries; the import lands it as a
         // plain inline row.
-        val prefix = "D".repeat(TranscriptTextStore.SPILL_THRESHOLD_CHARS)
+        val prefix = "D".repeat(TranscriptTextStore.SPILL_MAX_INLINE_BYTES)
         tornRow("t-f", prefix, flag = true, parts = listOf(
             TranscriptPartEntity("t-f", TranscriptPartEntity.KIND_TEXT, 0, "torn slice"),
             TranscriptPartEntity("t-f", TranscriptPartEntity.KIND_TEXT, 1, "x".repeat(TranscriptTextStore.PART_CHARS))))
@@ -395,9 +577,9 @@ class TranscriptTextStoreTest {
 
     /**
      * The increment gate's diarized-marathon fixture: the cues JSON
-     * crosses the spill threshold and carries 300k+ chars of cue payload
-     * beyond it (the measured 3.9KB/min basis includes the segment
-     * timings, so the cues grow at the same rate as the text). Both
+     * crosses the byte cap and carries 300k+ of cue payload beyond it
+     * (the measured 3.9KB/min basis includes the segment timings, so
+     * the cues grow at the same rate as the text). Both
      * payloads spill, and the word-tap chain (annotatedWithTaps over the
      * seam's full cues and full text, TranscriptWordTaps positional
      * pairing) round-trips onto a word living in the CUE TAIL, the one a
@@ -415,19 +597,21 @@ class TranscriptTextStoreTest {
                 })
         }
         val cuesJson = TimedSegmentsConverter.toJson(cues)!!
-        assertTrue("the fixture is the marathon shape: the cues JSON crosses the threshold and carries 300k of cue payload beyond it",
-            cuesJson.length >= TranscriptTextStore.SPILL_THRESHOLD_CHARS + 300_000)
+        assertTrue("the fixture is the marathon shape: the cues JSON crosses the byte cap and carries 300k of cue payload beyond it",
+            utf8Bytes(cuesJson) >= TranscriptTextStore.SPILL_MAX_INLINE_BYTES + 300_000)
         val text = cues.joinToString(" ") { it.text }
-        assertTrue("the fixture's text crosses the threshold too (both payloads spill)",
-            text.length > TranscriptTextStore.SPILL_THRESHOLD_CHARS)
+        assertTrue("the fixture's text crosses the byte cap too (both payloads spill)",
+            utf8Bytes(text) > TranscriptTextStore.SPILL_MAX_INLINE_BYTES)
         store.withLanded("t-mono", text, cuesJson) { c, f, cu, cf ->
             logDao.updateRunTerminal("t-mono", terminal(c, f, cu, cf)) > 0
         }
         val meta = logDao.getResultMetaByTaskId("t-mono")!!
         val cuesMeta = logDao.getSegmentsMetaByTaskId("t-mono")!!
         assertTrue("both flags land", meta.resultInParts && cuesMeta.segmentsInParts)
-        assertEquals("both columns carry only the prefix", TranscriptTextStore.SPILL_THRESHOLD_CHARS, meta.result.length)
-        assertEquals(TranscriptTextStore.SPILL_THRESHOLD_CHARS, cuesMeta.segments!!.length)
+        assertEquals("both columns carry only the byte-capped prefix", TranscriptTextStore.SPILL_MAX_INLINE_BYTES,
+            utf8Bytes(meta.result))
+        assertEquals(TranscriptTextStore.SPILL_MAX_INLINE_BYTES,
+            utf8Bytes(cuesMeta.segments!!))
         assertEquals("the assembled cues come back byte-for-byte, never doubled", cuesJson, store.fullCuesOf("t-mono"))
         // The word-tap chain, on the seam's cue source: a token from the
         // LAST cue (the cue tail a prefix-only source loses) resolves to
@@ -455,9 +639,9 @@ class TranscriptTextStoreTest {
     }
 
     @Test
-    fun `a cues sub-threshold landing writes no cue parts even when the text spills`() = runBlocking {
+    fun `a cues sub-cap landing writes no cue parts even when the text spills`() = runBlocking {
         insertRow("t-mixed")
-        val text = "T".repeat(TranscriptTextStore.SPILL_THRESHOLD_CHARS + 10_000)
+        val text = "T".repeat(TranscriptTextStore.SPILL_MAX_INLINE_BYTES + 10_000)
         store.withLanded("t-mixed", text, """[{"startMs":0,"endMs":9,"text":"c"}]""") { c, f, cu, cf ->
             logDao.updateRunTerminal("t-mixed", terminal(c, f, cu, cf)) > 0
         }
@@ -472,7 +656,7 @@ class TranscriptTextStoreTest {
     @Test
     fun `null cues stay null through the landing and the read`() = runBlocking {
         insertRow("t-nullcues")
-        val text = "N".repeat(TranscriptTextStore.SPILL_THRESHOLD_CHARS + 5_000)
+        val text = "N".repeat(TranscriptTextStore.SPILL_MAX_INLINE_BYTES + 5_000)
         store.withLanded("t-nullcues", text, null) { c, f, cu, cf ->
             logDao.updateRunTerminal("t-nullcues", terminal(c, f, cu, cf)) > 0
         }
@@ -484,7 +668,7 @@ class TranscriptTextStoreTest {
     fun `a torn cues state degrades to the prefix, surfaced, never doubled`() = runBlocking {
         // Flag set, no cue parts: exactly the prefix.
         insertRow("t-torncues-1")
-        val prefix = "C".repeat(TranscriptTextStore.SPILL_THRESHOLD_CHARS)
+        val prefix = "C".repeat(TranscriptTextStore.SPILL_MAX_INLINE_BYTES)
         logDao.updateRunTerminal("t-torncues-1", terminal(prefix, segments = prefix, segmentsInParts = true))
         assertEquals(prefix, store.fullCuesOf("t-torncues-1"))
         // Flag set on a null column: null, surfaced, no crash.
@@ -504,7 +688,7 @@ class TranscriptTextStoreTest {
     @Test
     fun `a short middle cue part degrades to the prefix`() = runBlocking {
         insertRow("t-torncues-4")
-        val prefix = "C".repeat(TranscriptTextStore.SPILL_THRESHOLD_CHARS)
+        val prefix = "C".repeat(TranscriptTextStore.SPILL_MAX_INLINE_BYTES)
         logDao.updateRunTerminal("t-torncues-4", terminal(prefix, segments = prefix, segmentsInParts = true))
         partsDao.insertAll(listOf(
             TranscriptPartEntity("t-torncues-4", TranscriptPartEntity.KIND_CUES, 0, "x".repeat(TranscriptTextStore.PART_CHARS)),
@@ -518,8 +702,8 @@ class TranscriptTextStoreTest {
         insertRow("t-fullcues")
         val failing = FailingPartsDao(partsDao)
         val storeWithFailure = TranscriptTextStore(db, logDao, failing)
-        val text = "F".repeat(TranscriptTextStore.SPILL_THRESHOLD_CHARS + 10_000)
-        val cuesJson = "C".repeat(TranscriptTextStore.SPILL_THRESHOLD_CHARS + 20_000)
+        val text = "F".repeat(TranscriptTextStore.SPILL_MAX_INLINE_BYTES + 10_000)
+        val cuesJson = "C".repeat(TranscriptTextStore.SPILL_MAX_INLINE_BYTES + 20_000)
         storeWithFailure.withLanded("t-fullcues", text, cuesJson) { c, f, cu, cf ->
             logDao.updateRunTerminal("t-fullcues", terminal(c, f, cu, cf)) > 0
         }
@@ -539,8 +723,8 @@ class TranscriptTextStoreTest {
     @Test
     fun `the observed cues flow reassembles a cues-spilled row`() = runBlocking {
         insertRow("t-cuesflow")
-        val text = "W".repeat(TranscriptTextStore.SPILL_THRESHOLD_CHARS + 5_000)
-        val cuesJson = "J".repeat(TranscriptTextStore.SPILL_THRESHOLD_CHARS + 5_000)
+        val text = "W".repeat(TranscriptTextStore.SPILL_MAX_INLINE_BYTES + 5_000)
+        val cuesJson = "J".repeat(TranscriptTextStore.SPILL_MAX_INLINE_BYTES + 5_000)
         store.withLanded("t-cuesflow", text, cuesJson) { c, f, cu, cf ->
             logDao.updateRunTerminal("t-cuesflow", terminal(c, f, cu, cf)) > 0
         }
@@ -551,8 +735,8 @@ class TranscriptTextStoreTest {
     @Test
     fun `a cues-spilled row still searches through the text tail and imports idempotently`() = runBlocking {
         insertRow("t-cuesimport")
-        val text = TranscriptTextStore.SPILL_THRESHOLD_CHARS.let { "S".repeat(it) } + " the tail hides kappa omega"
-        val cuesJson = "J".repeat(TranscriptTextStore.SPILL_THRESHOLD_CHARS) + " tail cue json"
+        val text = TranscriptTextStore.SPILL_MAX_INLINE_BYTES.let { "S".repeat(it) } + " the tail hides kappa omega"
+        val cuesJson = "J".repeat(TranscriptTextStore.SPILL_MAX_INLINE_BYTES) + " tail cue json"
         // The archive carries the ASSEMBLED payloads; the flags are not
         // archive data (the import re-derives them).
         val exported = BackupHistoryCodec.rowToJson(
@@ -576,4 +760,7 @@ class TranscriptTextStoreTest {
         assertEquals(cuesJson, store.fullCuesOf("t-cuesimport"))
         assertEquals(text, store.fullTextOf("t-cuesimport"))
     }
+
+    /** The byte measure every cap assertion keys on. */
+    private fun utf8Bytes(s: String): Int = s.toByteArray(Charsets.UTF_8).size
 }
