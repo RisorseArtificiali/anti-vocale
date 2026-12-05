@@ -836,6 +836,10 @@ class ResultNotificationFactory(private val context: Context) {
          *   (TASK-1130 stable/volatile split: the folder-watch scan's
          *   terminally-refused-files summary; self-replacing, at most one
          *   live at a time)
+         * - 2507: VoiceNoteAutoTranscriber.REFUSED_SUMMARY_NOTIFICATION_ID
+         *   (the voice-note arm's refused-note summary, the 2506 shape on
+         *   its own slot: the two arms count different events; self-
+         *   replacing, at most one live at a time)
          * - 2601..2603: RESULT_CATCHUP_DIGEST_ID_BASE..+RANGE (TASK-889
          *   cold-start burst digest, one id per voice-note source; 2601
          *   was the voice-note offer slot until the offer mode was

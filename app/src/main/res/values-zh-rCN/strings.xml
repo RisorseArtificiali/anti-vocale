@@ -1049,7 +1049,13 @@
     <string name="folder_watch_period_label">扫描间隔</string>
     <string name="folder_watch_remove">移除</string>
     <string name="folder_watch_scan_now">立即扫描</string>
-    <string name="folder_watch_title">定时文件夹监视</string>
+        <plurals name="folder_watch_refused_files">
+        <item quantity="other">定时文件夹监视永久跳过了 %1$d 个文件：其时长超过此设备单次可处理的极限。较长的录音请使用应用会自动切分的模型，并关闭 VAD。</item>
+    </plurals>
+
+    <string name="voice_note_refused_note">语音消息转写永久跳过了 1 条语音消息：其时长超过此设备单次可处理的极限。较长的录音请使用应用会自动切分的模型，并关闭 VAD。</string>
+
+<string name="folder_watch_title">定时文件夹监视</string>
     <string name="gemma_entry_subtitle">完整的 AI 助手模型：语音转写 + 文本摘要、两遍精修、离线聊天</string>
     <string name="gemma_entry_title">Gemma AI 模型</string>
     <string name="litert_card_description">手动添加您已有的 Gemma 模型文件（.litertlm），可从此设备或 Hugging Face URL 导入。大多数用户使用上方的下载即可。</string>

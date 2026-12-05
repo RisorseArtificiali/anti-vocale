@@ -1210,6 +1210,8 @@
         <item quantity="other">O monitoramento de pastas descartou %1$d arquivos permanentemente: eles são mais longos do que este dispositivo consegue processar em uma única passada. Para gravações longas, use um modelo que o app divide automaticamente, com o VAD desativado.</item>
     </plurals>
 
+    <string name="voice_note_refused_note">A transcrição de notas de voz descartou 1 nota de voz permanentemente: ela é mais longa do que este dispositivo consegue processar em uma única passada. Para gravações longas, use um modelo que o app divide automaticamente, com o VAD desativado.</string>
+
     <!-- Backup e transferência (TASK-843/844, GH #158) -->
 
     <!-- TASK-840 (GH #157 pt 1): result-row playback -->

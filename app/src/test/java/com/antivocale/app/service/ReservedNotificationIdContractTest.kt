@@ -53,6 +53,8 @@ class ReservedNotificationIdContractTest {
         assertTrue(ResultNotificationFactory.PAUSED_SESSION_NOTIFICATION_ID < base)
         // TASK-1130 stable/volatile split: the folder-watch refusal summary.
         assertTrue(com.antivocale.app.work.ScheduledFolderWorker.REFUSED_SUMMARY_NOTIFICATION_ID < base)
+        // The voice-note arm's refused-note summary (the 2506 shape's own slot).
+        assertTrue(com.antivocale.app.data.VoiceNoteAutoTranscriber.REFUSED_SUMMARY_NOTIFICATION_ID < base)
         assertTrue(TranscriptionOrchestrator.MEMORY_MARGIN_WARNING_ID < base)
         assertTrue(com.antivocale.app.util.MemoryKillStartupCheck.NOTIFICATION_ID < base)
         assertTrue(SubtitleChoiceTimeoutWorker.NOTIFICATION_ID < base)
@@ -124,6 +126,11 @@ class ReservedNotificationIdContractTest {
             // terminally-refused-files summary (self-replacing, 2506).
             "folder-watch-refused-fixed" to (com.antivocale.app.work.ScheduledFolderWorker.REFUSED_SUMMARY_NOTIFICATION_ID..
                 com.antivocale.app.work.ScheduledFolderWorker.REFUSED_SUMMARY_NOTIFICATION_ID),
+            // The voice-note arm's refused-note summary: the worker's
+            // shape on its own slot (2507), so the two arms' counts never
+            // overwrite each other.
+            "voice-note-refused-fixed" to (com.antivocale.app.data.VoiceNoteAutoTranscriber.REFUSED_SUMMARY_NOTIFICATION_ID..
+                com.antivocale.app.data.VoiceNoteAutoTranscriber.REFUSED_SUMMARY_NOTIFICATION_ID),
         )
         for (i in intervals.indices) for (j in i + 1 until intervals.size) {
             val (nameA, a) = intervals[i]

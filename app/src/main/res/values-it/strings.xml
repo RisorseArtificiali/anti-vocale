@@ -1348,6 +1348,8 @@
         <item quantity="other">Il controllo cartella ha scartato definitivamente %1$d file: sono più lunghi di quanto questo dispositivo possa trascrivere in una sola passata. Per le registrazioni lunghe usa un modello che l\'app suddivide automaticamente, con VAD spento.</item>
     </plurals>
 
+    <string name="voice_note_refused_note">La trascrizione note vocali ha scartato definitivamente 1 nota vocale: è più lunga di quanto questo dispositivo possa trascrivere in una sola passata. Per le registrazioni lunghe usa un modello che l\'app suddivide automaticamente, con VAD spento.</string>
+
     <!-- Backup e trasferimento (TASK-843/844, GH #158) -->
 
     <!-- TASK-840 (GH #157 pt 1): result-row playback -->

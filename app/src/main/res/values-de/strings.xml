@@ -1342,6 +1342,8 @@
         <item quantity="other">Die Ordnerüberwachung hat %1$d Dateien dauerhaft übersprungen: Sie sind länger, als dieses Gerät in einem Durchlauf verarbeiten kann. Verwende für lange Aufnahmen ein Modell, das die App automatisch aufteilt, mit deaktiviertem VAD.</item>
     </plurals>
 
+    <string name="voice_note_refused_note">Die Transkription von Sprachnachrichten hat 1 Sprachnachricht dauerhaft übersprungen: Sie ist länger, als dieses Gerät in einem Durchlauf verarbeiten kann. Verwende für lange Aufnahmen ein Modell, das die App automatisch aufteilt, mit deaktiviertem VAD.</string>
+
     <!-- Backup und Übertragung (TASK-843/844, GH #158) -->
 
     <!-- TASK-840 (GH #157 pt 1): result-row playback -->

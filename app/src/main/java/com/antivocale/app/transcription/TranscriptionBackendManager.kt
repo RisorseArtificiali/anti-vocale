@@ -194,7 +194,7 @@ class TranscriptionBackendManager @Inject constructor(
                 )
             }
         }
-        if (backendId == LlmTranscriptionBackend.BACKEND_ID && !selectedModelPath.isNullOrBlank()) {
+        if (keysVerdictOnModel(backendId) && !selectedModelPath.isNullOrBlank()) {
             return getBackend(backendId)?.let {
                 GateInputs(
                     maxChunkDurationSeconds = it.maxChunkDurationSeconds,
@@ -250,6 +250,16 @@ class TranscriptionBackendManager @Inject constructor(
 
     companion object {
         private const val TAG = "TranscriptionBackendManager"
+
+        /**
+         * Whether [gateInputsFor]'s verdict for this backend keys on the
+         * SELECTED model (the llm row alone today). The one predicate the
+         * gate's own model-steering branch and the refusal stamp's key
+         * mint both consume, so a future second model-keyed backend lands
+         * as one change here.
+         */
+        fun keysVerdictOnModel(backendId: String?): Boolean =
+            backendId == LlmTranscriptionBackend.BACKEND_ID
     }
 
     /**

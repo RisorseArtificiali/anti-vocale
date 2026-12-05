@@ -308,4 +308,52 @@ class VoiceNoteAutoTranscriberTest {
             null,
             shadowOf(context.applicationContext as android.app.Application).nextStartedService)
     }
+
+    /**
+     * The voice-note arm's visible trace for a terminal refusal: since the
+     * heap-only duration verdict fires on real heaps, a refused note
+     * leaves no row (nothing was enqueued) and the consumed
+     * notification-mark never re-delivers it, so the self-replacing
+     * summary is the ONLY trace. The folder worker's shape (builder,
+     * channel) with the note arm's own string, on its own reserved slot.
+     */
+    @Test
+    fun `a gate-refused note posts the self-replacing refused summary`() = runBlocking {
+        impl(resolveResult = refused)
+            .enqueue("/w/PTT-marathon.opus", 1_000L, treeUri = "content://tree/test")
+
+        val posted = shadowNm().getNotification(
+            VoiceNoteAutoTranscriber.REFUSED_SUMMARY_NOTIFICATION_ID)
+        assertEquals(
+            "the summary names the feature that consumed the note",
+            context.getString(com.antivocale.app.R.string.voice_note_detection_title),
+            posted.extras.getCharSequence(android.app.Notification.EXTRA_TITLE).toString())
+        assertEquals(
+            "the note arm's own string, count 1 baked per refusal event (never the folder wording)",
+            context.getString(com.antivocale.app.R.string.voice_note_refused_note),
+            posted.extras.getCharSequence(android.app.Notification.EXTRA_TEXT).toString())
+        assertEquals(
+            com.antivocale.app.util.AppNotificationChannel.INTERRUPTED_RUNS.id, posted.channelId)
+    }
+
+    /** The summary is the refusal arm's alone: every other outcome keeps
+     *  its existing surface (a dispatched service, the dedup silence, the
+     *  unresolvable skip) and posts nothing at the reserved slot. */
+    @Test
+    fun `an enqueued, deduped or unresolvable note posts no refused summary`() = runBlocking {
+        impl(resolveResult = resolved("/local/n.opus"))
+            .enqueue("/w/PTT-1.opus", 1_000L, treeUri = "content://tree/test")
+        assertNull(shadowNm().getNotification(VoiceNoteAutoTranscriber.REFUSED_SUMMARY_NOTIFICATION_ID))
+
+        impl(resolveResult = unresolved)
+            .enqueue("/gone/PTT-1.opus", 1_000L, treeUri = "content://tree/test")
+        assertNull(shadowNm().getNotification(VoiceNoteAutoTranscriber.REFUSED_SUMMARY_NOTIFICATION_ID))
+
+        impl(resolveResult = resolved("/local/n.opus"), alreadyTranscribed = true)
+            .enqueue("/w/PTT-1.opus", 1_000L, treeUri = "content://tree/test")
+        assertNull(shadowNm().getNotification(VoiceNoteAutoTranscriber.REFUSED_SUMMARY_NOTIFICATION_ID))
+    }
+
+    private fun shadowNm() =
+        shadowOf(context.getSystemService(android.app.NotificationManager::class.java))
 }

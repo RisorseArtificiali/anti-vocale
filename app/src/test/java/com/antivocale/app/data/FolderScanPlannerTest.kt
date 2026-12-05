@@ -23,7 +23,8 @@ class FolderScanPlannerTest {
         batchCap: Int = FolderScanPlanner.DEFAULT_BATCH_CAP,
         processedRetention: Int = FolderScanPlanner.DEFAULT_PROCESSED_RETENTION,
         selectedBackendId: String? = null,
-    ) = FolderScanPlanner.plan(children, previous, now, batchCap, processedRetention, selectedBackendId)
+        selectedModelPath: String? = null,
+    ) = FolderScanPlanner.plan(children, previous, now, batchCap, processedRetention, selectedBackendId, selectedModelPath)
 
     @Test
     fun `first sight waits for stability instead of enqueuing`() {
@@ -259,6 +260,86 @@ class FolderScanPlannerTest {
             listOf(refused("rec.m4a", size = 42, backend = "llm")),
             now = 3000, selectedBackendId = "streaming")
         assertEquals(refused("rec.m4a", size = 42), kept.nextSnapshot.single())
+    }
+
+    // ---- the llm row's model-scoped refusal stamp ----
+
+    /** The llm refusal shape the worker persists when its verdict keyed on
+     *  a selected model (the only row where it can). */
+    private fun refusedLlm(name: String, size: Long = 42, model: String = "/models/gemma.litertlm") =
+        FileSnapshot(name, size, 2000, refusedBy = "llm", refusedByModel = model)
+
+    @Test
+    fun `an llm refusal stays settled while the same model stays selected`() {
+        val settled = plan(
+            listOf(child("rec.m4a", size = 42)),
+            listOf(refusedLlm("rec.m4a")),
+            now = 3000, selectedBackendId = "llm",
+            selectedModelPath = "/models/gemma.litertlm")
+        assertEquals(emptyList<FolderScanPlanner.Child>(), settled.toEnqueue)
+        assertEquals(refusedLlm("rec.m4a"), settled.nextSnapshot.single())
+    }
+
+    @Test
+    fun `a model-only flip inside the llm backend re-arms its refusals`() {
+        // The llm row's verdict keys on the SELECTED model
+        // (requiresVadAlignedChunkingFor): Gemma forces whole-file, a
+        // VibeVoice-named import rides the streaming loop, so the same
+        // backend id under a different model is a DIFFERENT verdict and
+        // the refused file must be re-offered (the id-only key kept it
+        // settled forever).
+        val reArmed = plan(
+            listOf(child("rec.m4a", size = 42)),
+            listOf(refusedLlm("rec.m4a", model = "/models/gemma.litertlm")),
+            now = 3000, selectedBackendId = "llm",
+            selectedModelPath = "/models/vibegoice.litertlm")
+        assertEquals(listOf("rec.m4a"), reArmed.toEnqueue.map { it.name })
+        // The re-armed enqueue is a NORMAL stamp: unscoped, never again.
+        assertEquals(3000L, reArmed.nextSnapshot.single().enqueuedAt)
+        assertEquals(null, reArmed.nextSnapshot.single().refusedBy)
+        assertEquals(null, reArmed.nextSnapshot.single().refusedByModel)
+    }
+
+    @Test
+    fun `a model-independent stamp settles under any selected model`() {
+        // The FileTooLarge stamp's shape: the byte bound ignores the model,
+        // so the stamp carries NO model key even under the llm row (whose
+        // duration verdict does). Value equality against the selection's
+        // non-null model re-armed such a stamp on EVERY scan with no flip
+        // anywhere (re-copy, re-refuse, summary re-post, forever): a null
+        // stamp model means model-INDEPENDENT, so it settles under any.
+        val settled = plan(
+            listOf(child("rec.m4a", size = 42)),
+            listOf(FileSnapshot("rec.m4a", 42, 2000, refusedBy = "llm")),
+            now = 3000, selectedBackendId = "llm",
+            selectedModelPath = "/models/gemma-4.litertlm")
+        assertEquals(emptyList<FolderScanPlanner.Child>(), settled.toEnqueue)
+        assertEquals(emptyList<FolderScanPlanner.Child>(), settled.awaitingStability)
+        assertEquals(FileSnapshot("rec.m4a", 42, 2000, refusedBy = "llm"),
+            settled.nextSnapshot.single())
+    }
+
+    @Test
+    fun `a model-keyed stamp re-arms under a null selection model`() {
+        // A model-keyed llm stamp re-arms when the selection carries no
+        // model key (the verdict falls back to the resident engine and
+        // must not be trusted as the same one)...
+        val noModel = plan(
+            listOf(child("rec.m4a", size = 42)),
+            listOf(refusedLlm("rec.m4a")),
+            now = 3000, selectedBackendId = "llm", selectedModelPath = null)
+        assertEquals(listOf("rec.m4a"), noModel.toEnqueue.map { it.name })
+        // ...and an id-shaped stamp (every non-llm row, refusedByModel
+        // null) stays settled under its own id, because its verdict never
+        // read the model (a null stamp model settles under ANY selection
+        // model; the pinned test above is the selection-null half).
+        val idShaped = plan(
+            listOf(child("rec.m4a", size = 42)),
+            listOf(refused("rec.m4a", backend = "parakeet")),
+            now = 3000, selectedBackendId = "parakeet",
+            selectedModelPath = null)
+        assertEquals(emptyList<FolderScanPlanner.Child>(), idShaped.toEnqueue)
+        assertEquals(emptyList<FolderScanPlanner.Child>(), idShaped.awaitingStability)
     }
 
 }

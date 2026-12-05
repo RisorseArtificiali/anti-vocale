@@ -117,6 +117,8 @@ object ScheduledFoldersJson {
             // the retention-1000 worst case should not carry a null key per
             // entry (the size contract above).
             if (snap.refusedBy != null) o.put("refusedBy", snap.refusedBy)
+            // Same rare-tail rule as refusedBy (the llm row's model key).
+            if (snap.refusedByModel != null) o.put("refusedByModel", snap.refusedByModel)
             o
         }))
 
@@ -140,7 +142,10 @@ object ScheduledFoldersJson {
                         // refusedBy is absent on every pre-field entry and
                         // on normal enqueues; blank reads as null.
                         val refusedBy = s.optString("refusedBy").ifBlank { null }
-                        add(FileSnapshot(name, s.optLong("size", 0), enqueuedAt(s), refusedBy))
+                        // The llm row's model key: same absent-means-null
+                        // treatment as refusedBy.
+                        val refusedByModel = s.optString("refusedByModel").ifBlank { null }
+                        add(FileSnapshot(name, s.optLong("size", 0), enqueuedAt(s), refusedBy, refusedByModel))
                     }
                 },
             )

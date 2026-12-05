@@ -1188,6 +1188,9 @@
         <item quantity="one">Ajastettu kansioiden valvonta ohitti pysyvästi %1$d tiedoston: se on pidempi kuin tämä laite pystyy käsittelemään kerralla. Käytä pitkissä tallenteissa mallia, jonka sovellus jakaa automaattisesti osiin, VAD pois päältä.</item>
         <item quantity="other">Ajastettu kansioiden valvonta ohitti pysyvästi %1$d tiedostoa: ne ovat pidempiä kuin tämä laite pystyy käsittelemään kerralla. Käytä pitkissä tallenteissa mallia, jonka sovellus jakaa automaattisesti osiin, VAD pois päältä.</item>
     </plurals>
+
+    <string name="voice_note_refused_note">Ääniviestien transkriptio ohitti pysyvästi 1 ääniviestin: se on pidempi kuin tämä laite pystyy käsittelemään kerralla. Käytä pitkissä tallenteissa mallia, jonka sovellus jakaa automaattisesti osiin, VAD pois päältä.</string>
+
     <string name="result_play_audio">Toista ääni</string>
     <string name="result_pause_audio">Tauota ääni</string>
     <string name="duplicate_found_title">Jo transkriboitu</string>

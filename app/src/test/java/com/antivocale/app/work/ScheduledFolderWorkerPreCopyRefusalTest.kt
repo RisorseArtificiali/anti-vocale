@@ -2,6 +2,7 @@ package com.antivocale.app.work
 
 import com.antivocale.app.data.FileSnapshot
 import com.antivocale.app.service.InferenceEnqueue
+import com.antivocale.app.transcription.PreCopyGateResolution
 import com.antivocale.app.util.SharedAudioHandler
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -25,7 +26,11 @@ class ScheduledFolderWorkerPreCopyRefusalTest {
         copy: SharedAudioHandler.CopyResult,
         enqueue: InferenceEnqueue.Outcome? = started,
         refusedBy: String? = null,
-    ) = scanFileOutcome("rec.m4a", 1234L, now, copy, enqueue, refusedBy)
+        refusedByModel: String? = null,
+    ) = scanFileOutcome(
+        "rec.m4a", 1234L, now, copy, enqueue,
+        // The scan's resolution shape: the stamp key mints from this.
+        PreCopyGateResolution(gate = null, backendId = refusedBy, modelPath = refusedByModel))
 
     @Test
     fun `a stable duration refusal stamps the never-again fact`() {
@@ -69,6 +74,37 @@ class ScheduledFolderWorkerPreCopyRefusalTest {
                 SharedAudioHandler.CopyResult.DurationTooLong(
                     600L, exceedsStableCeiling = true),
                 refusedBy = "llm"))
+    }
+
+    @Test
+    fun `an llm refusal stamps the model its verdict keyed on`() {
+        // The llm row's verdict moves with the SELECTED model, so the
+        // stamp carries the gate-resolved path beside the id or a
+        // model-only flip inside that backend keeps the file settled.
+        assertEquals(
+            ScanFileOutcome.Refused(FileSnapshot(
+                "rec.m4a", 1234L, now, refusedBy = "llm",
+                refusedByModel = "/models/gemma-4.litertlm")),
+            outcome(
+                SharedAudioHandler.CopyResult.DurationTooLong(
+                    600L, exceedsStableCeiling = true),
+                refusedBy = "llm",
+                refusedByModel = "/models/gemma-4.litertlm"))
+    }
+
+    @Test
+    fun `a byte-bound refusal never stamps the model key`() {
+        // The byte bound is model-independent (a row that cannot stream
+        // cannot stream under any of its models), so carrying the model
+        // key there would re-arm the refusal on every model flip for no
+        // reason; only the duration class keys its verdict on the model.
+        assertEquals(
+            ScanFileOutcome.Refused(
+                FileSnapshot("rec.m4a", 1234L, now, refusedBy = "llm")),
+            outcome(
+                SharedAudioHandler.CopyResult.FileTooLarge,
+                refusedBy = "llm",
+                refusedByModel = "/models/gemma-4.litertlm"))
     }
 
     @Test

@@ -1210,6 +1210,8 @@
         <item quantity="other">La surveillance planifiée des dossiers a définitivement ignoré %1$d fichiers : ils sont plus longs que ce que cet appareil peut traiter en une seule passe. Pour les longs enregistrements, utilisez un modèle que l\'application découpe automatiquement, avec le VAD désactivé.</item>
     </plurals>
 
+    <string name="voice_note_refused_note">La transcription des notes vocales a définitivement ignoré 1 note vocale : elle est plus longue que ce que cet appareil peut traiter en une seule passe. Pour les longs enregistrements, utilisez un modèle que l\'application découpe automatiquement, avec le VAD désactivé.</string>
+
     <!-- Sauvegarde et transfert (TASK-843/844, GH #158) -->
 
     <!-- TASK-840 (GH #157 pt 1): result-row playback -->

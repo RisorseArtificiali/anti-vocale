@@ -14,7 +14,7 @@ import com.antivocale.app.data.ExternalModelRecord
 import com.antivocale.app.di.ApplicationScope
 import com.antivocale.app.service.ResultNotificationFactory
 import com.antivocale.app.util.AppNotificationChannel
-import com.antivocale.app.util.canPostNotification
+import com.antivocale.app.util.postBestEffort
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
@@ -147,15 +147,17 @@ class WipedImportRepairReceiver : BroadcastReceiver() {
  * outcome states compose through [ResultNotificationFactory.alertNotification]
  * (the family's documented home for plain alerts); only the actionable wiped
  * state, which returns a built Notification carrying a Recover action, keeps
- * its own builder here. Every post creates the channel first and gates on
- * [canPostNotification] (the shared range-review gate); the posts are
- * contained so a notification failure never breaks startup or the repair.
+ * its own builder here. Every post rides the shared guarded post
+ * ([postBestEffort]: channel create, canPostNotification gate, contained
+ * notify) so a notification failure never breaks startup or the repair.
  */
 object WipedImportRepairNotifications {
 
     /** Fixed id below the result allocator's 3000 base; registered in
      *  ReservedNotificationIdContractTest and the factory's contract table. */
     const val NOTIFICATION_ID = 2504
+
+    private const val TAG = "WipedImportRepair"
 
     /** Names shown verbatim in the wiped notice; beyond this the body
      *  collapses to a count so a wide wipe stays one readable line. */
@@ -411,14 +413,6 @@ object WipedImportRepairNotifications {
             com.antivocale.app.service.WipedImportRepairService.repairIntent(context),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
-    private fun post(context: Context, build: () -> Notification) = runCatching {
-        val channel = AppNotificationChannel.MODEL_REPAIR
-        channel.create(context)
-        if (canPostNotification(context, channel)) {
-            context.getSystemService(NotificationManager::class.java)
-                .notify(NOTIFICATION_ID, build())
-        }
-    }.onFailure { e ->
-        Log.w("WipedImportRepair", "Failed to post the wiped-import notification", e)
-    }
+    private fun post(context: Context, build: () -> Notification) =
+        postBestEffort(context, AppNotificationChannel.MODEL_REPAIR, NOTIFICATION_ID, TAG, build)
 }

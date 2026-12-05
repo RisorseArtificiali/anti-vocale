@@ -1380,6 +1380,13 @@
         <item quantity="one">The folder watch skipped %1$d file permanently: it is longer than this device can transcribe in a single pass. For long recordings use a model the app splits automatically, with VAD off.</item>
         <item quantity="other">The folder watch skipped %1$d files permanently: they are longer than this device can transcribe in a single pass. For long recordings use a model the app splits automatically, with VAD off.</item>
     </plurals>
+    <!-- The voice-note arm's twin of the summary above (same channel, the
+         same advice sentence): the note arm is event-serial and its call
+         site posts count 1 per refusal event (the id self-replaces), so
+         the body is a plain string, not the folder twin's plurals (the
+         folder wording would send a user without the folder watch
+         inspecting a feature they do not use). -->
+    <string name="voice_note_refused_note">Voice note transcription skipped 1 voice note permanently: it is longer than this device can transcribe in a single pass. For long recordings use a model the app splits automatically, with VAD off.</string>
 
     <!-- TASK-840 (GH #157 pt 1): result-row playback -->
     <string name="result_play_audio">Play audio</string>

@@ -127,6 +127,34 @@ class ScheduledFolderStoreTest {
     }
 
     @Test
+    fun `a refusal's scoping model round-trips beside its backend`() {
+        // The llm row's model key: same rare-tail encode rule as refusedBy
+        // (written only when set) and same absent-means-null decode.
+        val snaps = listOf(
+            FileSnapshot("refused.m4a", 42, enqueuedAt = 1000, refusedBy = "llm",
+                refusedByModel = "/models/gemma-4.litertlm"),
+            FileSnapshot("idshaped.m4a", 42, enqueuedAt = 1000, refusedBy = "parakeet"),
+        )
+        val encoded = ScheduledFoldersJson.encode(listOf(folder(uri = "u").copy(snapshot = snaps)))
+        val decoded = ScheduledFoldersJson.decode(encoded).single().snapshot
+        assertEquals("/models/gemma-4.litertlm",
+            decoded.first { it.name == "refused.m4a" }.refusedByModel)
+        // Id-shaped rows carry no model key in the JSON at all.
+        assertEquals(null, decoded.first { it.name == "idshaped.m4a" }.refusedByModel)
+        // A decode of the pre-field shape (refusedBy without a model key).
+        val legacy = JSONArray(listOf(
+            JSONObject()
+                .put("treeUri", "content://tree/legacy2")
+                .put("displayName", "L")
+                .put("periodHours", 6)
+                .put("snapshot", JSONArray(listOf(
+                    JSONObject().put("name", "old.m4a").put("size", 1)
+                        .put("enqueuedAt", 9).put("refusedBy", "llm"))))))
+        assertEquals(null, ScheduledFoldersJson.decode(legacy.toString())
+            .single().snapshot.single().refusedByModel)
+    }
+
+    @Test
     fun `garbage json decodes to empty instead of throwing`() {
         assertEquals(emptyList<WatchedFolder>(), ScheduledFoldersJson.decode("not json at all"))
         assertEquals(emptyList<WatchedFolder>(), ScheduledFoldersJson.decode(null))

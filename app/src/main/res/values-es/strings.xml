@@ -1210,6 +1210,8 @@
         <item quantity="other">La vigilancia programada de carpetas descartó %1$d archivos de forma permanente: son más largos de lo que este dispositivo puede procesar en una sola pasada. Para grabaciones largas usa un modelo que la app divide automáticamente, con el VAD desactivado.</item>
     </plurals>
 
+    <string name="voice_note_refused_note">La transcripción de notas de voz descartó 1 nota de voz de forma permanente: es más larga de lo que este dispositivo puede procesar en una sola pasada. Para grabaciones largas usa un modelo que la app divide automáticamente, con el VAD desactivado.</string>
+
     <!-- Copia de seguridad y transferencia (TASK-843/844, GH #158) -->
 
     <!-- TASK-840 (GH #157 pt 1): result-row playback -->

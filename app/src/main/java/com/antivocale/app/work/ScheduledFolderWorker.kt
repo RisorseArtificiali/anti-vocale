@@ -1,7 +1,6 @@
 package com.antivocale.app.work
 
 import android.app.Notification
-import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -30,11 +29,12 @@ import com.antivocale.app.service.InferenceEnqueue
 import com.antivocale.app.service.InferenceService
 import com.antivocale.app.service.ResultNotificationFactory
 import com.antivocale.app.transcription.BackendRegistry
+import com.antivocale.app.transcription.PreCopyGateResolution
 import com.antivocale.app.transcription.TranscriptionBackendManager
-import com.antivocale.app.transcription.preCopyGateFor
+import com.antivocale.app.transcription.preCopyGateResolution
 import com.antivocale.app.util.AppNotificationChannel
 import com.antivocale.app.util.SharedAudioHandler
-import com.antivocale.app.util.canPostNotification
+import com.antivocale.app.util.postBestEffort
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.flow.first
@@ -132,9 +132,12 @@ class ScheduledFolderWorker @AssistedInject constructor(
             // gate below, and the refusal stamp, so a mid-scan flip cannot
             // split any of the three.
             val selectedBackendId = preferencesManager.transcriptionBackend.first()
+            val selectedGate = transcriptionBackendManager.preCopyGateResolution(
+                selectedBackendId, backendRegistry, preferencesManager)
             val plan = FolderScanPlanner.plan(
                 childrenWithUris.map { it.first }, previous, now = System.currentTimeMillis(),
                 selectedBackendId = selectedBackendId,
+                selectedModelPath = selectedGate.modelPath,
             )
             if (plan.toEnqueue.isEmpty()) {
                 // Quiet scan: skip the no-op write when nothing moved.
@@ -153,16 +156,7 @@ class ScheduledFolderWorker @AssistedInject constructor(
             var failed = 0
             var refused = 0
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                // TASK-1129: the gate rides the SAME per-scan selected id
-                // the planner re-arm key and the refusal stamp use (the
-                // one-source rule above). A blank selection (auto) or an
-                // id the registry lacks resolves no descriptor, so the
-                // probe is skipped (fail-open: the post-copy decode gates
-                // still refuse the staged file).
-                val preCopyGate = if (plan.toEnqueue.isNotEmpty()) {
-                    transcriptionBackendManager.preCopyGateFor(
-                        selectedBackendId, backendRegistry, preferencesManager)
-                } else null
+                // TASK-1129: one per-scan resolution feeds the gate, the re-arm key, and the stamp key.
                 for (child in plan.toEnqueue) {
                     val uri = childrenWithUris.firstOrNull { it.first.name == child.name }?.second
                     val stamped: com.antivocale.app.data.FileSnapshot
@@ -174,12 +168,12 @@ class ScheduledFolderWorker @AssistedInject constructor(
                         failed++
                     } else {
                         val copy = SharedAudioHandler.copyToAppStorage(
-                            applicationContext, uri, preCopyGate = preCopyGate)
+                            applicationContext, uri, preCopyGate = selectedGate.gate)
                         val outcome = (copy as? SharedAudioHandler.CopyResult.Success)
                             ?.let { InferenceEnqueue.start(applicationContext, buildServiceIntent(it.path, child.name, treeUriString)) }
                         when (val settled = scanFileOutcome(
                             child.name, child.size, System.currentTimeMillis(), copy, outcome,
-                            refusedBy = selectedBackendId)
+                            selectedGate)
                         ) {
                             is ScanFileOutcome.Enqueued -> {
                                 stamped = settled.snapshot
@@ -336,14 +330,10 @@ class ScheduledFolderWorker @AssistedInject constructor(
          *  are already stamped either way, so a dropped post loses only
          *  the trace, never the dedup state). */
         internal fun postRefusedFilesSummary(context: Context, refused: Int) {
-            val channel = AppNotificationChannel.INTERRUPTED_RUNS
-            channel.create(context)
-            if (!canPostNotification(context, channel)) {
-                Log.w(TAG, "Refused-files summary skipped: notifications disabled")
-                return
+            postBestEffort(context, AppNotificationChannel.INTERRUPTED_RUNS,
+                REFUSED_SUMMARY_NOTIFICATION_ID, TAG) {
+                refusedSummaryNotification(context, refused)
             }
-            context.getSystemService(NotificationManager::class.java)?.notify(
-                REFUSED_SUMMARY_NOTIFICATION_ID, refusedSummaryNotification(context, refused))
         }
 
         /** The per-folder serialization (see the class KDoc). */
@@ -365,10 +355,10 @@ internal sealed interface ScanFileOutcome {
      *  ([SharedAudioHandler.CopyResult.isTerminalPolicyRefusal] owns which:
      *  the byte bound, and a duration over the heap-only per-device bound
      *  the producer stamps [SharedAudioHandler.CopyResult.DurationTooLong.exceedsStableCeiling]):
-     *  the never-again stamp settles the file under the REFUSING backend
-     *  (the stamp carries its id; a later scan under a different selected
-     *  backend re-arms the entry), and the scan posts the refused-files
-     *  summary so the silent-consume class stays visible. */
+     *  the never-again stamp settles the file under the REFUSING selection
+     *  ([PreCopyGateResolution.refusalKey] mints the stamp's whole key,
+     *  model half and re-arm semantics included), and the scan posts the
+     *  refused-files summary so the silent-consume class stays visible. */
     data class Refused(val snapshot: FileSnapshot) : ScanFileOutcome
 
     /** A transient copy or enqueue failure - including a duration refused
@@ -385,21 +375,23 @@ internal fun scanFileOutcome(
     now: Long,
     copy: SharedAudioHandler.CopyResult,
     enqueueOutcome: InferenceEnqueue.Outcome?,
-    /** The backend id the scan's gate resolved for (the SELECTED
-     *  preference id). Required: the Refused arm is reachable only through
-     *  a gate, so its caller always has the id in hand. */
-    refusedBy: String?,
+    /** The scan's gate resolution (the same single resolution the planner
+     *  re-arm key and the gate itself ride): the Refused arm mints its
+     *  stamp's whole key from it, [PreCopyGateResolution.refusalKey]. */
+    resolution: PreCopyGateResolution,
 ): ScanFileOutcome = when {
     copy is SharedAudioHandler.CopyResult.Success &&
         enqueueOutcome !is InferenceEnqueue.Outcome.Failed ->
         ScanFileOutcome.Enqueued(FileSnapshot(name, size, now))
     // TASK-1130: [SharedAudioHandler.CopyResult.isTerminalPolicyRefusal]
-    // owns which refusals stamp never-again. The stamp scopes the
-    // never-again to [refusedBy]'s backend: every pre-copy refusal class
+    // owns which refusals stamp never-again; the stamp's scoping key
+    // comes whole from the resolution (every pre-copy refusal class
     // fires only through a gate whose backend could not stream, so a
-    // streaming-capable successor re-offers the file.
-    copy.isTerminalPolicyRefusal ->
-        ScanFileOutcome.Refused(FileSnapshot(name, size, now, refusedBy))
+    // streaming-capable successor re-offers the file).
+    copy.isTerminalPolicyRefusal -> {
+        val key = resolution.refusalKey(copy)
+        ScanFileOutcome.Refused(FileSnapshot(name, size, now, key.backendId, key.modelPath))
+    }
     else -> ScanFileOutcome.Retry(FileSnapshot(name, size, null))
 }
 

@@ -344,24 +344,32 @@ class TranscriptionOrchestrator @Inject constructor(
 
     /**
      * TASK-1132: the in-flight run's accumulated-text source (lazy: the
-     * multi-MB copy is made only if a user cancel actually asks for it).
-     * The pipelines publish their in-scope accumulator here; the run is
-     * reset at [processRequest] entry under the run mutex (serialized runs,
-     * so the field is always THIS run's) and cleared in its finally so a
-     * finished marathon does not pin its text. Read ONLY from the cancelled
-     * run's own unwind ([cancelIfPending]'s user arm, reached from
-     * processRequestInner's catch): by then the pipeline's mutations have
-     * stopped, and no other caller combines the marker with a foreign run.
+     * multi-MB copy is made only if a user cancel actually asks for it),
+     * keyed by the owning task id: the read discards a publication from
+     * another run, because the extendsRow provenance guard at the read is
+     * vacuous on an empty row and a stale publication consumed by a later
+     * cancel would land the WRONG run's text. The pipelines publish their
+     * in-scope accumulator here; the run is reset at [processRequest]
+     * entry under the run mutex (serialized runs, so the field is always
+     * THIS run's) and cleared in its finally so a finished marathon does
+     * not pin its text. Read ONLY from the cancelled run's own unwind
+     * ([cancelIfPending]'s user arm, reached from processRequestInner's
+     * catch): by then the pipeline's mutations have stopped, and the id
+     * key is the belt over the serialization assumption (a direct
+     * concurrent processRequest, an Open Transcribe arrival, can have
+     * re-published under its own id).
      * @Volatile: publish sites run on pipeline coroutines while the
      * cancel-side invoke() needs the latest publication visible without a
      * lock (a stale null would silently drop the full-text fallback).
      */
+    private class RunAccumulatedText(val taskId: String, val source: () -> String?)
+
     @Volatile
-    private var runAccumulatedTextSource: (() -> String?)? = null
+    private var runAccumulatedTextSource: RunAccumulatedText? = null
 
     /** TASK-1132: the pipelines' publication of [runAccumulatedTextSource]. */
-    internal fun publishRunAccumulatedText(source: () -> String?) {
-        runAccumulatedTextSource = source
+    internal fun publishRunAccumulatedText(taskId: String, source: () -> String?) {
+        runAccumulatedTextSource = RunAccumulatedText(taskId, source)
     }
 
     /**
@@ -3781,7 +3789,7 @@ class TranscriptionOrchestrator @Inject constructor(
             // a late partial visible instead of a stale null (the plain
             // captured local had no happens-before edge).
             val latestStreamingPartial = java.util.concurrent.atomic.AtomicReference<String?>(null)
-            publishRunAccumulatedText { latestStreamingPartial.get() }
+            publishRunAccumulatedText(taskId) { latestStreamingPartial.get() }
             val result = backend.transcribeAudioStreaming(
                 prompt = resolvedPrompt,
                 samples = preprocessingResult.chunks.first(),
@@ -4180,7 +4188,7 @@ class TranscriptionOrchestrator @Inject constructor(
         Log.i(TAG, "VAD-segmented progressive path: $chunkCount segments")
         val accumulatedText = StringBuilder()
         // TASK-1132: the cancel-close fallback source (lazy; see the field).
-        publishRunAccumulatedText { accumulatedText.toString() }
+        publishRunAccumulatedText(taskId) { accumulatedText.toString() }
         var failedSegments = 0
         var blankSegments = 0
         // TASK-664: segments that entered the empty-chunk ladder.
@@ -4454,7 +4462,7 @@ class TranscriptionOrchestrator @Inject constructor(
             // TASK-1132: the cancel-close fallback source for this arm
             // (progressive mode accumulates; with the toggle off there is
             // no in-memory text to keep, the pre-existing behavior).
-            publishRunAccumulatedText { progressiveText?.toString() }
+            publishRunAccumulatedText(taskId) { progressiveText?.toString() }
             var seedText = ""
 
             // TASK-606 (round 16): a wedge is recorded and the run RETURNs a
@@ -4771,7 +4779,7 @@ class TranscriptionOrchestrator @Inject constructor(
         // Covers the marathon default path AND the resumed-stint prefill
         // (the builder seeds from the prefix rows, so a cancelled resume
         // keeps the stitched whole, not just this stint's tail).
-        publishRunAccumulatedText { accumulatedText.toString() }
+        publishRunAccumulatedText(taskId) { accumulatedText.toString() }
         var totalDurationSeconds = 0.0
         // Actual decoded duration: replaces the header's metadata-derived value
         // at the summary sites, repairing the metadata-less-container case (0s
@@ -6520,7 +6528,16 @@ class TranscriptionOrchestrator @Inject constructor(
                     val row = logDao.getByTaskId(taskId)
                     val rowText = row?.result.orEmpty().trim()
                     if (row?.status in CANCEL_TEXT_STATUSES) {
-                        val memoryText = runAccumulatedTextSource?.invoke()?.trim().orEmpty()
+                        val memoryText = runAccumulatedTextSource
+                            ?.let { published ->
+                                if (published.taskId == taskId) published.source()
+                                else {
+                                    Log.w(TAG, "Discarding accumulated text published for " +
+                                        "${published.taskId}, not this run ($taskId)")
+                                    null
+                                }
+                            }
+                            ?.trim().orEmpty()
                         // The guard passes on a thinned preview row too: the
                         // row's stored head is a verbatim prefix of the session
                         // text's assembly (the same trimmed chunks, the same

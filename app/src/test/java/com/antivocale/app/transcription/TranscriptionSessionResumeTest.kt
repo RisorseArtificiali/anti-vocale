@@ -739,7 +739,7 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
             com.antivocale.app.data.local.TranscriptTextStore.PREVIEW_CHARS + 120_000)
         stubRow("sessionless", status = "PROCESSING",
             result = full.take(com.antivocale.app.data.local.TranscriptTextStore.PREVIEW_CHARS))
-        orchestrator.publishRunAccumulatedText { full }
+        orchestrator.publishRunAccumulatedText("sessionless") { full }
         orchestrator.markUserCancel("sessionless")
 
         cancelFromCancelledRun("sessionless")
@@ -762,7 +762,7 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
             taskId = "measured",
             startSample = 30L * 16000L, endSample = 30L * 16000L + 100L,
             text = "tail words past the engage boundary"))
-        orchestrator.publishRunAccumulatedText { full }
+        orchestrator.publishRunAccumulatedText("measured") { full }
         orchestrator.markUserCancel("measured")
 
         cancelFromCancelledRun("measured")
@@ -778,7 +778,7 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
         stubRow("honest", status = "PROCESSING", result = "alpha")
         sessionDao.upsertSession(sessionIn("honest", TranscriptionSessionEntity.STATE_COMPLETING))
         chunks("honest", "alpha", "beta", "gamma")
-        orchestrator.publishRunAccumulatedText { "zeta eta theta iota" }
+        orchestrator.publishRunAccumulatedText("honest") { "zeta eta theta iota" }
         orchestrator.markUserCancel("honest")
 
         cancelFromCancelledRun("honest")
@@ -792,7 +792,7 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
         // The same provenance discipline the session-text guard carries: a
         // shorter or divergent in-memory text never replaces the row's.
         stubRow("no-ext", status = "PROCESSING", result = "first pass words")
-        orchestrator.publishRunAccumulatedText { "shorter" }
+        orchestrator.publishRunAccumulatedText("no-ext") { "shorter" }
         orchestrator.markUserCancel("no-ext")
 
         cancelFromCancelledRun("no-ext")
@@ -800,12 +800,35 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
         io.mockk.coVerify(exactly = 0) { transcriptTextStore.landFullInterim("no-ext", any()) }
 
         stubRow("divergent", status = "PROCESSING", result = "first pass words")
-        orchestrator.publishRunAccumulatedText { "totally different and much longer text" }
+        orchestrator.publishRunAccumulatedText("divergent") { "totally different and much longer text" }
         orchestrator.markUserCancel("divergent")
 
         cancelFromCancelledRun("divergent")
 
         io.mockk.coVerify(exactly = 0) { transcriptTextStore.landFullInterim("divergent", any()) }
+    }
+
+    /**
+     * The id half of the same discipline: the publication is keyed by the
+     * owning task id, and the read DISCARDS a foreign run's text. On an
+     * empty or preview row the extendsRow guard is vacuous
+     * (startsWith("")), so without the id key a stale publication consumed
+     * by a later cancel would land the WRONG run's text on this row.
+     */
+    @Test
+    fun `a stale accumulated text from another task never lands on this row`() = runTest {
+        val foreign = "w".repeat(
+            com.antivocale.app.data.local.TranscriptTextStore.PREVIEW_CHARS + 120_000)
+        stubRow("task-b", status = "PROCESSING", result = "")
+        // Task A's publication is still live (its run unwound without the
+        // finally clear, or a direct processRequest re-published since);
+        // task B's cancel must not consume it.
+        orchestrator.publishRunAccumulatedText("task-a") { foreign }
+        orchestrator.markUserCancel("task-b")
+
+        cancelFromCancelledRun("task-b")
+
+        io.mockk.coVerify(exactly = 0) { transcriptTextStore.landFullInterim("task-b", any()) }
     }
 
     @Test

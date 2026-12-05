@@ -1,8 +1,10 @@
 package com.antivocale.app.util
 
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import android.util.Log
 import com.antivocale.app.R
 
 /**
@@ -29,6 +31,36 @@ fun canPostNotification(context: android.content.Context, channel: AppNotificati
     if (!nm.areNotificationsEnabled()) return false
     return nm.getNotificationChannel(channel.id)?.importance !=
         android.app.NotificationManager.IMPORTANCE_NONE
+}
+
+/**
+ * Range review (REUSE): the best-effort post skeleton three sites
+ * hand-rolled and drifted (one site contained only the notify, one
+ * skipped without logging): create the channel, gate on
+ * [canPostNotification] (NOT the result factory's postIfPermitted, whose
+ * gate misses the channel-off case), log the skip, and contain the
+ * notify so a notification failure never breaks the caller. [build] runs
+ * only past the gate: the refused-summary arms build through the result
+ * factory, whose init pays a channel-create IPC (the TASK-889 lesson).
+ */
+fun postBestEffort(
+    context: Context,
+    channel: AppNotificationChannel,
+    id: Int,
+    tag: String,
+    build: () -> Notification,
+) {
+    runCatching {
+        channel.create(context)
+        if (canPostNotification(context, channel)) {
+            context.getSystemService(NotificationManager::class.java)
+                .notify(id, build())
+        } else {
+            Log.w(tag, "Notification $id skipped: notifications disabled")
+        }
+    }.onFailure { e ->
+        Log.w(tag, "Failed to post notification $id", e)
+    }
 }
 
 enum class AppNotificationChannel(

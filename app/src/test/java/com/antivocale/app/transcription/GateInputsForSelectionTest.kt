@@ -117,4 +117,49 @@ class GateInputsForSelectionTest {
         assertEquals(10, gates?.maxChunkDurationSeconds)
         assertTrue(gates!!.forcesVadAlignedChunking)
     }
+
+    /**
+     * The STAMPING caller's half of the same rule: the folder worker's
+     * refusal stamp and the planner's re-arm key carry the model path the
+     * resolution returns, so that path must be KEY-SHAPED - non-null only
+     * for the llm row (the one verdict that moves with the model). A raw
+     * path for every row would re-arm id-shaped refusals on every variant
+     * switch that changes nothing, and a null for the llm row would keep
+     * model-flipped refusals settled forever.
+     */
+    @Test
+    fun `preCopyGateResolution keys the stamp's model on the llm row only`() = kotlinx.coroutines.runBlocking {
+        val parakeet = mockk<TranscriptionBackend>(relaxed = true) {
+            every { id } returns "parakeet"
+            every { requiresVadAlignedChunking } returns false
+        }
+        val manager = managerWith(realLlmBackend(loadedPath = null), parakeet)
+        val prefs = mockk<com.antivocale.app.data.PreferencesManager>()
+        fun registry(path: String?) = mockk<BackendRegistry> {
+            every { byBackendId(any()) } returns mockk {
+                every { modelPathFlow(any()) } returns kotlinx.coroutines.flow.flowOf(path)
+            }
+        }
+
+        val llm = manager.preCopyGateResolution(
+            LlmTranscriptionBackend.BACKEND_ID, registry("/models/gemma-4.litertlm"), prefs)
+        assertEquals("/models/gemma-4.litertlm", llm.modelPath)
+        assertTrue(llm.gate != null)
+
+        // The mint normalizes a blank path to null: the folder store
+        // decodes a blank back to null, so a "" stamp would compare
+        // unequal to its own decoded null and re-arm forever.
+        val blank = manager.preCopyGateResolution(
+            LlmTranscriptionBackend.BACKEND_ID, registry("  "), prefs)
+        assertEquals(null, blank.modelPath)
+        assertTrue(blank.gate != null)
+
+        val sherpa = manager.preCopyGateResolution("parakeet", registry("/models/parakeet-v3"), prefs)
+        assertEquals("an id-shaped row never stamps a model it ignored", null, sherpa.modelPath)
+        assertTrue(sherpa.gate != null)
+
+        val none = manager.preCopyGateResolution(null, registry(null), prefs)
+        assertEquals(null, none.gate)
+        assertEquals(null, none.modelPath)
+    }
 }

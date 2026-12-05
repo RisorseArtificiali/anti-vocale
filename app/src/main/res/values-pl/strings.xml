@@ -1374,6 +1374,8 @@
         <item quantity="other">Obserwowanie folderów trwale pominęło %1$d plików: są dłuższe, niż to urządzenie może przetworzyć w jednym przebiegu. Przy długich nagraniach użyj modelu dzielonego automatycznie przez aplikację, z wyłączonym VAD.</item>
     </plurals>
 
+    <string name="voice_note_refused_note">Transkrypcja notatek głosowych trwale pominęła 1 notatkę głosową: jest dłuższa, niż to urządzenie może przetworzyć w jednym przebiegu. Przy długich nagraniach użyj modelu dzielonego automatycznie przez aplikację, z wyłączonym VAD.</string>
+
     <!-- Kopia zapasowa i przenoszenie (TASK-843/844, GH #158) -->
 
     <!-- TASK-840 (GH #157 pt 1): result-row playback -->

@@ -3,12 +3,17 @@ package com.antivocale.app.data
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import androidx.core.app.NotificationCompat
+import com.antivocale.app.R
 import com.antivocale.app.audio.AudioPreprocessor
 import com.antivocale.app.receiver.VoiceNoteIdentityCache
 import com.antivocale.app.receiver.VoiceNoteSenderResolution
 import com.antivocale.app.service.AudioRequestIntent
 import com.antivocale.app.service.InferenceEnqueue
 import com.antivocale.app.service.InferenceService
+import com.antivocale.app.service.ResultNotificationFactory
+import com.antivocale.app.util.AppNotificationChannel
+import com.antivocale.app.util.postBestEffort
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -37,6 +42,10 @@ class VoiceNoteAutoTranscriber @Inject constructor(
     private val identityCache: VoiceNoteIdentityCache,
     private val duplicateGuard: VoiceNoteDuplicateGuard,
 ) {
+    /** The refused-note summary's builder, built once per process on
+     *  first refusal (the factory's init creates its channel; per-post
+     *  construction would pay that IPC every time, the TASK-889 lesson). */
+    private val notificationFactory by lazy { ResultNotificationFactory(context) }
 
     /**
      * TASK-832: the caller (the coordinator) passes its LIVE tree URI:
@@ -50,7 +59,14 @@ class VoiceNoteAutoTranscriber @Inject constructor(
      *  the grant maps only the terminal policy refusals to Refused
      *  ([SharedAudioHandler.CopyResult.isTerminalPolicyRefusal] owns the
      *  split); everything else arrives as Unresolved, so the consumed-mark
-     *  does not drop the note and notification redelivery re-offers it. */
+     *  does not drop the note and notification redelivery re-offers it.
+     *  A REFUSED outcome also posts the self-replacing refused summary
+     *  ([postRefusedNoteSummary]): since 9583026c the gate verdict fires
+     *  on real heaps, and without the post an over-ceiling note leaves no
+     *  row and no notification (the silent-consume class the folder
+     *  worker's summary closed on its own arm). RE-ARM (reviving a
+     *  consumed note when the user switches to a streaming-capable
+     *  backend) is deliberately NOT here: tracked separately. */
     enum class EnqueueOutcome { ENQUEUED, DEDUPED, UNRESOLVABLE, REFUSED, FAILED }
 
     suspend fun enqueue(
@@ -80,6 +96,7 @@ class VoiceNoteAutoTranscriber @Inject constructor(
             is VoiceNoteTreeGrant.ResolveOutcome.Resolved -> resolved.path
             VoiceNoteTreeGrant.ResolveOutcome.Refused -> {
                 Log.i(TAG, "note refused by the pre-copy policy gate, terminal: $whatsappPath")
+                postRefusedNoteSummary()
                 return EnqueueOutcome.REFUSED
             }
             VoiceNoteTreeGrant.ResolveOutcome.Unresolved -> {
@@ -193,7 +210,45 @@ class VoiceNoteAutoTranscriber @Inject constructor(
         else base + "_" + VoiceNoteFilter.watchedArrivalSalt(detectedAtMs).toString(36)
     }
 
-    private companion object {
-        const val TAG = "VoiceNoteAuto"
+    /**
+     * The visible trace for a terminally refused note, in the folder
+     * worker's summary shape (ScheduledFolderWorker.postRefusedFilesSummary:
+     * the alertNotification builder, the INTERRUPTED_RUNS channel, the
+     * guarded post, one self-replacing fixed id). One post per refusal
+     * event: the id self-replaces, so a burst of refusals leaves one
+     * live summary for the last event. The BODY is the note arm's own
+     * string (voice_note_refused_note), not the folder twin's plurals:
+     * the folder wording names a feature a WhatsApp-only user never
+     * enabled, sending them to inspect a folder watch they do not use. Not
+     * suppressed on the catch-up sweep: the burst digest covers QUEUED
+     * notes only, and a refused note has no other trace (no row, and the
+     * consumed notification-mark never re-delivers it). Best effort: the
+     * failure logs, never throws into the collector.
+     */
+    internal fun postRefusedNoteSummary() {
+        postBestEffort(context, AppNotificationChannel.INTERRUPTED_RUNS,
+            REFUSED_SUMMARY_NOTIFICATION_ID, TAG) {
+            notificationFactory.alertNotification(
+                title = context.getString(R.string.voice_note_detection_title),
+                text = context.getString(R.string.voice_note_refused_note),
+                priority = NotificationCompat.PRIORITY_DEFAULT,
+                channel = AppNotificationChannel.INTERRUPTED_RUNS,
+            )
+        }
+    }
+
+    companion object {
+        private const val TAG = "VoiceNoteAuto"
+
+        /**
+         * The refused-note summary's fixed id (2507, the sibling of the
+         * folder worker's 2506 in the documented free headroom; see
+         * ResultNotificationFactory's reserved-range table). Self-
+         * replacing: one live summary at a time, re-posted per refusal
+         * event. A SEPARATE slot from the worker's on purpose: the two
+         * arms count different events, and a shared id would have one
+         * arm's count silently overwrite the other's.
+         */
+        const val REFUSED_SUMMARY_NOTIFICATION_ID = 2507
     }
 }

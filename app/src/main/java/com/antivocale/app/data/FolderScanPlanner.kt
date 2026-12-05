@@ -27,9 +27,10 @@ import com.antivocale.app.util.SharedAudioHandler
  *    moved-out-and-back file must not re-transcribe), subject to the
  *    retention cap.
  *  - A TERMINAL PRE-COPY REFUSAL is an enqueued-class fact scoped to the
- *    backend whose gate refused ([FileSnapshot.refusedBy]): while the
- *    SELECTED backend stays that backend the entry is settled like any
- *    enqueued fact, but a scan planned under a DIFFERENT selected backend
+ *    backend whose gate refused, and to the model where the verdict
+ *    keyed on one (the scoping rule lives on [FileSnapshot.refusedByModel]):
+ *    while that selection holds the entry is settled like any enqueued
+ *    fact, but a scan planned under a DIFFERENT selected selection
  *    re-arms it into the stability check (the refused-files notification
  *    tells the user to switch to an auto-splitting model; this rule is
  *    what makes that advice do something). A null/blank
@@ -121,6 +122,10 @@ object FolderScanPlanner {
         /** The backend a folder-watch request would run on now (the
          *  re-arm signal for refused entries; see the policy header). */
         selectedBackendId: String? = null,
+        /** The model that backend's gate verdict keys on now (the
+         *  stamp-side scoping rule and its null semantics live on
+         *  [FileSnapshot.refusedByModel]). */
+        selectedModelPath: String?,
     ): Plan {
         require(batchCap > 0) { "batchCap must drain (was $batchCap)" }
         require(processedRetention > 0) { "processedRetention must keep facts (was $processedRetention)" }
@@ -132,9 +137,10 @@ object FolderScanPlanner {
         for (child in children.filter { isAudioName(it.name) }) {
             val prev = prevByName[child.name]
             when {
-                // Settled: handed over, or refused by the backend that is
-                // still selected. Keep the fact, never re-enqueue.
-                prev != null && prev.settledUnder(selectedBackendId) -> enqueuedKept += prev
+                // Settled: handed over, or refused under the selection
+                // that still holds (see [FileSnapshot.settledUnder]).
+                // Keep the fact, never re-enqueue.
+                prev != null && prev.settledUnder(selectedBackendId, selectedModelPath) -> enqueuedKept += prev
                 // Second sight, size unchanged since the previous scan
                 // (including a re-armed refusal under a new backend): the
                 // writer is done, the file is eligible.
@@ -193,16 +199,33 @@ data class FileSnapshot(
      * re-stamped with THAT backend's id.
      */
     val refusedBy: String? = null,
+    /**
+     * The model the refusing verdict keyed on, beside [refusedBy]. THE
+     * CANONICAL MODEL RULE (the planner's other mentions point here): the
+     * llm row's gate verdict moves with the SELECTED model
+     * (requiresVadAlignedChunkingFor), so a duration refusal under that
+     * row must carry the gate-resolved path or a model-only flip inside
+     * the backend keeps every refused file settled; every other row's
+     * verdict is id-shaped and stamps null, as does the llm row's
+     * model-independent byte-bound class (and llm refusals recorded
+     * before the field existed). A NULL stamp model is
+     * model-independent: [settledUnder] settles it under ANY selected
+     * model, while a non-null one settles only under its equal.
+     */
+    val refusedByModel: String? = null,
 ) {
     /**
      * Whether this entry holds its never-again mark under the given
-     * selected backend: a normal enqueue always holds; a refusal holds
-     * only while the same backend stays selected (a null/blank selection
-     * keeps it settled: nothing can run, so re-offering would only churn).
-     * False for any entry without a mark (an awaiting baseline).
+     * selected backend and model: a normal enqueue always holds; a
+     * refusal holds while the same backend stays selected, its model
+     * half comparing per [refusedByModel] (a null/blank backend
+     * selection keeps it settled: nothing can run, so re-offering would
+     * only churn). False for any entry without a mark (an awaiting
+     * baseline).
      */
-    internal fun settledUnder(selectedBackendId: String?): Boolean =
+    internal fun settledUnder(selectedBackendId: String?, selectedModelPath: String?): Boolean =
         enqueuedAt != null &&
             (refusedBy == null || selectedBackendId.isNullOrBlank() ||
-                refusedBy == selectedBackendId)
+                (refusedBy == selectedBackendId &&
+                    (refusedByModel == null || refusedByModel == selectedModelPath)))
 }
