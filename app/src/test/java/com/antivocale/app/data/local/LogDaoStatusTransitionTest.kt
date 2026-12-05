@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -114,13 +115,29 @@ class LogDaoStatusTransitionTest {
         val taskId = "resurrect-pin"
         insert(taskId, "PROCESSING")
         dao.failNonTerminal(taskId, "Cancelled", 0L)
-        dao.updateInterimResult(taskId, "partial text", isPartial = true)
+        dao.updateInterimResultFlagged(taskId, "partial text", resultInParts = false)
         dao.updateAudioDuration(taskId, 12.5)
         val row = dao.getByTaskId(taskId)!!
         assertEquals("ERROR", row.status)
         assertEquals("Cancelled", row.errorMessage)
         assertEquals("partial text", row.result)
         assertEquals(12.5, row.audioDurationSeconds, 0.001)
+        assertTrue("every interim landing is a partial write", row.isPartial)
+    }
+
+    @Test
+    fun `the interim landing touches exactly one row when two share a taskId`() = runBlocking {
+        // TASK-1122 increment 3: the id-subquery pin, same shape as the
+        // terminal landing's (getByTaskId's first-match semantics).
+        val taskId = "interim-dup"
+        insert(taskId, "PROCESSING")
+        dao.insert(LogEntity(
+            id = "id-$taskId-second", timestamp = 2L, taskId = taskId,
+            type = "AUDIO", status = "PROCESSING", result = "other row"))
+        assertEquals(1, dao.updateInterimResultFlagged(taskId, "preview", resultInParts = false))
+        val touched = dao.getAll().first().filter { it.result == "preview" }
+        assertEquals("the landing rewrites exactly one of the two rows", 1, touched.size)
+        assertTrue("the written row is partial", touched.single().isPartial)
     }
 
     @Test

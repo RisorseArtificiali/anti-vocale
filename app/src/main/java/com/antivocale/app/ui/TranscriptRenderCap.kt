@@ -1,5 +1,7 @@
 package com.antivocale.app.ui
 
+import com.antivocale.app.data.local.TranscriptTextStore
+
 /**
  * TASK-506 / TASK-1034: the shared transcript-render sizing constants.
  *
@@ -18,6 +20,6 @@ package com.antivocale.app.ui
  * driven (a newline-dense repetition loop), so the char bound alone is
  * not sufficient safety (code-review round).
  */
-internal const val MAX_RENDERED_TRANSCRIPT_CHARS = 30_000
+internal const val MAX_RENDERED_TRANSCRIPT_CHARS = TranscriptTextStore.PREVIEW_CHARS
 internal const val MAX_RENDER_BLOCK_CHARS = 4_000
 internal const val MAX_RENDER_BLOCK_LINES = 600

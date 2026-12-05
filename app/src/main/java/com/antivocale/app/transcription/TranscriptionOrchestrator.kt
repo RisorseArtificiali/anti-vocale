@@ -2496,7 +2496,9 @@ class TranscriptionOrchestrator @Inject constructor(
         // with interim writes suppressed, so without a fresh seed the state
         // goes stale and the interruption dialog misfires mid-run.
         runCatching {
-            logDao.updateInterimResult(taskId, outcome.text, isPartial = true)
+            // TASK-1122 increment 3: the first-pass text spills past the cap
+            // like any other one-shot landing.
+            transcriptTextStore.landFullInterim(taskId, outcome.text)
             // Phase 4 review: a session CANDIDATE never seeds (the
             // fail-open fast pass of a candidate whose header later
             // engages the session would otherwise arm the interrupted-run
@@ -5634,7 +5636,7 @@ class TranscriptionOrchestrator @Inject constructor(
         paused: SessionPaused,
         context: Context,
     ) {
-        runCatching { logDao.updateInterimResult(taskId, paused.accumulatedText, isPartial = true) }
+        runCatching { transcriptTextStore.landFullInterim(taskId, paused.accumulatedText) }
             .onFailure { Log.w(TAG, "Paused-stint text writeback failed for $taskId", it) }
         // Phase 4 review: the park is a run-terminal arm for this stint
         // and skips logSuccess/logError (whose clears are unconditional),
@@ -5842,7 +5844,7 @@ class TranscriptionOrchestrator @Inject constructor(
         clearRecoverySeed()
         val text = assembledSessionTextOf(taskId)
         runCatching {
-            if (text.isNotEmpty()) logDao.updateInterimResult(taskId, text, isPartial = true)
+            if (text.isNotEmpty()) transcriptTextStore.landFullInterim(taskId, text)
             logDao.closePausedAsError(taskId, reason)
         }.onFailure { Log.w(TAG, "Close-as-partial row write failed for $taskId", it) }
         deleteSessionQuietly(taskId, "close-as-partial")
@@ -6356,7 +6358,13 @@ class TranscriptionOrchestrator @Inject constructor(
                     val rowText = row?.result.orEmpty().trim()
                     if (row?.status in CANCEL_TEXT_STATUSES &&
                         sessionText.length > rowText.length && sessionText.startsWith(rowText)) {
-                        logDao.updateInterimResult(taskId, sessionText, isPartial = true)
+                        // The guard passes on a thinned preview row too:
+                        // the row's stored head is a verbatim prefix of the
+                        // session text's assembly (the same trimmed chunks,
+                        // the same single-space join, contiguous-prefix
+                        // order), so length> and startsWith still hold; see
+                        // landPreview's prefix contract.
+                        transcriptTextStore.landFullInterim(taskId, sessionText)
                     }
                     logDao.failNonTerminal(taskId, errorMessage, durationMs)
                 }.onFailure { Log.w(TAG, "Cancel row close failed for $taskId", it) }
@@ -6408,8 +6416,15 @@ class TranscriptionOrchestrator @Inject constructor(
 
         // TASK-390: column-scoped update (no read): a whole-row write-back could
         // resurrect a row that a concurrent close (cancel/sweep) had just terminalized.
+        // TASK-1122 increment 3 crash-survival contract: the ROW carries only
+        // the preview head while PROCESSING; durability lives in the DataStore
+        // seed below (non-session, always the FULL accumulated text) and the
+        // session checkpoints (session runs); the full text lives in memory
+        // and lands at the terminal writes. The row's isPartial partial-
+        // survival role shrinks to the preview on a hard kill of a non-session
+        // run; the recovery dialog still offers the FULL seed.
         if (writeRow) {
-            logDao.updateInterimResult(taskId, accumulatedText, isPartial = true)
+            transcriptTextStore.landPreview(taskId, accumulatedText)
         }
 
         // TASK-1037: NO seed arming for session runs. The DataStore seed
@@ -6465,7 +6480,7 @@ class TranscriptionOrchestrator @Inject constructor(
         taskId: String, accumulatedText: String, decodedSeconds: Double,
     ) {
         if (accumulatedText.isNotEmpty()) {
-            logDao.updateInterimResult(taskId, accumulatedText, isPartial = true)
+            transcriptTextStore.landFullInterim(taskId, accumulatedText)
         }
         if (decodedSeconds > 0.0) {
             logDao.updateFailureDecodedMs(taskId, (decodedSeconds * 1000).toLong())

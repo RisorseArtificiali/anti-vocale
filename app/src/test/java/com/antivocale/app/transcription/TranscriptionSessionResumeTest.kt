@@ -602,8 +602,30 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
 
         cancelFromCancelledRun("post-pass")
 
-        io.mockk.coVerify { logDao.updateInterimResult("post-pass", "alpha beta gamma", isPartial = true) }
+        io.mockk.coVerify { transcriptTextStore.landFullInterim("post-pass", "alpha beta gamma") }
         assertNull(sessionDao.sessions["post-pass"])
+    }
+
+    @Test
+    fun `a user cancel upgrades a thinned preview row to the FULL over-cap session text`() = runTest {
+        // TASK-1122 increment 3: the PROCESSING row holds only the preview
+        // head during a session run. The guard compares the row text against
+        // the session text with length> and startsWith: the preview IS the
+        // head, so the thinned row still upgrades, and the over-cap text
+        // reaches the full spill landing (one of the one-shot close arms;
+        // the spill itself is proven by the store suite).
+        val full = "w".repeat(
+            com.antivocale.app.data.local.TranscriptTextStore.PREVIEW_CHARS + 5_000)
+        stubRow("thinned", status = "PROCESSING",
+            result = full.take(com.antivocale.app.data.local.TranscriptTextStore.PREVIEW_CHARS))
+        sessionDao.upsertSession(sessionIn("thinned", TranscriptionSessionEntity.STATE_COMPLETING))
+        chunks("thinned", full)
+        orchestrator.markUserCancel("thinned")
+
+        cancelFromCancelledRun("thinned")
+
+        io.mockk.coVerify { transcriptTextStore.landFullInterim("thinned", full) }
+        assertNull(sessionDao.sessions["thinned"])
     }
 
     @Test
@@ -619,7 +641,7 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
 
         cancelFromCancelledRun("gapped")
 
-        io.mockk.coVerify(exactly = 0) { logDao.updateInterimResult("gapped", any(), any()) }
+        io.mockk.coVerify(exactly = 0) { transcriptTextStore.landFullInterim("gapped", any()) }
         assertNull(sessionDao.sessions["gapped"])
     }
 
@@ -633,7 +655,7 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
 
         cancelFromCancelledRun("other-text")
 
-        io.mockk.coVerify(exactly = 0) { logDao.updateInterimResult("other-text", any(), any()) }
+        io.mockk.coVerify(exactly = 0) { transcriptTextStore.landFullInterim("other-text", any()) }
     }
 
     @Test
@@ -664,7 +686,7 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
 
         cancelFromCancelledRun("parked")
 
-        io.mockk.coVerify(exactly = 0) { logDao.updateInterimResult("parked", any(), any()) }
+        io.mockk.coVerify(exactly = 0) { transcriptTextStore.landFullInterim("parked", any()) }
     }
 
     @Test
@@ -1280,7 +1302,7 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
         assertNull("the session rows are deleted on the close", sessionDao.sessions["stall-2"])
         // The text survives on the History row (kept-text partial).
         val kept = io.mockk.slot<String>()
-        io.mockk.coVerify(atLeast = 1) { logDao.updateInterimResult("stall-2", capture(kept), isPartial = true) }
+        io.mockk.coVerify(atLeast = 1) { transcriptTextStore.landFullInterim("stall-2", capture(kept)) }
         assertTrue("the kept text spans the whole prefix",
             kept.captured.contains("w0") && kept.captured.contains("w${chunkCount - 1}"))
         // The gate runs AFTER markProcessing promoted the row out of PAUSED

@@ -101,7 +101,7 @@ class TranscriptionOrchestratorInterimThrottleTest : TranscriptionOrchestratorTe
 
         // TASK-390: interim writes go through the column-scoped DAO call.
         val interimTexts = mutableListOf<String>()
-        coVerify(atLeast = 0) { logDao.updateInterimResult("throttle-task", capture(interimTexts), any()) }
+        coVerify(atLeast = 0) { transcriptTextStore.landPreview("throttle-task", capture(interimTexts)) }
         // First interim write lands immediately; the two within the interval are skipped.
         assertEquals(listOf("first"), interimTexts)
     }
@@ -123,7 +123,7 @@ class TranscriptionOrchestratorInterimThrottleTest : TranscriptionOrchestratorTe
         assertTrue(result.isSuccess)
 
         val interimTexts = mutableListOf<String>()
-        coVerify(atLeast = 0) { logDao.updateInterimResult("throttle-task", capture(interimTexts), any()) }
+        coVerify(atLeast = 0) { transcriptTextStore.landPreview("throttle-task", capture(interimTexts)) }
         val finals = mutableListOf<com.antivocale.app.data.local.RunTerminalColumns>()
         coVerify(atLeast = 0) { logDao.updateRunTerminal(any(), capture(finals)) }
         // logSuccess is not throttled: the full text is persisted even when all interim writes but the first were skipped.
@@ -148,7 +148,41 @@ class TranscriptionOrchestratorInterimThrottleTest : TranscriptionOrchestratorTe
         assertTrue(result.isSuccess)
 
         val interimTexts = mutableListOf<String>()
-        coVerify(atLeast = 0) { logDao.updateInterimResult("throttle-task", capture(interimTexts), any()) }
+        coVerify(atLeast = 0) { transcriptTextStore.landPreview("throttle-task", capture(interimTexts)) }
         assertEquals(listOf("first", "first second", "first second third"), interimTexts)
+    }
+
+    @Test
+    fun `the throttled interim write hands the FULL accumulated text to the preview landing and the seed`() = runTest {
+        // TASK-1122 increment 3: the row is thinned INSIDE the store
+        // (TranscriptTextStore.landPreview, proven by the store suite); the
+        // wrapper's job is to hand the FULL accumulated text to both
+        // consumers. TASK-602 pin: the seed keeps the full text every
+        // interval, so the interrupted-run dialog never offers a truncated
+        // transcript.
+        val chunk1 = "x".repeat(40_000)
+        val chunk2 = "y".repeat(40_000)
+        stubMultiChunkStream(chunkCount = 2)
+        coEvery { logDao.getByTaskId("throttle-task") } returns com.antivocale.app.data.local.LogEntity(
+            id = "1", timestamp = 0L, taskId = "throttle-task",
+            type = "AUDIO", status = "PROCESSING", prompt = "")
+        val accumulated = "$chunk1 $chunk2"
+        var i = 0
+        val texts = listOf(chunk1, chunk2)
+        coEvery { backend.transcribeAudio(any(), any(), any()) } answers {
+            fakeNowMs += 6000 // past the throttle interval, so both interim writes land
+            Result.success(TranscriptionResult(text = texts[i++]))
+        }
+
+        val result = runPipelineRequest()
+        assertTrue(result.isSuccess)
+
+        // The preview landing receives the FULL accumulated text (the store
+        // trims to the preview head); the one-shot full-text landing is not
+        // part of the throttled path.
+        coVerify(atLeast = 1) { transcriptTextStore.landPreview("throttle-task", accumulated) }
+        coVerify(exactly = 0) { transcriptTextStore.landFullInterim(any(), any()) }
+        // TASK-602: the seed carries the FULL accumulated text.
+        coVerify(atLeast = 1) { preferencesManager.savePartialTranscriptionState(accumulated) }
     }
 }

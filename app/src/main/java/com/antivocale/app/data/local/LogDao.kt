@@ -298,13 +298,23 @@ interface LogDao {
      * that a concurrent failNonTerminal/failAllNonTerminal had just closed,
      * resurrecting it as a ghost in-flight row with the error message wiped.
      * Scoping the UPDATE to these columns makes status resurrection impossible.
+     *
+     * TASK-1122 increment 3: the interim landing's write, the twin of
+     * [updateRunTerminalRaw]'s shape (the id subquery pins the write to ONE
+     * row, getByTaskId's first-match semantics; a bare taskId match would
+     * clobber every row sharing the taskId). [TranscriptTextStore] runs it
+     * INSIDE its spill transaction with pre-decided columns. isPartial is
+     * baked to 1 because every caller is a partial write (the throttled
+     * preview and the one-shot full-text landings); returns the affected-row
+     * count, 0 means the row is gone and stays gone.
      */
-    @Query("UPDATE logs SET result = :result, isPartial = :isPartial WHERE taskId = :taskId")
-    suspend fun updateInterimResult(taskId: String, result: String, isPartial: Boolean)
+    @Query("UPDATE logs SET result = :result, isPartial = 1, resultInParts = :resultInParts " +
+        "WHERE taskId = :taskId AND id = (SELECT id FROM logs WHERE taskId = :taskId LIMIT 1)")
+    suspend fun updateInterimResultFlagged(taskId: String, result: String, resultInParts: Boolean): Int
 
     /**
      * TASK-568: decoded audio seconds at the failure point, column-scoped
-     * like [updateInterimResult]. Written by the streaming catches when a
+     * like [updateInterimResultFlagged]. Written by the streaming catches when a
      * run dies mid-stream, so the ERROR row can say decoded-of-total; the
      * success path keeps durationMs as processing time and never calls this.
      */
@@ -316,7 +326,7 @@ interface LogDao {
     @Query("UPDATE logs SET failureContext = :json WHERE taskId = :taskId")
     suspend fun updateFailureContext(taskId: String, json: String?)
 
-    /** Same TASK-390 contract as [updateInterimResult], for the duration column. */
+    /** Same TASK-390 contract as [updateInterimResultFlagged], for the duration column. */
     @Query("UPDATE logs SET audioDurationSeconds = :seconds WHERE taskId = :taskId")
     suspend fun updateAudioDuration(taskId: String, seconds: Double)
 

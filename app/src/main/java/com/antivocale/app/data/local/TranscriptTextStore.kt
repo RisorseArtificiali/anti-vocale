@@ -239,6 +239,40 @@ class TranscriptTextStore @Inject constructor(
         }
 
     /**
+     * TASK-1122 increment 3: the throttled interim write's landing. The
+     * PROCESSING row needs preview-sized text only, so [text] is trimmed to
+     * [PREVIEW_CHARS] and never spills: the throttled rewrite of the GROWING
+     * multi-MB accumulated text was the write amplification the increment
+     * removes. The PREFIX CONTRACT this write carries (consumed by the
+     * orchestrator's cancel-close guard): the stored preview is EXACTLY
+     * [text].take([PREVIEW_CHARS]), a verbatim head of the run's accumulated
+     * text, so any consumer comparing a full assembly against the stored row
+     * with length/startsWith sees the preview as that assembly's prefix. A
+     * preview overwrites a spilled parked row's shape too (sub-cap, so the
+     * no-spill arm clears any stale parts): the invariant "a stored row's
+     * parts are exactly what its last landing spilled" holds.
+     */
+    suspend fun landPreview(taskId: String, text: String) =
+        landInterim(taskId, text.take(PREVIEW_CHARS))
+
+    /**
+     * TASK-1122 increment 3: the one-shot full-text interim landing (the
+     * two-pass force-write, the park, the close-as-partial, the cancel
+     * close, the stream-death write). Spills past the byte cap exactly like
+     * the success landing, so a failed, parked or cancelled marathon run
+     * never lands an unreadable over-cap inline row.
+     */
+    suspend fun landFullInterim(taskId: String, text: String) =
+        landInterim(taskId, text)
+
+    /** The one interim body the two landings share. */
+    private suspend fun landInterim(taskId: String, text: String) {
+        withLanded(taskId, text, null) { resultColumn, resultInParts, _, _ ->
+            logDao.updateInterimResultFlagged(taskId, resultColumn, resultInParts) > 0
+        }
+    }
+
+    /**
      * The backup import's batch write (REPLACE semantics, idempotent on
      * re-import): each payload spills independently past the byte cap, the
      * rest exactly as stored. One transaction per chunk, mirroring the
@@ -299,6 +333,14 @@ class TranscriptTextStore @Inject constructor(
          *  exactly the marathon rows the spill protects. 900k leaves the
          *  window headroom for the row's adjacent columns. */
         const val SPILL_MAX_INLINE_BYTES = 900_000
+
+        /**
+         * TASK-1122 increment 3: the PROCESSING row's preview bound. THE
+         * single owner of the 30k threshold: ui/TranscriptRenderCap's
+         * MAX_RENDERED_TRANSCRIPT_CHARS aliases this value, so the write
+         * bound and the render threshold cannot drift apart.
+         */
+        const val PREVIEW_CHARS = 30_000
 
         /** Slice size of the spilled remainder. ~100k chars per part, at
          *  most ~300KB UTF-8, inside the read window per part. A part holds

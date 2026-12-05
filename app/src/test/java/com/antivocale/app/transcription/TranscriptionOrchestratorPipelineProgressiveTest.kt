@@ -170,7 +170,7 @@ class TranscriptionOrchestratorPipelineProgressiveTest : TranscriptionOrchestrat
         val result = runPipelineRequest()
 
         assertTrue(result.isSuccess)
-        coVerify(atLeast = 1) { logDao.updateInterimResult("test-pipeline", any(), any()) }
+        coVerify(atLeast = 1) { transcriptTextStore.landPreview("test-pipeline", any()) }
     }
 
     @Test
@@ -309,7 +309,7 @@ class TranscriptionOrchestratorPipelineProgressiveTest : TranscriptionOrchestrat
         assertTrue("Expected success but got: ${result.exceptionOrNull()}", result.isSuccess)
         val interimTexts = mutableListOf<String>()
         coVerify(atLeast = 0) {
-            logDao.updateInterimResult("test-pipeline", capture(interimTexts), any())
+            transcriptTextStore.landPreview("test-pipeline", capture(interimTexts))
         }
         assertEquals(
             (1..chunkTexts.size).map { n -> chunkTexts.take(n).joinToString(" ") },
@@ -382,7 +382,7 @@ class TranscriptionOrchestratorPipelineProgressiveTest : TranscriptionOrchestrat
 
         assertTrue(result.isFailure)
         // The FINAL unthrottled persist: everything transcribed before death.
-        coVerify(exactly = 1) { logDao.updateInterimResult("test-pipeline", "first second", true) }
+        coVerify(exactly = 1) { transcriptTextStore.landFullInterim("test-pipeline", "first second") }
         // 2000 samples at 16 kHz = 0.125 s decoded at the failure point.
         coVerify(exactly = 1) { logDao.updateFailureDecodedMs("test-pipeline", 125L) }
         // TASK-570: the structured diagnostics ride the same failure (the
@@ -479,7 +479,8 @@ class TranscriptionOrchestratorPipelineProgressiveTest : TranscriptionOrchestrat
         val result = runPipelineRequest()
 
         assertTrue(result.isFailure)
-        coVerify(exactly = 0) { logDao.updateInterimResult(any(), any(), any()) }
+        coVerify(exactly = 0) { transcriptTextStore.landPreview(any(), any()) }
+        coVerify(exactly = 0) { transcriptTextStore.landFullInterim(any(), any()) }
         coVerify(exactly = 0) { logDao.updateFailureDecodedMs(any(), any()) }
     }
 
@@ -571,7 +572,7 @@ class TranscriptionOrchestratorPipelineProgressiveTest : TranscriptionOrchestrat
         }
         verify(exactly = 1) { listener.onPreviewResult("rough head") }
         // The preview text landed on the replaceable interim row exactly once.
-        coVerify(exactly = 1) { logDao.updateInterimResult("test-pipeline", "rough head", true) }
+        coVerify(exactly = 1) { transcriptTextStore.landPreview("test-pipeline", "rough head") }
         // The final text and the final row carry ONLY the real chunk texts.
         assertEquals("first second third", result.getOrNull())
         coVerify(atLeast = 1) { logDao.updateRunTerminal(any(), match { e -> e.result == "first second third" }) }

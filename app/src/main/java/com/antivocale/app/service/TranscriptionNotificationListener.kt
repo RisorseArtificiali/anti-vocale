@@ -97,7 +97,8 @@ class TranscriptionNotificationListener(
     override fun onPreviewResult(chunkText: String) {
         // No-op: like the interim results above, the fallback worker does
         // not surface preview text on its own notification; the interim row
-        // (updateInterimResult) is this path's preview surface.
+        // (the interim landing, updateInterimResultFlagged through the
+        // transcript store) is this path's preview surface.
     }
 
     override fun onSuccess(

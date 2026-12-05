@@ -763,4 +763,53 @@ class TranscriptTextStoreTest {
 
     /** The byte measure every cap assertion keys on. */
     private fun utf8Bytes(s: String): Int = s.toByteArray(Charsets.UTF_8).size
+
+    // ---- increment 3: the interim landings ----
+
+    @Test
+    fun `a landPreview trims an over-bound accumulated text to the head inline`() = runBlocking {
+        // The throttled interim write used to rewrite the GROWING full text
+        // every 5s; the preview landing bounds the row instead, and 30k
+        // chars never cross the byte cap on any script, so it never spills.
+        insertRow("t-prev")
+        val text = "a".repeat(50_000)
+        store.landPreview("t-prev", text)
+        assertEquals(0, partsDao.countByTaskId("t-prev"))
+        val meta = logDao.getResultMetaByTaskId("t-prev")!!
+        assertFalse(meta.resultInParts)
+        assertTrue("the write is a partial write", logDao.getByTaskId("t-prev")!!.isPartial)
+        assertEquals(text.take(TranscriptTextStore.PREVIEW_CHARS), meta.result)
+        assertEquals(text.take(TranscriptTextStore.PREVIEW_CHARS), store.fullTextOf("t-prev"))
+    }
+
+    @Test
+    fun `a landFullInterim spills past the byte cap like the success landing`() = runBlocking {
+        insertRow("t-fullint")
+        val text = "P".repeat(TranscriptTextStore.SPILL_MAX_INLINE_BYTES + 25_000)
+        store.landFullInterim("t-fullint", text)
+        val meta = logDao.getResultMetaByTaskId("t-fullint")!!
+        assertTrue(meta.resultInParts)
+        assertTrue("the write is a partial write", logDao.getByTaskId("t-fullint")!!.isPartial)
+        assertEquals("the row meta stays under the read window",
+            TranscriptTextStore.SPILL_MAX_INLINE_BYTES, utf8Bytes(meta.result))
+        assertEquals(1, partsDao.countByTaskId("t-fullint", TranscriptPartEntity.KIND_TEXT))
+        assertEquals("byte-identical round trip", text, store.fullTextOf("t-fullint"))
+    }
+
+    @Test
+    fun `a landPreview over a spilled row clears the parts and flips flag 0`() = runBlocking {
+        // A resumed stint's preview overwrites a spilled parked row: the
+        // invariant "a stored row's parts are exactly what its last landing
+        // spilled" holds on the interim arm too.
+        insertRow("t-prevshrink")
+        store.landFullInterim("t-prevshrink",
+            "S".repeat(TranscriptTextStore.SPILL_MAX_INLINE_BYTES + 10_000))
+        assertEquals(1, partsDao.countByTaskId("t-prevshrink"))
+        store.landPreview("t-prevshrink", "short redo")
+        assertEquals(0, partsDao.countByTaskId("t-prevshrink"))
+        val meta = logDao.getResultMetaByTaskId("t-prevshrink")!!
+        assertFalse(meta.resultInParts)
+        assertEquals("short redo", store.fullTextOf("t-prevshrink"))
+    }
+
 }
