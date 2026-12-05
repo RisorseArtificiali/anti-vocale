@@ -37,6 +37,11 @@ Path facts (verified 2026-09-01):
   paged row reads (TASK-1034), not a memory change; the streaming decode
   itself is chunked and stays heap-flat, and resumable sessions checkpoint
   and resume everything at or above the session engage threshold.
+  TASK-1122 increment 4 (2026-12, GH #190) REMOVED the valve: the paged-row
+  future arrived as the parts spill (transcript and cues store in bounded
+  parts, increments 1-3), so the streaming path refuses no duration and the
+  warn dialog carries every marathon; a remuxed resume segment is checked
+  only for honesty against its source's duration.
 - WHOLE_FILE_PCM path (`prepareAudioForMediaPipe`, used when VAD is ON or the
   backend does not chunk): decodes the entire PCM into a FloatArray, 64KB per
   second of audio (16kHz mono float), with a 2x peak during the merge
@@ -67,7 +72,8 @@ Path facts (verified 2026-09-01):
    TASK-1037 (2026-12, GH #190) superseded this value with the 4-hour
    session valve (SESSION_MAX_SECONDS = 4 x 3600s), still a practical
    valve and now CursorWindow-bounded, not memory-relaxable (see the
-   path facts above).
+   path facts above). TASK-1122 increment 4 (GH #190) removed the valve
+   entirely: no duration refusal on the streaming path, at any length.
 
 ## Design
 
@@ -78,8 +84,8 @@ pure Kotlin object, no Android imports:
 
 ```kotlin
 object AudioDurationPolicy {
-    const val SESSION_MAX_SECONDS = 4 * 3600L    // session valve (4h, CursorWindow-bounded)
-    const val STREAMING_MAX_SECONDS = SESSION_MAX_SECONDS
+    const val SESSION_MAX_SECONDS = 4 * 3600L    // whole-file clamp ceiling (policy, TASK-1122 inc 4)
+    const val STREAM_NO_CEILING_SECONDS = Long.MAX_VALUE  // TASK-1122: the streaming path refuses no duration
     const val VAD_MIN_SECONDS = 600              // fail-open floor
     const val VAD_MAX_SECONDS = SESSION_MAX_SECONDS  // clamp ceiling (reached only on a huge heap)
     const val PCM_BYTES_PER_SECOND = 64 * 1024L  // 16kHz mono FloatArray
@@ -99,9 +105,11 @@ object AudioDurationPolicy {
                                 fallbackRtf: Float): Float
 
     // pure decision for the UI layer: should a dialog be shown, what estimate
-    // (NO dialog when duration > ceilingSeconds: the pre-read refusal carries
-    // the actionable message, and a dialog there would promise a transcription
-    // that is then refused)
+    // (NO dialog when duration > ceilingSeconds on the WHOLE-FILE path: the
+    // pre-read refusal carries the actionable message, and a dialog there
+    // would promise a transcription that is then refused; the streaming
+    // ceiling is unbounded, so its dialog covers every duration above the
+    // threshold, TASK-1122 increment 4)
     fun warnDecision(durationSeconds: Long, ceilingSeconds: Long,
                      estimateMsPerSec: Float, dialogCapable: Boolean): WarnDecision
 }
@@ -135,7 +143,7 @@ ENFORCEMENT (the review's blocking point): a post-decode check cannot enforce
 a RAM-derived ceiling, because the whole-file path would already hold the
 full PCM when it fires. Enforcement therefore moves to a metadata pre-read at
 the START of both prepare functions, BEFORE any decode: the preprocessor
-gains `validateDuration(inputPath, path, availableRamBytes)` which reads the
+gains `validateDuration(inputPath, ceilingSeconds)` which reads the
 container duration via the existing `getAudioDuration` (AudioPreprocessor
 line 747, MediaExtractor KEY_DURATION, no decode) and throws the per-path
 error above the policy ceiling. The whole-file check (line 127, post-decode)
@@ -215,12 +223,15 @@ Error messages move from the hardcoded English strings in the
 `PreprocessingError` sealed class to string resources, with per-path
 actionable text:
 
-- Streaming valve: "Audio longer than 4 hours is not supported: 4 hours is
-  the hard session limit of the streaming path." (TASK-1037 lifted the
-  valve from the original 2 hours and named its mechanism.)
+- Streaming valve: retired by TASK-1122 increment 4 (no streaming duration
+  refusal remains, so the message family is deleted from every locale).
+  It last read "Audio longer than 4 hours is not supported: 4 hours is the
+  hard session limit of the streaming path." (TASK-1037 lifted the valve
+  from the original 2 hours and named its mechanism.)
 - WHOLE_FILE_PCM: "With VAD enabled the maximum length depends on your
   device's memory (here: N minutes). Turn VAD off, or use a chunked model,
-  for long recordings."
+  for long recordings." (TASK-1122 increment 4: the remedy tail now states
+  the no-length-limit streaming path instead of the old 4-hour valve.)
 - File sanity bound: "Audio files larger than 2GB are not supported."
 - Storage: "Not enough free space to import this file (needs about N MB)."
 
@@ -235,10 +246,11 @@ New strings land in `values/strings.xml` plus the 10 maintained locales
 (de, es, fr, hi, it, pl, pt-rBR, ru, tr, uk; all already carry
 `model_limit_chunked`).
 
-The catalog label `model_limit_chunked` stays as is: "Any length" becomes true
-within the documented valve (4 hours since TASK-1037; the Models tab renders
-the hours from `AudioDurationPolicy`, so the label follows without a string
-edit).
+The catalog label `model_limit_chunked` stayed as-is through TASK-1037 ("Any
+length" became true within the documented valve, rendered from
+`AudioDurationPolicy`). TASK-1122 increment 4 dropped the hours slot: the
+label now reads "Long audio is split automatically; no length limit", and
+the whole-file-only rows name the device-memory bound.
 
 ### 4. Testing and verification
 
@@ -274,7 +286,9 @@ Device gate (RMX3853, wireless, mDNS serial as per project rules):
   a failure.
 - A file above the streaming valve (7200s at design time, 4 hours since
   TASK-1037): refused by the metadata pre-read BEFORE any decode,
-  correct per-path message.
+  correct per-path message. (TASK-1122 increment 4 removed this gate: a
+  marathon file on the streaming path now emits its Header and decodes;
+  the warn dialog, not a refusal, carries it.)
 - A file above 2GB: refused with the sanity-bound message.
 - Storage: an import on a simulated-full cache (or verified by code
   inspection plus a unit test if filling the device is impractical) fails

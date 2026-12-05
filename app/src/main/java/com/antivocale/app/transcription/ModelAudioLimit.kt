@@ -13,18 +13,19 @@ sealed interface AudioLimit {
     data class HardCap(val seconds: Int) : AudioLimit
 
     /** No per-segment limit: longer inputs are chunked in software and
-     *  concatenated. The app-level ceiling still applies (see
-     *  AudioDurationPolicy; TASK-1036's labels state it). */
+     *  concatenated, and the streaming path they take refuses no duration
+     *  (TASK-1122 increment 4, GH #190). */
     data object ChunkedAnyLength : AudioLimit
 
     /**
      * TASK-1059 (GH #190): chunked in software, but the backend FORCES
      * VAD-aligned segmentation, so every run decodes the whole file into PCM
      * ([AudioDurationPolicy.decodePathFor] with vadEnabled=true). The
-     * streaming valve, and the hours it advertises, is unreachable; the
-     * practical ceiling is the device-memory-derived one. Gemma is the
-     * shipped instance (TASK-370: mid-word cuts garble its chunks, so the
-     * alignment cannot be turned off at the model level).
+     * streaming path, and the no-length-limit it advertises (TASK-1122
+     * increment 4), is unreachable; the practical ceiling is the
+     * device-memory-derived one. Gemma is the shipped instance (TASK-370:
+     * mid-word cuts garble its chunks, so the alignment cannot be turned
+     * off at the model level).
      */
     data object ChunkedMemoryCapped : AudioLimit
 
@@ -39,8 +40,8 @@ sealed interface AudioLimit {
  * @param forcesVadAlignedChunking the backend forces VAD-aligned segmentation
  *   regardless of the user toggle ([TranscriptionBackend.requiresVadAlignedChunking]
  *   is the runtime source; the catalog flag mirrors it). With chunking + forced
- *   alignment the decode path is always whole-file PCM, so the streaming valve
- *   can never be taken and the label must not promise it.
+ *   alignment the decode path is always whole-file PCM, so the streaming path
+ *   can never be taken and the label must not promise its no-length-limit.
  */
 fun audioLimit(
     maxAudioDuration: Int?,

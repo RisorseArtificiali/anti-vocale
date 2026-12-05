@@ -254,8 +254,7 @@
     <string name="error_native">ट्रांसक्रिप्शन के दौरान एक अंदरूनी गड़बड़ी हुई। अगर यह बार-बार हो तो कोई दूसरा मॉडल आज़माएं।</string>
     <string name="error_not_initialized">कोई मॉडल लोड नहीं है। मॉडल टैब खोलकर एक मॉडल डाउनलोड करें या चुनें।</string>
     <string name="error_model_unavailable">चुना गया मॉडल अब उपलब्ध नहीं है। मॉडल टैब खोलकर कोई दूसरा चुनें।</string>
-    <string name="error_audio_too_long_streaming">4 घंटे से लंबी ऑडियो समर्थित नहीं है: स्ट्रीमिंग पथ की सत्र सीमा कठोर रूप से 4 घंटे है।</string>
-    <string name="error_audio_too_long_whole_file">यह ऑडियो इस डिवाइस की एक बार में प्रोसेस करने की %1$d मिनट की सीमा से लंबा है (सीमा उपलब्ध मेमोरी पर निर्भर करती है)। लंबी रिकॉर्डिंग के लिए ऐसा मॉडल उपयोग करें जिसे ऐप अपने आप बाँटता हो, VAD बंद रखकर: यह पथ 4 घंटे तक की रिकॉर्डिंग संभालता है।</string>
+    <string name="error_audio_too_long_whole_file">यह ऑडियो इस डिवाइस की एक बार में प्रोसेस करने की %1$d मिनट की सीमा से लंबा है (सीमा उपलब्ध मेमोरी पर निर्भर करती है)। लंबी रिकॉर्डिंग के लिए ऐसा मॉडल उपयोग करें जिसे ऐप अपने आप बाँटता हो, VAD बंद रखकर: यह पथ किसी भी लंबाई की रिकॉर्डिंग संभालता है।</string>
     <string name="error_file_too_large">यह ऑडियो फ़ाइल प्रोसेस करने के लिए बहुत बड़ी है।</string>
     <string name="error_file_not_found">ऑडियो फ़ाइल नहीं मिली</string>
     <string name="error_invalid_format">ऑडियो प्रारूप निर्धारित नहीं किया जा सका</string>
@@ -932,7 +931,7 @@
     <string name="model_info_arch_llm">लार्ज लैंग्वेज मॉडल</string>
     <string name="model_info_model_size">मॉडल का साइज़</string>
     <string name="model_info_max_audio">अधिकतम ऑडियो लंबाई</string>
-    <string name="model_info_max_audio_unlimited">सेगमेंट सीमा नहीं; स्ट्रीमिंग पर %1$d घंटे तक, अन्यथा डिवाइस मेमोरी</string>
+    <string name="model_info_max_audio_unlimited">सेगमेंट सीमा नहीं; लंबाई डिवाइस मेमोरी से सीमित है</string>
     <string name="model_info_quantization">क्वांटाइज़ेशन</string>
     <string name="model_info_recommended_threads">अनुशंसित थ्रेड</string>
     <string name="model_info_threads_range">%1$d – %2$d</string>
@@ -1151,7 +1150,7 @@
     <string name="copy_summary">सारांश कॉपी करें</string>
     <string name="copy_original">मूल कॉपी करें</string>
     <string name="logs_model_label">मॉडल: %1$s</string>
-    <string name="model_limit_chunked">लंबी ऑडियो स्वतः विभाजित होती है; प्रति रन %1$d घंटे तक, अन्यथा डिवाइस मेमोरी</string>
+    <string name="model_limit_chunked">लंबी ऑडियो स्वतः विभाजित होती है; कोई लंबाई सीमा नहीं</string>
     <string name="model_limit_chunked_memory_capped">लंबा ऑडियो स्वतः विभाजित होता है; लंबाई डिवाइस मेमोरी से सीमित है</string>
 
     <!-- TASK-336: background-kill remediation card -->

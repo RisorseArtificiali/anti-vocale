@@ -12,49 +12,14 @@ class OggGranuleDurationTest {
     @get:Rule
     val tmp = TemporaryFolder()
 
-    /** Builds a page with real structure: 27-byte header, lacing table, then
-     *  the payload, so the OpusHead magic lands at 27 + segments (28 for the
-     *  standard single-segment first page). The old fixture wrote the magic
-     *  at a bare 27 and so validated the off-by-one the real files exposed. */
-    private fun buildPage(granule: Long, lacing: ByteArray, payload: ByteArray): ByteArray {
-        val page = ByteArray(27 + lacing.size + payload.size)
-        "OggS".toByteArray().copyInto(page, 0)
-        page[4] = 0
-        page[5] = 0
-        for (i in 0 until 8) {
-            page[6 + i] = (granule ushr (i * 8)).toByte()
-        }
-        page[26] = lacing.size.toByte()
-        lacing.copyInto(page, 27)
-        payload.copyInto(page, 27 + lacing.size)
-        return page
-    }
-
-    private fun oggPage(granule: Long, withOpusHead: Boolean = false): ByteArray {
-        val payload = if (withOpusHead) "OpusHead".toByteArray() + ByteArray(11) else ByteArray(0)
-        val lacing = if (withOpusHead) byteArrayOf(19) else ByteArray(0)
-        return buildPage(granule, lacing, payload)
-    }
-
     /** A first page whose packet spans TWO lacing entries pushes the magic to
      *  27 + 2; the gate must follow the lacing table, not a fixed offset. */
     private fun twoSegmentOpusHeadPage(granule: Long): ByteArray =
-        buildPage(granule, byteArrayOf(255.toByte(), 46), "OpusHead".toByteArray() + ByteArray(293))
-
-    private fun writeOgg(vararg granules: Long): File {
-        val dir = tmp.newFolder()
-        val file = File(dir, "test.ogg")
-        RandomAccessFile(file, "rw").use { raf ->
-            granules.forEachIndexed { index, g ->
-                raf.write(oggPage(g, withOpusHead = index == 0))
-            }
-        }
-        return file
-    }
+        OggTestPages.buildPage(granule, byteArrayOf(255.toByte(), 46), "OpusHead".toByteArray() + ByteArray(293))
 
     @Test
     fun granuleAt48kHzGivesExactDuration() {
-        val file = writeOgg(48_000L * 366)
+        val file = OggTestPages.writeOgg(tmp.newFolder(), "test.ogg", 48_000L * 366)
         val preprocessor = AudioPreprocessor()
         val duration = preprocessor.getOggGranuleDuration(file.absolutePath)
         assertEquals(366.0, duration, 0.01)
@@ -62,7 +27,7 @@ class OggGranuleDurationTest {
 
     @Test
     fun multiplePagesLastGranuleWins() {
-        val file = writeOgg(48_000L * 60, 48_000L * 366)
+        val file = OggTestPages.writeOgg(tmp.newFolder(), "test.ogg", 48_000L * 60, 48_000L * 366)
         val preprocessor = AudioPreprocessor()
         val duration = preprocessor.getOggGranuleDuration(file.absolutePath)
         assertEquals(366.0, duration, 0.01)
@@ -87,7 +52,7 @@ class OggGranuleDurationTest {
 
     @Test
     fun zeroGranuleOnFirstPageDoesNotOverrideLastPage() {
-        val file = writeOgg(0L, 48_000L * 120)
+        val file = OggTestPages.writeOgg(tmp.newFolder(), "test.ogg", 0L, 48_000L * 120)
         val preprocessor = AudioPreprocessor()
         assertEquals(120.0, preprocessor.getOggGranuleDuration(file.absolutePath), 0.01)
     }
@@ -98,7 +63,7 @@ class OggGranuleDurationTest {
         val file = File(dir, "two-segments.ogg")
         RandomAccessFile(file, "rw").use { raf ->
             raf.write(twoSegmentOpusHeadPage(0L))
-            raf.write(oggPage(48_000L * 200))
+            raf.write(OggTestPages.oggPage(48_000L * 200))
         }
         val preprocessor = AudioPreprocessor()
         assertEquals(200.0, preprocessor.getOggGranuleDuration(file.absolutePath), 0.01)
@@ -112,8 +77,8 @@ class OggGranuleDurationTest {
         val dir = tmp.newFolder()
         val file = File(dir, "vorbis.ogg")
         RandomAccessFile(file, "rw").use { raf ->
-            raf.write(buildPage(0L, byteArrayOf(30), ByteArray(1) + "vorbis".toByteArray()))
-            raf.write(oggPage(44_100L * 100))
+            raf.write(OggTestPages.buildPage(0L, byteArrayOf(30), ByteArray(1) + "vorbis".toByteArray()))
+            raf.write(OggTestPages.oggPage(44_100L * 100))
         }
         val preprocessor = AudioPreprocessor()
         assertEquals(0.0, preprocessor.getOggGranuleDuration(file.absolutePath), 0.001)
@@ -128,8 +93,8 @@ class OggGranuleDurationTest {
         val file = File(dir, "wide-lacing.ogg")
         val lacing = ByteArray(30).also { it[29] = 19 }
         RandomAccessFile(file, "rw").use { raf ->
-            raf.write(buildPage(0L, lacing, "OpusHead".toByteArray() + ByteArray(11)))
-            raf.write(oggPage(48_000L * 200))
+            raf.write(OggTestPages.buildPage(0L, lacing, "OpusHead".toByteArray() + ByteArray(11)))
+            raf.write(OggTestPages.oggPage(48_000L * 200))
         }
         val preprocessor = AudioPreprocessor()
         assertEquals(200.0, preprocessor.getOggGranuleDuration(file.absolutePath), 0.01)
@@ -144,8 +109,8 @@ class OggGranuleDurationTest {
         val dir = tmp.newFolder()
         val file = File(dir, "garbage-granule.ogg")
         RandomAccessFile(file, "rw").use { raf ->
-            raf.write(oggPage(0L, withOpusHead = true))
-            raf.write(oggPage(2_000_000_000_000L))
+            raf.write(OggTestPages.oggPage(0L, withOpusHead = true))
+            raf.write(OggTestPages.oggPage(2_000_000_000_000L))
         }
         val preprocessor = AudioPreprocessor()
         assertEquals(0.0, preprocessor.getOggGranuleDuration(file.absolutePath), 0.001)
@@ -161,8 +126,8 @@ class OggGranuleDurationTest {
         payload[10] = 0x38 // 312 samples = 6.5 ms of pre-skip
         payload[11] = 0x01
         RandomAccessFile(file, "rw").use { raf ->
-            raf.write(buildPage(0L, byteArrayOf(19), payload))
-            raf.write(oggPage(48_000L * 100 + 312))
+            raf.write(OggTestPages.buildPage(0L, byteArrayOf(19), payload))
+            raf.write(OggTestPages.oggPage(48_000L * 100 + 312))
         }
         val preprocessor = AudioPreprocessor()
         assertEquals(100.0, preprocessor.getOggGranuleDuration(file.absolutePath), 0.001)

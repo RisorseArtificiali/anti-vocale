@@ -278,8 +278,7 @@
     <string name="error_native">An internal error occurred during transcription. If this persists, try a different model.</string>
     <string name="error_not_initialized">No model is loaded. Open the Model tab to download or select one.</string>
     <string name="error_model_unavailable">The selected model is no longer available. Open the Model tab and select another one.</string>
-    <string name="error_audio_too_long_streaming">Audio longer than 4 hours is not supported: 4 hours is the hard session limit of the streaming path.</string>
-    <string name="error_audio_too_long_whole_file">This audio is longer than the %1$d minute limit this device can process in a single pass (the limit depends on available memory). For long recordings use a model the app splits automatically, with VAD off: that path handles recordings up to 4 hours.</string>
+    <string name="error_audio_too_long_whole_file">This audio is longer than the %1$d minute limit this device can process in a single pass (the limit depends on available memory). For long recordings use a model the app splits automatically, with VAD off: that path has no length limit.</string>
     <string name="error_file_too_large">This audio file is too large to process.</string>
     <string name="error_file_not_found">Audio file not found</string>
     <string name="error_invalid_format">Unable to determine audio format</string>
@@ -403,7 +402,7 @@
     <string name="download_models">Gemma Models</string>
     <string name="gemma_advanced_features_description">Full multimodal LLMs with advanced features: transcription, text transformation, and enrichment.</string>
     <!-- GH #49: audio-length capability, shown in the model list BEFORE download -->
-    <string name="model_limit_chunked">Long audio is split automatically; up to %1$d hours per run, device memory otherwise</string>
+    <string name="model_limit_chunked">Long audio is split automatically; no length limit</string>
     <string name="model_limit_chunked_memory_capped">Long audio is split automatically; length is limited by device memory</string>
     <string name="requires_huggingface_token">Requires HuggingFace token.</string>
     <string name="add_in_settings">Add in Settings</string>
@@ -1016,7 +1015,7 @@
     <string name="model_info_arch_llm">Large Language Model</string>
     <string name="model_info_model_size">Model size</string>
     <string name="model_info_max_audio">Max audio length</string>
-    <string name="model_info_max_audio_unlimited">No per-segment limit; up to %1$d hours when streamed, device memory otherwise</string>
+    <string name="model_info_max_audio_unlimited">No per-segment limit; length is limited by device memory</string>
     <plurals name="model_info_max_audio_seconds">
         <item quantity="one">%d second</item>
         <item quantity="other">%d seconds</item>

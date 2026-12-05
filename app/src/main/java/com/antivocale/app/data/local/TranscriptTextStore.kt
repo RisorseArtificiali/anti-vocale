@@ -253,7 +253,18 @@ class TranscriptTextStore @Inject constructor(
      * parts are exactly what its last landing spilled" holds.
      */
     suspend fun landPreview(taskId: String, text: String) =
-        landInterim(taskId, text.take(PREVIEW_CHARS))
+        landInterim(taskId, previewHead(text))
+
+    /**
+     * The preview's cut, code-point aware: the prefix contract demands a
+     * VERBATIM head, and a cut landing inside a surrogate pair would leave
+     * a lone high surrogate that the SQLite binding substitutes ('?'),
+     * silently breaking every prefix comparison keyed on the stored row
+     * (the orchestrator's cancel-close guard). [verbatimCutIndex] owns the
+     * rule, shared with the parts slicing.
+     */
+    private fun previewHead(text: String): String =
+        text.substring(0, verbatimCutIndex(text, PREVIEW_CHARS))
 
     /**
      * TASK-1122 increment 3: the one-shot full-text interim landing (the
@@ -362,15 +373,26 @@ class TranscriptTextStore @Inject constructor(
         internal fun splitParts(taskId: String, kind: String, remainder: String): List<TranscriptPartEntity> =
             splitParts(taskId, kind, remainder, 0)
 
+        /**
+         * The ONE char-bound cut rule: the largest cut index at or under
+         * [bound] that never splits a surrogate pair (a lone half mangles
+         * through real UTF-8 storage, or the binding substitutes it,
+         * breaking the verbatim contracts the preview and the parts both
+         * rely on). [splitParts] and the preview's cut share it; a bound at
+         * or past the end is the text's end.
+         */
+        internal fun verbatimCutIndex(text: String, bound: Int): Int {
+            val end = minOf(bound, text.length)
+            if (end < text.length && Character.isHighSurrogate(text[end - 1])) return end - 1
+            return end
+        }
+
         private fun splitParts(taskId: String, kind: String, payload: String, from: Int): List<TranscriptPartEntity> {
             val parts = ArrayList<TranscriptPartEntity>((payload.length - from) / PART_CHARS + 1)
             var start = from
             var index = 0
             while (start < payload.length) {
-                var end = minOf(start + PART_CHARS, payload.length)
-                if (end < payload.length && Character.isHighSurrogate(payload[end - 1])) {
-                    end--
-                }
+                val end = verbatimCutIndex(payload, start + PART_CHARS)
                 parts.add(TranscriptPartEntity(
                     taskId = taskId, kind = kind, partIndex = index++,
                     text = payload.substring(start, end)))

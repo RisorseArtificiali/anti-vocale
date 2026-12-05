@@ -681,8 +681,10 @@ class LogsViewModel @Inject constructor(
     /**
      * TASK-432 long-audio gate, shared by retranscribe and browse (F-batch
      * reuse finding; the two inline copies had drifted on probe-failure
-     * stance). Duration probe fails OPEN (0s, no advisory): the hard
-     * ceilings inside preprocessing still protect every path.
+     * stance). Duration probe fails OPEN (0s, no advisory): the whole-file
+     * arm's ceilings inside preprocessing still protect that path, and the
+     * streaming path needs none (chunked decode, no duration refusal since
+     * TASK-1122 increment 4).
      */
     private suspend fun longAudioGate(
         backendId: String?,

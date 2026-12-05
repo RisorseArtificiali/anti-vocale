@@ -177,8 +177,7 @@
     <string name="early_preview_description">長い音声の処理中に、大まかな最初のテキストを先行表示します。最初のセグメントの処理が完了すると置き換えられます。</string>
     <string name="early_preview_requires_progressive">段階的表示が必要</string>
     <string name="early_preview_title">早期プレビュー</string>
-    <string name="error_audio_too_long_streaming">4時間を超える音声はサポートされていません。ストリーミング経路には4時間というハードなセッション上限があります。</string>
-    <string name="error_audio_too_long_whole_file">この音声は、この端末が一度に処理できる上限の %1$d 分を超えています (上限は空きメモリ量によります)。長い録音では、アプリが自動分割するモデルを使用し、VADをオフにしてください。その経路では最長4時間の録音を処理できます。</string>
+    <string name="error_audio_too_long_whole_file">この音声は、この端末が一度に処理できる上限の %1$d 分を超えています (上限は空きメモリ量によります)。長い録音では、アプリが自動分割するモデルを使用し、VADをオフにしてください。その経路では長さの制限なく録音を処理できます。</string>
     <string name="error_auth_cancelled">認証がキャンセルされました</string>
     <string name="error_backend_no_audio_support">%1$s は音声の文字起こしに対応していません。設定で音声認識モデルに切り替えてください。</string>
     <string name="error_chunk_failed">チャンク %1$d の処理に失敗しました: %2$s</string>
@@ -455,7 +454,7 @@
     <string name="model_info_best_for_whisper_turbo">自動判別に対応したバランス型の多言語ASR</string>
     <string name="model_info_close">閉じる</string>
     <string name="model_info_max_audio">最大音声長</string>
-    <string name="model_info_max_audio_unlimited">セグメントごとの制限なし。ストリーミング時は最大%1$d時間、それ以外は端末のメモリによる</string>
+    <string name="model_info_max_audio_unlimited">セグメントごとの制限なし。長さは端末のメモリにより制限されます</string>
     <string name="model_info_model_size">モデルサイズ</string>
     <string name="model_info_no_languages">対応言語は不明</string>
     <string name="model_info_notes_distil_it">イタリア語のみ。イタリア語の音声メッセージで最高精度。速度より精度を優先。</string>
@@ -478,7 +477,7 @@
     <string name="model_info_threads_range">%1$d – %2$d</string>
     <string name="model_info_title">モデル情報</string>
     <string name="model_info_vad_recommended">VAD前処理を推奨</string>
-    <string name="model_limit_chunked">長い音声は自動的に分割されます。1回あたり最大%1$d時間、それ以外は端末のメモリによる</string>
+    <string name="model_limit_chunked">長い音声は自動的に分割されます。長さの制限はありません</string>
     <string name="model_load_failed">読み込みに失敗: %1$s</string>
     <string name="model_load_low_memory">このモデルには空きメモリが不足しています（利用可能 %1$s、約 %2$s が必要）。メモリ保護が有効です: 他のアプリを閉じるか、小さいモデルを使うか、設定でオフにして試してください。</string>
     <string name="model_loaded">モデル読み込み済み</string>

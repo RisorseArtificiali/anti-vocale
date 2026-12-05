@@ -279,8 +279,7 @@
     <string name="error_native">Er trad een interne fout op tijdens de transcriptie. Blijft dit gebeuren, probeer dan een ander model.</string>
     <string name="error_not_initialized">Er is geen model geladen. Open het tabblad Modellen om er een te downloaden of te selecteren.</string>
     <string name="error_model_unavailable">Het geselecteerde model is niet meer beschikbaar. Open het tabblad Modellen en kies een ander.</string>
-    <string name="error_audio_too_long_streaming">Audio langer dan 4 uur wordt niet ondersteund: het streamingpad heeft een harde sessielimiet van 4 uur.</string>
-    <string name="error_audio_too_long_whole_file">Deze audio is langer dan de limiet van %1$d minuten die dit apparaat in één keer kan verwerken (de limiet hangt af van het beschikbare geheugen). Gebruik voor lange opnames een model waarvan de app de audio automatisch splitst, met VAD uit: dat pad verwerkt opnames tot 4 uur.</string>
+    <string name="error_audio_too_long_whole_file">Deze audio is langer dan de limiet van %1$d minuten die dit apparaat in één keer kan verwerken (de limiet hangt af van het beschikbare geheugen). Gebruik voor lange opnames een model waarvan de app de audio automatisch splitst, met VAD uit: dat pad verwerkt opnames zonder lengtelimiet.</string>
     <string name="error_file_too_large">Dit audiobestand is te groot om te verwerken.</string>
     <string name="error_file_not_found">Audiobestand niet gevonden</string>
     <string name="error_invalid_format">Audioformaat kon niet worden vastgesteld</string>
@@ -404,7 +403,7 @@
     <string name="download_models">Gemma-modellen</string>
     <string name="gemma_advanced_features_description">Volledige multimodale LLMs met geavanceerde functies: transcriptie, teksttransformatie en verrijking.</string>
     <!-- GH #49: audio-length capability, shown in the model list BEFORE download -->
-    <string name="model_limit_chunked">Lange audio wordt automatisch gesplitst; tot %1$d uur per keer, anders apparaatgeheugen</string>
+    <string name="model_limit_chunked">Lange audio wordt automatisch gesplitst; geen lengtelimiet</string>
     <string name="model_limit_chunked_memory_capped">Lange audio wordt automatisch gesplitst; de lengte wordt begrensd door het apparaatgeheugen</string>
     <string name="requires_huggingface_token">Vereist een HuggingFace-token.</string>
     <string name="add_in_settings">Toevoegen in Instellingen</string>
@@ -995,7 +994,7 @@
     <string name="model_info_arch_llm">Groot taalmodel</string>
     <string name="model_info_model_size">Modelgrootte</string>
     <string name="model_info_max_audio">Maximale audiolengte</string>
-    <string name="model_info_max_audio_unlimited">Geen segmentlimiet; tot %1$d uur bij streaming, anders apparaatgeheugen</string>
+    <string name="model_info_max_audio_unlimited">Geen segmentlimiet; de lengte wordt begrensd door het apparaatgeheugen</string>
     <plurals name="model_info_max_audio_seconds">
         <item quantity="one">%d seconde</item>
         <item quantity="other">%d seconden</item>

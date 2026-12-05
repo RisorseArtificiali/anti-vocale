@@ -374,12 +374,14 @@ class TranscriptionOrchestrator @Inject constructor(
 
     /**
      * TASK-1037 phase 6: the engage's free-space floor. A session run
-     * writes its chunk rows and a final history row measured around
-     * 1.2 MB at the 4h ceiling; on a nearly-full disk the honest
-     * degradation is NO session (the transcription still runs; resume
-     * is simply not offered) rather than a refusal or a mid-run disk
-     * failure losing the whole batch. Unreadable stats fail OPEN
-     * (engage), the policy's standing convention.
+     * writes its chunk rows and a final history row that measured around
+     * 1.2 MB at the then-4h ceiling (TASK-1122 lifted the ceiling; the
+     * floor still guards the same write class, now at marathon lengths);
+     * on a nearly-full disk the honest degradation is NO session (the
+     * transcription still runs; resume is simply not offered) rather than
+     * a refusal or a mid-run disk failure losing the whole batch.
+     * Unreadable stats fail OPEN (engage), the policy's standing
+     * convention.
      */
     private fun sessionStoreHasFreeSpace(context: Context): Boolean {
         val free = runCatching {
@@ -4625,8 +4627,9 @@ class TranscriptionOrchestrator @Inject constructor(
     ): Result<TranscriptionResult> {
         val resolvedPrompt = resolvePrompt(prompt)
         // TASK-597: the streaming path's sample retention has no memory
-        // budget of its own (the valve is a flat 4h while the whole-file arm
-        // gates on min(ram/4, heap/2)); with speaker labels on, every decoded
+        // budget of its own (it refuses no duration, TASK-1122 increment 4,
+        // while the whole-file arm gates on min(ram/4, heap/2)); with
+        // speaker labels on, every decoded
         // chunk is pinned for the whole run (64KiB/s: 115MB at 30min) and
         // applySpeakerLabels' merge allocates a second copy. Apply the SAME
         // budget: estimate the retention cost from the source duration, and
@@ -6456,10 +6459,10 @@ class TranscriptionOrchestrator @Inject constructor(
     /**
      * The duration a preprocessing failure leaves on the row (TASK-522),
      * shared by every failure catch: DurationTooLong carries the real length
-     * it measured before rejecting (the only true value on the streaming
-     * valve, fired before any chunk decodes); otherwise the decoded seconds
-     * so far repair the metadata value (0.0 for metadata-less containers).
-     * A null error (the generic pipeline catch) reduces to that rule alone.
+     * it measured before rejecting (the whole-file pre-read, fired before
+     * any chunk decodes); otherwise the decoded seconds so far repair the
+     * metadata value (0.0 for metadata-less containers). A null error (the
+     * generic pipeline catch) reduces to that rule alone.
      */
     private fun failureWritebackSeconds(e: PreprocessingError?, decodedSeconds: Double = 0.0): Double? = when {
         e is PreprocessingError.DurationTooLong && e.durationSeconds > 0.0 -> e.durationSeconds

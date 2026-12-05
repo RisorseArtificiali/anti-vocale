@@ -255,8 +255,7 @@
     <string name="error_native">Beim Transkribieren ist ein interner Fehler aufgetreten. Falls das öfter passiert, versuche ein anderes Modell.</string>
     <string name="error_not_initialized">Kein Modell geladen. Öffne den Tab \"Modell\", um eines herunterzuladen oder auszuwählen.</string>
     <string name="error_model_unavailable">Das ausgewählte Modell ist nicht mehr verfügbar. Öffne den Tab \"Modell\" und wähle ein anderes.</string>
-    <string name="error_audio_too_long_streaming">Audio länger als 4 Stunden wird nicht unterstützt: Der Streaming-Pfad hat ein hartes Sitzungslimit von 4 Stunden.</string>
-    <string name="error_audio_too_long_whole_file">Dieses Audio überschreitet das Limit von %1$d Minuten, das dieses Gerät in einem Durchlauf verarbeiten kann (das Limit hängt vom verfügbaren Arbeitsspeicher ab). Verwende für lange Aufnahmen ein Modell, das die App automatisch aufteilt, mit deaktiviertem VAD: Dieser Pfad verarbeitet Aufnahmen bis zu 4 Stunden.</string>
+    <string name="error_audio_too_long_whole_file">Dieses Audio überschreitet das Limit von %1$d Minuten, das dieses Gerät in einem Durchlauf verarbeiten kann (das Limit hängt vom verfügbaren Arbeitsspeicher ab). Verwende für lange Aufnahmen ein Modell, das die App automatisch aufteilt, mit deaktiviertem VAD: Dieser Pfad verarbeitet Aufnahmen beliebiger Länge.</string>
     <string name="error_file_too_large">Diese Audiodatei ist zu groß zum Verarbeiten.</string>
     <string name="error_file_not_found">Audiodatei nicht gefunden</string>
     <string name="error_invalid_format">Audioformat konnte nicht ermittelt werden</string>
@@ -933,7 +932,7 @@
     <string name="model_info_arch_llm">Large Language Model</string>
     <string name="model_info_model_size">Modellgröße</string>
     <string name="model_info_max_audio">Maximale Audiolänge</string>
-    <string name="model_info_max_audio_unlimited">Kein Segmentlimit; bis zu %1$d Stunden im Streaming-Modus, sonst Gerätespeicher</string>
+    <string name="model_info_max_audio_unlimited">Kein Segmentlimit; die Länge ist durch den Gerätespeicher begrenzt</string>
     <string name="model_info_quantization">Quantisierung</string>
     <string name="model_info_recommended_threads">Empfohlene Threads</string>
     <string name="model_info_threads_range">%1$d – %2$d</string>
@@ -1152,7 +1151,7 @@
     <string name="copy_summary">Zusammenfassung kopieren</string>
     <string name="copy_original">Original kopieren</string>
     <string name="logs_model_label">Modell: %1$s</string>
-    <string name="model_limit_chunked">Lange Audios werden automatisch aufgeteilt; bis zu %1$d Stunden pro Durchlauf, sonst Gerätespeicher</string>
+    <string name="model_limit_chunked">Lange Audios werden automatisch aufgeteilt; keine Längenbegrenzung</string>
     <string name="model_limit_chunked_memory_capped">Lange Audios werden automatisch aufgeteilt; die Länge ist durch den Gerätespeicher begrenzt</string>
 
     <!-- TASK-336: background-kill remediation card -->

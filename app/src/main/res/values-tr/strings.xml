@@ -276,8 +276,7 @@
     <string name="error_native">Metin çıkarma sırasında bir iç hata oluştu. Sorun sürerse farklı bir model deneyin.</string>
     <string name="error_not_initialized">Yüklü model yok. Model sekmesini açıp bir model indirin veya seçin.</string>
     <string name="error_model_unavailable">Seçili model artık kullanılamıyor. Model sekmesini açıp başka bir model seçin.</string>
-    <string name="error_audio_too_long_streaming">4 saatten uzun ses desteklenmiyor: akış yolunun katı bir 4 saatlik oturum sınırı var.</string>
-    <string name="error_audio_too_long_whole_file">Bu ses, bu cihazın tek geçişte işleyebileceği %1$d dakikalık sınırı aşıyor (sınır kullanılabilir belleğe bağlıdır). Uzun kayıtlar için uygulamanın otomatik böldüğü bir model kullanın ve VAD\'ı kapatın: bu yol 4 saate kadar kayıtları işler.</string>
+    <string name="error_audio_too_long_whole_file">Bu ses, bu cihazın tek geçişte işleyebileceği %1$d dakikalık sınırı aşıyor (sınır kullanılabilir belleğe bağlıdır). Uzun kayıtlar için uygulamanın otomatik böldüğü bir model kullanın ve VAD\'ı kapatın: bu yol uzunluk sınırı olmayan kayıtları işler.</string>
     <string name="error_file_too_large">Bu ses dosyası işlenemeyecek kadar büyük.</string>
     <string name="error_file_not_found">Ses dosyası bulunamadı</string>
     <string name="error_invalid_format">Ses biçimi belirlenemedi</string>
@@ -402,7 +401,7 @@
     <string name="download_models">Gemma Modelleri</string>
     <string name="gemma_advanced_features_description">Gelişmiş özelliklere sahip tam çok kipli LLM\'ler: metin çıkarma, metin dönüştürme ve zenginleştirme.</string>
     <!-- GH #49: audio-length capability, shown in the model list BEFORE download -->
-    <string name="model_limit_chunked">Uzun sesler otomatik olarak bölünür; çalışma başına %1$d saate kadar, aksi halde cihaz belleği</string>
+    <string name="model_limit_chunked">Uzun sesler otomatik olarak bölünür; uzunluk sınırı yok</string>
     <string name="model_limit_chunked_memory_capped">Uzun sesler otomatik olarak bölünür; uzunluk cihaz belleğiyle sınırlıdır</string>
     <string name="requires_huggingface_token">HuggingFace jetonu gerektirir.</string>
     <string name="add_in_settings">Ayarlar\'da ekle</string>
@@ -973,7 +972,7 @@
     <string name="model_info_arch_llm">Büyük Dil Modeli</string>
     <string name="model_info_model_size">Model boyutu</string>
     <string name="model_info_max_audio">En fazla ses uzunluğu</string>
-    <string name="model_info_max_audio_unlimited">Segment sınırı yok; akışta %1$d saate kadar, aksi halde cihaz belleği</string>
+    <string name="model_info_max_audio_unlimited">Segment sınırı yok; uzunluk cihaz belleğiyle sınırlıdır</string>
     <plurals name="model_info_max_audio_seconds">
             <item quantity="one">%d saniye</item>
             <item quantity="other">%d saniye</item>

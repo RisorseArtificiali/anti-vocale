@@ -280,8 +280,7 @@
     <string name="error_native">Wystąpił błąd wewnętrzny podczas transkrypcji. Jeśli się powtarza, spróbuj innego modelu.</string>
     <string name="error_not_initialized">Nie wczytano żadnego modelu. Otwórz kartę Model, aby pobrać lub wybrać model.</string>
     <string name="error_model_unavailable">Wybrany model nie jest już dostępny. Otwórz kartę Model i wybierz inny.</string>
-    <string name="error_audio_too_long_streaming">Pliki audio dłuższe niż 4 godziny nie są obsługiwane: ścieżka strumieniowa ma sztywny limit sesji wynoszący 4 godziny.</string>
-    <string name="error_audio_too_long_whole_file">Ten dźwięk przekracza limit %1$d minut, jakie to urządzenie może przetworzyć w jednym przebiegu (limit zależy od dostępnej pamięci). Przy długich nagraniach użyj modelu dzielonego automatycznie przez aplikację, z wyłączonym VAD: ta ścieżka obsługuje nagrania do 4 godzin.</string>
+    <string name="error_audio_too_long_whole_file">Ten dźwięk przekracza limit %1$d minut, jakie to urządzenie może przetworzyć w jednym przebiegu (limit zależy od dostępnej pamięci). Przy długich nagraniach użyj modelu dzielonego automatycznie przez aplikację, z wyłączonym VAD: ta ścieżka obsługuje nagrania bez limitu długości.</string>
     <string name="error_file_too_large">Ten plik audio jest zbyt duży, aby go przetworzyć.</string>
     <string name="error_file_not_found">Nie znaleziono pliku audio</string>
     <string name="error_invalid_format">Nie można ustalić formatu audio</string>
@@ -408,7 +407,7 @@
     <string name="download_models">Modele Gemma</string>
     <string name="gemma_advanced_features_description">Pełne multimodalne LLM z zaawansowanymi funkcjami: transkrypcja, przekształcanie i wzbogacanie tekstu.</string>
     <!-- GH #49: audio-length capability, shown in the model list BEFORE download -->
-    <string name="model_limit_chunked">Długie nagrania są dzielone automatycznie; do %1$d godzin na przebieg, w przeciwnym razie pamięć urządzenia</string>
+    <string name="model_limit_chunked">Długie nagrania są dzielone automatycznie; bez limitu długości</string>
     <string name="model_limit_chunked_memory_capped">Długie nagrania są dzielone automatycznie; długość jest ograniczona pamięcią urządzenia</string>
     <string name="requires_huggingface_token">Wymaga tokenu HuggingFace.</string>
     <string name="add_in_settings">Dodaj w Ustawieniach</string>
@@ -993,7 +992,7 @@
     <string name="model_info_arch_llm">Duży model językowy</string>
     <string name="model_info_model_size">Rozmiar modelu</string>
     <string name="model_info_max_audio">Maksymalna długość audio</string>
-    <string name="model_info_max_audio_unlimited">Bez limitu na segment; do %1$d godzin w trybie strumieniowym, w przeciwnym razie pamięć urządzenia</string>
+    <string name="model_info_max_audio_unlimited">Bez limitu na segment; długość jest ograniczona pamięcią urządzenia</string>
     <plurals name="model_info_max_audio_seconds">
         <item quantity="one">%d sekunda</item>
         <item quantity="few">%d sekundy</item>

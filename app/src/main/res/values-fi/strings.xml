@@ -246,8 +246,7 @@
     <string name="error_native">Transkription aikana tapahtui sisäinen virhe. Jos virhe toistuu, kokeile toista mallia.</string>
     <string name="error_not_initialized">Mallia ei ole ladattu. Avaa Mallit-välilehti ja lataa tai valitse malli.</string>
     <string name="error_model_unavailable">Valittua mallia ei ole enää saatavilla. Avaa Mallit-välilehti ja valitse toinen malli.</string>
-    <string name="error_audio_too_long_streaming">Yli 4 tunnin ääntä ei tueta: suoratoitopolulla on ehdoton 4 tunnin istuntoraja.</string>
-    <string name="error_audio_too_long_whole_file">Tämä ääni on pidempi kuin %1$d minuutin raja, jonka tämä laite voi käsitellä kerralla (raja riippuu käytettävissä olevasta muistista). Käytä pitkissä tallenteissa mallia, jonka sovellus jakaa automaattisesti osiin, VAD pois päältä: se polku käsittelee tallenteita jopa 4 tuntia.</string>
+    <string name="error_audio_too_long_whole_file">Tämä ääni on pidempi kuin %1$d minuutin raja, jonka tämä laite voi käsitellä kerralla (raja riippuu käytettävissä olevasta muistista). Käytä pitkissä tallenteissa mallia, jonka sovellus jakaa automaattisesti osiin, VAD pois päältä: se polku käsittelee tallenteita ilman pituusrajoitusta.</string>
     <string name="error_file_too_large">Tämä äänitiedosto on liian suuri käsiteltäväksi.</string>
     <string name="error_file_not_found">Äänitiedostoa ei löytynyt</string>
     <string name="error_invalid_format">Äänen muotoa ei voitu määrittää</string>
@@ -354,7 +353,7 @@
     <string name="generating_text">Luodaan tekstivastausta…</string>
     <string name="download_models">Gemma-mallit</string>
     <string name="gemma_advanced_features_description">Täysin multimodaaliset LLM-mallit lisäominaisuuksilla: transkriptio, tekstin muuntaminen ja rikastaminen.</string>
-    <string name="model_limit_chunked">Pitkä ääni jaetaan automaattisesti; enintään %1$d tuntia per ajo, muuten laitteen muisti</string>
+    <string name="model_limit_chunked">Pitkä ääni jaetaan automaattisesti; ei pituusrajoitusta</string>
     <string name="model_limit_chunked_memory_capped">Pitkä ääni jaetaan automaattisesti; pituutta rajoittaa laitteen muisti</string>
     <string name="requires_huggingface_token">Vaatii HuggingFace-tunnuksen.</string>
     <string name="add_in_settings">Lisää Asetuksista</string>
@@ -866,7 +865,7 @@
     <string name="model_info_arch_llm">Suuri kielimalli</string>
     <string name="model_info_model_size">Mallin koko</string>
     <string name="model_info_max_audio">Äänen enimmäispituus</string>
-    <string name="model_info_max_audio_unlimited">Ei segmenttirajaa; enintään %1$d tuntia suoratoistossa, muuten laitteen muisti</string>
+    <string name="model_info_max_audio_unlimited">Ei segmenttirajaa; pituutta rajoittaa laitteen muisti</string>
     <plurals name="model_info_max_audio_seconds">
         <item quantity="one">%d sekunti</item>
         <item quantity="other">%d sekuntia</item>

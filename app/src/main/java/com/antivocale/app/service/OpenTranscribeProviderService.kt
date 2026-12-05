@@ -10,7 +10,7 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.antivocale.app.BuildConfig
 import com.antivocale.app.R
-import com.antivocale.app.audio.AudioDurationPolicy
+
 import com.antivocale.app.data.ActiveModelRepository
 import com.antivocale.app.data.ExternalModelRecord
 import com.antivocale.app.data.ExternalModelStore
@@ -359,8 +359,8 @@ class OpenTranscribeProviderService : Service() {
      * arm uses, so decode, progress, segments, refinement and the
      * exactly-one-terminal guarantee are one code path. Downmix and the
      * 0-means-default rate/channels handling live in the spooler; the
-     * bound is the app's own SESSION_MAX_SECONDS at the stream's rate and
-     * channel count. Real-time interim decoding against a streaming
+     * bound is the spooler's own MAX_SPOOL_SECONDS at the stream's rate
+     * and channel count. Real-time interim decoding against a streaming
      * backend is deliberately NOT this spike: the orchestrator's runMutex
      * owns the engine exclusively, so a live feed would race it; the
      * contract's per-utterance progress still flows during the final
@@ -383,7 +383,7 @@ class OpenTranscribeProviderService : Service() {
         val maxPcmBytes = OpenTranscribePcmSpooler.maxPcmBytes(
             if (request.sampleRate <= 0) OpenTranscribePcmSpooler.DEFAULT_SAMPLE_RATE else request.sampleRate,
             if (request.channels <= 0) OpenTranscribePcmSpooler.DEFAULT_CHANNELS else request.channels,
-            AudioDurationPolicy.SESSION_MAX_SECONDS,
+            OpenTranscribePcmSpooler.MAX_SPOOL_SECONDS,
         )
         val jobRef = java.util.concurrent.atomic.AtomicReference<Job?>(null)
         val session = OpenTranscribeStreamSession(

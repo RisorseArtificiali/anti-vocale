@@ -264,8 +264,7 @@
     <string name="error_native">Во время распознавания произошла внутренняя ошибка. Если это повторяется, попробуйте другую модель.</string>
     <string name="error_not_initialized">Модель не загружена. Откройте вкладку «Модель», чтобы скачать или выбрать модель.</string>
     <string name="error_model_unavailable">Выбранная модель больше недоступна. Откройте вкладку «Модель» и выберите другую.</string>
-    <string name="error_audio_too_long_streaming">Аудио длиннее 4 часов не поддерживается: у потокового пути жёсткий лимит сессии в 4 часа.</string>
-    <string name="error_audio_too_long_whole_file">Это аудио превышает предел в %1$d минут, который это устройство может обработать за один проход (предел зависит от доступной памяти). Для длинных записей используйте модель, которую приложение разбивает автоматически, при выключенном VAD: этот путь обрабатывает записи до 4 часов.</string>
+    <string name="error_audio_too_long_whole_file">Это аудио превышает предел в %1$d минут, который это устройство может обработать за один проход (предел зависит от доступной памяти). Для длинных записей используйте модель, которую приложение разбивает автоматически, при выключенном VAD: этот путь обрабатывает записи любой длины.</string>
     <string name="error_file_too_large">Этот аудиофайл слишком велик для обработки.</string>
     <string name="error_file_not_found">Аудиофайл не найден</string>
     <string name="error_invalid_format">Не удалось определить формат аудио</string>
@@ -974,7 +973,7 @@
     <string name="model_info_arch_llm">Большая языковая модель</string>
     <string name="model_info_model_size">Размер модели</string>
     <string name="model_info_max_audio">Максимальная длительность аудио</string>
-    <string name="model_info_max_audio_unlimited">Без ограничения на сегмент; до %1$d часов при потоковой передаче, иначе память устройства</string>
+    <string name="model_info_max_audio_unlimited">Без ограничения на сегмент; длина ограничена памятью устройства</string>
     <plurals name="model_info_max_audio_seconds">
         <item quantity="one">%d секунда</item>
         <item quantity="few">%d секунды</item>
@@ -1177,7 +1176,7 @@
     <string name="copy_summary">Копировать резюме</string>
     <string name="copy_original">Копировать оригинал</string>
     <string name="logs_model_label">Модель: %1$s</string>
-    <string name="model_limit_chunked">Длинные записи разбиваются автоматически; до %1$d часов за прогон, иначе память устройства</string>
+    <string name="model_limit_chunked">Длинные записи разбиваются автоматически; без ограничения длины</string>
     <string name="model_limit_chunked_memory_capped">Длинные записи разбиваются автоматически; длина ограничена памятью устройства</string>
 
     <!-- TASK-336: background-kill remediation card -->

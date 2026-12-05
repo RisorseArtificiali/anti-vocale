@@ -10,27 +10,30 @@ package com.antivocale.app.audio
 object AudioDurationPolicy {
 
     /**
-     * TASK-1037 (GH #190) phase 6: the session-capable ceiling, lifted
-     * from the old 2h valve now that resumable sessions survive kills.
-     * The heaviest history row (text plus segment timings) measured
-     * ~31.4 KB for 8 minutes of audio on the 11-22 spike, ~3.9 KB per
-     * minute: 4h projects ~0.95 MB, safely under the 2 MB
-     * CursorWindow Room reads a row into; 6h (~1.4 MB) sits borderline
-     * and 12h (~2.8 MB) would break the read. Still a practical valve,
-     * not a memory constraint: the streaming decode is chunked, and
-     * every run at or above the session engage threshold checkpoints
-     * and resumes (the one exception is the engage's free-space floor
-     * on a nearly-full disk, where the run proceeds uncheckpointed).
+     * TASK-1122 increment 4 (GH #190): the streaming path refuses NO
+     * duration. The decode is chunked and stays heap-flat, marathon rows
+     * spill to parts (TASK-1122 increments 1-3), and sessions checkpoint
+     * and resume, so battery, free disk for checkpoints and patience are
+     * the only real bounds; the whole-file clamp keeps its own absolute
+     * ceiling ([SESSION_MAX_SECONDS]) so a big heap cannot invite an 8h
+     * whole-file decode when the streaming path exists.
+     */
+    const val STREAM_NO_CEILING_SECONDS = Long.MAX_VALUE
+
+    /**
+     * The whole-file arm's absolute clamp ceiling. TASK-1037 chose the
+     * value (4h); the CursorWindow row-math rationale it rested on was
+     * replaced by the TASK-1122 parts spill, and what remains is policy:
+     * a big heap must not invite an 8h whole-file decode when the
+     * streaming path exists. Also the OpenTranscribe live-spool PCM bound
+     * (TASK-930, its own disk-derived rationale, unchanged).
      */
     const val SESSION_MAX_SECONDS = 4 * 3600L
-
-    /** Streaming path: the session-capable ceiling (see [SESSION_MAX_SECONDS]). */
-    const val STREAMING_MAX_SECONDS = SESSION_MAX_SECONDS
 
     /** Whole-file path clamp floor; also the fail-open value. */
     const val VAD_MIN_SECONDS = 600L
 
-    /** Whole-file path clamp ceiling (the same ceiling as streaming, reached only with a huge heap). */
+    /** Whole-file path clamp ceiling (see [SESSION_MAX_SECONDS]; reached only with a huge heap). */
     const val VAD_MAX_SECONDS = SESSION_MAX_SECONDS
 
     /** 16kHz mono FloatArray bytes per second of audio. */
@@ -71,7 +74,10 @@ object AudioDurationPolicy {
     }
 
     fun ceilingSeconds(path: DecodePath, availableRamBytes: Long?, maxHeapBytes: Long?): Long {
-        if (path == DecodePath.STREAMING) return STREAMING_MAX_SECONDS
+        // TASK-1122 increment 4 (GH #190): unbounded. The Long-typed
+        // ceiling keeps [warnDecision]'s range check degenerate but sane
+        // (the dialog then covers every duration above the threshold).
+        if (path == DecodePath.STREAMING) return STREAM_NO_CEILING_SECONDS
         // The fail-open default (VAD_MIN_SECONDS of bytes / 3 copies = 200s,
         // coerced back up to the 600s floor) converges to the old direct
         // fail-open; the normal path is the same arithmetic.
@@ -128,9 +134,10 @@ object AudioDurationPolicy {
      * (shorter files re-run faster than a resume would save); the plan's
      * recommendation, equal to the warn threshold, so the runs that get
      * the "this will take a while" dialog are exactly the runs that can
-     * now be paused and resumed. Raising the streaming valve (phase 6)
-     * does not move this: sessions are about surviving kills, and a
-     * 40-minute run is already worth checkpointing.
+     * now be paused and resumed. The streaming valve TASK-1037 raised is
+     * gone entirely (TASK-1122 increment 4); this threshold stays:
+     * sessions are about surviving kills, and a 40-minute run is already
+     * worth checkpointing.
      */
     const val SESSION_MIN_SECONDS = WARN_THRESHOLD_SECONDS
 
@@ -147,18 +154,17 @@ object AudioDurationPolicy {
      * stream, fall back to the streaming path for that request instead of
      * failing. Duration-only on purpose: backend capability (a chunk cap and
      * no forced VAD-aligned chunking) is the caller's fact and lives in the
-     * orchestrator's guards around this call. True only when the fallback can
-     * SUCCEED: a duration above the streaming valve would just re-refuse with
-     * a different number. A non-positive duration (unreadable metadata) stays
-     * on the whole-file path, whose post-decode backstop still catches those
-     * files.
+     * orchestrator's guards around this call. Since TASK-1122 increment 4
+     * (GH #190) the streaming path refuses no duration, so EVERY duration
+     * above the whole-file ceiling falls back. A non-positive duration
+     * (unreadable metadata) stays on the whole-file path, whose post-decode
+     * backstop still catches those files.
      */
     fun shouldFallBackToStreaming(
         durationSeconds: Double,
         wholeFileCeilingSeconds: Long,
     ): Boolean =
-        durationSeconds > wholeFileCeilingSeconds &&
-            durationSeconds <= STREAMING_MAX_SECONDS
+        durationSeconds > wholeFileCeilingSeconds
 
     /**
      * [decodePathFor] in a null-shaped form so the orchestrator consumes the
@@ -182,9 +188,13 @@ object AudioDurationPolicy {
         else 1000f / fallbackRtf.coerceAtLeast(0.001f).coerceAtMost(1000f)
 
     /**
-     * No dialog when duration exceeds the ceiling: the pre-read refusal already
-     * carries the actionable message, and a dialog there would promise a
-     * transcription that is then refused.
+     * No dialog when duration exceeds the ceiling on the WHOLE-FILE path: the
+     * pre-read refusal already carries the actionable message, and a dialog
+     * there would promise a transcription that is then refused. The streaming
+     * ceiling is unbounded (TASK-1122 increment 4), so on that path the
+     * dialog covers every duration above the warn threshold; the arithmetic
+     * stays exact with [STREAM_NO_CEILING_SECONDS] because the range check
+     * only ever compares against it, never adds.
      */
     fun warnDecision(
         durationSeconds: Long,

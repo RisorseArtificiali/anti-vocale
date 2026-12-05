@@ -234,8 +234,7 @@
     <string name="error_native">转写时发生内部错误。如果反复出现，请尝试其他模型。</string>
     <string name="error_not_initialized">未加载任何模型。请打开“模型”标签页下载或选择一个模型。</string>
     <string name="error_model_unavailable">所选模型已不可用。请打开“模型”标签页另选一个模型。</string>
-    <string name="error_audio_too_long_streaming">不支持超过 4 小时的音频：流式路径有 4 小时的硬性会话上限。</string>
-    <string name="error_audio_too_long_whole_file">此音频的时长超过了此设备单次可处理的 %1$d 分钟上限（上限取决于可用内存）。较长的录音请使用应用会自动切分的模型，并关闭 VAD：该路径最多可处理 4 小时的录音。</string>
+    <string name="error_audio_too_long_whole_file">此音频的时长超过了此设备单次可处理的 %1$d 分钟上限（上限取决于可用内存）。较长的录音请使用应用会自动切分的模型，并关闭 VAD：该路径可处理任意长度的录音。</string>
     <string name="error_file_too_large">此音频文件过大，无法处理。</string>
     <string name="error_file_not_found">未找到音频文件</string>
     <string name="error_invalid_format">无法确定音频格式</string>
@@ -338,7 +337,7 @@
     <string name="generating_text">正在生成文本回复…</string>
     <string name="download_models">Gemma 模型</string>
     <string name="gemma_advanced_features_description">具备高级功能的多模态大语言模型：转写、文本转换与增强。</string>
-    <string name="model_limit_chunked">长音频自动切分；单次运行最长 %1$d 小时，否则受设备内存限制</string>
+    <string name="model_limit_chunked">长音频自动切分；长度不限</string>
     <string name="model_limit_chunked_memory_capped">长音频自动切分；长度受设备内存限制</string>
     <string name="requires_huggingface_token">需要 HuggingFace 令牌。</string>
     <string name="add_in_settings">在设置中添加</string>
@@ -814,7 +813,7 @@
     <string name="model_info_arch_llm">大语言模型</string>
     <string name="model_info_model_size">模型大小</string>
     <string name="model_info_max_audio">最大音频时长</string>
-    <string name="model_info_max_audio_unlimited">无分段限制；流式识别最长 %1$d 小时，否则受设备内存限制</string>
+    <string name="model_info_max_audio_unlimited">无分段限制；长度受设备内存限制</string>
     <string name="model_info_quantization">量化</string>
     <string name="model_info_recommended_threads">推荐线程数</string>
     <string name="model_info_threads_range">%1$d – %2$d</string>

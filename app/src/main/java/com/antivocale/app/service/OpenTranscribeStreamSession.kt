@@ -29,8 +29,9 @@ import kotlinx.coroutines.withTimeoutOrNull
  * the contract's Data section.
  *
  * The bound: an unbounded stream would fill the target storage, so the
- * total PCM byte count is capped by the caller from AudioDurationPolicy's
- * SESSION_MAX_SECONDS (the app's own longest-accepted audio). An
+ * total PCM byte count is capped by the caller from the spooler's
+ * MAX_SPOOL_SECONDS (a disk-derived bound of its own; the streaming decode
+ * path itself refuses no duration, TASK-1122 increment 4). An
  * over-cap write throws IllegalStateException and the stream stays usable
  * (endOfStream and cancel still finalize/refuse as the contract requires);
  * the absorbed prefix survives for the finalize.
@@ -183,7 +184,16 @@ class OpenTranscribePcmSpooler(
         const val RIFF_SIZE_OFFSET = 4L
         const val DATA_SIZE_OFFSET = 40L
 
-        /** The documented bound: SESSION_MAX_SECONDS of PCM at the stream's rate/channels. */
+        /**
+         * TASK-930's live-spool bound, DISK-derived (an unbounded stream
+         * would fill the cache partition): 4h of PCM at the stream's
+         * rate/channels. Deliberately its own constant: it shares the value
+         * with AudioDurationPolicy's whole-file clamp today but neither
+         * policy moves the other.
+         */
+        const val MAX_SPOOL_SECONDS = 4 * 3600L
+
+        /** The documented bound: [MAX_SPOOL_SECONDS] of PCM at the stream's rate/channels. */
         fun maxPcmBytes(sampleRate: Int, channels: Int, maxSeconds: Long): Long =
             maxSeconds * sampleRate * channels * 2L
     }

@@ -11,12 +11,9 @@ import com.antivocale.app.audio.AudioPreprocessor.PreprocessingError
  */
 object PreprocessingErrorMessages {
     fun localize(context: Context, error: PreprocessingError): String = when (error) {
-        is PreprocessingError.DurationTooLong -> when (error.path) {
-            AudioDurationPolicy.DecodePath.STREAMING ->
-                context.getString(R.string.error_audio_too_long_streaming)
-            AudioDurationPolicy.DecodePath.WHOLE_FILE_PCM ->
-                context.getString(R.string.error_audio_too_long_whole_file, error.ceilingSeconds / 60)
-        }
+        // TASK-1122 increment 4 (GH #190).
+        is PreprocessingError.DurationTooLong ->
+            context.getString(R.string.error_audio_too_long_whole_file, error.ceilingSeconds / 60)
         is PreprocessingError.FileTooLarge -> context.getString(R.string.error_file_too_large)
         is PreprocessingError.FileNotFound -> context.getString(R.string.error_file_not_found)
         is PreprocessingError.InvalidFormat -> context.getString(R.string.error_invalid_format)

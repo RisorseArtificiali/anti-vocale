@@ -41,9 +41,9 @@ class AudioPreprocessorTest {
 
     @Test
     fun `PreprocessingError DurationTooLong has correct message`() {
-        val error = AudioPreprocessor.PreprocessingError.DurationTooLong(
-            600L, AudioDurationPolicy.DecodePath.STREAMING, 601.0)
-        assertEquals("Audio exceeds 10 minute limit on this path", error.message)
+        // TASK-1122 increment 4.
+        val error = AudioPreprocessor.PreprocessingError.DurationTooLong(600L, 601.0)
+        assertEquals("Audio exceeds 10 minute limit", error.message)
     }
 
     @Test
@@ -149,6 +149,81 @@ class AudioPreprocessorTest {
                 e
             }
             assertNotNull("the absurd input is still refused", ex)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    // ========== TASK-1122 increment 4: the streaming valve becomes a dialog ==========
+
+    /**
+     * Minimal real Ogg Opus pages so the duration probes read actual bytes
+     * (the granule reader is the same one production uses; fixture shape
+     * borrowed from OggGranuleDurationTest, 48 kHz Opus clock).
+     */
+     @Test
+    fun `the whole-file arm still refuses above its heap-derived ceiling`() {
+        // The metadata pre-read refuses from the granule alone; the ceiling
+        // is the caller's whole-file value (600s here).
+        val dir = Files.createTempDirectory("av-1122i4-wf").toFile()
+        try {
+            val fiveHours = OggTestPages.writeOgg(dir, "five-hours.ogg", 0L, 48_000L * 5 * 3600)
+            val ex = try {
+                preprocessor.validateDuration(fiveHours.absolutePath, 600L)
+                null
+            } catch (e: AudioPreprocessor.PreprocessingError.DurationTooLong) {
+                e
+            }
+            assertNotNull("a 5h file is refused against a 600s whole-file ceiling", ex)
+            assertEquals(600L, ex!!.ceilingSeconds)
+            assertEquals(5 * 3600.0, ex.durationSeconds, 1.0)
+            // under the ceiling the probe is returned, not thrown
+            val oneMinute = OggTestPages.writeOgg(dir, "one-minute.ogg", 0L, 48_000L * 60)
+            assertEquals(60.0, preprocessor.validateDuration(oneMinute.absolutePath, 600L)!!, 0.01)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `a remuxed segment claiming more than its source fails the honesty probe`() {
+        // The streaming path has no absolute ceiling anymore; the resumed-
+        // segment check is a LIE DETECTOR: a segment (a container copy of a
+        // packet range of the source) cannot honestly probe longer than the
+        // source itself. The probe runs at WRITE time in buildSegmentedResume;
+        // a failure there silently drops the segmented resume.
+        val dir = Files.createTempDirectory("av-1122i4-lie").toFile()
+        try {
+            val sourceFiveHours = 5 * 3600.0
+            val lying = OggTestPages.writeOgg(dir, "lying-segment.ogg", 0L, 48_000L * (5 * 3600 + 60))
+            assertFalse("a segment probing 60s past its 5h source is dishonest",
+                preprocessor.segmentDurationHonest(lying.absolutePath, sourceFiveHours))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `an honest segment passes the lie detector`() {
+        val dir = Files.createTempDirectory("av-1122i4-ok").toFile()
+        try {
+            // short segment of a 5h source, and one exactly as long as it
+            val shortSegment = OggTestPages.writeOgg(dir, "short.ogg", 0L, 48_000L * 600)
+            assertTrue(preprocessor.segmentDurationHonest(shortSegment.absolutePath, 5 * 3600.0))
+            val fullLength = OggTestPages.writeOgg(dir, "full.ogg", 0L, 48_000L * 5 * 3600)
+            assertTrue(preprocessor.segmentDurationHonest(fullLength.absolutePath, 5 * 3600.0))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `a segment without readable duration passes the lie detector open`() {
+        val dir = Files.createTempDirectory("av-1122i4-null").toFile()
+        try {
+            val opaque = File(dir, "opaque.seg").apply { writeBytes(ByteArray(2048)) }
+            assertTrue("no metadata means nothing to compare; the decode still bounds itself",
+                preprocessor.segmentDurationHonest(opaque.absolutePath, 5 * 3600.0))
         } finally {
             dir.deleteRecursively()
         }

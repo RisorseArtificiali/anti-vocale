@@ -224,8 +224,7 @@
     <string name="error_native">Une erreur interne s\'est produite pendant la transcription. Si cela persiste, essayez un autre modèle.</string>
     <string name="error_not_initialized">Aucun modèle chargé. Ouvrez l\'onglet Modèle pour en télécharger ou sélectionner un.</string>
     <string name="error_model_unavailable">Le modèle sélectionné n\'est plus disponible. Ouvrez l\'onglet Modèle et choisissez-en un autre.</string>
-    <string name="error_audio_too_long_streaming">L\'audio de plus de 4 heures n\'est pas pris en charge : le chemin de streaming a une limite de session stricte de 4 heures.</string>
-    <string name="error_audio_too_long_whole_file">Cet audio dépasse la limite de %1$d minutes que cet appareil peut traiter en une seule passe (la limite dépend de la mémoire disponible). Pour les longs enregistrements, utilisez un modèle que l\'application découpe automatiquement, avec le VAD désactivé : ce chemin accepte les enregistrements jusqu\'à 4 heures.</string>
+    <string name="error_audio_too_long_whole_file">Cet audio dépasse la limite de %1$d minutes que cet appareil peut traiter en une seule passe (la limite dépend de la mémoire disponible). Pour les longs enregistrements, utilisez un modèle que l\'application découpe automatiquement, avec le VAD désactivé : ce chemin accepte les enregistrements sans limite de durée.</string>
     <string name="error_file_too_large">Ce fichier audio est trop volumineux pour être traité.</string>
     <string name="error_file_not_found">Fichier audio introuvable</string>
     <string name="error_invalid_format">Impossible de déterminer le format audio</string>
@@ -833,7 +832,7 @@
     <string name="model_info_arch_llm">Grand modèle de langage</string>
     <string name="model_info_model_size">Taille du modèle</string>
     <string name="model_info_max_audio">Durée audio maximale</string>
-    <string name="model_info_max_audio_unlimited">Aucune limite par segment; jusqu\'à %1$d heures en flux, sinon mémoire de l\'appareil</string>
+    <string name="model_info_max_audio_unlimited">Aucune limite par segment; la durée est limitée par la mémoire de l\'appareil</string>
     <plurals name="model_info_max_audio_seconds">
         <item quantity="one">%d seconde</item>
         <item quantity="other">%d secondes</item>
@@ -1020,7 +1019,7 @@
     <string name="copy_summary">Copier le résumé</string>
     <string name="copy_original">Copier l\'original</string>
     <string name="logs_model_label">Modèle : %1$s</string>
-    <string name="model_limit_chunked">L\'audio long est découpé automatiquement; jusqu\'à %1$d heures par exécution, sinon mémoire de l\'appareil</string>
+    <string name="model_limit_chunked">L\'audio long est découpé automatiquement; aucune limite de durée</string>
     <string name="model_limit_chunked_memory_capped">L\'audio long est découpé automatiquement; la durée est limitée par la mémoire de l\'appareil</string>
 
     <!-- TASK-336 -->

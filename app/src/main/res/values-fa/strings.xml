@@ -273,8 +273,7 @@
     <string name="error_native">هنگام رونویسی خطای داخلی رخ داد. اگر ادامه داشت، مدل دیگری را امتحان کنید.</string>
     <string name="error_not_initialized">هیچ مدلی بارگذاری نشده است. برای دانلود یا انتخاب مدل، زبانه مدل را باز کنید.</string>
     <string name="error_model_unavailable">مدل انتخاب‌شده دیگر در دسترس نیست. زبانه مدل را باز کنید و مدل دیگری انتخاب کنید.</string>
-    <string name="error_audio_too_long_streaming">صدای طولانی‌تر از 4 ساعت پشتیبانی نمی‌شود: مسار پخش جریانی سقف سخت جلسه‌ای 4 ساعته دارد.</string>
-    <string name="error_audio_too_long_whole_file">این صدا از سقف %1$d دقیقه‌ای که این دستگاه در یک مرحله می‌تواند پردازش کند بلندتر است (سقف به حافظه در دسترس بستگی دارد). برای ضبط‌های طولانی از مدلی استفاده کنید که برنامه صدا را خودکار بخش می‌کند، با VAD خاموش: این مسار ضبط‌های تا 4 ساعت را پردازش می‌کند.</string>
+    <string name="error_audio_too_long_whole_file">این صدا از سقف %1$d دقیقه‌ای که این دستگاه در یک مرحله می‌تواند پردازش کند بلندتر است (سقف به حافظه در دسترس بستگی دارد). برای ضبط‌های طولانی از مدلی استفاده کنید که برنامه صدا را خودکار بخش می‌کند، با VAD خاموش: این مسار ضبط‌های با هر طولی را پردازش می‌کند.</string>
     <string name="error_file_too_large">این فایل صوتی برای پردازش بسیار بزرگ است.</string>
     <string name="error_file_not_found">فایل صوتی پیدا نشد</string>
     <string name="error_invalid_format">قالب صدا تعیین نشد</string>
@@ -396,7 +395,7 @@
     <!-- Model Tab - Download section -->
     <string name="download_models">مدل‌های Gemma</string>
     <string name="gemma_advanced_features_description">LLMهای چندوجهی کامل با قابلیت‌های پیشرفته: رونویسی، تبدیل و غنی‌سازی متن.</string>
-    <string name="model_limit_chunked">صدای بلند به‌طور خودکار بخش می‌شود؛ حداکثر %1$d ساعت در هر اجرا، در غیر این صورت حافظه دستگاه</string>
+    <string name="model_limit_chunked">صدای بلند به‌طور خودکار بخش می‌شود؛ بدون محدودیت طول</string>
     <string name="model_limit_chunked_memory_capped">صدای بلند به‌طور خودکار بخش می‌شود؛ طول صدا به حافظه دستگاه محدود است</string>
     <string name="requires_huggingface_token">به توکن HuggingFace نیاز دارد.</string>
     <string name="add_in_settings">در تنظیمات اضافه کنید</string>
@@ -922,7 +921,7 @@
     <string name="model_info_arch_llm">مدل زبانی بزرگ</string>
     <string name="model_info_model_size">حجم مدل</string>
     <string name="model_info_max_audio">بیشینه طول صدا</string>
-    <string name="model_info_max_audio_unlimited">بدون محدودیت بخش؛ تا %1$d ساعت در حالت جریان، در غیر این صورت حافظه دستگاه</string>
+    <string name="model_info_max_audio_unlimited">بدون محدودیت بخش؛ طول صدا به حافظه دستگاه محدود است</string>
     <plurals name="model_info_max_audio_seconds">
         <item quantity="one">%d ثانیه</item>
         <item quantity="other">%d ثانیه</item>

@@ -767,6 +767,20 @@ class TranscriptTextStoreTest {
     // ---- increment 3: the interim landings ----
 
     @Test
+    fun `a landPreview never splits a surrogate pair at the preview cut`() = runBlocking {
+        // The prefix contract, see previewHead's KDoc.
+        insertRow("t-prev-sur")
+        val text = "a".repeat(TranscriptTextStore.PREVIEW_CHARS - 1) + "😀" + "b".repeat(50)
+        store.landPreview("t-prev-sur", text)
+        val meta = logDao.getResultMetaByTaskId("t-prev-sur")!!
+        assertFalse(meta.resultInParts)
+        assertEquals(TranscriptTextStore.PREVIEW_CHARS - 1, meta.result.length)
+        assertFalse("no lone high surrogate at the cut", Character.isHighSurrogate(meta.result.last()))
+        assertTrue("the verbatim head is still a prefix of the full text",
+            text.startsWith(meta.result))
+    }
+
+    @Test
     fun `a landPreview trims an over-bound accumulated text to the head inline`() = runBlocking {
         // The throttled interim write used to rewrite the GROWING full text
         // every 5s; the preview landing bounds the row instead, and 30k

@@ -7,6 +7,7 @@ import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
 import java.io.File
 import java.io.FileOutputStream
@@ -103,20 +104,25 @@ class AudioPreprocessorInstrumentedTest {
     }
 
     @Test
-    fun prepareAudioStream_above2hFile_throwsDurationTooLongWithStreamingCeiling() {
-        val wav = createWavWithDurationSeconds(7210.0)
+    fun prepareAudioStream_above4hFile_emitsHeaderInsteadOfRefusing() {
+        // TASK-1122 increment 4 (GH #190): the streaming path refuses no
+        // duration. The old test asserted the 4h refusal; the new contract
+        // is the Header carrying the probed duration. first() returns as
+        // soon as the header is emitted, before any real decode work, and
+        // the truncated payload keeps the file tiny.
+        val wav = createWavWithDurationSeconds(5 * 3600.0, actualDataFraction = 0.001f)
         try {
-            val exception = assertThrows(AudioPreprocessor.PreprocessingError.DurationTooLong::class.java) {
-                // The flow body (validateDuration included) runs at collection
-                preprocessor.prepareAudioStream(
+            kotlinx.coroutines.runBlocking {
+                val first = preprocessor.prepareAudioStream(
                     inputPath = wav.absolutePath,
                     maxChunkDurationSeconds = 30,
                     availableRamBytes = 8L shl 30,
                     maxHeapBytes = 512L shl 20
-                ).let { flow -> kotlinx.coroutines.runBlocking { flow.toList() } }
+                ).first()
+                assertTrue(first is AudioPreprocessor.StreamEvent.Header)
+                assertEquals(5 * 3600.0,
+                    (first as AudioPreprocessor.StreamEvent.Header).header.totalDurationSeconds, 5.0)
             }
-            assertEquals(7200L, exception.ceilingSeconds)
-            assertEquals(AudioDurationPolicy.DecodePath.STREAMING, exception.path)
         } finally {
             wav.delete()
         }
@@ -128,6 +134,11 @@ class AudioPreprocessorInstrumentedTest {
         // The pre-read must refuse from metadata alone: a decode attempt on this
         // file would read a fraction of the declared data, so reaching the decoder
         // with a full-length transcript would be the bug this test guards against.
+        // TASK-1122 increment 4: the ceiling is the whole-file memory bound
+        // these readings derive (min(8GiB/4, 512MiB/2) / (3 x 64KiB/s) = 1365s;
+        // the old 7200 assert predates the per-device derivation and could
+        // never pass with these readings), and DurationTooLong carries no
+        // path field anymore.
         val wav = createWavWithDurationSeconds(7210.0, actualDataFraction = 0.001f)
         try {
             val exception = assertThrows(AudioPreprocessor.PreprocessingError.DurationTooLong::class.java) {
@@ -139,8 +150,7 @@ class AudioPreprocessorInstrumentedTest {
                     maxHeapBytes = 512L shl 20
                 )
             }
-            assertEquals(7200L, exception.ceilingSeconds)
-            assertEquals(AudioDurationPolicy.DecodePath.WHOLE_FILE_PCM, exception.path)
+            assertEquals(1365L, exception.ceilingSeconds)
         } finally {
             wav.delete()
         }

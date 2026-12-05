@@ -275,8 +275,7 @@
     <string name="error_native">אירעה שגיאה פנימית במהלך התמלול. אם זה חוזר, נסה מודל אחר.</string>
     <string name="error_not_initialized">לא נטען מודל. פתח את הלשונית מודלים כדי להוריד או לבחור אחד.</string>
     <string name="error_model_unavailable">המודל שנבחר אינו זמין יותר. פתח את הלשונית מודלים ובחר מודל אחר.</string>
-    <string name="error_audio_too_long_streaming">אודיו ארוך מ-4 שעות אינו נתמך: לנתיב הסטרימינג הגבלת הפעלה קשיחה של 4 שעות.</string>
-    <string name="error_audio_too_long_whole_file">האודיו הזה ארוך ממגבלת %1$d הדקות שהמכשיר מסוגל לעבד בהעברה אחת (המגבלה תלויה בזיכרון הזמין). להקלטות ארוכות השתמש במודל שהאפליקציה מפצלת איתו אוטומטית, כש-VAD כבוי: הנתיב הזה מטפל בהקלטות של עד 4 שעות.</string>
+    <string name="error_audio_too_long_whole_file">האודיו הזה ארוך ממגבלת %1$d הדקות שהמכשיר מסוגל לעבד בהעברה אחת (המגבלה תלויה בזיכרון הזמין). להקלטות ארוכות השתמש במודל שהאפליקציה מפצלת איתו אוטומטית, כש-VAD כבוי: הנתיב הזה מטפל בהקלטות בכל אורך.</string>
     <string name="error_file_too_large">קובץ אודיו זה גדול מדי לעיבוד.</string>
     <string name="error_file_not_found">קובץ האודיו לא נמצא</string>
     <string name="error_invalid_format">לא ניתן לזהות את פורמט האודיו</string>
@@ -402,7 +401,7 @@
     <string name="download_models">מודלי Gemma</string>
     <string name="gemma_advanced_features_description">מודלי LLM מולטימודליים מלאים עם יכולות מתקדמות: תמלול, עיבוד טקסט והעשרתו.</string>
     <!-- GH #49: audio-length capability, shown in the model list BEFORE download -->
-    <string name="model_limit_chunked">אודיו ארוך מפוצל אוטומטית; עד %1$d שעות לכל ריצה, אחרת זיכרון המכשיר</string>
+    <string name="model_limit_chunked">אודיו ארוך מפוצל אוטומטית; ללא הגבלת אורך</string>
     <string name="model_limit_chunked_memory_capped">אודיו ארוך מפוצל אוטומטית; האורך מוגבל בזיכרון המכשיר</string>
     <string name="requires_huggingface_token">דורש טוקן של HuggingFace.</string>
     <string name="add_in_settings">הוספה בהגדרות</string>
@@ -980,7 +979,7 @@
     <string name="model_info_arch_llm">מודל שפה גדול</string>
     <string name="model_info_model_size">גודל המודל</string>
     <string name="model_info_max_audio">אורך אודיו מקסימלי</string>
-    <string name="model_info_max_audio_unlimited">ללא הגבלת מקטע; עד %1$d שעות בהזרמה, אחרת זיכרון המכשיר</string>
+    <string name="model_info_max_audio_unlimited">ללא הגבלת מקטע; האורך מוגבל בזיכרון המכשיר</string>
     <plurals name="model_info_max_audio_seconds">
         <item quantity="one">שנייה אחת</item>
         <item quantity="two">שתי שניות</item>
