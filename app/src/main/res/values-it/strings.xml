@@ -275,7 +275,7 @@
     <string name="error_model_unavailable">Il modello selezionato non è più disponibile. Apri la scheda Modello e selezionane un altro.</string>
     <string name="error_audio_too_long_streaming">Gli audio più lunghi di 4 ore non sono supportati: il percorso in streaming ha un limite di sessione rigido di 4 ore.</string>
     <string name="error_audio_too_long_whole_file">Questo audio supera il limite di %1$d minuti che questo dispositivo può elaborare in una sola passata (il limite dipende dalla memoria disponibile). Per le registrazioni lunghe usa un modello che l\'app suddivide automaticamente, con VAD spento: quel percorso regge registrazioni fino a 4 ore.</string>
-    <string name="error_file_too_large">I file audio oltre 2 GB non sono supportati.</string>
+    <string name="error_file_too_large">Questo file audio è troppo grande per essere elaborato.</string>
     <string name="error_file_not_found">File audio non trovato</string>
     <string name="error_invalid_format">Impossibile determinare il formato audio</string>
     <string name="error_no_audio_track">Nessuna traccia audio trovata nel file</string>

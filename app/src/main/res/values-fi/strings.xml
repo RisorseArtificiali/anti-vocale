@@ -248,7 +248,7 @@
     <string name="error_model_unavailable">Valittua mallia ei ole enää saatavilla. Avaa Mallit-välilehti ja valitse toinen malli.</string>
     <string name="error_audio_too_long_streaming">Yli 4 tunnin ääntä ei tueta: suoratoitopolulla on ehdoton 4 tunnin istuntoraja.</string>
     <string name="error_audio_too_long_whole_file">Tämä ääni on pidempi kuin %1$d minuutin raja, jonka tämä laite voi käsitellä kerralla (raja riippuu käytettävissä olevasta muistista). Käytä pitkissä tallenteissa mallia, jonka sovellus jakaa automaattisesti osiin, VAD pois päältä: se polku käsittelee tallenteita jopa 4 tuntia.</string>
-    <string name="error_file_too_large">Yli 2 Gt:n kokoisia äänitiedostoja ei tueta.</string>
+    <string name="error_file_too_large">Tämä äänitiedosto on liian suuri käsiteltäväksi.</string>
     <string name="error_file_not_found">Äänitiedostoa ei löytynyt</string>
     <string name="error_invalid_format">Äänen muotoa ei voitu määrittää</string>
     <string name="error_no_audio_track">Tiedostosta ei löytynyt ääniraitaa</string>

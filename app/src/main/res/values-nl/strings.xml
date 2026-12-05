@@ -281,7 +281,7 @@
     <string name="error_model_unavailable">Het geselecteerde model is niet meer beschikbaar. Open het tabblad Modellen en kies een ander.</string>
     <string name="error_audio_too_long_streaming">Audio langer dan 4 uur wordt niet ondersteund: het streamingpad heeft een harde sessielimiet van 4 uur.</string>
     <string name="error_audio_too_long_whole_file">Deze audio is langer dan de limiet van %1$d minuten die dit apparaat in één keer kan verwerken (de limiet hangt af van het beschikbare geheugen). Gebruik voor lange opnames een model waarvan de app de audio automatisch splitst, met VAD uit: dat pad verwerkt opnames tot 4 uur.</string>
-    <string name="error_file_too_large">Audiobestanden groter dan 2 GB worden niet ondersteund.</string>
+    <string name="error_file_too_large">Dit audiobestand is te groot om te verwerken.</string>
     <string name="error_file_not_found">Audiobestand niet gevonden</string>
     <string name="error_invalid_format">Audioformaat kon niet worden vastgesteld</string>
     <string name="error_no_audio_track">Geen audiospoor in het bestand gevonden</string>

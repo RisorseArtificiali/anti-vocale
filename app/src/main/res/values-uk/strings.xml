@@ -284,7 +284,7 @@
     <string name="error_model_unavailable">Вибрана модель більше недоступна. Відкрийте вкладку «Модель» і виберіть іншу.</string>
     <string name="error_audio_too_long_streaming">Аудіо довше 4 годин не підтримується: у потокового шляху жорсткий ліміт сесії в 4 години.</string>
     <string name="error_audio_too_long_whole_file">Це аудіо перевищує ліміт у %1$d хвилин, який цей пристрій може обробити за один прохід (ліміт залежить від доступної пам\'яті). Для довгих записів використовуйте модель, яку застосунок автоматично розбиває, при вимкненому VAD: цей шлях обробляє записи до 4 годин.</string>
-    <string name="error_file_too_large">Аудіофайли понад 2 ГБ не підтримуються.</string>
+    <string name="error_file_too_large">Цей аудіофайл завеликий для обробки.</string>
     <string name="error_file_not_found">Аудіофайл не знайдено</string>
     <string name="error_invalid_format">Не вдалося визначити формат аудіо</string>
     <string name="error_no_audio_track">У файлі не знайдено аудіодоріжку</string>

@@ -185,7 +185,7 @@
     <string name="error_conversion_failed">変換に失敗しました: %1$s</string>
     <string name="error_duration_unknown">音声の長さを判定できません</string>
     <string name="error_file_not_found">音声ファイルが見つかりません</string>
-    <string name="error_file_too_large">2GBを超える音声ファイルはサポートされていません。</string>
+    <string name="error_file_too_large">この音声ファイルは大きすぎて処理できません。</string>
     <string name="error_folder_not_writable">このフォルダにはファイルを保存できません。端末のストレージ内のフォルダを選択してください (「ダウンロード」ショートカットは不可)。</string>
     <string name="error_invalid_format">音声形式を判別できません</string>
     <string name="error_load_backend">バックエンドの読み込みに失敗しました: %1$s</string>

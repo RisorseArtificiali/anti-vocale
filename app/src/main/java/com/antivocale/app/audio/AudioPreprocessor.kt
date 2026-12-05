@@ -135,7 +135,25 @@ class AudioPreprocessor @Inject constructor() {
 
         private const val TARGET_SAMPLE_RATE = 16000
         private const val TARGET_CHANNELS = 1
-        private const val MAX_FILE_SIZE_BYTES = 2L * 1024 * 1024 * 1024 // 2GB sanity bound
+        // TASK-1126 (GH #206): a sanity bound against pathological inputs
+        // only (a mis-shared archive), NOT a media limit. Real limits are
+        // governed by AUDIO DURATION: validateDuration refuses
+        // over-ceiling audio before decode, and MediaExtractor reads only
+        // the audio track (64-bit offsets), so container bytes never reach
+        // memory. 64GB clears any phone-recorded media (8K60 runs ~1GB per
+        // minute; an hour is ~60GB) so no real recording hits it. The old
+        // 2GB whole-file-era bound rejected a 4K clip at ~4 minutes purely
+        // on video bitrate. Metadata-less containers cannot be duration-
+        // gated before decode and keep their own byte ceiling below.
+        internal const val MAX_FILE_SIZE_BYTES = 64L * 1024 * 1024 * 1024
+
+        // The whole-file arm's only guard for containers that carry no
+        // duration metadata (the MPEG-TS class): the pre-read fails open,
+        // so bytes are the sole pre-decode proxy. Above this, decoding
+        // would grow a resident FloatArray with no bound until the heap
+        // dies; the post-decode backstop alone fires too late. 2GB is the
+        // historical bound, now scoped to exactly this class.
+        internal const val UNKNOWN_DURATION_MAX_FILE_BYTES = 2L * 1024 * 1024 * 1024
         private const val TIMEOUT_US = 10000L
 
         /** Streaming decode channel capacity; see the Channel construction site. */
@@ -210,7 +228,7 @@ class AudioPreprocessor @Inject constructor() {
      */
     sealed class PreprocessingError(message: String) : Exception(message) {
         data object FileNotFound : PreprocessingError("Audio file not found")
-        data object FileTooLarge : PreprocessingError("Audio file exceeds 2GB limit")
+        data object FileTooLarge : PreprocessingError("Audio file exceeds the sanity size bound")
         data object InvalidFormat : PreprocessingError("Unable to determine audio format")
         data class DurationTooLong(val ceilingSeconds: Long, val path: AudioDurationPolicy.DecodePath, val durationSeconds: Double) :
             PreprocessingError("Audio exceeds ${ceilingSeconds / 60} minute limit on this path")
@@ -257,7 +275,15 @@ class AudioPreprocessor @Inject constructor() {
         validateInputFile(inputPath)
         val ceiling = durationCeiling(
             AudioDurationPolicy.DecodePath.WHOLE_FILE_PCM, availableRamBytes, maxHeapBytes)
-        validateDuration(inputPath, AudioDurationPolicy.DecodePath.WHOLE_FILE_PCM, ceiling)
+        val probedDuration = validateDuration(inputPath, AudioDurationPolicy.DecodePath.WHOLE_FILE_PCM, ceiling)
+        if (probedDuration == null) {
+            // TASK-1126 review: a metadata-less container at sanity-bound
+            // size would decode unbounded into one resident FloatArray
+            // before the post-decode backstop can fire (the OOM the old
+            // 2GB gate used to catch). Bytes are the only pre-decode proxy
+            // for this class.
+            checkUnknownDurationSize(inputPath)
+        }
 
         // Extract and resample audio
         val audioData = extractToMonoFloat(inputPath)
@@ -1247,7 +1273,8 @@ class AudioPreprocessor @Inject constructor() {
         val anchorsMs: List<List<Pair<Long, Long>>>,
     )
 
-    private fun validateInputFile(inputPath: String) {
+    // Internal for the TASK-1126 sparse-file tests (same module).
+    internal fun validateInputFile(inputPath: String) {
         val inputFile = File(inputPath)
         if (!inputFile.exists()) throw PreprocessingError.FileNotFound
         val fileSize = inputFile.length()
@@ -1284,16 +1311,35 @@ class AudioPreprocessor @Inject constructor() {
      * The caller supplies the already-computed [ceilingSeconds] so one request
      * cannot enforce two different ceilings for the same path.
      */
+    /**
+     * Returns the probed duration in seconds, or null when the container
+     * carries none (the whole-file caller must then bound the input by
+     * bytes: the post-decode backstop alone would let a multi-GB
+     * metadata-less capture decode unbounded into heap first).
+     */
     private fun validateDuration(
         inputPath: String,
         path: AudioDurationPolicy.DecodePath,
         ceilingSeconds: Long,
-    ) {
+    ): Double? {
         val duration = getAudioDuration(inputPath)
-        if (duration <= 0.0) return
+        if (duration <= 0.0) return null
         if (duration > ceilingSeconds) {
             Log.e(TAG, "Audio too long: ${duration}s > ${ceilingSeconds}s ceiling on $path")
             throw PreprocessingError.DurationTooLong(ceilingSeconds, path, duration)
+        }
+        return duration
+    }
+
+    // Internal for the TASK-1126 sparse-file tests (same module).
+    internal fun checkUnknownDurationSize(inputPath: String) {
+        val fileSize = File(inputPath).length()
+        if (fileSize > UNKNOWN_DURATION_MAX_FILE_BYTES) {
+            Log.w(TAG, "rejecting ${formatToken(inputPath)} input with no duration metadata: " +
+                "${formatFileSize(fileSize)} exceeds the " +
+                "${formatFileSize(UNKNOWN_DURATION_MAX_FILE_BYTES)} metadata-less container bound " +
+                "(bytes are the only pre-decode proxy for this class)")
+            throw PreprocessingError.FileTooLarge
         }
     }
 

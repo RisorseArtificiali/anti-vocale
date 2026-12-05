@@ -5,6 +5,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.junit.runners.JUnit4
 import java.io.File
+import java.io.RandomAccessFile
+import java.nio.file.Files
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -28,7 +30,7 @@ class AudioPreprocessorTest {
     @Test
     fun `PreprocessingError FileTooLarge has correct message`() {
         val error = AudioPreprocessor.PreprocessingError.FileTooLarge
-        assertEquals("Audio file exceeds 2GB limit", error.message)
+        assertEquals("Audio file exceeds the sanity size bound", error.message)
     }
 
     @Test
@@ -83,10 +85,59 @@ class AudioPreprocessorTest {
     // ========== Constants Validation ==========
 
     @Test
-    fun `MAX_FILE_SIZE_BYTES is 2GB`() {
-        val expectedMaxSize = 2L * 1024 * 1024 * 1024
-        // This test documents the expected constant value
-        assertEquals(2L * 1024 * 1024 * 1024, expectedMaxSize)
+    fun `the size bound is a 64GB sanity bound, above any phone-recorded media`() {
+        // TASK-1126 (GH #206): container bytes are not a media limit (the
+        // duration policy governs); the bound only caps pathological
+        // inputs. It must clear real media (8K60 runs ~1GB per minute, so
+        // an hour is ~60GB).
+        assertEquals(64L * 1024 * 1024 * 1024, AudioPreprocessor.MAX_FILE_SIZE_BYTES)
+    }
+
+    @Test
+    fun `a metadata-less container above 2GB is refused before decode`() {
+        // TASK-1126 review: the duration pre-read fails open when the
+        // container carries no metadata, so bytes are the only pre-decode
+        // proxy for that class - a multi-GB no-metadata capture would
+        // otherwise decode unbounded into one resident FloatArray.
+        val dir = Files.createTempDirectory("av-1126b").toFile()
+        try {
+            val under = File(dir, "ts-small.mp4").apply { RandomAccessFile(this, "rw").use { it.setLength(1_500_000_000L) } }
+            preprocessor.checkUnknownDurationSize(under.absolutePath)
+            val over = File(dir, "ts-big.mp4").apply { RandomAccessFile(this, "rw").use { it.setLength(2_200_000_000L) } }
+            val ex = try {
+                preprocessor.checkUnknownDurationSize(over.absolutePath)
+                null
+            } catch (e: AudioPreprocessor.PreprocessingError.FileTooLarge) {
+                e
+            }
+            assertNotNull("a no-metadata 2.2GB container is refused pre-decode", ex)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `a 2GB-class video container passes validation (duration governs, not bytes)`() {
+        // TASK-1126 (GH #206): a 4K clip crosses the OLD 2GB bound at ~4
+        // minutes purely on video bitrate while carrying minutes of audio.
+        // Sparse files make the sizes instant on the suites' filesystems
+        // (APFS on the dev host, ext4/overlayfs in CI; HFS+ or FAT32 hosts
+        // would pay real blocks).
+        val dir = Files.createTempDirectory("av-1126").toFile()
+        try {
+            val overOldBound = File(dir, "big.mp4").apply { RandomAccessFile(this, "rw").use { it.setLength(2_200_000_000L) } }
+            preprocessor.validateInputFile(overOldBound.absolutePath)
+            val absurd = File(dir, "absurd.mp4").apply { RandomAccessFile(this, "rw").use { it.setLength(70_000_000_000L) } }
+            val ex = try {
+                preprocessor.validateInputFile(absurd.absolutePath)
+                null
+            } catch (e: AudioPreprocessor.PreprocessingError.FileTooLarge) {
+                e
+            }
+            assertNotNull("the absurd input is still refused", ex)
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 
     // ========== Chunking Logic Tests ==========
@@ -134,19 +185,6 @@ class AudioPreprocessorTest {
     fun `empty file path should fail validation`() {
         val path = ""
         assertTrue("Empty path should be invalid", path.isBlank())
-    }
-
-    @Test
-    fun `file size validation logic is correct`() {
-        val maxSizeBytes = 2L * 1024 * 1024 * 1024 // 2GB
-
-        // Files under limit
-        assertTrue(100 * 1024 * 1024L < maxSizeBytes) // 100MB
-        assertTrue(maxSizeBytes - 1 < maxSizeBytes) // Just under
-
-        // Files at or over limit
-        assertFalse(maxSizeBytes < maxSizeBytes) // Exactly at limit
-        assertFalse(maxSizeBytes + 1 < maxSizeBytes) // Just over
     }
 
     // ========== WAV Format Tests ==========

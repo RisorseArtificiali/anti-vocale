@@ -275,7 +275,7 @@
     <string name="error_model_unavailable">مدل انتخاب‌شده دیگر در دسترس نیست. زبانه مدل را باز کنید و مدل دیگری انتخاب کنید.</string>
     <string name="error_audio_too_long_streaming">صدای طولانی‌تر از 4 ساعت پشتیبانی نمی‌شود: مسار پخش جریانی سقف سخت جلسه‌ای 4 ساعته دارد.</string>
     <string name="error_audio_too_long_whole_file">این صدا از سقف %1$d دقیقه‌ای که این دستگاه در یک مرحله می‌تواند پردازش کند بلندتر است (سقف به حافظه در دسترس بستگی دارد). برای ضبط‌های طولانی از مدلی استفاده کنید که برنامه صدا را خودکار بخش می‌کند، با VAD خاموش: این مسار ضبط‌های تا 4 ساعت را پردازش می‌کند.</string>
-    <string name="error_file_too_large">فایل‌های صوتی بزرگ‌تر از 2GB پشتیبانی نمی‌شوند.</string>
+    <string name="error_file_too_large">این فایل صوتی برای پردازش بسیار بزرگ است.</string>
     <string name="error_file_not_found">فایل صوتی پیدا نشد</string>
     <string name="error_invalid_format">قالب صدا تعیین نشد</string>
     <string name="error_no_audio_track">هیچ تراک صوتی در فایل پیدا نشد</string>
