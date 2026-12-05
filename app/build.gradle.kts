@@ -319,6 +319,16 @@ android {
                 // earlier. The deeper fix (unifying the SDK pins so fewer
                 // classspaces exist at all) is tracked in its own task.
                 test.forkEvery = 100
+                // mockk's ByteBuddy agent must self-attach to the test JVM.
+                // Without this flag the self-attach is refused and the
+                // external-process fallback fails too, but ONLY when a
+                // Robolectric suite initialized earlier in the same fork
+                // (proven 2026-12-05: LogsViewModelRowCacheTest green solo,
+                // deterministically red after TranscriptTextStoreTest in
+                // one invocation; the fork reshuffle in TASK-960 made the
+                // composition reachable, macOS refused the fallback attach).
+                // Documented remedy for this exact ByteBuddy error.
+                test.jvmArgs("-Djdk.attach.allowAttachSelf=true")
             }
         }
     }
