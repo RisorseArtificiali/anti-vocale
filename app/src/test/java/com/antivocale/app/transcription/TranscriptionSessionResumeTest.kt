@@ -152,7 +152,12 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
         return sharedChunkSamples
     }
 
-    private fun stubStream(samplesOf: (Int) -> FloatArray = ::chunkAt) {
+    private fun stubStream(
+        /** The header's metadata duration: 2400.0 (honest, the default) or
+         *  the under-reporting lie a GH #91-class container tells. */
+        headerDurationSeconds: Double = 2400.0,
+        samplesOf: (Int) -> FloatArray = ::chunkAt,
+    ) {
         // One fake stream, two entry points: the fresh-run arm calls
         // prepareAudioStream directly, the resumed arm (TASK-1041) calls
         // prepareSessionResumedStream. Both honor the offset exactly like
@@ -161,11 +166,12 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
             lastStreamOffset = offset
             emit(AudioPreprocessor.StreamEvent.Header(AudioPreprocessor.StreamHeader(
                 sampleRate = 16000,
-                // The metadata duration lies long (the engagement
-                // authority): a 6-chunk stream that METADATA says is
-                // 40 minutes. The decoded samples are the content truth.
-                totalDurationSeconds = 2400.0,
-                expectedChunkCount = (chunkCount - (offset / chunkSamples).toInt()).coerceAtLeast(0),
+                // The metadata duration is the engagement authority the
+                // decoded samples then confirm or refute; the count derives
+                // from it the way the real header derives its estimate.
+                totalDurationSeconds = headerDurationSeconds,
+                expectedChunkCount = ((headerDurationSeconds / chunkSeconds).toInt() -
+                    (offset / chunkSamples).toInt()).coerceAtLeast(0),
                 startOffsetSamples = offset,
             )))
             val firstKept = (offset / chunkSamples).toInt()
@@ -954,6 +960,129 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
     }
 
     @Test
+    fun `a lying short claim engages the session at the measured threshold and the resume redecodes from the start`() = runTest {
+        // TASK-1128 (GH #91 class): the probe READ the tag (1200s, under
+        // the 30-minute engage floor), so the dispatch built no sessionRun
+        // and the header arm cannot engage; the decode then runs 2400s of
+        // chunks anyway. The decoded sample counter is the one authority
+        // the lie cannot reach: the session engages at the first chunk
+        // boundary past the threshold, the run becomes pausable, and the
+        // parked resume re-decodes from sample 0 (the checkpoint ledger
+        // starts at the engage boundary, so the contiguous-prefix walk
+        // finds the head gap and restarts the decode at zero).
+        every { audioPreprocessor.getAudioDuration(sessionFile.absolutePath) } returns 1200.0
+        stubStream(headerDurationSeconds = 1200.0)
+        var pauseAsked = false
+        stubDecode { index ->
+            if (index == 46 && !pauseAsked) {
+                pauseAsked = true
+                assertTrue("the measured engage made the run pausable",
+                    orchestrator.requestSessionPause(taskId))
+            }
+            Result.success(TranscriptionResult(text = "w$index"))
+        }
+        assertTrue(request().isFailure) // the park sentinel
+        val parked = sessionDao.sessions[taskId]
+        assertNotNull("the session engaged at the measured threshold", parked)
+        assertEquals(TranscriptionSessionEntity.STATE_PAUSED_USER, parked!!.state)
+        // Chunk 44's arrival takes the running total to exactly 1800s, so
+        // the ledger holds chunks 44-46 (the pause is honored at 47); its
+        // first row starts at the engage boundary, not sample 0, so the
+        // contiguous-prefix walk finds the head gap and anchors nothing.
+        assertEquals(3, sessionDao.getChunks(taskId).size)
+        assertEquals(0L, sessionDao.contiguousPrefixEnd(taskId))
+        sessionDao.upsertSession(parked.copy(state = TranscriptionSessionEntity.STATE_PAUSED_SYSTEM))
+        // Resume: the ledger's first row starts at the engage boundary, not
+        // 0, so the prefix walk is empty and the stint re-decodes the file.
+        val resumed = request()
+        assertEquals(expectedText(), resumed.getOrNull())
+        assertEquals("the head gap restarts the decode at sample 0", 0L, lastStreamOffset)
+        assertNull("the completed resume deletes the session rows", sessionDao.sessions[taskId])
+    }
+
+    @Test
+    fun `a probe over the floor with a header under it still engages at the measured crossing`() = runTest {
+        // TASK-1128 review F9: the probe and the header read the container
+        // through DIFFERENT code paths and can disagree on the same lying
+        // tag (probe 2000s, header 900s). The dispatch builds sessionRun
+        // (the probe read long) but the header arm declines on its own
+        // under-read; the measured context must still be built so the
+        // fallback engages at the decoded crossing - the header arm firing
+        // first is what leaves the measured arm inert, not sessionRun's
+        // existence.
+        every { audioPreprocessor.getAudioDuration(sessionFile.absolutePath) } returns 2000.0
+        stubStream(headerDurationSeconds = 900.0)
+        var pauseAsked = false
+        stubDecode { index ->
+            if (index == 46 && !pauseAsked) {
+                pauseAsked = true
+                assertTrue("the measured fallback must keep the run pausable",
+                    orchestrator.requestSessionPause(taskId))
+            }
+            Result.success(TranscriptionResult(text = "w$index"))
+        }
+        assertTrue(request().isFailure) // the park sentinel
+        val parked = sessionDao.sessions[taskId]
+        assertNotNull("the session engaged at the measured crossing despite the header's under-read", parked)
+        assertEquals(TranscriptionSessionEntity.STATE_PAUSED_USER, parked!!.state)
+    }
+
+    @Test
+    fun `an unreadable probe keeps the run sessionless even when the decode runs long`() = runTest {
+        // The documented boundary of the measured engage (TASK-1128): it
+        // covers a READABLE tag that lies, not a container with no duration
+        // at all. Unreadable metadata keeps the header arm's documented
+        // no-session behavior; only the recovery seed covers a kill.
+        every { audioPreprocessor.getAudioDuration(sessionFile.absolutePath) } throws
+            IllegalStateException("no duration metadata")
+        stubStream()
+        stubDecode { index ->
+            if (index == 50) {
+                assertFalse("no measured engage without a readable claim",
+                    orchestrator.requestSessionPause(taskId))
+            }
+            Result.success(TranscriptionResult(text = "w$index"))
+        }
+        val result = request("unreadable")
+        assertEquals(expectedText(), result.getOrNull())
+        assertTrue(sessionDao.sessions.isEmpty())
+    }
+
+    @Test
+    fun `a resume past an under-reporting tag decodes the remainder instead of completing`() = runTest {
+        // TASK-1128 (GH #91 class): the tag claimed 20 minutes, the session
+        // engaged on that claim, and the kill landed past it with 15 chunks
+        // of real audio still on disk. A prefix that merely REACHES the
+        // claimed total proves nothing about the audio remaining: only the
+        // total the COMPLETING transition rewrote to the actual decode end
+        // identifies finished work, and only equality finds it.
+        stubStream()
+        lastStreamOffset = -1L
+        var cursor = 0L
+        for (i in 0 until 45) {
+            sessionDao.insertChunk(SessionChunkEntity(
+                taskId = "underclaimed", startSample = cursor,
+                endSample = cursor + chunkSamples, text = "w$i"))
+            cursor += chunkSamples
+        }
+        sessionDao.upsertSession(TranscriptionSessionEntity(
+            taskId = "underclaimed",
+            filePath = sessionFile.absolutePath,
+            fileSizeBytes = sessionFile.length(), fileMtimeMs = sessionFile.lastModified(),
+            backendId = "whisper", modelPath = "/models/whisper",
+            source = "share", state = TranscriptionSessionEntity.STATE_PAUSED_SYSTEM,
+            totalOutputSamples = 1200L * 16000, // the lying claim: 20 min
+            createdAtMs = 1L, updatedAtMs = 1L,
+        ))
+        val result = request("underclaimed")
+        assertEquals("the resume decodes the 15 chunks the claim said did not exist",
+            expectedText(), result.getOrNull())
+        assertEquals("the resumed decode starts at the store's prefix end",
+            45 * chunkSamples, lastStreamOffset)
+        assertNull("the completed resume deletes the session rows", sessionDao.sessions["underclaimed"])
+    }
+
+    @Test
     fun `resume refuses on a missing file and closes partial with the reason`() = runTest {
         stubStream()
         stubRow("refused")
@@ -1200,6 +1329,58 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
         assertNull("the terminal transition deleted the session rows", sessionDao.sessions[taskId])
         // The restore: the cap goes back to the base stub's value.
         every { backend.maxChunkDurationSeconds } returns 30
+    }
+
+    @Test
+    fun `a crash-loop past the stored claim still writes a full-width tombstone and advances`() = runTest {
+        // TASK-1128 review F6: a measured-engage session stores the tag's
+        // under-reporting claim as its totalOutputSamples. Parked PAST the
+        // claim, the guard's remaining = max(0, claim - offset) collapses
+        // to zero and the tombstone was written zero-width, so the decode
+        // retried the same engine-poisoned offset forever. The skip floors
+        // at one chunk-cap when the stored total offers no room; honest
+        // totals (a positive remaining) keep their exact skip.
+        every { audioPreprocessor.getAudioDuration(sessionFile.absolutePath) } throws
+            IllegalStateException("no duration metadata")
+        stubStream()
+        stubDecode { index ->
+            if (index == 50) {
+                assertTrue("a mid-stint pause must arm", orchestrator.requestSessionPause(taskId))
+            }
+            Result.success(TranscriptionResult(text = "w$index"))
+        }
+        stubRow(taskId)
+        var cursor = 0L
+        for (i in 0 until 45) {
+            sessionDao.insertChunk(SessionChunkEntity(
+                taskId = taskId, startSample = cursor,
+                endSample = cursor + chunkSamples, text = "w$i"))
+            cursor += chunkSamples
+        }
+        sessionDao.upsertSession(TranscriptionSessionEntity(
+            taskId = taskId,
+            filePath = sessionFile.absolutePath,
+            fileSizeBytes = sessionFile.length(), fileMtimeMs = sessionFile.lastModified(),
+            backendId = "whisper", modelPath = "/models/whisper",
+            source = "share", state = TranscriptionSessionEntity.STATE_PAUSED_SYSTEM,
+            crashAtOffsetCount = 2,
+            totalOutputSamples = 1200L * 16000, // the lie: 20 min, below the 30-min prefix
+            createdAtMs = 1L, updatedAtMs = 1L,
+        ))
+        val result = request()
+        // The park (not a completion) keeps the ledger rows observable: a
+        // completing resume deletes them, tombstone included.
+        assertTrue("the stint parks at the requested boundary", result.isFailure)
+        val parked = sessionDao.sessions[taskId]
+        assertEquals(TranscriptionSessionEntity.STATE_PAUSED_USER, parked?.state)
+        val tombstone = sessionDao.getChunks(taskId).single { it.text.isEmpty() }
+        assertEquals(45 * chunkSamples, tombstone.startSample)
+        assertEquals("the skip floors at one chunk-cap past the claim",
+            45 * chunkSamples + 30L * 16_000, tombstone.endSample)
+        assertEquals("the decode resumes past the crash offset",
+            45 * chunkSamples + 30L * 16_000, lastStreamOffset)
+        assertEquals("the tombstone counts as one unresolved chunk",
+            1, parked?.failedChunkCount)
     }
 
     @Test

@@ -623,6 +623,7 @@ class TranscriptionOrchestrator @Inject constructor(
             // (efficiency round): a session-candidate request with VAD on
             // would otherwise pay the same container-metadata open twice.
             var probedDurationSeconds: Double? = null
+            var probedSessionIdentity: SessionRunContext? = null
             val sessionRun: SessionRunContext? =
                 if (resumeSession == null && requestType == "audio" && !filePath.isNullOrEmpty() &&
                     source != null && source != OpenTranscribeProviderService.SOURCE_OPENTRANSCRIBE
@@ -642,14 +643,33 @@ class TranscriptionOrchestrator @Inject constructor(
                     }
                     val longEnough = probedDurationSeconds
                         ?.let { it >= AudioDurationPolicy.SESSION_MIN_SECONDS } == true
-                    if (longEnough) SessionRunContext(
+                    // Built once for both consumers: the header engage (when
+                    // longEnough) and the measured engage below. A separate
+                    // reference, not a separate identity: the measured arm
+                    // stays a distinct context slot regardless.
+                    if (probedDurationSeconds != null) probedSessionIdentity = SessionRunContext(
                         languagePin = resolvedLanguagePin(context, languageOverride),
                         source = source,
                         sourcePackage = sourcePackage,
                         senderName = senderName)
-                    else null
+                    if (longEnough) probedSessionIdentity else null
                 } else null
             if (sessionRun != null) runIsSessionCandidate = true
+            // TASK-1128 (GH #91 class): the measured engage. Built whenever
+            // the probe READ a duration: the probe and the header read the
+            // container through different code paths and can disagree on
+            // the same lying tag, so the header arm may decline even when
+            // sessionRun exists (probe over the floor, header under it).
+            // The pipeline's measured arm is the FALLBACK for every case
+            // where the header engage did not fire, engaging on the DECODED
+            // seconds once they cross the threshold (the one authority the
+            // lie cannot reach). This context is deliberately separate from
+            // sessionRun: candidacy that engages later must not flip
+            // runIsSessionCandidate now, or every probe-readable run would
+            // lose the first-pass seed below the engage point. A null probe
+            // (unreadable metadata) builds nothing: unreadable metadata
+            // keeps the documented no-session behavior above.
+            val measuredSessionRun: SessionRunContext? = probedSessionIdentity
             var dualSkip: DualRefinementPolicy.SkipOutcome? = null
             // Simplify review F1: the two-pass skip applies ONLY to resumed
             // stints (definitively pipelined). A fresh-engage candidate that
@@ -795,9 +815,17 @@ class TranscriptionOrchestrator @Inject constructor(
             // (the COMPLETING state). Completeness is derived from the DATA
             // (prefix end vs the actual total recorded at the COMPLETING
             // transition), never from the state string the cold-start
-            // recovery already rewrote to PAUSED_SYSTEM.
+            // recovery already rewrote to PAUSED_SYSTEM. Equality, not
+            // reach: before that transition the total is the engage-time
+            // container claim, and an under-reporting tag (GH #91 class,
+            // TASK-1128) puts that claim BELOW the real content, so a
+            // prefix merely REACHING it proves nothing about the audio
+            // remaining (the killed stint would deliver as a silently
+            // truncated transcript). Both values come from the same decoded
+            // sample counter at the transition, so a rewritten total equals
+            // the prefix end exactly.
             val completingResume = resumeSession != null && resumeSession.totalOutputSamples
-                ?.let { total -> (resumePrefixRows.lastOrNull()?.endSample ?: 0L) >= total } == true
+                ?.let { total -> (resumePrefixRows.lastOrNull()?.endSample ?: 0L) == total } == true
             // The last checkpoint zeroes crashAtOffsetCount, so a count on a
             // completing resume means a native crash or low-memory kill AFTER
             // the decode finished, inside the post-passes: rerunning the
@@ -857,6 +885,7 @@ class TranscriptionOrchestrator @Inject constructor(
                         resumeSession = resumeSession,
                         resumePrefixRows = resumePrefixRows,
                         sessionRun = sessionRun,
+                        measuredSessionRun = measuredSessionRun,
                         probedDurationSeconds = probedDurationSeconds,
                         // TASK-1060.4: a resumed stint holds only its tail,
                         // so the pipeline hands it the windowed arm, which
@@ -3368,6 +3397,11 @@ class TranscriptionOrchestrator @Inject constructor(
          *  event, where the decoded duration decides whether a session
          *  engages at all. */
         sessionRun: SessionRunContext? = null,
+        /** TASK-1128: the would-be session for a fresh run whose READABLE
+         *  duration claim sat under the engage floor (the GH #91 lying-tag
+         *  class); the pipeline engages it on the decoded seconds crossing
+         *  [AudioDurationPolicy.SESSION_MIN_SECONDS] mid-stream. */
+        measuredSessionRun: SessionRunContext? = null,
         /** TASK-1037 (efficiency round): the session-eligibility probe's
          *  duration value when it ran, reused by the TASK-450 gate below so
          *  a session-candidate request pays one metadata open, not two. */
@@ -3613,6 +3647,7 @@ class TranscriptionOrchestrator @Inject constructor(
                 resumeSession = ratchetedSession,
                 resumePrefixRows = resumePrefixRows,
                 sessionRun = sessionRun,
+                measuredSessionRun = measuredSessionRun,
                 // GH #83: the pipeline is the DEFAULT contiguous path
                 // (Parakeet); without this the collector only reached
                 // the whole-file branch and every default run skipped
@@ -4624,6 +4659,10 @@ class TranscriptionOrchestrator @Inject constructor(
          *  (null when ineligible); consumed at the header event, where the
          *  decoded duration decides whether a session engages. */
         sessionRun: SessionRunContext? = null,
+        /** TASK-1128: the same identity for a run whose readable duration
+         *  claim sat under the engage floor; consumed at the first chunk
+         *  boundary where the DECODED seconds cross it. */
+        measuredSessionRun: SessionRunContext? = null,
     ): Result<TranscriptionResult> {
         val resolvedPrompt = resolvePrompt(prompt)
         // TASK-597: the streaming path's sample retention has no memory
@@ -4996,7 +5035,16 @@ class TranscriptionOrchestrator @Inject constructor(
                 .getOrNull()?.let { (it * SESSION_SAMPLE_RATE).toLong() }
                 ?: resumeSession!!.totalOutputSamples
                 ?: Long.MAX_VALUE
-            val remaining = (totalSamples - resumeOffsetSamples).coerceAtLeast(0L)
+            // TASK-1128 review F6: a measured-engage session's stored total
+            // is the tag's under-reporting claim (GH #91 class), and the
+            // live duration read above can throw or lie the same way.
+            // Parked PAST the claim, the subtraction goes non-positive and
+            // the old zero-floor wrote a zero-width tombstone, leaving the
+            // decode retrying the same engine-poisoned offset forever.
+            // Floor the collapsed case at one chunk-cap; a positive
+            // remaining (every honest total) keeps its exact skip.
+            val diff = totalSamples - resumeOffsetSamples
+            val remaining = if (diff > 0L) diff else chunkSamples
             val skipSamples = minOf(chunkSamples, remaining)
             val tombstoneEnd = resumeOffsetSamples + skipSamples
             runCatching {
@@ -5095,38 +5143,23 @@ class TranscriptionOrchestrator @Inject constructor(
                             event.header.totalDurationSeconds >= AudioDurationPolicy.SESSION_MIN_SECONDS &&
                             sessionStoreHasFreeSpace(context)
                         ) {
-                            val now = System.currentTimeMillis()
-                            val file = java.io.File(filePath)
-                            activeSession = TranscriptionSessionEntity(
+                            activeSession = engageEntity(
+                                identity = sessionRun,
                                 taskId = taskId,
                                 filePath = filePath,
-                                fileSizeBytes = runCatching { file.length() }.getOrDefault(0L),
-                                fileMtimeMs = runCatching { file.lastModified() }.getOrDefault(0L),
+                                // Simplify review F2: the RESOLVED prompt is
+                                // frozen at the engage, so a resumed stint runs
+                                // under the first stint's prompt, never the
+                                // current settings prompt (the frozen-identity
+                                // invariant the plan demands).
+                                prompt = resolvedPrompt,
                                 backendId = backend.id,
                                 modelPath = modelPathForBackend(backend.id),
-                                languagePin = sessionRun.languagePin,
-                                // TASK-1088: the declared speaker count, frozen at
-                                // the engage; a resumed stint restores it.
-                                speakerCountHint = runSpeakerCountHint,
-                                // TASK-1111: the first stint's cap frozen at the
-                                // engage; the resume ratchet never widens it.
                                 chunkCapSeconds = maxChunkDurationSeconds,
-                                // Simplify review F2: freeze the RESOLVED
-                                // prompt at the engage, so a resumed stint
-                                // runs under the first stint's prompt, never
-                                // the current settings prompt (the frozen-
-                                // identity invariant the plan demands).
-                                prompt = resolvePrompt(prompt),
-                                source = sessionRun.source ?: "",
-                                sourcePackage = sessionRun.sourcePackage,
-                                senderName = sessionRun.senderName,
-                                state = TranscriptionSessionEntity.STATE_ACTIVE,
                                 totalOutputSamples =
                                     (event.header.totalDurationSeconds * SESSION_SAMPLE_RATE).toLong()
                                         .takeIf { it > 0L },
-                                accumulatedComputeMs = 0,
-                                createdAtMs = now,
-                                updatedAtMs = now,
+                                computeMs = 0,
                             )
                             runCatching { sessionDao.upsertSession(activeSession!!) }
                             // The seed disarm flips HERE, not only at resume
@@ -5156,7 +5189,15 @@ class TranscriptionOrchestrator @Inject constructor(
                         // sentinel is consumed at ONE site in
                         // processRequestInner, before any error surface.
                         if (activeSession != null && sessionPauseRequested.remove(taskId)) {
-                            Log.i(TAG, "Session pause honored at chunk boundary (decoded ${decodedSeconds}s of ${totalDurationSeconds}s)")
+                            // A lying tag (GH #91 class) puts the header's
+                            // claim UNDER the decoded count; "decoded 1850s
+                            // of 1200s" reads as nonsense, so the over-claim
+                            // case prints the decoded value alone.
+                            val pauseProgress = if (decodedSeconds > totalDurationSeconds)
+                                "decoded at least ${decodedSeconds}s"
+                            else
+                                "decoded ${decodedSeconds}s of ${totalDurationSeconds}s"
+                            Log.i(TAG, "Session pause honored at chunk boundary ($pauseProgress)")
                             // Phase 4 device proof: the sentinel must NOT be
                             // thrown directly out of the collect lambda: the
                             // decode stream's consumer block wraps any
@@ -5208,6 +5249,55 @@ class TranscriptionOrchestrator @Inject constructor(
                         val chunkEndMs = (decodedSeconds * 1000).toLong()
                         val chunkEndSample = decodedSamplesGlobal
                         val chunkReceiveMs = System.currentTimeMillis() - pipelineStartMs
+                        // TASK-1128 (GH #91 class): the MEASURED engage. The
+                        // dispatch probe and the header read the container
+                        // through different code paths, so a tag that
+                        // under-reports can leave the header arm declining
+                        // a marathon run; the decoded sample counter crosses
+                        // the threshold the claim denied, and the session
+                        // engages HERE. The !runIsSessionRun gate makes this
+                        // the FALLBACK only: a header engage that already
+                        // fired leaves this arm inert. The
+                        // ledger then starts at this boundary, not sample 0,
+                        // so a later resume's contiguous-prefix walk finds
+                        // the head gap and re-decodes from the start
+                        // (correct text; the pre-engage compute spent
+                        // twice). The armed recovery seed is cleared at the
+                        // engage: from here the park surface owns recovery,
+                        // and a killed session must not also raise the
+                        // interrupted-run dialog (the TASK-602 class the
+                        // header arm's ordering rule bans).
+                        if (activeSession == null && !runIsSessionRun &&
+                            measuredSessionRun != null &&
+                            decodedSeconds >= AudioDurationPolicy.SESSION_MIN_SECONDS &&
+                            sessionStoreHasFreeSpace(context)
+                        ) {
+                            val now = System.currentTimeMillis()
+                            activeSession = engageEntity(
+                                identity = measuredSessionRun,
+                                taskId = taskId,
+                                filePath = filePath,
+                                prompt = resolvedPrompt,
+                                backendId = backend.id,
+                                modelPath = modelPathForBackend(backend.id),
+                                chunkCapSeconds = maxChunkDurationSeconds,
+                                // The claim the lie made, inert by
+                                // construction: the decode is already past
+                                // it, so the equality-keyed completing arm
+                                // can never match it, and the sink only
+                                // writes a null total. The COMPLETING
+                                // transition rewrites the actual total.
+                                totalOutputSamples = (totalDurationSeconds * SESSION_SAMPLE_RATE).toLong()
+                                    .takeIf { it > 0L },
+                                computeMs = now - pipelineStartMs,
+                            )
+                            runCatching { sessionDao.upsertSession(activeSession!!) }
+                            runIsSessionRun = true
+                            setActiveSessionTaskId(taskId)
+                            clearRecoverySeed()
+                            Log.i(TAG, "Session engaged at measured ${decodedSeconds}s " +
+                                "(claimed ${totalDurationSeconds}s): taskId=$taskId backend=${backend.id}")
+                        }
                         // TASK-1037: the chunk-0 logic keys on the GLOBAL
                         // offset being zero, not the stint-local index: a
                         // resumed stint's chunk 0 is mid-file (the early
@@ -6434,8 +6524,13 @@ class TranscriptionOrchestrator @Inject constructor(
         // feeds the interrupted-run dialog; a parked session has its own
         // resume surface, and a session's text riding that slot would offer
         // crash recovery for work that is merely paused (the TASK-602 class).
-        // Engagement happens at the pipeline's header event, before the first
-        // interim write of the run, so no seed write can precede the flag.
+        // Engagement happens at one of two sites: the pipeline's header
+        // event (before the run's first interim write) or the TASK-1128
+        // measured crossing (mid-stream, after armed seed writes). The
+        // rule keeping this return honest is therefore an ordering
+        // invariant, not a position: any engage after the first interim
+        // write must clear the armed seed (the dual-surface ban); the
+        // measured engage site does.
         if (runIsSessionRun) return
 
         if (now - lastPartialSaveMs >= PARTIAL_SAVE_INTERVAL_MS) {
@@ -6664,6 +6759,52 @@ class TranscriptionOrchestrator @Inject constructor(
         val sourcePackage: String?,
         val senderName: String?,
     )
+
+    /**
+     * TASK-1037/1128: the ONE [TranscriptionSessionEntity] construction.
+     * Both engage arms (the header engage and the TASK-1128 measured
+     * engage) consume this builder, so a new column has a single edit
+     * point. The arms differ only in the identity context they freeze,
+     * the resolved prompt, the claimed total output and the compute
+     * already spent at engage time; every other field is shared and
+     * owned here (speakerCountHint per TASK-1088, chunkCapSeconds per
+     * TASK-1111: both frozen at the engage, the resume ratchet never
+     * widens them).
+     */
+    private fun engageEntity(
+        identity: SessionRunContext,
+        taskId: String,
+        filePath: String,
+        prompt: String,
+        backendId: String,
+        modelPath: String,
+        chunkCapSeconds: Int,
+        totalOutputSamples: Long?,
+        computeMs: Long,
+    ): TranscriptionSessionEntity {
+        val now = System.currentTimeMillis()
+        val file = java.io.File(filePath)
+        return TranscriptionSessionEntity(
+            taskId = taskId,
+            filePath = filePath,
+            fileSizeBytes = runCatching { file.length() }.getOrDefault(0L),
+            fileMtimeMs = runCatching { file.lastModified() }.getOrDefault(0L),
+            backendId = backendId,
+            modelPath = modelPath,
+            languagePin = identity.languagePin,
+            speakerCountHint = runSpeakerCountHint,
+            chunkCapSeconds = chunkCapSeconds,
+            prompt = prompt,
+            source = identity.source ?: "",
+            sourcePackage = identity.sourcePackage,
+            senderName = identity.senderName,
+            state = TranscriptionSessionEntity.STATE_ACTIVE,
+            totalOutputSamples = totalOutputSamples,
+            accumulatedComputeMs = computeMs,
+            createdAtMs = now,
+            updatedAtMs = now,
+        )
+    }
 
     /**
      * TASK-1037: what [prepareSessionResume] decided, and everything the
