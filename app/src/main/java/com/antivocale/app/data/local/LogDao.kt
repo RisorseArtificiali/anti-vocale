@@ -44,6 +44,21 @@ data class RunTerminalColumns(
     val firstPassTranscript: String?,
     val detectedLanguage: String?,
     val languagePin: String?,
+    /** TASK-1122 increment 2: the cues spill flag, pre-decided by the store. */
+    val segmentsInParts: Boolean,
+)
+
+/**
+ * TASK-1122 increment 2: the segments column plus its storage-shape flag,
+ * the cues reader law's read-side inputs ([TranscriptTextStore.fullCuesOf]
+ * / [fullCuesFlow]). Same NEVER-read-the-two-separately rule as
+ * [StoredResultMeta]: the flag decides the cues shape, and the seam owns
+ * the torn-state degradation.
+ */
+data class StoredCuesMeta(
+    val taskId: String,
+    val segments: String?,
+    val segmentsInParts: Boolean,
 )
 
 @Dao
@@ -102,7 +117,7 @@ interface LogDao {
      */
     @Query("SELECT id, timestamp, taskId, type, status, prompt, result, errorMessage, durationMs, " +
         "filePath, audioDurationSeconds, sourcePackageName, isPartial, failedChunkCount, " +
-        "senderName, modelName, rawTranscript, summary, summarySkipReason, failureContext, processingContext, detectedLanguage, languagePin, savedFolderName, savedFileName, saveFailureReason, contentHash, switchedToSibling, originTimestampMs, resultInParts FROM logs ORDER BY timestamp DESC LIMIT 500")
+        "senderName, modelName, rawTranscript, summary, summarySkipReason, failureContext, processingContext, detectedLanguage, languagePin, savedFolderName, savedFileName, saveFailureReason, contentHash, switchedToSibling, originTimestampMs, resultInParts, segmentsInParts FROM logs ORDER BY timestamp DESC LIMIT 500")
     fun getAll(): Flow<List<LogEntity>>
 
     // TASK-613: RAW query, ESCAPE-clause-aware. Room interfaces cannot give a
@@ -116,12 +131,19 @@ interface LogDao {
     // TASK-1122: the EXISTS arm covers the spilled tail (a flag-1 row's
     // `result` column holds only the prefix; without it, a phrase living
     // solely in a part would be unfindable). The same escaped :query binds
-    // into both arms, so the literal semantics hold on either side.
+    // into both arms, so the literal semantics hold on either side. The arm
+    // is scoped to kind 'text': the inline side searches only `result`, so
+    // the spilled side must search only the parts of `result`; matching cue
+    // parts would make a spilled row findable through segment JSON that its
+    // inline twin never exposes. The resultInParts = 1 guard applies the
+    // reader law: only a flagged row consults its parts, so parts left
+    // stale under a row that re-landed inline can never surface a match.
     @Query("SELECT id, timestamp, taskId, type, status, prompt, result, errorMessage, durationMs, " +
         "filePath, audioDurationSeconds, sourcePackageName, isPartial, failedChunkCount, " +
-        "senderName, modelName, rawTranscript, summary, summarySkipReason, failureContext, processingContext, detectedLanguage, languagePin, savedFolderName, savedFileName, saveFailureReason, contentHash, switchedToSibling, originTimestampMs, resultInParts FROM logs " +
+        "senderName, modelName, rawTranscript, summary, summarySkipReason, failureContext, processingContext, detectedLanguage, languagePin, savedFolderName, savedFileName, saveFailureReason, contentHash, switchedToSibling, originTimestampMs, resultInParts, segmentsInParts FROM logs " +
         "WHERE (result LIKE '%' || :query || '%' ESCAPE '\\' " +
         "OR EXISTS (SELECT 1 FROM transcript_parts WHERE transcript_parts.taskId = logs.taskId " +
+        "AND transcript_parts.kind = 'text' AND logs.resultInParts = 1 " +
         "AND transcript_parts.text LIKE '%' || :query || '%' ESCAPE '\\')) " +
         "ORDER BY timestamp DESC LIMIT 500")
     fun searchAllRaw(query: String): Flow<List<LogEntity>>
@@ -148,10 +170,16 @@ interface LogDao {
     private fun likeLiteral(query: String): String =
         query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
-    /** Lean per-row read (GH #83 cues), fetched on expand; see the
-     *  lean-projection note above for why it stays out of the lists. */
-    @Query("SELECT segments FROM logs WHERE id = :id")
-    fun getSegments(id: String): Flow<String?>
+    /** TASK-1122 increment 2: the cues reader law's inputs, by taskId
+     *  (suspend arm; superseded [getSegments], the raw column read a
+     *  spilled row's consumer cannot reassemble from). */
+    @Query("SELECT taskId, segments, segmentsInParts FROM logs WHERE taskId = :taskId LIMIT 1")
+    suspend fun getSegmentsMetaByTaskId(taskId: String): StoredCuesMeta?
+
+    /** TASK-1122 increment 2: the cues reader law's inputs, observed by row
+     *  id (the detail view's flow arm; Room tracks `logs` for invalidation). */
+    @Query("SELECT taskId, segments, segmentsInParts FROM logs WHERE id = :id LIMIT 1")
+    fun getSegmentsMeta(id: String): Flow<StoredCuesMeta?>
 
     /** TASK-595 F5: the first-pass transcript of ONE row (GH #43), for the
      *  expanded detail; see the lean-projection note above. */
@@ -175,7 +203,7 @@ interface LogDao {
      *  their null defaults; the partial-entity column list is compile-checked). */
     @Query("SELECT id, timestamp, taskId, type, status, prompt, result, errorMessage, durationMs, " +
         "filePath, audioDurationSeconds, sourcePackageName, isPartial, failedChunkCount, " +
-        "senderName, modelName, rawTranscript, summary, summarySkipReason, failureContext, processingContext, detectedLanguage, languagePin, savedFolderName, savedFileName, saveFailureReason, contentHash, switchedToSibling, originTimestampMs, resultInParts FROM logs WHERE id = :id LIMIT 1")
+        "senderName, modelName, rawTranscript, summary, summarySkipReason, failureContext, processingContext, detectedLanguage, languagePin, savedFolderName, savedFileName, saveFailureReason, contentHash, switchedToSibling, originTimestampMs, resultInParts, segmentsInParts FROM logs WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): LogEntity?
 
     /** TASK-912: the SPI log_delete sweep (marker parameterized; the SPI owns the literal). */
@@ -302,7 +330,7 @@ interface LogDao {
      * means the row is gone and stays gone (deleted-stays-deleted, no
      * resurrect; the pre-1122 `?: return` read guarded the same thing).
      * The result column and flag arrive pre-decided by
-     * [TranscriptTextStore.withLandedText], which runs this INSIDE its
+     * [TranscriptTextStore.withLanded], which runs this INSIDE its
      * spill transaction. The id subquery pins the write to ONE row
      * (getByTaskId's first-match semantics): a bare taskId match would
      * clobber every row sharing the taskId.
@@ -311,6 +339,7 @@ interface LogDao {
         "durationMs = :durationMs, errorMessage = :errorMessage, isPartial = :isPartial, " +
         "failedChunkCount = :failedChunkCount, rawTranscript = :rawTranscript, summary = :summary, " +
         "summarySkipReason = :summarySkipReason, segments = :segments, " +
+        "segmentsInParts = :segmentsInParts, " +
         "processingContext = :processingContext, firstPassTranscript = :firstPassTranscript, " +
         "detectedLanguage = :detectedLanguage, languagePin = :languagePin " +
         "WHERE taskId = :taskId AND id = (SELECT id FROM logs WHERE taskId = :taskId LIMIT 1)")
@@ -327,6 +356,7 @@ interface LogDao {
         summary: String?,
         summarySkipReason: String?,
         segments: String?,
+        segmentsInParts: Boolean,
         processingContext: String?,
         firstPassTranscript: String?,
         detectedLanguage: String?,
@@ -350,6 +380,7 @@ interface LogDao {
             summary = t.summary,
             summarySkipReason = t.summarySkipReason,
             segments = t.segments,
+            segmentsInParts = t.segmentsInParts,
             processingContext = t.processingContext,
             firstPassTranscript = t.firstPassTranscript,
             detectedLanguage = t.detectedLanguage,
@@ -385,26 +416,26 @@ interface LogDao {
      * full-row [pageBefore] shape: a SELECT * sums every length-scaling
      * TEXT column of a marathon row into one window read, which is the
      * 2MB wall. This drops result (the archive writes the assembled full
-     * text through [TranscriptTextStore.fullTextOf]) plus the three heavy
+     * text through [TranscriptTextStore.fullTextOf]) plus the heavy
      * columns the export fetches per row instead
-     * ([rawTranscriptOf]/[segmentsOf]/[firstPassTranscriptOf]).
+     * ([rawTranscriptOf]/[TranscriptTextStore.fullCuesOf]/[firstPassTranscriptOf];
+     * [segmentsOf] and the raw [getSegments] flow were superseded by the
+     * cues seam in increment 2 and deleted).
      */
     @Query("SELECT id, timestamp, taskId, type, status, prompt, '' AS result, errorMessage, durationMs, " +
         "filePath, audioDurationSeconds, sourcePackageName, isPartial, failedChunkCount, " +
         "senderName, modelName, summary, summarySkipReason, failureContext, processingContext, " +
         "detectedLanguage, languagePin, savedFolderName, savedFileName, saveFailureReason, " +
-        "contentHash, switchedToSibling, originTimestampMs, resultInParts FROM logs " +
+        "contentHash, switchedToSibling, originTimestampMs, resultInParts, segmentsInParts FROM logs " +
         "WHERE timestamp < :beforeTimestamp ORDER BY timestamp DESC LIMIT :limit")
     suspend fun pageExportLean(beforeTimestamp: Long, limit: Int): List<LogEntity>
 
     /** TASK-1122: the export's per-row heavy-column reads (one column per
      *  read keeps each under the window; a three-column projection would
-     *  re-sum them). */
+     *  re-sum them). The cues arm lives on [TranscriptTextStore.fullCuesOf]
+     *  since increment 2 (a spilled row's segments column is the prefix). */
     @Query("SELECT rawTranscript FROM logs WHERE id = :id")
     suspend fun rawTranscriptOf(id: String): String?
-
-    @Query("SELECT segments FROM logs WHERE id = :id")
-    suspend fun segmentsOf(id: String): String?
 
     @Query("SELECT firstPassTranscript FROM logs WHERE id = :id")
     suspend fun firstPassTranscriptOf(id: String): String?

@@ -6259,7 +6259,11 @@ class TranscriptionOrchestrator @Inject constructor(
         // transaction) and the UPDATE writes only the terminal columns.
         // An absent row stays absent (affected count 0): the old `?: return`
         // guarded the same deleted-stays-deleted contract.
-        transcriptTextStore.withLandedText(taskId, result) { resultColumn, resultInParts ->
+        // TASK-1122 increment 2: the cues JSON spills under the same law
+        // (it grows at the same rate as the text in the same row; spilling
+        // only the text leaves the wall standing for diarized marathon
+        // runs). Both payloads land in the one transaction, flags last.
+        transcriptTextStore.withLanded(taskId, result, TimedSegmentsConverter.toJson(segments)) { resultColumn, resultInParts, cuesColumn, cuesInParts ->
             logDao.updateRunTerminal(taskId, com.antivocale.app.data.local.RunTerminalColumns(
                 status = LogEntry.Status.SUCCESS.name,
                 result = resultColumn,
@@ -6273,7 +6277,8 @@ class TranscriptionOrchestrator @Inject constructor(
                 rawTranscript = rawTranscript,
                 summary = summary,
                 summarySkipReason = summarySkipReason,
-                segments = TimedSegmentsConverter.toJson(segments),
+                segments = cuesColumn,
+                segmentsInParts = cuesInParts,
                 processingContext = ProcessingContextConverter.toJson(processing),
                 firstPassTranscript = firstPassTranscript,
                 detectedLanguage = detectedLanguage,

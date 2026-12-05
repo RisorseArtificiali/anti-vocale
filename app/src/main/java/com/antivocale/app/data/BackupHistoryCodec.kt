@@ -41,6 +41,7 @@ object BackupHistoryCodec {
         zip: ZipOutputStream,
         pageFetcher: suspend (beforeTimestamp: Long, limit: Int) -> List<LogEntity>,
         fullTextOf: suspend (LogEntity) -> String,
+        fullCuesOf: suspend (LogEntity) -> String?,
     ) {
         zip.putNextEntry(ZipEntry(HISTORY_ENTRY))
         val buffer = ByteArrayOutputStream()
@@ -49,7 +50,7 @@ object BackupHistoryCodec {
             val page = pageFetcher(before, PAGE_SIZE)
             if (page.isEmpty()) break
             page.forEach { row ->
-                buffer.write(rowToJson(row, fullTextOf(row)).toString().toByteArray(Charsets.UTF_8))
+                buffer.write(rowToJson(row, fullTextOf(row), fullCuesOf(row)).toString().toByteArray(Charsets.UTF_8))
                 buffer.write('\n'.code)
             }
             zip.write(buffer.toByteArray())
@@ -148,8 +149,12 @@ object BackupHistoryCodec {
      * storage, not the row's content, and the import re-derives it from
      * the text length (a flag fabricated on import could lie about parts
      * the archive does not carry).
+     *
+     * TASK-1122 increment 2: [fullCues] is the assembled cues JSON under
+     * the same rule (a cues-spilled row's raw `segments` column is only
+     * the prefix; null stays null, the row carries no cues).
      */
-    internal fun rowToJson(row: LogEntity, fullText: String): JSONObject {
+    internal fun rowToJson(row: LogEntity, fullText: String, fullCues: String?): JSONObject {
         // The UI enum's name is the row's stored spelling (aliased because
         // this file's LogEntity import is the Room entity).
         val paused = row.status == UiLogEntry.Status.PAUSED.name
@@ -179,7 +184,7 @@ object BackupHistoryCodec {
             .put("rawTranscript", row.rawTranscript ?: JSONObject.NULL)
             .put("summary", row.summary ?: JSONObject.NULL)
             .put("summarySkipReason", row.summarySkipReason ?: JSONObject.NULL)
-            .put("segments", row.segments ?: JSONObject.NULL)
+            .put("segments", fullCues ?: JSONObject.NULL)
             .put("failureContext", row.failureContext ?: JSONObject.NULL)
             .put("processingContext", row.processingContext ?: JSONObject.NULL)
             .put("firstPassTranscript", row.firstPassTranscript ?: JSONObject.NULL)

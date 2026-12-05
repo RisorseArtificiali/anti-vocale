@@ -97,6 +97,10 @@ class LogDaoProjectionTest {
             // a projection that silently defaults it to false fails here
             // (false would read false-with-or-without the column).
             resultInParts = true,
+            // TASK-1122 increment 2: the cues spill flag rides the same
+            // non-null rule, set TRUE so a projection that silently
+            // defaults it fails here.
+            segmentsInParts = true,
         )
         dao.insert(full)
 
@@ -200,8 +204,8 @@ class LogDaoProjectionTest {
             type = "AUDIO", status = "SUCCESS", result = "the inline prefix mentions alpha",
             resultInParts = true))
         db.transcriptPartDao().insertAll(listOf(
-            TranscriptPartEntity("t-spill-search", 0, "while the tail hides the word kappa"),
-            TranscriptPartEntity("t-spill-search", 1, "and a last slice")))
+            TranscriptPartEntity("t-spill-search", TranscriptPartEntity.KIND_TEXT, 0, "while the tail hides the word kappa"),
+            TranscriptPartEntity("t-spill-search", TranscriptPartEntity.KIND_TEXT, 1, "and a last slice")))
         // The tail-only phrase finds the row through the parts arm.
         assertEquals(listOf("spilled"),
             dao.searchAll("hides the word kappa").first().map { it.id })
@@ -210,5 +214,32 @@ class LogDaoProjectionTest {
             dao.searchAll("mentions alpha").first().map { it.id })
         // A phrase in neither shape matches nothing.
         assertTrue(dao.searchAll("omega").first().isEmpty())
+    }
+
+    @Test
+    fun `the parts search arm reads only text parts of a flagged row`() = runBlocking {
+        // TASK-1122 review: the inline arm searches only `result`, so the
+        // spilled arm must not widen the net: cue parts are segment JSON an
+        // inline row never exposes, and parts under an unflagged row are
+        // stale by the reader law, invisible everywhere including search.
+        dao.insert(LogEntity(
+            id = "cue-only", timestamp = 4_000_000L, taskId = "t-cues-flag",
+            type = "AUDIO", status = "SUCCESS", result = "plain inline prefix",
+            resultInParts = true, segmentsInParts = true))
+        db.transcriptPartDao().insertAll(listOf(
+            TranscriptPartEntity("t-cues-flag", TranscriptPartEntity.KIND_CUES, 0, "the cue tail hides lambda")))
+        dao.insert(LogEntity(
+            id = "stale", timestamp = 5_000_000L, taskId = "t-unflagged",
+            type = "AUDIO", status = "SUCCESS", result = "re-landed inline, flag cleared",
+            resultInParts = false))
+        db.transcriptPartDao().insertAll(listOf(
+            TranscriptPartEntity("t-unflagged", TranscriptPartEntity.KIND_TEXT, 0, "a stale text part hides mu")))
+        // Cue parts never surface through the text search.
+        assertTrue(dao.searchAll("hides lambda").first().isEmpty())
+        // Stale parts under a flag-0 row are invisible to search as to readers.
+        assertTrue(dao.searchAll("hides mu").first().isEmpty())
+        // The row bodies themselves stay reachable through the inline arm.
+        assertEquals(listOf("cue-only"), dao.searchAll("plain inline prefix").first().map { it.id })
+        assertEquals(listOf("stale"), dao.searchAll("flag cleared").first().map { it.id })
     }
 }

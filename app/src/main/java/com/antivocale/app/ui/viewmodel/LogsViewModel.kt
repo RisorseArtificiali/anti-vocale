@@ -92,7 +92,8 @@ data class LogEntry(
      *  TimedSegmentsConverter). WRITE-PATH ONLY (TASK-599): both list
      *  projections deliberately exclude this column, so it is structurally
      *  null on the UI side; reads go exclusively through
-     *  LogsViewModel.speakerAnnotatedFlow / LogDao.getSegments. Do NOT
+     *  LogsViewModel.speakerAnnotatedFlow / segmentsFlow (the parts seam's
+     *  full-cues reads since TASK-1122 increment 2). Do NOT
      *  "fix" it by adding the column back (pinned heap-churn regression,
      *  LogDaoProjectionTest). */
     val segments: String? = null,
@@ -137,6 +138,12 @@ data class LogEntry(
      *  the prefix by design; copy/share arms that need the whole text go
      *  through [fullTextOf]. */
     val resultInParts: Boolean = false,
+    /** TASK-1122 increment 2: true when [segments] (the cues JSON) is only
+     *  the inline prefix of a spilled cues payload (see LogEntity's twin).
+     *  List/preview surfaces read the prefix by design; the full-cues
+     *  consumers (the timed-format share arms, the word-tap chain, the
+     *  annotated derivation) go through the seam's fullCues read. */
+    val segmentsInParts: Boolean = false,
 ) {
     enum class Type { TEXT, AUDIO }
 
@@ -1032,10 +1039,12 @@ class LogsViewModel @Inject constructor(
      * Share-as formats derive from). Same lean lifecycle as
      * [speakerAnnotatedFlow]; the list projection keeps the column
      * structurally null, so this is the one UI-side read of the raw cue
-     * JSON (the annotated flow below reads the column for its own combine).
+     * JSON (the annotated flow below reads the cues for its own combine).
+     * TASK-1122 increment 2: the cues ride the parts seam (a spilled
+     * diarized row's raw column is only the prefix).
      */
     fun segmentsFlow(id: String): StateFlow<String?> = rowFlow(segmentsByRow, id) {
-        logDao.getSegments(id)
+        transcriptTextStore.fullCuesFlow(id)
             .distinctUntilChanged()
             .stateIn(viewModelScope, rowSharingStarted, null)
     }
@@ -1047,7 +1056,9 @@ class LogsViewModel @Inject constructor(
         // TASK-1122 (GH #190): the text arm is the parts seam's observed
         // read (the old getResult flow would hand the derivation a spilled
         // row's prefix alone).
-        combine(logDao.getSegments(id), transcriptTextStore.fullTextFlow(id)) { json, text -> json to text }
+        // TASK-1122 increment 2: the cues arm rides the seam's observed
+        // read too (same prefix hazard on a cues-spilled row).
+        combine(transcriptTextStore.fullCuesFlow(id), transcriptTextStore.fullTextFlow(id)) { json, text -> json to text }
             .distinctUntilChanged()
             .map { (json, text) ->
                 withContext(Dispatchers.Default) {

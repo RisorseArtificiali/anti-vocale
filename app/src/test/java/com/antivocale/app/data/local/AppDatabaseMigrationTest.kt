@@ -53,7 +53,7 @@ private val ALL_MIGRATIONS = arrayOf(
     AppDatabase.MIGRATION_13_14, AppDatabase.MIGRATION_14_15,
     AppDatabase.MIGRATION_15_16, AppDatabase.MIGRATION_16_17, AppDatabase.MIGRATION_17_18,
     AppDatabase.MIGRATION_18_19, AppDatabase.MIGRATION_19_20,
-    AppDatabase.MIGRATION_20_21, AppDatabase.MIGRATION_21_22,
+    AppDatabase.MIGRATION_20_21, AppDatabase.MIGRATION_21_22, AppDatabase.MIGRATION_22_23,
 )
 
 @RunWith(AndroidJUnit4::class)
@@ -80,11 +80,12 @@ class AppDatabaseMigrationTest {
         if (dbFile.exists()) dbFile.delete()
         // The TASK-1122 helper fixtures live under their own names; same
         // directory, same cleanup contract.
-        File(dbFile.parentFile, "mig-3-22.db").delete()
-        File(dbFile.parentFile, "mig-8-22.db").delete()
-        File(dbFile.parentFile, "mig-14-22.db").delete()
-        File(dbFile.parentFile, "mig-17-22.db").delete()
-        File(dbFile.parentFile, "mig-21-22.db").delete()
+        File(dbFile.parentFile, "mig-3-23.db").delete()
+        File(dbFile.parentFile, "mig-8-23.db").delete()
+        File(dbFile.parentFile, "mig-14-23.db").delete()
+        File(dbFile.parentFile, "mig-17-23.db").delete()
+        File(dbFile.parentFile, "mig-21-23.db").delete()
+        File(dbFile.parentFile, "mig-22-23.db").delete()
     }
 
     @Test
@@ -538,37 +539,49 @@ class AppDatabaseMigrationTest {
     private fun seedLegacyRows(db: SupportSQLiteDatabase, version: Int) {
         val notNull = if (version >= 16) ", isPartial, failedChunkCount, switchedToSibling" else ", isPartial, failedChunkCount"
         val notNullValues = if (version >= 16) ", 0, 0, 0" else ", 0, 0"
+        // v22 declares the spill flag NOT NULL without a SQL DEFAULT (Room
+        // writes Kotlin-defaulted booleans that way), so a v22 seed INSERT
+        // must name it; the ALTER-added 21_22 column carries DEFAULT 0 and
+        // every earlier version omits it.
+        val spillFlag = if (version >= 22) ", resultInParts" else ""
+        val spillFlagValue = if (version >= 22) ", 0" else ""
         db.execSQL(
-            "INSERT INTO logs (id, timestamp, taskId, type, status, prompt, result, durationMs, audioDurationSeconds$notNull) VALUES " +
-                "('small-1', 1001, 't-small', 'AUDIO', 'SUCCESS', '', 'ciao piccolo', 42, 1.5$notNullValues)")
+            "INSERT INTO logs (id, timestamp, taskId, type, status, prompt, result, durationMs, audioDurationSeconds$notNull$spillFlag) VALUES " +
+                "('small-1', 1001, 't-small', 'AUDIO', 'SUCCESS', '', 'ciao piccolo', 42, 1.5$notNullValues$spillFlagValue)")
         db.execSQL(
-            "INSERT INTO logs (id, timestamp, taskId, type, status, prompt, result, durationMs, audioDurationSeconds$notNull) VALUES " +
-                "('big-1', 1002, 't-big', 'AUDIO', 'SUCCESS', '', '${bigLegacyText().replace("'", "''")}', 4200, 3600.0$notNullValues)")
+            "INSERT INTO logs (id, timestamp, taskId, type, status, prompt, result, durationMs, audioDurationSeconds$notNull$spillFlag) VALUES " +
+                "('big-1', 1002, 't-big', 'AUDIO', 'SUCCESS', '', '${bigLegacyText().replace("'", "''")}', 4200, 3600.0$notNullValues$spillFlagValue)")
         if (version >= 9) {
             // 1.13.x crash shape 1: a partial ERROR row with diagnostics.
             db.execSQL(
                 "INSERT INTO logs (id, timestamp, taskId, type, status, prompt, result, durationMs, audioDurationSeconds, isPartial, failedChunkCount${
-                    if (version >= 16) ", switchedToSibling" else ""}, failureContext) VALUES " +
+                    if (version >= 16) ", switchedToSibling" else ""}$spillFlag, failureContext) VALUES " +
                     "('crash-err', 1003, 't-crash-err', 'AUDIO', 'ERROR', '', 'salvaged prefix', 99, 60.0, 1, 2${
-                        if (version >= 16) ", 0" else ""}, '{\"errorClass\":\"PipelineFailure\",\"decodedSeconds\":1380.0}')")
+                        if (version >= 16) ", 0" else ""}$spillFlagValue, '{\"errorClass\":\"PipelineFailure\",\"decodedSeconds\":1380.0}')")
             // 1.13.x crash shape 2: SUCCESS with null segments.
             db.execSQL(
                 "INSERT INTO logs (id, timestamp, taskId, type, status, prompt, result, durationMs, audioDurationSeconds, isPartial, failedChunkCount${
-                    if (version >= 16) ", switchedToSibling" else ""}, segments) VALUES " +
+                    if (version >= 16) ", switchedToSibling" else ""}$spillFlag, segments) VALUES " +
                     "('crash-ok', 1004, 't-crash-ok', 'AUDIO', 'SUCCESS', '', 'survived run', 7, 30.0, 0, 0${
-                        if (version >= 16) ", 0" else ""}, NULL)")
+                        if (version >= 16) ", 0" else ""}$spillFlagValue, NULL)")
         }
         if (version >= 17) {
             db.execSQL(
-                "INSERT INTO logs (id, timestamp, taskId, type, status, prompt, result, durationMs, audioDurationSeconds$notNull) VALUES " +
-                    "('paused-1', 1005, 't-paused', 'AUDIO', 'PAUSED', '', 'interim text of a parked run', 5, 120.0$notNullValues)")
+                "INSERT INTO logs (id, timestamp, taskId, type, status, prompt, result, durationMs, audioDurationSeconds$notNull$spillFlag) VALUES " +
+                    "('paused-1', 1005, 't-paused', 'AUDIO', 'PAUSED', '', 'interim text of a parked run', 5, 120.0$notNullValues$spillFlagValue)")
         }
     }
 
     /** Reopens the version-N file with the framework helper for seeding,
-     *  then runs the REAL migration chain to 22 and opens Room on the
-     *  result (open-time validation included). */
-    private fun migrateTo22(name: String, version: Int, vararg chain: Migration) {
+     *  then runs the REAL migration chain to 23 and opens Room on the
+     *  result (open-time validation included). [preSeed] writes extra
+     *  shapes (e.g. v22 transcript_parts rows) before the chain runs. */
+    private fun migrateTo23(
+        name: String,
+        version: Int,
+        vararg chain: Migration,
+        preSeed: (SupportSQLiteDatabase) -> Unit = {},
+    ) {
         FrameworkSQLiteOpenHelperFactory().create(
             SupportSQLiteOpenHelper.Configuration.builder(context)
                 .name(context.getDatabasePath(name).absolutePath)
@@ -578,13 +591,16 @@ class AppDatabaseMigrationTest {
                 })
                 .build())
             .let { helper ->
-                helper.writableDatabase.use { raw -> seedLegacyRows(raw, version) }
+                helper.writableDatabase.use { raw ->
+                    seedLegacyRows(raw, version)
+                    preSeed(raw)
+                }
                 helper.close()
             }
         FrameworkSQLiteOpenHelperFactory().create(
             SupportSQLiteOpenHelper.Configuration.builder(context)
                 .name(context.getDatabasePath(name).absolutePath)
-                .callback(object : SupportSQLiteOpenHelper.Callback(22) {
+                .callback(object : SupportSQLiteOpenHelper.Callback(23) {
                     override fun onCreate(db: SupportSQLiteDatabase) = Unit
                     override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
                         chain.filter { it.startVersion >= oldVersion }.forEach { it.migrate(db) }
@@ -593,7 +609,7 @@ class AppDatabaseMigrationTest {
                 .build())
             .let { helper ->
                 helper.writableDatabase.use { raw ->
-                    org.junit.Assert.assertEquals("user_version lands at 22", 22, raw.query("PRAGMA user_version").use { c -> c.moveToFirst(); c.getInt(0) })
+                    org.junit.Assert.assertEquals("user_version lands at 23", 23, raw.query("PRAGMA user_version").use { c -> c.moveToFirst(); c.getInt(0) })
                 }
                 helper.close()
             }
@@ -603,7 +619,7 @@ class AppDatabaseMigrationTest {
             .build()
     }
 
-    private fun assertLegacyRowsSurviveV22(expectedPaused: Boolean, crashShapes: Boolean) = runBlocking {
+    private fun assertLegacyRowsSurvive(expectedPaused: Boolean, crashShapes: Boolean) = runBlocking {
         val store = TranscriptTextStore(db!!, db!!.logDao(), db!!.transcriptPartDao())
         assertEquals("ciao piccolo", store.fullTextOf("t-small"))
         assertEquals(bigLegacyText(), store.fullTextOf("t-big"))
@@ -618,49 +634,75 @@ class AppDatabaseMigrationTest {
     }
 
     @Test
-    fun migrate_3_to_22_legacyInlineRowsStayByteIdentical() {
-        createAtExportedVersion("mig-3-22.db", 3)
-        migrateTo22("mig-3-22.db", 3, *ALL_MIGRATIONS)
-        assertLegacyRowsSurviveV22(expectedPaused = false, crashShapes = false)
+    fun migrate_3_to_23_legacyInlineRowsStayByteIdentical() {
+        createAtExportedVersion("mig-3-23.db", 3)
+        migrateTo23("mig-3-23.db", 3, *ALL_MIGRATIONS)
+        assertLegacyRowsSurvive(expectedPaused = false, crashShapes = false)
     }
 
     @Test
-    fun migrate_8_to_22_legacyInlineRowsStayByteIdentical() {
-        createAtExportedVersion("mig-8-22.db", 8)
-        migrateTo22("mig-8-22.db", 8, *ALL_MIGRATIONS)
-        assertLegacyRowsSurviveV22(expectedPaused = false, crashShapes = false)
+    fun migrate_8_to_23_legacyInlineRowsStayByteIdentical() {
+        createAtExportedVersion("mig-8-23.db", 8)
+        migrateTo23("mig-8-23.db", 8, *ALL_MIGRATIONS)
+        assertLegacyRowsSurvive(expectedPaused = false, crashShapes = false)
     }
 
     @Test
-    fun migrate_14_to_22_crashShapesAndLegacyInlineSurvive() {
-        createAtExportedVersion("mig-14-22.db", 14)
-        migrateTo22("mig-14-22.db", 14, *ALL_MIGRATIONS)
-        assertLegacyRowsSurviveV22(expectedPaused = false, crashShapes = true)
+    fun migrate_14_to_23_crashShapesAndLegacyInlineSurvive() {
+        createAtExportedVersion("mig-14-23.db", 14)
+        migrateTo23("mig-14-23.db", 14, *ALL_MIGRATIONS)
+        assertLegacyRowsSurvive(expectedPaused = false, crashShapes = true)
     }
 
     @Test
-    fun migrate_17_to_22_pausedRowSurvives() {
-        createAtExportedVersion("mig-17-22.db", 17)
-        migrateTo22("mig-17-22.db", 17, *ALL_MIGRATIONS)
-        assertLegacyRowsSurviveV22(expectedPaused = true, crashShapes = true)
+    fun migrate_17_to_23_pausedRowSurvives() {
+        createAtExportedVersion("mig-17-23.db", 17)
+        migrateTo23("mig-17-23.db", 17, *ALL_MIGRATIONS)
+        assertLegacyRowsSurvive(expectedPaused = true, crashShapes = true)
     }
 
     @Test
-    fun migrate_21_to_22_orphanPartsAreInvisibleAndLazilyDeleted() {
-        createAtExportedVersion("mig-21-22.db", 21)
-        migrateTo22("mig-21-22.db", 21, AppDatabase.MIGRATION_21_22)
+    fun migrate_21_to_23_orphanPartsAreInvisibleAndLazilyDeleted() {
+        createAtExportedVersion("mig-21-23.db", 21)
+        migrateTo23("mig-21-23.db", 21, AppDatabase.MIGRATION_21_22, AppDatabase.MIGRATION_22_23)
         runBlocking {
             val partsDao = db!!.transcriptPartDao()
             // A torn state a crash could leave behind: parts rows under a
             // flag-0 row (the flag, not the table, decides the shape).
             partsDao.insertAll(listOf(
-                TranscriptPartEntity("t-big", 0, "orphan slice one"),
-                TranscriptPartEntity("t-big", 1, "orphan slice two")))
+                TranscriptPartEntity("t-big", TranscriptPartEntity.KIND_TEXT, 0, "orphan slice one"),
+                TranscriptPartEntity("t-big", TranscriptPartEntity.KIND_TEXT, 1, "orphan slice two")))
             val store = TranscriptTextStore(db!!, db!!.logDao(), partsDao)
             assertEquals("orphan parts under a flag-0 row are invisible: the inline text is the whole text",
                 bigLegacyText(), store.fullTextOf("t-big"))
             assertEquals("the reader law lazily deletes the orphans on first read",
                 0, partsDao.countByTaskId("t-big"))
+        }
+    }
+
+    @Test
+    fun migrate_22_to_23_partsRowsCopyAsTextKindAndTheCuesFlagDefaultsInline() {
+        createAtExportedVersion("mig-22-23.db", 22)
+        migrateTo23("mig-22-23.db", 22, AppDatabase.MIGRATION_22_23,
+            preSeed = { raw ->
+                // A v22 parts row (no kind column yet): every v22 slice is
+                // a text slice, and the migration must say so, or the
+                // reader law loses the spilled tail of an increment-1
+                // nightly install.
+                raw.execSQL(
+                    "INSERT INTO transcript_parts (taskId, partIndex, text) VALUES " +
+                        "('t-big', 0, 'the spilled remainder of an increment-1 row')")
+            })
+        runBlocking {
+            val row = db!!.logDao().getResultMetaByTaskId("t-big")!!
+            assertFalse("pre-v23 rows read as inline cues (no backfill)",
+                row.resultInParts)
+            assertFalse(db!!.logDao().getSegmentsMetaByTaskId("t-big")!!.segmentsInParts)
+            val parts = db!!.transcriptPartDao().byTaskId("t-big", TranscriptPartEntity.KIND_TEXT)
+            assertEquals("the v22 slice survives under the text kind",
+                listOf("the spilled remainder of an increment-1 row"), parts.map { it.text })
+            assertEquals("no cue slices are fabricated",
+                0, db!!.transcriptPartDao().countByTaskId("t-big", TranscriptPartEntity.KIND_CUES))
         }
     }
 

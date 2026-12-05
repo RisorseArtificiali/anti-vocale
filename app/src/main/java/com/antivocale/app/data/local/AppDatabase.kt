@@ -10,7 +10,7 @@ import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 
 @Database(
     entities = [LogEntity::class, TranscriptionSessionEntity::class, SessionChunkEntity::class, TranscriptPartEntity::class],
-    version = 22,
+    version = 23,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -252,6 +252,43 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * TASK-1122 increment 2: the spill widens to the cues payload. Two
+         * changes, both schema-add in spirit: (1) transcript_parts gains a
+         * `kind` column and widens its PK to (taskId, kind, partIndex) so a
+         * text spill and a cues spill of the same row share the table
+         * (SQLite cannot alter a PK in place, so the table is recreated and
+         * the existing rows copy over as kind 'text': every v22 parts row IS
+         * a text row, zero data loss); (2) logs gains the `segmentsInParts`
+         * flag (NOT NULL DEFAULT 0: pre-v23 rows read as inline cues, same
+         * zero-backfill story as the result flag in 21_22).
+         */
+        internal val MIGRATION_22_23 = object : Migration(22, 23) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `transcript_parts_new` (
+                        `taskId` TEXT NOT NULL,
+                        `kind` TEXT NOT NULL,
+                        `partIndex` INTEGER NOT NULL,
+                        `text` TEXT NOT NULL,
+                        PRIMARY KEY(`taskId`, `kind`, `partIndex`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "INSERT INTO `transcript_parts_new` (`taskId`, `kind`, `partIndex`, `text`) " +
+                        "SELECT `taskId`, 'text', `partIndex`, `text` FROM `transcript_parts`")
+                db.execSQL("DROP TABLE `transcript_parts`")
+                db.execSQL("ALTER TABLE `transcript_parts_new` RENAME TO `transcript_parts`")
+                db.execSQL("ALTER TABLE `logs` ADD COLUMN `segmentsInParts` INTEGER NOT NULL DEFAULT 0")
+                // The reader seam's taskId lookups (meta reads, the
+                // updateRunTerminal guard, the parts cascade) were rowid
+                // scans before this; the index makes them seeks.
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_logs_taskId` ON `logs` (`taskId`)")
+            }
+        }
+
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 Room.databaseBuilder(
@@ -267,7 +304,7 @@ abstract class AppDatabase : RoomDatabase() {
                             FrameworkSQLiteOpenHelperFactory(),
                         )
                     )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23)
                     .build().also { INSTANCE = it }
             }
         }

@@ -1127,17 +1127,19 @@ internal class TestSpiOps(
     private suspend fun wordTap(id: String?, entry: String?): String {
         if (id.isNullOrBlank()) throw IllegalArgumentException("missing 'value' extra (the row id)")
         val row = dao.getById(id) ?: throw IllegalArgumentException("no row with id '$id'")
-        // getById's lean projection omits the segments blob by design; the
-        // dedicated column query carries it.
+        // getById's lean projection omits the segments blob by design, and
+        // TASK-1122 increment 2: a cues-spilled row's column is only the
+        // prefix. Both arms ride the parts seam (the History tab's source).
         val cues = com.antivocale.app.data.local.TimedSegmentsConverter.fromJson(
-            dao.getSegments(id).first())
+            partsStore.fullCuesOf(row.taskId))
         if (cues.isEmpty()) {
             throw IllegalArgumentException("row '$id' carries no cues")
         }
         // The History tab's two arms, in order: the diarized annotated arm,
         // else the plain polished alignment (single-speaker rows, drifted
         // annotations); the envelope estimate backs wordless cues in both.
-        val annotated = com.antivocale.app.util.SubtitleFormatter.annotatedWithTaps(row.result, cues)
+        val fullText = partsStore.fullTextOf(row.taskId)
+        val annotated = com.antivocale.app.util.SubtitleFormatter.annotatedWithTaps(fullText, cues)
         val taps: com.antivocale.app.ui.components.TranscriptWordTaps?
         val rendered: String
         if (annotated != null) {
@@ -1146,9 +1148,9 @@ internal class TestSpiOps(
                 annotated.text, annotated.startsMs)
         } else {
             val aligned = com.antivocale.app.util.SubtitleFormatter
-                .alignPolishedText(row.result, cues)
+                .alignPolishedText(fullText, cues)
                 ?: throw IllegalArgumentException("row '$id' gains no taps (alignment failed)")
-            rendered = row.result
+            rendered = fullText
             taps = com.antivocale.app.ui.components.TranscriptWordTaps.of(
                 rendered,
                 aligned.flatMap { cue ->

@@ -1953,12 +1953,15 @@ class SettingsViewModel @Inject constructor(
                     // TASK-1122 (GH #190): lean paged rows plus the parts
                     // seam's assembled text (a full-row SELECT * page is the
                     // 2MB CursorWindow wall on marathon rows).
+                    // TASK-1122 increment 2: the assembled cues ride the
+                    // same seam (a cues-spilled row's column is the prefix).
                     BackupHistoryCodec.writeHistoryEntry(
                         zip,
                         pageFetcher = { before, limit ->
                             transcriptTextStore.pageExportRows(before, limit)
                         },
-                        fullTextOf = { row -> transcriptTextStore.fullTextOf(row.taskId) })
+                        fullTextOf = { row -> transcriptTextStore.fullTextOf(row.taskId) },
+                        fullCuesOf = { row -> transcriptTextStore.fullCuesOf(row.taskId) })
                 }
             }
             Log.i(TAG, "backup exported -> $uri (${values.size} settings keys)")

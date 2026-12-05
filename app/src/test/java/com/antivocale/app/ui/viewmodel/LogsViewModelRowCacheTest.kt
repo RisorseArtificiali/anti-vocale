@@ -62,7 +62,10 @@ class LogsViewModelRowCacheTest : ViewModelTeardownTest() {
         logDao = mockk(relaxed = true)
         every { logDao.getAll() } returns MutableStateFlow(emptyList())
         every { logDao.getFirstPass(any()) } returns firstPassSource
-        every { logDao.getSegments(any()) } returns segmentsSource
+        // TASK-1122 increment 2: the cues arm rides the seam's observed
+        // full-cues flow (the raw column read a spilled row cannot
+        // reassemble from; the DAO query is gone).
+        every { partsStore.fullCuesFlow(any()) } returns segmentsSource
         every { partsStore.fullTextFlow(any()) } returns resultSource
         viewModel = register(LogsViewModel(mockk(relaxed = true), logDao, stubPreferencesManager(), staticRegistry(), mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true), orchestrator = mockk(relaxed = true), duplicateGuard = mockk(relaxed = true), appScope = appScope, transcriptTextStore = partsStore))
     }

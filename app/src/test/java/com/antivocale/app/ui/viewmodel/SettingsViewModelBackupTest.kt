@@ -92,11 +92,15 @@ class SettingsViewModelBackupTest : ViewModelTeardownTest() {
     }
 
     /** One valid archive: the portable setting plus two history rows. */
-    private fun validArchive(): ByteArray = archive(
-        settings = mapOf("auto_copy_enabled" to true),
-        historyLines = listOf(
-            BackupHistoryCodec.rowToJson(row("r1", 100L), row("r1", 100L).result).toString(),
-            BackupHistoryCodec.rowToJson(row("r2", 200L), row("r2", 200L).result).toString()))
+    private fun validArchive(): ByteArray {
+        val r1 = row("r1", 100L)
+        val r2 = row("r2", 200L)
+        return archive(
+            settings = mapOf("auto_copy_enabled" to true),
+            historyLines = listOf(
+                BackupHistoryCodec.rowToJson(r1, r1.result, r1.segments).toString(),
+                BackupHistoryCodec.rowToJson(r2, r2.result, r2.segments).toString()))
+    }
 
     private fun row(id: String, timestamp: Long) = LogEntity(
         id = id, timestamp = timestamp, taskId = "t-$id", type = "AUDIO",
@@ -143,11 +147,13 @@ class SettingsViewModelBackupTest : ViewModelTeardownTest() {
     @Test
     fun `the happy path imports settings and merges rows with counts`() = runBlocking {
         // One good page of two rows, then a malformed line: dropped = 1.
+        val r1 = row("r1", 100L)
+        val r2 = row("r2", 200L)
         stubArchiveBytes(archive(
             settings = mapOf("auto_copy_enabled" to true),
             historyLines = listOf(
-                BackupHistoryCodec.rowToJson(row("r1", 100L), row("r1", 100L).result).toString(),
-                BackupHistoryCodec.rowToJson(row("r2", 200L), row("r2", 200L).result).toString(),
+                BackupHistoryCodec.rowToJson(r1, r1.result, r1.segments).toString(),
+                BackupHistoryCodec.rowToJson(r2, r2.result, r2.segments).toString(),
                 "{ not json")))
         val chunks = slot<List<LogEntity>>()
         io.mockk.coEvery { harness.transcriptTextStore.importRows(capture(chunks)) } returns Unit
