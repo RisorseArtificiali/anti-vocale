@@ -1205,6 +1205,10 @@
     </plurals>
     <string name="folder_watch_period_label">Intervalo de análisis</string>
     <string name="folder_watch_grant_failed">No se pudo conservar el acceso a esa carpeta, así que no se añadió. Vuelve a elegirla.</string>
+    <plurals name="folder_watch_refused_files">
+        <item quantity="one">La vigilancia programada de carpetas descartó %1$d archivo de forma permanente: es más largo de lo que este dispositivo puede procesar en una sola pasada. Para grabaciones largas usa un modelo que la app divide automáticamente, con el VAD desactivado.</item>
+        <item quantity="other">La vigilancia programada de carpetas descartó %1$d archivos de forma permanente: son más largos de lo que este dispositivo puede procesar en una sola pasada. Para grabaciones largas usa un modelo que la app divide automáticamente, con el VAD desactivado.</item>
+    </plurals>
 
     <!-- Copia de seguridad y transferencia (TASK-843/844, GH #158) -->
 

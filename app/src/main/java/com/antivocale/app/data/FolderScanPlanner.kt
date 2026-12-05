@@ -26,10 +26,32 @@ import com.antivocale.app.util.SharedAudioHandler
  *    drop their unenqueued entries but KEEP their enqueued entries (a
  *    moved-out-and-back file must not re-transcribe), subject to the
  *    retention cap.
+ *  - A TERMINAL PRE-COPY REFUSAL is an enqueued-class fact scoped to the
+ *    backend whose gate refused ([FileSnapshot.refusedBy]): while the
+ *    SELECTED backend stays that backend the entry is settled like any
+ *    enqueued fact, but a scan planned under a DIFFERENT selected backend
+ *    re-arms it into the stability check (the refused-files notification
+ *    tells the user to switch to an auto-splitting model; this rule is
+ *    what makes that advice do something). A null/blank
+ *    [selectedBackendId] keeps refusals settled: with no backend
+ *    configured the re-offer would only cycle the copy-and-fail churn.
  *  - Files that vanished from the listing drop out of the snapshot (their
  *    enqueued facts survive per the rule above).
  *  - At most [batchCap] files enqueue per run (huge folders drain over
  *    successive runs); the deferred rest stay eligible for the next scan.
+ *    STARVATION JUDGMENT (the TASK-1130 stable/volatile split's residual):
+ *    a worker-demoted retry (a VOLATILE duration refusal) re-enters the
+ *    eligible pool in LISTING ORDER, so enough of them ahead of the
+ *    folder can hold the cap while memory pressure persists. Accepted,
+ *    not fixed: a STABLE refusal leaves the pool entirely (its
+ *    never-again stamp, scoped to the refusing backend), the volatile
+ *    refusal itself clears when memory
+ *    recovers (the ceiling rises to the heap-only bound), and a pinned
+ *    scan's cost per file is one metadata probe, no staging copy.
+ *    Demoting refused-retry files behind fresh ones would need an attempt
+ *    marker on [FileSnapshot] (store schema churn) to reorder inside a
+ *    transient window; revisit only if a sustained-pressure folder is
+ *    actually observed starving.
  *
  * WORKER DUTIES the planner cannot enforce (slice 3 owns them; named here
  * so they are contract, not folklore):
@@ -96,6 +118,9 @@ object FolderScanPlanner {
         now: Long,
         batchCap: Int = DEFAULT_BATCH_CAP,
         processedRetention: Int = DEFAULT_PROCESSED_RETENTION,
+        /** The backend a folder-watch request would run on now (the
+         *  re-arm signal for refused entries; see the policy header). */
+        selectedBackendId: String? = null,
     ): Plan {
         require(batchCap > 0) { "batchCap must drain (was $batchCap)" }
         require(processedRetention > 0) { "processedRetention must keep facts (was $processedRetention)" }
@@ -107,10 +132,12 @@ object FolderScanPlanner {
         for (child in children.filter { isAudioName(it.name) }) {
             val prev = prevByName[child.name]
             when {
-                // Already handed over: keep the dedup fact, never re-enqueue.
-                prev?.enqueuedAt != null -> enqueuedKept += prev
-                // Second sight, size unchanged since the previous scan:
-                // the writer is done, the file is eligible.
+                // Settled: handed over, or refused by the backend that is
+                // still selected. Keep the fact, never re-enqueue.
+                prev != null && prev.settledUnder(selectedBackendId) -> enqueuedKept += prev
+                // Second sight, size unchanged since the previous scan
+                // (including a re-armed refusal under a new backend): the
+                // writer is done, the file is eligible.
                 prev != null && prev.size == child.size -> eligible += child
                 // First sight, or the size moved since the last scan.
                 else -> awaiting += child
@@ -156,4 +183,26 @@ data class FileSnapshot(
     val name: String,
     val size: Long,
     val enqueuedAt: Long?,
-)
+    /**
+     * The backend whose pre-copy gate terminally refused this file (null
+     * for a normal enqueue, and for refusals recorded before the field
+     * existed). The re-arm rule's input: a scan planned under a different
+     * selected backend re-offers the file (see the planner's policy
+     * header); a re-armed entry that enqueues under the new backend is
+     * stamped like any enqueue, and one the new backend also refuses is
+     * re-stamped with THAT backend's id.
+     */
+    val refusedBy: String? = null,
+) {
+    /**
+     * Whether this entry holds its never-again mark under the given
+     * selected backend: a normal enqueue always holds; a refusal holds
+     * only while the same backend stays selected (a null/blank selection
+     * keeps it settled: nothing can run, so re-offering would only churn).
+     * False for any entry without a mark (an awaiting baseline).
+     */
+    internal fun settledUnder(selectedBackendId: String?): Boolean =
+        enqueuedAt != null &&
+            (refusedBy == null || selectedBackendId.isNullOrBlank() ||
+                refusedBy == selectedBackendId)
+}

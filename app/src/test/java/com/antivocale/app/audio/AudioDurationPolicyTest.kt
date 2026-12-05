@@ -68,6 +68,60 @@ class AudioDurationPolicyTest {
             AudioDurationPolicy.DecodePath.WHOLE_FILE_PCM, 0L, 0L))
     }
 
+    /**
+     * The heap-only whole-file bound the TASK-1130 terminal/retry split
+     * classifies against: identical arithmetic to [ceilingSeconds] minus
+     * the RAM half of the min(), so it is a per-device constant (the
+     * dalvik heap limit never moves for the process's life).
+     */
+    @Test
+    fun `heap-only ceiling is the heap half of the whole-file bound`() {
+        // 512MB heap: heap/2 = 256MiB over 3 PCM copies = 1365s (~22.8 min).
+        assertEquals(
+            (512L * 1024 * 1024 / 2) / denom,
+            AudioDurationPolicy.heapOnlyCeilingSeconds(512L * 1024 * 1024))
+        // The real-device shape the split exists for: combined ceiling
+        // 1365s, heap-only ceiling 1365s, and only pressure moves the
+        // combined one DOWN.
+        assertEquals(
+            AudioDurationPolicy.heapOnlyCeilingSeconds(512L * 1024 * 1024),
+            AudioDurationPolicy.ceilingSeconds(
+                AudioDurationPolicy.DecodePath.WHOLE_FILE_PCM,
+                8L * 1024 * 1024 * 1024, 512L * 1024 * 1024))
+    }
+
+    @Test
+    fun `heap-only ceiling clamps to the same floor and top as the combined ceiling`() {
+        assertEquals(
+            AudioDurationPolicy.VAD_MIN_SECONDS,
+            AudioDurationPolicy.heapOnlyCeilingSeconds(128L shl 20))
+        assertEquals(
+            AudioDurationPolicy.VAD_MAX_SECONDS,
+            AudioDurationPolicy.heapOnlyCeilingSeconds(8L shl 30))
+    }
+
+    @Test
+    fun `heap-only ceiling is null on an unreadable heap`() {
+        // Fail-open SHAPE, not a number: with no heap reading there is no
+        // stable bound to classify a refusal against, so the caller must
+        // treat every duration refusal as retryable instead of guessing.
+        assertNull(AudioDurationPolicy.heapOnlyCeilingSeconds(null))
+        assertNull(AudioDurationPolicy.heapOnlyCeilingSeconds(0L))
+    }
+
+    @Test
+    fun `heap-only ceiling never sits below the combined ceiling`() {
+        // min(ram/4, heap/2) <= heap/2 under the same clamps, so the
+        // retry band (combined, stable] is never empty-by-inversion: a
+        // duration between the two is refused only while RAM is tight.
+        val heap = 512L * 1024 * 1024
+        val stable = AudioDurationPolicy.heapOnlyCeilingSeconds(heap)!!
+        assertTrue(AudioDurationPolicy.ceilingSeconds(
+            AudioDurationPolicy.DecodePath.WHOLE_FILE_PCM, 512L * 1024 * 1024, heap) <= stable)
+        assertTrue(AudioDurationPolicy.ceilingSeconds(
+            AudioDurationPolicy.DecodePath.WHOLE_FILE_PCM, 8L * 1024 * 1024 * 1024, heap) <= stable)
+    }
+
     @Test
     fun `estimate tiering prefers the device calibration`() {
         // calibration-sufficient (CalibrationProfile.hasEstimate): measured value

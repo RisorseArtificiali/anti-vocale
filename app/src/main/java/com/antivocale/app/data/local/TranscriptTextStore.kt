@@ -5,7 +5,9 @@ import androidx.room.withTransaction
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
-import java.util.UUID
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import java.security.MessageDigest
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -303,12 +305,10 @@ class TranscriptTextStore @Inject constructor(
         val seenTaskIds = HashSet<String>()
         db.withTransaction {
             rows.forEach { rawRow ->
-                // Blank taskIds (legacy/foreign lines missing the key) share
-                // the empty-string namespace; mint each its own so the dedup
-                // never drops them and the spill lands under the minted id.
-                val effectiveTaskId = rawRow.taskId.ifBlank {
-                    "import-${UUID.randomUUID()}"
-                }
+                // Blank taskIds (legacy/foreign lines missing the key) mint
+                // their own DETERMINISTIC id (the rationale lives on
+                // mintImportTaskId's KDoc).
+                val effectiveTaskId = rawRow.taskId.ifBlank { mintImportTaskId(rawRow) }
                 if (!seenTaskIds.add(effectiveTaskId)) return@forEach
                 val row = rawRow.copy(taskId = effectiveTaskId)
                 // ONE invariant with withLanded: a stored row's parts are
@@ -336,12 +336,97 @@ class TranscriptTextStore @Inject constructor(
     }
 
     /**
+     * TASK-1132: the row's full raw (pre-punctuation, TASK-276) transcript.
+     * The column stays INLINE and unbounded (only the terminal write ever
+     * touches it, and writes never fail on size), so a whole-column read is
+     * the only wall left on this payload: the read walks it in
+     * [SLICE_CHARS] SUBSTR slices, each bounded far under the CursorWindow,
+     * and reassembles. Null passes through (the row carries no raw).
+     */
+    suspend fun fullRawTranscriptOf(id: String): String? =
+        readSliced(id, "rawTranscript") { start, chars -> logDao.rawTranscriptSlice(id, start, chars) }
+
+    /** TASK-1132: [fullRawTranscriptOf] for the superseded fast first pass
+     *  (GH #43). Same sliced law; null passes through. */
+    suspend fun fullFirstPassOf(id: String): String? =
+        readSliced(id, "firstPassTranscript") { start, chars -> logDao.firstPassTranscriptSlice(id, start, chars) }
+
+    /** TASK-1132: the sliced read's observed arm (the expanded detail's
+     *  raw original block). */
+    fun fullRawTranscriptFlow(id: String): Flow<String?> =
+        slicedTextFlow(id, "rawTranscript", logDao.rawTranscriptLength(id)) { start, chars ->
+            logDao.rawTranscriptSlice(id, start, chars)
+        }
+
+    /** TASK-1132: [fullRawTranscriptFlow] for the first-pass block. */
+    fun fullFirstPassFlow(id: String): Flow<String?> =
+        slicedTextFlow(id, "firstPassTranscript", logDao.firstPassTranscriptLength(id)) { start, chars ->
+            logDao.firstPassTranscriptSlice(id, start, chars)
+        }
+
+    /**
+     * The one sliced-column flow (TASK-1132): the length flow re-emits on
+     * any logs write; the distinctUntilChanged on the length keeps an
+     * unchanged payload from re-running the slice loop, and the map's
+     * suspend body pays the loop only for rows that actually carry the
+     * payload (the null-skip).
+     */
+    private fun slicedTextFlow(
+        id: String,
+        column: String,
+        length: Flow<Int?>,
+        read: suspend (start: Int, chars: Int) -> String?,
+    ): Flow<String?> =
+        length.distinctUntilChanged().map { len ->
+            if (len == null) null else readSliced(id, column, read)
+        }
+
+    /**
+     * The ONE sliced-column loop (TASK-1132): reads [SLICE_CHARS] chars at
+     * a time from 1-based [start] until a slice comes back short, which is
+     * the column's end. A null FIRST read means the column is null (the
+     * caller's no-payload shape); a null MID-WALK read means the row
+     * changed under us (deleted, or the column rewritten to null between
+     * two slices): that is a torn read, logged by row id, column, and
+     * slice index, and the prefix read so far is returned (never thrown:
+     * the export's row may legitimately vanish mid-archive, and the torn
+     * prefix is the honest residue, the same law the parts seam's torn
+     * states follow). An empty mid-read also ends the walk.
+     */
+    private suspend fun readSliced(
+        id: String,
+        column: String,
+        read: suspend (start: Int, chars: Int) -> String?,
+    ): String? {
+        val first = read(1, SLICE_CHARS) ?: return null
+        if (first.length < SLICE_CHARS) return first
+        val sb = StringBuilder(first.length * 2).append(first)
+        var start = 1 + SLICE_CHARS
+        while (true) {
+            val slice = read(start, SLICE_CHARS)
+            if (slice == null) {
+                Log.w(TAG, "Sliced $column read of row $id truncated at slice " +
+                    "${(start - 1) / SLICE_CHARS}: the row vanished or the column nulled mid-walk")
+                break
+            }
+            if (slice.isEmpty()) break
+            sb.append(slice)
+            if (slice.length < SLICE_CHARS) break
+            start += SLICE_CHARS
+        }
+        return sb.toString()
+    }
+
+    /**
      * The backup export's paged read: lean rows (never a big single SELECT;
      * the row-sum of the length-scaling TEXT columns is what breaks the
      * CursorWindow) with the heavy non-result columns fetched one payload
      * per row read. `result` is deliberately NOT filled here (the archive
      * writes the assembled full text through [fullTextOf]); `segments` is
-     * the assembled full cues through [fullCuesOf] since increment 2.
+     * the assembled full cues through [fullCuesOf] since increment 2, and
+     * the raw/first-pass payloads ride the sliced reads since TASK-1132
+     * (the former one-column reads died on a marathon row's multi-MB
+     * payload).
      * TASK-1131 precondition: one row per taskId. The parts table keys on
      * (taskId, kind, partIndex), so [fullCuesOf] is a namespace read, not
      * a row read; no production path mints a duplicate taskId (every
@@ -357,14 +442,36 @@ class TranscriptTextStore @Inject constructor(
     suspend fun pageExportRows(beforeTimestamp: Long, limit: Int): List<LogEntity> =
         logDao.pageExportLean(beforeTimestamp, limit).map { row ->
             row.copy(
-                rawTranscript = logDao.rawTranscriptOf(row.id),
+                rawTranscript = fullRawTranscriptOf(row.id),
                 segments = fullCuesOf(row.taskId),
-                firstPassTranscript = logDao.firstPassTranscriptOf(row.id),
+                firstPassTranscript = fullFirstPassOf(row.id),
             )
         }
 
     companion object {
         private const val TAG = "TranscriptTextStore"
+
+        /**
+         * The blank-taskId mint: a DETERMINISTIC id from stable row
+         * content (timestamp, type, result length, and the result's first
+         * and last 100 chars), SHA-256 hex truncated to 16 so importing
+         * the same archive twice converges on ONE namespace - the second
+         * pass's deleteAllByTaskId clears the first pass's spill instead
+         * of orphaning it under a fresh random id (the UUID mint leaked
+         * one full parts copy per re-import). The price of determinism:
+         * two genuinely distinct legacy rows whose content agrees on
+         * every input are the SAME row for restore purposes (the second
+         * replaces the first); lines carrying no identifier at all have
+         * nothing finer to distinguish them.
+         */
+        internal fun mintImportTaskId(row: LogEntity): String {
+            val key = "${row.timestamp}|${row.type}|${row.result.length}" +
+                "|${row.result.take(100)}|${row.result.takeLast(100)}"
+            val hex = MessageDigest.getInstance("SHA-256")
+                .digest(key.toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it) }
+            return "import-" + hex.take(16)
+        }
 
         /** Payloads whose UTF-8 encoding exceeds this land as prefix +
          *  parts. The Android CursorWindow walls reads near 2MB per column
@@ -387,6 +494,16 @@ class TranscriptTextStore @Inject constructor(
          *  at most [PART_CHARS] chars; a non-last part holds [PART_CHARS]
          *  or [PART_CHARS] - 1. */
         const val PART_CHARS = 100_000
+
+        /**
+         * TASK-1132: the sliced point-read's slice size, the raw/first-pass
+         * twin of the parts seam's window arithmetic: each SUBSTR result
+         * rides the CursorWindow alone, and a BMP-heavy worst case of 3
+         * UTF-8 bytes per char stays ~1.2MB, under the ~2MB wall with the
+         * same headroom [SPILL_MAX_INLINE_BYTES] keeps (Fable's probe: a
+         * lone 1.2M column read fine, a 2.2M one threw).
+         */
+        const val SLICE_CHARS = 400_000
 
         /**
          * The writer's shape, shared by the landing and the import. Slicing

@@ -1225,5 +1225,7 @@ subtitle_import_skipped_cues [one],%1$d cue skipped,plural,supply only the quant
 subtitle_import_skipped_cues [other],%1$d cues skipped,plural,supply only the quantities the locale table lists
 folder_watch_period_value [one],Every hour,plural,supply only the quantities the locale table lists
 folder_watch_period_value [other],Every %1$d h,plural,supply only the quantities the locale table lists
+folder_watch_refused_files [one],"The folder watch skipped %1$d file permanently: it is longer than this device can transcribe in a single pass. For long recordings use a model the app splits automatically, with VAD off.",plural,supply only the quantities the locale table lists
+folder_watch_refused_files [other],"The folder watch skipped %1$d files permanently: they are longer than this device can transcribe in a single pass. For long recordings use a model the app splits automatically, with VAD off.",plural,supply only the quantities the locale table lists
 catchup_digest_text [one],Transcribing %1$d voice note that arrived while the app was away. Results will appear in History.,plural,supply only the quantities the locale table lists
 catchup_digest_text [other],Transcribing %1$d voice notes that arrived while the app was away. Results will appear in History.,plural,supply only the quantities the locale table lists

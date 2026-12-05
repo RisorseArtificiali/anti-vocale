@@ -54,7 +54,7 @@ class LogDaoProjectionTest {
      * adding a LogEntity column without touching this test or the lists
      * fails HERE first.
      */
-    private val leanAllowlist = setOf("segments", "firstPassTranscript")
+    private val leanAllowlist = setOf("segments", "firstPassTranscript", "rawTranscript")
 
     @Test
     fun `both list projections return every entity column`() = runBlocking {
@@ -238,6 +238,68 @@ class LogDaoProjectionTest {
         dao.insert(fatRow("fat-err", "task-err", 2L, status = "ERROR"))
         assertEquals("ERROR", dao.findLatestStatusByTaskId("task-err"))
         assertNull(dao.findLatestStatusByTaskId("absent"))
+    }
+
+    /**
+     * TASK-1132: the wall Fable's probe proved (2026-12-05): a marathon row's
+     * rawTranscript lands inline and UNBOUNDED (logSuccess writes it whole;
+     * only result/segments spill), while the list/search/by-id projections
+     * still SELECT it. result at the spill cap (900k) + a 1.2M raw crosses
+     * the 2MB CursorWindow and getAll() throws SQLiteBlobTooBigException:
+     * at the measured 2.8MB/12h rate the History list dies from ~4.7h of
+     * audio. The fix drops the column from every row-listing projection;
+     * full-payload consumers read it through the store's sliced point read.
+     */
+    @Test
+    fun `the History list survives a marathon row's cap-sized result plus multi-MB raw`() = runBlocking {
+        val capResult = "K".repeat(TranscriptTextStore.SPILL_MAX_INLINE_BYTES)
+        dao.insert(fatRow("fat-list", "task-fat-list", 1L, result = capResult))
+
+        val listed = dao.getAll().first().single()
+
+        assertEquals("the capped result still rides the list", capResult, listed.result)
+        assertNull("rawTranscript left the list projection (point reads own it)",
+            listed.rawTranscript)
+        assertNull("firstPassTranscript stays out of the list projection",
+            listed.firstPassTranscript)
+    }
+
+    @Test
+    fun `the literal search survives a hit on a marathon row's multi-MB raw`() = runBlocking {
+        val capResult = "K".repeat(TranscriptTextStore.SPILL_MAX_INLINE_BYTES) + " needle tail"
+        dao.insert(fatRow("fat-search", "task-fat-search", 1L, result = capResult))
+
+        val hit = dao.searchAll("needle").first().single()
+
+        assertEquals("fat-search", hit.id)
+        assertEquals("the hit's result arrives whole", capResult, hit.result)
+        assertNull("rawTranscript left the search projection", hit.rawTranscript)
+    }
+
+    @Test
+    fun `the by-id lean read survives a marathon row's multi-MB raw`() = runBlocking {
+        dao.insert(fatRow("fat-id", "task-fat-id", 1L))
+        val byId = dao.getById("fat-id")
+        assertEquals("task-fat-id", byId?.taskId)
+        assertNull("rawTranscript left the by-id projection", byId?.rawTranscript)
+    }
+
+    @Test
+    fun `the by-taskId read survives a marathon row's multi-MB payloads`() = runBlocking {
+        dao.insert(fatRow("fat-task", "task-fat-bytask", 1L))
+        val byTask = dao.getByTaskId("task-fat-bytask")
+        assertEquals("SUCCESS", byTask?.status)
+        assertEquals("the needle in the haystack", byTask?.result)
+    }
+
+    @Test
+    fun `the cold-start classifier scan survives a row with multi-MB payloads`() = runBlocking {
+        // The query shape's contract, not a production row: non-terminal rows
+        // never carry the heavy columns today, but a SELECT * names them, and
+        // the TASK-1132 rule leans every row-scanning SELECT alike.
+        dao.insert(fatRow("fat-nt", "task-fat-nt", 1L, status = "PROCESSING"))
+        val ids = dao.getNonTerminal().map { it.taskId }
+        assertEquals(listOf("task-fat-nt"), ids)
     }
 
     @Test

@@ -24,24 +24,30 @@ class ScheduledFolderWorkerPreCopyRefusalTest {
     private fun outcome(
         copy: SharedAudioHandler.CopyResult,
         enqueue: InferenceEnqueue.Outcome? = started,
-    ) = scanFileOutcome("rec.m4a", 1234L, now, copy, enqueue)
+        refusedBy: String? = null,
+    ) = scanFileOutcome("rec.m4a", 1234L, now, copy, enqueue, refusedBy)
 
     @Test
-    fun `an absolute-clamp duration refusal stamps the never-again fact`() {
+    fun `a stable duration refusal stamps the never-again fact`() {
+        // Over even the heap-only (per-device constant) bound: no memory
+        // recovery can admit the file, so the scan settles it. The old
+        // value-equality rule never fired on a real device (it needed a
+        // ~5.7GB heap), leaving every duration refusal retrying forever.
         assertEquals(
             ScanFileOutcome.Refused(FileSnapshot("rec.m4a", 1234L, now)),
             outcome(SharedAudioHandler.CopyResult.DurationTooLong(
-                com.antivocale.app.audio.AudioDurationPolicy.SESSION_MAX_SECONDS)))
+                600L, exceedsStableCeiling = true)))
     }
 
     @Test
-    fun `a memory-derived duration refusal demotes to retry`() {
-        // TASK-1130: below the absolute clamp = the memory-derived ceiling,
-        // which isTerminalPolicyRefusal keeps off the permanent list.
+    fun `a volatile duration refusal demotes to retry`() {
+        // Between the RAM-derived ceiling and the heap-only bound: the
+        // refusal frees with memory pressure, so the entry keeps its
+        // size baseline and the next scan retries it.
         assertEquals(
             ScanFileOutcome.Retry(FileSnapshot("rec.m4a", 1234L, null)),
             outcome(SharedAudioHandler.CopyResult.DurationTooLong(
-                com.antivocale.app.audio.AudioDurationPolicy.SESSION_MAX_SECONDS - 1)))
+                600L, exceedsStableCeiling = false)))
     }
 
     @Test
@@ -49,6 +55,20 @@ class ScheduledFolderWorkerPreCopyRefusalTest {
         assertEquals(
             ScanFileOutcome.Refused(FileSnapshot("rec.m4a", 1234L, now)),
             outcome(SharedAudioHandler.CopyResult.FileTooLarge))
+    }
+
+    @Test
+    fun `a refusal stamps the refusing backend beside the never-again fact`() {
+        // The stamp is backend-scoped: the planner re-arms the entry only
+        // under a DIFFERENT selected backend, so the id the gate resolved
+        // for must ride the snapshot (every refusal class fires only
+        // through a gate, so the id is non-null whenever this arm fires).
+        assertEquals(
+            ScanFileOutcome.Refused(FileSnapshot("rec.m4a", 1234L, now, refusedBy = "llm")),
+            outcome(
+                SharedAudioHandler.CopyResult.DurationTooLong(
+                    600L, exceedsStableCeiling = true),
+                refusedBy = "llm"))
     }
 
     @Test

@@ -509,6 +509,73 @@ class TranscriptTextStoreTest {
         assertEquals(null, logDao.getResultMetaByTaskId("t-del"))
     }
 
+    // ---- TASK-1132: the sliced point reads of the inline heavy payloads ----
+
+    @Test
+    fun `a multi-MB raw column reads whole through the sliced point read`() = runBlocking {
+        // The probe's throwing size (a lone 2.2M-char column dies on a
+        // whole-column read); the SUBSTR walk must defeat the window.
+        insertRow("t-raw")
+        val raw = "W".repeat(2_200_000)
+        logDao.updateRunTerminal("t-raw", terminal("done").copy(rawTranscript = raw))
+        assertEquals(raw, store.fullRawTranscriptOf("id-t-raw"))
+        assertEquals("a null column passes null through",
+            null, store.fullRawTranscriptOf("id-absent"))
+    }
+
+    @Test
+    fun `a multi-MB first pass reads whole and its flow observes it`() = runBlocking {
+        insertRow("t-fp")
+        val firstPass = "F".repeat(2_200_000)
+        logDao.updateRunTerminal("t-fp", terminal("done").copy(firstPassTranscript = firstPass))
+        assertEquals(firstPass, store.fullFirstPassOf("id-t-fp"))
+        assertEquals(firstPass, store.fullFirstPassFlow("id-t-fp").first())
+        // A row without the payload: null, never an empty string.
+        insertRow("t-fp-null")
+        assertEquals(null, store.fullFirstPassOf("id-t-fp-null"))
+        assertEquals(null, store.fullFirstPassFlow("id-t-fp-null").first())
+    }
+
+    @Test
+    fun `the export carries whole multi-MB raw and first pass through the sliced reads`() = runBlocking {
+        insertRow("t-exp-fat")
+        val raw = "W".repeat(2_200_000)
+        val firstPass = "F".repeat(2_100_000)
+        logDao.updateRunTerminal("t-exp-fat", terminal("delivered text")
+            .copy(rawTranscript = raw, firstPassTranscript = firstPass))
+        val exported = store.pageExportRows(Long.MAX_VALUE, 10).single()
+        assertEquals("the raw payload is lossless (the backup contract)",
+            raw, exported.rawTranscript)
+        assertEquals(firstPass, exported.firstPassTranscript)
+    }
+
+    /** The torn-slice wrapper: delegates every read, but DELETES the row
+     *  right before the walk's second slice, so the mid-walk SUBSTR finds
+     *  a vanished row (null) where the first slice read real text. */
+    private class VanishingRowLogDao(private val real: LogDao) : LogDao by real {
+        var sliceCalls = 0
+        override suspend fun rawTranscriptSlice(id: String, start: Int, chars: Int): String? {
+            if (++sliceCalls == 2) real.deleteByIdWithParts(id)
+            return real.rawTranscriptSlice(id, start, chars)
+        }
+    }
+
+    @Test
+    fun `a row vanishing mid-walk truncates the sliced read to the prefix read`() = runBlocking {
+        insertRow("t-torn")
+        val raw = "W".repeat(TranscriptTextStore.SLICE_CHARS + 50_000)
+        logDao.updateRunTerminal("t-torn", terminal("done").copy(rawTranscript = raw))
+        val vanishingStore = TranscriptTextStore(db, VanishingRowLogDao(logDao), partsDao)
+        val read = vanishingStore.fullRawTranscriptOf("id-t-torn")
+        // Not null, not an exception: the honest residue is the FIRST
+        // slice (the second read found the row gone and logged the tear).
+        assertEquals(
+            "the truncated prefix, exactly the first slice",
+            raw.take(TranscriptTextStore.SLICE_CHARS),
+            read)
+        assertEquals(TranscriptTextStore.SLICE_CHARS, read?.length)
+    }
+
     // ---- the codec: export through the seam, import with the spill ----
 
     @Test
@@ -603,6 +670,29 @@ class TranscriptTextStoreTest {
         assertEquals(null, logDao.getById("dup-b"))
         assertEquals(textB1, store.fullTextOf(mintedA))
         assertEquals(textB2, store.fullTextOf(mintedB))
+    }
+
+    @Test
+    fun `re-importing the same blank-row archive is idempotent, no orphaned spill`() = runBlocking {
+        // The mint is DETERMINISTIC from row content, so the second
+        // import lands in the SAME namespace: the row REPLACEs itself and
+        // deleteAllByTaskId clears the first pass's parts (the UUID mint
+        // minted a fresh namespace per pass and leaked the old spill).
+        val text = "E".repeat(TranscriptTextStore.SPILL_MAX_INLINE_BYTES + 6_000)
+        val blank = LogEntity(id = "blank-again", timestamp = 5L, taskId = "",
+            type = "AUDIO", status = "SUCCESS", result = text)
+        store.importRows(listOf(blank))
+        val mintedFirst = logDao.getById("blank-again")!!.taskId
+        val partsFirst = partsDao.countByTaskId(mintedFirst, TranscriptPartEntity.KIND_TEXT)
+        assertTrue(partsFirst > 0)
+
+        store.importRows(listOf(blank))
+        val mintedSecond = logDao.getById("blank-again")!!.taskId
+        assertEquals("the same archive mints the same namespace",
+            mintedFirst, mintedSecond)
+        assertEquals("the spill count is unchanged, no orphaned copy",
+            partsFirst, partsDao.countByTaskId(mintedSecond, TranscriptPartEntity.KIND_TEXT))
+        assertEquals("the row still reads whole", text, store.fullTextOf(mintedSecond))
     }
 
     // ---- scenario (f): a torn backup's import lands and obeys the law ----

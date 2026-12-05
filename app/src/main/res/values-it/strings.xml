@@ -1343,6 +1343,10 @@
     </plurals>
     <string name="folder_watch_period_label">Intervallo di scansione</string>
     <string name="folder_watch_grant_failed">Impossibile mantenere l\'accesso a quella cartella, quindi non è stata aggiunta. Riprova a selezionarla.</string>
+    <plurals name="folder_watch_refused_files">
+        <item quantity="one">Il controllo cartella ha scartato definitivamente %1$d file: è più lungo di quanto questo dispositivo possa trascrivere in una sola passata. Per le registrazioni lunghe usa un modello che l\'app suddivide automaticamente, con VAD spento.</item>
+        <item quantity="other">Il controllo cartella ha scartato definitivamente %1$d file: sono più lunghi di quanto questo dispositivo possa trascrivere in una sola passata. Per le registrazioni lunghe usa un modello che l\'app suddivide automaticamente, con VAD spento.</item>
+    </plurals>
 
     <!-- Backup e trasferimento (TASK-843/844, GH #158) -->
 

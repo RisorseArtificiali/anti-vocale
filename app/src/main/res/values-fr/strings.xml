@@ -1205,6 +1205,10 @@
     </plurals>
     <string name="folder_watch_period_label">Intervalle d\'analyse</string>
     <string name="folder_watch_grant_failed">Impossible de conserver l\'accès à ce dossier, il n\'a donc pas été ajouté. Choisissez-le à nouveau.</string>
+    <plurals name="folder_watch_refused_files">
+        <item quantity="one">La surveillance planifiée des dossiers a définitivement ignoré %1$d fichier : il est plus long que ce que cet appareil peut traiter en une seule passe. Pour les longs enregistrements, utilisez un modèle que l\'application découpe automatiquement, avec le VAD désactivé.</item>
+        <item quantity="other">La surveillance planifiée des dossiers a définitivement ignoré %1$d fichiers : ils sont plus longs que ce que cet appareil peut traiter en une seule passe. Pour les longs enregistrements, utilisez un modèle que l\'application découpe automatiquement, avec le VAD désactivé.</item>
+    </plurals>
 
     <!-- Sauvegarde et transfert (TASK-843/844, GH #158) -->
 

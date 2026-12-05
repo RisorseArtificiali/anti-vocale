@@ -1317,6 +1317,10 @@
     </plurals>
     <string name="folder_watch_period_label">Scaninterval</string>
     <string name="folder_watch_grant_failed">De toegang tot die map kon niet behouden worden, dus hij is niet toegevoegd. Kies hem opnieuw.</string>
+    <plurals name="folder_watch_refused_files">
+        <item quantity="one">De geplande mapcontrole heeft %1$d bestand permanent overgeslagen: het is langer dan dit apparaat in één keer kan verwerken. Gebruik voor lange opnames een model waarvan de app de audio automatisch splitst, met VAD uit.</item>
+        <item quantity="other">De geplande mapcontrole heeft %1$d bestanden permanent overgeslagen: ze zijn langer dan dit apparaat in één keer kan verwerken. Gebruik voor lange opnames een model waarvan de app de audio automatisch splitst, met VAD uit.</item>
+    </plurals>
 
     <!-- TASK-271 trial branch: EN stopgaps until the translation pass -->
     <string name="voice_note_settings_title">Voice notes</string>

@@ -14,6 +14,7 @@ import com.antivocale.app.util.SharedAudioHandler.copyToAppStorage
 import java.io.ByteArrayInputStream
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -271,11 +272,75 @@ class SharedAudioHandlerDurationProbeTest {
     fun `the decision refuses only strictly above the ceiling`() {
         val ceiling = 600L
         assertNull(SharedAudioHandler.preCopyRefusal(
-            wholeFileGate, UriDurationProbe.Duration(600.0), null, ceiling))
+            wholeFileGate, UriDurationProbe.Duration(600.0), null, ceiling, 800L))
         assertEquals(
-            SharedAudioHandler.CopyResult.DurationTooLong(ceiling),
+            SharedAudioHandler.CopyResult.DurationTooLong(ceiling, exceedsStableCeiling = false),
             SharedAudioHandler.preCopyRefusal(
-                wholeFileGate, UriDurationProbe.Duration(600.1), null, ceiling))
+                wholeFileGate, UriDurationProbe.Duration(600.1), null, ceiling, 800L))
+    }
+
+    /**
+     * The TASK-1130 terminal/retry split, stamped by the producer: a
+     * duration over the RAM-derived ceiling but within the heap-only
+     * (per-device constant) bound was refused only because memory was
+     * tight at probe time. Recovery can admit it, so the refusal must
+     * carry the retryable class, never the terminal one.
+     */
+    @Test
+    fun `a duration over only the volatile ceiling is refused as retryable`() {
+        assertEquals(
+            SharedAudioHandler.CopyResult.DurationTooLong(600L, exceedsStableCeiling = false),
+            SharedAudioHandler.preCopyRefusal(
+                wholeFileGate, UriDurationProbe.Duration(700.0), null, 600L, 800L))
+    }
+
+    @Test
+    fun `a duration over the heap-only ceiling is refused as terminal`() {
+        // No RAM recovery can lift the heap-only bound: the same file is
+        // refused on every later attempt, so the stamp is terminal.
+        assertEquals(
+            SharedAudioHandler.CopyResult.DurationTooLong(600L, exceedsStableCeiling = true),
+            SharedAudioHandler.preCopyRefusal(
+                wholeFileGate, UriDurationProbe.Duration(900.0), null, 600L, 800L))
+    }
+
+    @Test
+    fun `an unreadable heap leaves the refusal retryable`() {
+        // No heap reading means no stable bound to classify against:
+        // fail open, exactly like every other unreadable memory reading.
+        assertEquals(
+            SharedAudioHandler.CopyResult.DurationTooLong(600L, exceedsStableCeiling = false),
+            SharedAudioHandler.preCopyRefusal(
+                wholeFileGate, UriDurationProbe.Duration(900.0), null, 600L, null))
+    }
+
+    @Test
+    fun `terminality is the stamped class not the ceiling value`() {
+        // The TASK-1130 value-equality rule (ceiling == SESSION_MAX)
+        // fired only on a ~5.7GB heap, so no real device ever saw a
+        // terminal duration refusal. The producer's provenance fact
+        // decides now, at any ceiling value.
+        assertTrue(SharedAudioHandler.CopyResult.DurationTooLong(
+            600L, exceedsStableCeiling = true).isTerminalPolicyRefusal)
+        assertFalse(SharedAudioHandler.CopyResult.DurationTooLong(
+            com.antivocale.app.audio.AudioDurationPolicy.SESSION_MAX_SECONDS,
+            exceedsStableCeiling = false).isTerminalPolicyRefusal)
+    }
+
+    @Test
+    fun `a marathon refusal is stamped terminal on any device`() {
+        // 5h exceeds the heap-only bound everywhere: that bound clamps to
+        // SESSION_MAX_SECONDS (4h), so no heap reading can lift it past
+        // the probe. Deterministic without controlling the JVM's heap.
+        val uri = shareUri()
+        registerCopySpy(uri)
+
+        val result = copyToAppStorage(
+            context, uri, "audio/mp4", null, wholeFileGate,
+        ) { UriDurationProbe.Duration(overCeiling) } as SharedAudioHandler.CopyResult.DurationTooLong
+
+        assertTrue("5h must classify terminal everywhere", result.exceedsStableCeiling)
+        assertTrue(result.isTerminalPolicyRefusal)
     }
 
     /**

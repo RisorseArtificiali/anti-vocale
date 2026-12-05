@@ -51,6 +51,8 @@ class ReservedNotificationIdContractTest {
         assertTrue(com.antivocale.app.receiver.WipedImportRepairNotifications.NOTIFICATION_ID < base)
         // TASK-1037: the parked session's "Paused at X of Y" notice.
         assertTrue(ResultNotificationFactory.PAUSED_SESSION_NOTIFICATION_ID < base)
+        // TASK-1130 stable/volatile split: the folder-watch refusal summary.
+        assertTrue(com.antivocale.app.work.ScheduledFolderWorker.REFUSED_SUMMARY_NOTIFICATION_ID < base)
         assertTrue(TranscriptionOrchestrator.MEMORY_MARGIN_WARNING_ID < base)
         assertTrue(com.antivocale.app.util.MemoryKillStartupCheck.NOTIFICATION_ID < base)
         assertTrue(SubtitleChoiceTimeoutWorker.NOTIFICATION_ID < base)
@@ -118,6 +120,10 @@ class ReservedNotificationIdContractTest {
             // TASK-1037: the parked session's notice (self-replacing, 2505).
             "paused-session-fixed" to (ResultNotificationFactory.PAUSED_SESSION_NOTIFICATION_ID..
                 ResultNotificationFactory.PAUSED_SESSION_NOTIFICATION_ID),
+            // TASK-1130 stable/volatile split: the folder-watch scan's
+            // terminally-refused-files summary (self-replacing, 2506).
+            "folder-watch-refused-fixed" to (com.antivocale.app.work.ScheduledFolderWorker.REFUSED_SUMMARY_NOTIFICATION_ID..
+                com.antivocale.app.work.ScheduledFolderWorker.REFUSED_SUMMARY_NOTIFICATION_ID),
         )
         for (i in intervals.indices) for (j in i + 1 until intervals.size) {
             val (nameA, a) = intervals[i]

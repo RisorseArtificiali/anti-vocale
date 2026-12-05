@@ -1337,6 +1337,10 @@
     </plurals>
     <string name="folder_watch_period_label">Tarama aralığı</string>
     <string name="folder_watch_grant_failed">Bu klasöre erişim korunamadığı için eklenmedi. Lütfen yeniden seçin.</string>
+    <plurals name="folder_watch_refused_files">
+        <item quantity="one">Zamanlanmış klasör izleme %1$d dosyayı kalıcı olarak atladı: bu cihazın tek geçişte işleyebileceğinden daha uzun. Uzun kayıtlar için uygulamanın otomatik böldüğü bir model kullanın ve VAD\'ı kapatın.</item>
+        <item quantity="other">Zamanlanmış klasör izleme %1$d dosyayı kalıcı olarak atladı: bunlar bu cihazın tek geçişte işleyebileceğinden daha uzun. Uzun kayıtlar için uygulamanın otomatik böldüğü bir model kullanın ve VAD\'ı kapatın.</item>
+    </plurals>
 
     <!-- Yedekleme ve aktarma (TASK-843/844, GH #158) -->
 

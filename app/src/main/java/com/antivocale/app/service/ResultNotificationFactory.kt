@@ -832,12 +832,16 @@ class ResultNotificationFactory(private val context: Context) {
          * - 2505: ResultNotificationFactory.PAUSED_SESSION_NOTIFICATION_ID
          *   (TASK-1037 phase 3: the parked session's "Paused at X of Y"
          *   notice; self-replacing, at most one live at a time)
+         * - 2506: ScheduledFolderWorker.REFUSED_SUMMARY_NOTIFICATION_ID
+         *   (TASK-1130 stable/volatile split: the folder-watch scan's
+         *   terminally-refused-files summary; self-replacing, at most one
+         *   live at a time)
          * - 2601..2603: RESULT_CATCHUP_DIGEST_ID_BASE..+RANGE (TASK-889
          *   cold-start burst digest, one id per voice-note source; 2601
          *   was the voice-note offer slot until the offer mode was
          *   removed, TASK-272, then reclaimed here; 2603 joined with the
          *   TASK-966 watched-folder source)
-         * New fixed ids or bands go under the base; 2301..2400 and 2506..2999
+         * New fixed ids or bands go under the base; 2301..2400 and 2507..2999
          * are free headroom.
          */
         const val RESULT_NOTIFICATION_ID_BASE = 3000

@@ -80,34 +80,38 @@ object SharedAudioHandler {
         /** TASK-1129: the pre-copy duration gate caught what the decode
          *  path's whole-file ceiling would refuse after staging; carries the
          *  same ceiling the post-copy refusal reports. */
-        data class DurationTooLong(val ceilingSeconds: Long) : CopyResult() {
-            /**
-             * TASK-1130: true when the refusal used the ABSOLUTE whole-file
-             * clamp ([AudioDurationPolicy.SESSION_MAX_SECONDS], policy, not
-             * memory): the same file is refused on every later attempt, so
-             * the refusal is terminal. A LOWER ceiling is the
-             * MemoryReadings-derived clamp at probe time, which frees with
-             * memory pressure: such a refusal is transient and every caller
-             * that stamps permanence on it must instead retry.
-             */
-            val isAbsolutelyOver: Boolean
-                get() = ceilingSeconds == AudioDurationPolicy.SESSION_MAX_SECONDS
-        }
+        data class DurationTooLong(
+            val ceilingSeconds: Long,
+            /** True when the probed duration exceeded even the HEAP-ONLY
+             *  whole-file bound ([AudioDurationPolicy.heapOnlyCeilingSeconds],
+             *  a per-device constant): no memory recovery can admit the
+             *  file, so the refusal is terminal. False means the duration
+             *  sat between the RAM-derived ceiling and that stable bound:
+             *  the refusal frees with memory pressure and callers must
+             *  retry it. A producer-stamped PROVENANCE fact (the probe
+             *  knows both bounds at refusal time), never a value the
+             *  consumers re-derive: the TASK-1130 value-equality rule it
+             *  replaces fired only on a ~5.7GB heap, so no real device
+             *  ever saw a terminal duration refusal and every one of them
+             *  retried forever under a non-streaming backend. */
+            val exceedsStableCeiling: Boolean,
+        ) : CopyResult()
         /** TASK-1129: metadata-less container over the decode path's byte
          *  bound, caught before staging. */
         object FileTooLarge : CopyResult()
 
         /**
          * TASK-1130: the ONE owner of which refusals are permanent. The
-         * 2GiB-class byte bound and a duration over the whole-file clamp's
-         * absolute top are POLICY: the same bytes are refused on every later
-         * attempt, so the caller may stamp never-again or consume the note.
-         * A memory-derived duration ceiling frees with memory pressure: it is
-         * NOT here, and callers must retry it instead. The per-variant
-         * reasoning lives on [DurationTooLong.isAbsolutelyOver].
+         * 2GiB-class byte bound and a duration stamped
+         * [DurationTooLong.exceedsStableCeiling] are POLICY: the same
+         * bytes are refused on every later attempt, so the caller may
+         * stamp never-again or consume the note. A duration refused only
+         * by the RAM-derived ceiling (or with an unreadable heap, which
+         * cannot be classified) frees with memory pressure: it is NOT
+         * here, and callers must retry it instead.
          */
         val isTerminalPolicyRefusal: Boolean
-            get() = this is DurationTooLong && isAbsolutelyOver ||
+            get() = this is DurationTooLong && exceedsStableCeiling ||
                 this is FileTooLarge
 
         /**
@@ -357,19 +361,28 @@ object SharedAudioHandler {
      * path would have accepted later. That fail-closed window is the
      * deliberate price of refusing BEFORE the staging copy;
      * re-evaluating after staging would reintroduce the copy the gate
-     * exists to prevent.
+     * exists to prevent. The TASK-1130 stable/volatile split bounds that
+     * window instead of widening it: [heapOnlyCeilingSeconds] (the
+     * per-device constant bound) stamps the refusal terminal only when
+     * the duration exceeds even that, so the pressure-bound refusals the
+     * window can produce stay retryable and nothing retries forever.
      */
     internal fun preCopyRefusal(
         gate: PreCopyDurationGate,
         probe: UriDurationProbe,
         providerSizeBytes: Long?,
         wholeFileCeilingSeconds: Long,
+        heapOnlyCeilingSeconds: Long?,
     ): CopyResult? {
         if (!gate.backendCannotStream) return null
         return when (probe) {
             is UriDurationProbe.Duration ->
                 if (probe.seconds > wholeFileCeilingSeconds) {
-                    CopyResult.DurationTooLong(wholeFileCeilingSeconds)
+                    CopyResult.DurationTooLong(
+                        wholeFileCeilingSeconds,
+                        exceedsStableCeiling = heapOnlyCeilingSeconds != null &&
+                            probe.seconds > heapOnlyCeilingSeconds,
+                    )
                 } else null
             UriDurationProbe.NoDurationMetadata ->
                 if (providerSizeBytes != null &&
@@ -452,6 +465,9 @@ object SharedAudioHandler {
         if (preCopyGate?.backendCannotStream == true) {
             val probe = runCatching { durationProbe(uri) }
                 .getOrDefault(UriDurationProbe.Unopenable)
+            // One heap read feeds both ceilings (the volatile combined
+            // bound and the stable heap-only classification bound).
+            val maxHeapBytes = MemoryReadings.maxHeapBytes()
             val refusal = preCopyRefusal(
                 preCopyGate,
                 probe,
@@ -461,7 +477,8 @@ object SharedAudioHandler {
                 AudioDurationPolicy.ceilingSeconds(
                     AudioDurationPolicy.DecodePath.WHOLE_FILE_PCM,
                     MemoryReadings.availableRamBytes(context),
-                    MemoryReadings.maxHeapBytes()),
+                    maxHeapBytes),
+                AudioDurationPolicy.heapOnlyCeilingSeconds(maxHeapBytes),
             )
             if (refusal != null) {
                 Log.i(TAG, "Pre-copy duration gate refused $uri before staging: $refusal")

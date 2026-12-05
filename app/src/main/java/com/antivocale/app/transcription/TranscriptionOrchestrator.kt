@@ -343,6 +343,28 @@ class TranscriptionOrchestrator @Inject constructor(
         java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap())
 
     /**
+     * TASK-1132: the in-flight run's accumulated-text source (lazy: the
+     * multi-MB copy is made only if a user cancel actually asks for it).
+     * The pipelines publish their in-scope accumulator here; the run is
+     * reset at [processRequest] entry under the run mutex (serialized runs,
+     * so the field is always THIS run's) and cleared in its finally so a
+     * finished marathon does not pin its text. Read ONLY from the cancelled
+     * run's own unwind ([cancelIfPending]'s user arm, reached from
+     * processRequestInner's catch): by then the pipeline's mutations have
+     * stopped, and no other caller combines the marker with a foreign run.
+     * @Volatile: publish sites run on pipeline coroutines while the
+     * cancel-side invoke() needs the latest publication visible without a
+     * lock (a stale null would silently drop the full-text fallback).
+     */
+    @Volatile
+    private var runAccumulatedTextSource: (() -> String?)? = null
+
+    /** TASK-1132: the pipelines' publication of [runAccumulatedTextSource]. */
+    internal fun publishRunAccumulatedText(source: () -> String?) {
+        runAccumulatedTextSource = source
+    }
+
+    /**
      * TASK-1037 phase 4: the task id owning a pausable session stint right
      * now (null when none). Set at resume entry and at fresh engage, cleared
      * at stint end by the pipeline's finally: the boundary checks that
@@ -471,10 +493,16 @@ class TranscriptionOrchestrator @Inject constructor(
             runIsSessionRun = false
             runIsSessionCandidate = false
             runSpeakerCountHint = overrides.speakerCountHint.coerceAtLeast(0)
-            withSeedHeartbeat {
-                processRequestInner(
-                    taskId, requestType, filePath, overrides,
-                    queuePosition, queueTotal, context, cacheDir, listener, coroutineScope)
+            runAccumulatedTextSource = null
+            try {
+                withSeedHeartbeat {
+                    processRequestInner(
+                        taskId, requestType, filePath, overrides,
+                        queuePosition, queueTotal, context, cacheDir, listener, coroutineScope)
+                }
+            } finally {
+                // TASK-1132: a finished run must not pin its multi-MB text.
+                runAccumulatedTextSource = null
             }
         }
     }
@@ -3745,11 +3773,21 @@ class TranscriptionOrchestrator @Inject constructor(
             // TASK-699 stage 2: the run-level span (processRequest) covers
             // this stretch and the ladder rungs alike; with emitInterim the
             // emitted partials refresh the seed themselves.
+            // TASK-1132: the cancel-close fallback source for this arm (the
+            // latest streaming partial is the whole-file text so far).
+            // AtomicReference: the streaming callback may fire on the
+            // backend's own thread, off-coroutine, while the cancel unwind
+            // reads the source from the run's coroutine - the fence keeps
+            // a late partial visible instead of a stale null (the plain
+            // captured local had no happens-before edge).
+            val latestStreamingPartial = java.util.concurrent.atomic.AtomicReference<String?>(null)
+            publishRunAccumulatedText { latestStreamingPartial.get() }
             val result = backend.transcribeAudioStreaming(
                 prompt = resolvedPrompt,
                 samples = preprocessingResult.chunks.first(),
                 sampleRate = preprocessingResult.sampleRate
             ) { partial ->
+                latestStreamingPartial.set(partial)
                 if (emitInterim) {
                     updateInterimResult(taskId, partial)
                     listener.onInterimResult(
@@ -4141,6 +4179,8 @@ class TranscriptionOrchestrator @Inject constructor(
         val chunkCount = chunks.size
         Log.i(TAG, "VAD-segmented progressive path: $chunkCount segments")
         val accumulatedText = StringBuilder()
+        // TASK-1132: the cancel-close fallback source (lazy; see the field).
+        publishRunAccumulatedText { accumulatedText.toString() }
         var failedSegments = 0
         var blankSegments = 0
         // TASK-664: segments that entered the empty-chunk ladder.
@@ -4411,6 +4451,10 @@ class TranscriptionOrchestrator @Inject constructor(
             // seed went stale mid-run. Single-model runs with the toggle
             // off keep the old no-interim-writes behavior.
             val progressiveText = if (progressiveEnabled) StringBuilder() else null
+            // TASK-1132: the cancel-close fallback source for this arm
+            // (progressive mode accumulates; with the toggle off there is
+            // no in-memory text to keep, the pre-existing behavior).
+            publishRunAccumulatedText { progressiveText?.toString() }
             var seedText = ""
 
             // TASK-606 (round 16): a wedge is recorded and the run RETURNs a
@@ -4723,6 +4767,11 @@ class TranscriptionOrchestrator @Inject constructor(
         val pipelineStartMs = System.currentTimeMillis()
         val chunkProcessingStartTime = System.currentTimeMillis()
         val accumulatedText = StringBuilder()
+        // TASK-1132: the cancel-close fallback source (lazy; see the field).
+        // Covers the marathon default path AND the resumed-stint prefill
+        // (the builder seeds from the prefix rows, so a cancelled resume
+        // keeps the stitched whole, not just this stint's tail).
+        publishRunAccumulatedText { accumulatedText.toString() }
         var totalDurationSeconds = 0.0
         // Actual decoded duration: replaces the header's metadata-derived value
         // at the summary sites, repairing the metadata-less-container case (0s
@@ -5929,6 +5978,17 @@ class TranscriptionOrchestrator @Inject constructor(
      * the chunk rows (the row's interim column can be one throttle window
      * stale), the row closed as ERROR isPartial with the stated reason, and
      * the session rows deleted.
+     *
+     * TASK-1132 scope note: every caller arrives with no live pipeline, so
+     * the run's in-memory accumulator is gone by construction (a hard kill
+     * took it). A hard-killed MEASURED-ENGAGE session lands here with an
+     * unanchored ledger ([SessionDao.contiguousPrefixRows] correctly
+     * refuses rows that do not cover the file from sample 0), so its
+     * assembly is empty and the row keeps its preview: the pre-engage head
+     * was never checkpointed anywhere, and stitching the preview onto the
+     * ledger tail would silently elide the gap. The honest recovery for
+     * that shape is the resume surface (which re-decodes from the start);
+     * do not "upgrade" this arm into a stitch.
      */
     suspend fun closeSessionAsPartial(taskId: String, reason: String, context: Context? = null) {
         // Phase 4 review: same terminal seed clear as logError (this arm
@@ -6442,23 +6502,49 @@ class TranscriptionOrchestrator @Inject constructor(
         if (userCancelRequested.remove(taskId)) {
             withContext(NonCancellable) {
                 val sessionText = assembledSessionTextOf(taskId)
+                // TASK-1132: the landing runs BEFORE every destructive clear
+                // (the session delete, the seed clear). The upgrade guard's
+                // two sources, in order: the SESSION text (an honest ledger's
+                // assembly, the pre-existing upgrade path), then the run's
+                // in-memory accumulator (the fallback for the shapes the
+                // session text cannot cover: a sessionless run has no ledger
+                // at all, and a measured-engage run's ledger starts at the
+                // engage boundary so the contiguous-prefix walk correctly
+                // refuses it). Without the fallback, increment 3's preview
+                // thinning turned those cancels into preview-only survivors
+                // while clearRecoverySeed dropped the seed that held the
+                // only other full copy. The accumulator is read HERE only:
+                // this arm runs in the cancelled run's own unwind, after the
+                // pipeline's mutations stopped (see the field's contract).
+                runCatching {
+                    val row = logDao.getByTaskId(taskId)
+                    val rowText = row?.result.orEmpty().trim()
+                    if (row?.status in CANCEL_TEXT_STATUSES) {
+                        val memoryText = runAccumulatedTextSource?.invoke()?.trim().orEmpty()
+                        // The guard passes on a thinned preview row too: the
+                        // row's stored head is a verbatim prefix of the session
+                        // text's assembly (the same trimmed chunks, the same
+                        // single-space join, contiguous-prefix order), so
+                        // length> and startsWith still hold; see landPreview's
+                        // prefix contract. Same provenance discipline for the
+                        // accumulator: it must EXTEND the row's stored head,
+                        // never replace text of another origin.
+                        val extendsRow: (String) -> Boolean = { candidate ->
+                            candidate.length > rowText.length && candidate.startsWith(rowText)
+                        }
+                        val fullText = when {
+                            extendsRow(sessionText) -> sessionText
+                            extendsRow(memoryText) -> memoryText
+                            else -> null
+                        }
+                        fullText?.let { transcriptTextStore.landFullInterim(taskId, it) }
+                    }
+                }.onFailure { Log.w(TAG, "Cancel text landing failed for $taskId", it) }
                 // Session first: a death between the writes leaves a PROCESSING
                 // row for the cold-start sweep, never a resumable cancelled run.
                 deleteSessionQuietly(taskId, "cancel")
                 clearRecoverySeed()
                 runCatching {
-                    val row = logDao.getByTaskId(taskId)
-                    val rowText = row?.result.orEmpty().trim()
-                    if (row?.status in CANCEL_TEXT_STATUSES &&
-                        sessionText.length > rowText.length && sessionText.startsWith(rowText)) {
-                        // The guard passes on a thinned preview row too:
-                        // the row's stored head is a verbatim prefix of the
-                        // session text's assembly (the same trimmed chunks,
-                        // the same single-space join, contiguous-prefix
-                        // order), so length> and startsWith still hold; see
-                        // landPreview's prefix contract.
-                        transcriptTextStore.landFullInterim(taskId, sessionText)
-                    }
                     logDao.failNonTerminal(taskId, errorMessage, durationMs)
                 }.onFailure { Log.w(TAG, "Cancel row close failed for $taskId", it) }
                 if (context != null) {

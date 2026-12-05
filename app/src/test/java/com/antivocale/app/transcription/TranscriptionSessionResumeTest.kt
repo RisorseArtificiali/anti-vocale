@@ -722,6 +722,92 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
         assertEquals(emptyList<String>(), landed)
     }
 
+    /**
+     * TASK-1132: the ask-5 hole. TASK-1122 increment 3 thinned the
+     * PROCESSING row to the preview, and the cancel close's only upgrade
+     * source is the SESSION text: a sessionless run has none, and a
+     * measured-engage session's ledger starts at the engage boundary so
+     * [SessionDao.contiguousPrefixRows] refuses it (empty assembly). Both
+     * shapes used to keep everything (the row carried the full text
+     * pre-increment-3); the pipeline's in-memory accumulator is the only
+     * full copy left, and it must land under NonCancellable before the
+     * seed clear drops the other one.
+     */
+    @Test
+    fun `a user cancel on a sessionless run lands the accumulated text, not just the preview`() = runTest {
+        val full = "w".repeat(
+            com.antivocale.app.data.local.TranscriptTextStore.PREVIEW_CHARS + 120_000)
+        stubRow("sessionless", status = "PROCESSING",
+            result = full.take(com.antivocale.app.data.local.TranscriptTextStore.PREVIEW_CHARS))
+        orchestrator.publishRunAccumulatedText { full }
+        orchestrator.markUserCancel("sessionless")
+
+        cancelFromCancelledRun("sessionless")
+
+        io.mockk.coVerify { transcriptTextStore.landFullInterim("sessionless", full) }
+        io.mockk.coVerify { preferencesManager.clearPartialTranscriptionState() }
+    }
+
+    @Test
+    fun `a user cancel on a measured-engage run lands the accumulated text`() = runTest {
+        // The measured-engage ledger: chunk rows exist but anchor PAST
+        // sample 0, so the contiguous-prefix walk (correctly) refuses them
+        // and the assembled session text is empty.
+        val full = "w".repeat(
+            com.antivocale.app.data.local.TranscriptTextStore.PREVIEW_CHARS + 120_000)
+        stubRow("measured", status = "PROCESSING",
+            result = full.take(com.antivocale.app.data.local.TranscriptTextStore.PREVIEW_CHARS))
+        sessionDao.upsertSession(sessionIn("measured", TranscriptionSessionEntity.STATE_ACTIVE))
+        sessionDao.insertChunk(SessionChunkEntity(
+            taskId = "measured",
+            startSample = 30L * 16000L, endSample = 30L * 16000L + 100L,
+            text = "tail words past the engage boundary"))
+        orchestrator.publishRunAccumulatedText { full }
+        orchestrator.markUserCancel("measured")
+
+        cancelFromCancelledRun("measured")
+
+        io.mockk.coVerify { transcriptTextStore.landFullInterim("measured", full) }
+        assertNull("the session still goes on cancel", sessionDao.sessions["measured"])
+    }
+
+    @Test
+    fun `an honest-session cancel keeps the session text as the landing source`() = runTest {
+        // The existing guard must stay primary: the ledger's assembly wins
+        // over the accumulator even when both extend the row.
+        stubRow("honest", status = "PROCESSING", result = "alpha")
+        sessionDao.upsertSession(sessionIn("honest", TranscriptionSessionEntity.STATE_COMPLETING))
+        chunks("honest", "alpha", "beta", "gamma")
+        orchestrator.publishRunAccumulatedText { "zeta eta theta iota" }
+        orchestrator.markUserCancel("honest")
+
+        cancelFromCancelledRun("honest")
+
+        io.mockk.coVerify { transcriptTextStore.landFullInterim("honest", "alpha beta gamma") }
+        io.mockk.coVerify(exactly = 0) { transcriptTextStore.landFullInterim("honest", "zeta eta theta iota") }
+    }
+
+    @Test
+    fun `a user cancel keeps row text the accumulated text does not extend`() = runTest {
+        // The same provenance discipline the session-text guard carries: a
+        // shorter or divergent in-memory text never replaces the row's.
+        stubRow("no-ext", status = "PROCESSING", result = "first pass words")
+        orchestrator.publishRunAccumulatedText { "shorter" }
+        orchestrator.markUserCancel("no-ext")
+
+        cancelFromCancelledRun("no-ext")
+
+        io.mockk.coVerify(exactly = 0) { transcriptTextStore.landFullInterim("no-ext", any()) }
+
+        stubRow("divergent", status = "PROCESSING", result = "first pass words")
+        orchestrator.publishRunAccumulatedText { "totally different and much longer text" }
+        orchestrator.markUserCancel("divergent")
+
+        cancelFromCancelledRun("divergent")
+
+        io.mockk.coVerify(exactly = 0) { transcriptTextStore.landFullInterim("divergent", any()) }
+    }
+
     @Test
     fun `a decode that ends far short of the header parks instead of reporting success`() = runTest {
         // The 3h device-leg class: the header promises 2400s, the stream

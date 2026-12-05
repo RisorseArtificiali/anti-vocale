@@ -1,6 +1,6 @@
 # Plural rules for values-ar
 
-Extracted from values/strings.xml (1196 strings, 16 plural keys).
+Extracted from values/strings.xml (1196 strings, 17 plural keys).
 
 CLDR cardinal categories for ar: **zero, one, two, few, many, other**
 
@@ -21,6 +21,7 @@ Every plural key in the package must supply exactly these quantities:
 - `conversation_group_count`: `zero`, `one`, `two`, `few`, `many`, `other`
 - `subtitle_import_skipped_cues`: `zero`, `one`, `two`, `few`, `many`, `other`
 - `folder_watch_period_value`: `zero`, `one`, `two`, `few`, `many`, `other`
+- `folder_watch_refused_files`: `zero`, `one`, `two`, `few`, `many`, `other`
 - `catchup_digest_text`: `zero`, `one`, `two`, `few`, `many`, `other`
 
 Lint traps that can bite THIS locale:

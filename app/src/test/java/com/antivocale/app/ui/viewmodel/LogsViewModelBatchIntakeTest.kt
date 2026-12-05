@@ -2,6 +2,7 @@ package com.antivocale.app.ui.viewmodel
 
 import android.content.Context
 import android.net.Uri
+import com.antivocale.app.data.PreferencesManager
 import com.antivocale.app.data.VoiceNoteDuplicateGuard
 import com.antivocale.app.receiver.SubtitleChoice
 import com.antivocale.app.transcription.BackendRegistry
@@ -69,10 +70,15 @@ class LogsViewModelBatchIntakeTest : ViewModelTeardownTest() {
             hit("task-1", "model-a"),
             hit("task-2", "model-b"),
         )
-        // TASK-1129: the copy-time gate reads this StateFlow; a real flow
-        // keeps the read deterministic (no active backend -> null gate).
+        // The ViewModel's own UI reads collect this StateFlow; a real flow
+        // keeps them deterministic (the relaxed mock's flow never emits).
         every { transcriptionBackendManager.activeBackendId } returns
             MutableStateFlow<String?>(null)
+        // TASK-1129: the copy-time gate reads the SELECTED preference (the
+        // fake answers blank/auto, which the real registry resolves to no
+        // descriptor); the manager answers null so the probe is skipped and
+        // the 4-arg copy stubs below keep matching a null fifth argument.
+        every { transcriptionBackendManager.gateInputsFor(any(), any()) } returns null
         viewModel = register(LogsViewModel(
             transcriptionBackendManager,
             mockk(relaxed = true),
@@ -226,21 +232,27 @@ class LogsViewModelBatchIntakeTest : ViewModelTeardownTest() {
     }
 
     /**
-     * TASK-1129: the browse copy resolves the gate from the ACTIVE backend
-     * through the long-audio dialog's same cold query, so an unknown-backend
-     * copy cannot smuggle in a refusal that no backend would apply. The
-     * observable is the value the copy call receives; the same suite's other
-     * intake tests (relaxed manager, no active backend) pin the null-gate
-     * fallback, because their 4-arg stubs only match a null fifth argument.
+     * TASK-1129: the browse copy resolves the gate from the SELECTED
+     * preference backend (the one the orchestrator resolves for the
+     * override-less enqueue), so a copy right after a backend switch cannot
+     * ride a stale resident engine's facts. The observable is the value the
+     * copy call receives; the same suite's other intake tests (blank
+     * selection) pin the null-gate fallback, because their 4-arg stubs only
+     * match a null fifth argument.
      */
     @Test
-    fun `the browse copy carries the active backend's pre-copy gate`() = runBlocking {
+    fun `the browse copy carries the selected backend's pre-copy gate`() = runBlocking {
         val gateManager: TranscriptionBackendManager = mockk(relaxed = true)
         val registry: BackendRegistry = mockk()
         every { registry.byBackendId("whisper") } returns mockk {
             every { modelPathFlow(any()) } returns flowOf(null)
         }
+        // The ViewModel's own UI reads still collect the resident StateFlow;
+        // the GATE reads the SELECTED preference flow.
         every { gateManager.activeBackendId } returns MutableStateFlow("whisper")
+        val gatePrefs: PreferencesManager = mockk(relaxed = true) {
+            every { transcriptionBackend } returns MutableStateFlow("whisper")
+        }
         every {
             gateManager.gateInputsFor("whisper", null)
         } returns TranscriptionBackendManager.GateInputs(
@@ -253,7 +265,7 @@ class LogsViewModelBatchIntakeTest : ViewModelTeardownTest() {
         val gatedVm = register(LogsViewModel(
             gateManager,
             mockk(relaxed = true),
-            stubPreferencesManager(),
+            gatePrefs,
             registry,
             mockk(relaxed = true),
             mockk(relaxed = true),

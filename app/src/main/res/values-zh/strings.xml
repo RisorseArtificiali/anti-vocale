@@ -1126,6 +1126,9 @@
     <string name="folder_watch_remove">移除</string>
     <string name="folder_watch_period_label">扫描间隔</string>
     <string name="folder_watch_grant_failed">无法保留对该文件夹的访问权限，因此未添加。请重新选择它。</string>
+    <plurals name="folder_watch_refused_files">
+        <item quantity="other">定时文件夹监视永久跳过了 %1$d 个文件：其时长超过此设备单次可处理的极限。较长的录音请使用应用会自动切分的模型，并关闭 VAD。</item>
+    </plurals>
     <string name="result_play_audio">播放音频</string>
     <string name="result_pause_audio">暂停音频</string>
     <string name="duplicate_found_title">已转写过</string>

@@ -87,6 +87,23 @@ object AudioDurationPolicy {
     }
 
     /**
+     * The heap-only half of the whole-file bound: the same divisor and
+     * clamps as [ceilingSeconds] minus the RAM term of the min(), so the
+     * result is a per-DEVICE constant (the dalvik heap limit never moves
+     * for the process's life). The pre-copy gate classifies a duration
+     * refusal against it: over this bound no memory recovery can admit
+     * the file (terminal), between it and the RAM-derived ceiling the
+     * refusal is pressure-bound and clears on retry. Null on an
+     * unreadable heap is the fail-open SHAPE: with no stable bound to
+     * compare against, the caller must treat the refusal as retryable.
+     */
+    fun heapOnlyCeilingSeconds(maxHeapBytes: Long?): Long? {
+        if (maxHeapBytes == null || maxHeapBytes <= 0L) return null
+        return ((maxHeapBytes / 2L) / (PCM_PEAK_COPIES * PCM_BYTES_PER_SECOND))
+            .coerceIn(VAD_MIN_SECONDS, VAD_MAX_SECONDS)
+    }
+
+    /**
      * TASK-728: the RAW byte budget (min(ram/4, heap/2)) the whole-file
      * arm budgets over; consumers apply their own divisor. The runtime
      * retention guard divides by PCM_PEAK_COPIES like [ceilingSeconds]

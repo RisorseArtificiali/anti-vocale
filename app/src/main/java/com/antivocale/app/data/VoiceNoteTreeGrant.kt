@@ -7,7 +7,7 @@ import android.util.Log
 import androidx.documentfile.provider.DocumentFile
 import com.antivocale.app.transcription.BackendRegistry
 import com.antivocale.app.transcription.TranscriptionBackendManager
-import com.antivocale.app.transcription.preCopyGateForActiveBackend
+import com.antivocale.app.transcription.preCopyGateForSelectedBackend
 import com.antivocale.app.util.SharedAudioHandler
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
@@ -158,10 +158,13 @@ class VoiceNoteTreeGrant @Inject constructor(
      * ExternalStorageProvider requires "volume:path" docIds; a bare
      * "counter/name" throws inside the provider). A stale note fails the
      * copy, which maps to the same honest [ResolveOutcome.Unresolved]; a
-     * terminal policy refusal maps to [ResolveOutcome.Refused] and
-     * everything else retries (TASK-1130:
+     * terminal policy refusal (the byte bound, or a duration over the
+     * heap-only per-device bound) maps to [ResolveOutcome.Refused] and
+     * everything else - including a duration refused only by the
+     * RAM-derived ceiling - retries (TASK-1130:
      * [SharedAudioHandler.CopyResult.isTerminalPolicyRefusal] owns the
-     * split).
+     * split; the producer stamps the class, this arm never sniffs
+     * values).
      */
     private suspend fun resolveToSandbox(
         treeUri: Uri,
@@ -181,7 +184,7 @@ class VoiceNoteTreeGrant @Inject constructor(
         }
         val result = SharedAudioHandler.copyToAppStorage(
             context, noteUri, outputName = localName,
-            preCopyGate = transcriptionBackendManager.preCopyGateForActiveBackend(
+            preCopyGate = transcriptionBackendManager.preCopyGateForSelectedBackend(
                 backendRegistry, preferencesManager))
         fun refused(): ResolveOutcome {
             Log.i(TAG, "Pre-copy gate refused $whatsappPath: $result")

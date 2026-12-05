@@ -39,7 +39,7 @@ import com.antivocale.app.transcription.TranscriptionBackendManager
 import com.antivocale.app.transcription.TranscriptionOrchestrator
 import com.antivocale.app.transcription.TranscriptFuzzySearch
 import com.antivocale.app.transcription.TranscriptionLanguagePolicy
-import com.antivocale.app.transcription.preCopyGateForActiveBackend
+import com.antivocale.app.transcription.preCopyGateForSelectedBackend
 import com.antivocale.app.transcription.variantAwareDisplayName
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -83,7 +83,12 @@ data class LogEntry(
     val modelName: String? = null,
     /** TASK-736: the voice note's sender (null on old rows and unmatched shares). */
     val senderName: String? = null,
-    /** TASK-276 AC3: raw ASR text pre-punctuation, when the pass changed it. */
+    /** TASK-276 AC3: raw ASR text pre-punctuation, when the pass changed it.
+     *  WRITE-PATH ONLY (TASK-1132): excluded from every list projection (a
+     *  marathon row's raw is multi-MB and rides the CursorWindow), so it is
+     *  structurally null on the UI side; the expanded card's original block
+     *  reads exclusively through [LogsViewModel.rawTranscriptFlow] (the
+     *  store's sliced point read). */
     val rawTranscript: String? = null,
     /** TASK-121.4: the AI summary of a long transcript, when the pass produced one. */
     val summary: String? = null,
@@ -108,7 +113,8 @@ data class LogEntry(
      *  WRITE-PATH ONLY (TASK-595): excluded from both list projections
      *  (it duplicates the transcript and rides every interim re-emit), so
      *  structurally null on the UI side; reads go exclusively through
-     *  LogsViewModel.firstPassFlow / LogDao.getFirstPass. Do NOT add it back
+     *  LogsViewModel.firstPassFlow (the store's sliced read since
+     *  TASK-1132; the whole-column DAO query is gone). Do NOT add it back
      *  to the projections (pinned, LogDaoProjectionTest); the column-scoped
      *  write family (TASK-390/TASK-1130) keeps it out of every round-trip. */
     val firstPassTranscript: String? = null,
@@ -506,11 +512,11 @@ class LogsViewModel @Inject constructor(
         withContext(Dispatchers.IO) {
             // copyToAppStorage never throws: every path lands in a
             // CopyResult variant (the FGS start below is the throwing step).
-            // TASK-1129: the gate rides the ACTIVE backend (the one the
-            // orchestrator will pick for the enqueue below).
+            // TASK-1129: the gate rides the SELECTED backend (the one the
+            // orchestrator resolves for the override-less enqueue below).
             val result = SharedAudioHandler.copyToAppStorage(
                 appContext, uri,
-                preCopyGate = transcriptionBackendManager.preCopyGateForActiveBackend(
+                preCopyGate = transcriptionBackendManager.preCopyGateForSelectedBackend(
                     backendRegistry, preferencesManager),
             )
             val localPath = when (result) {
@@ -802,11 +808,7 @@ class LogsViewModel @Inject constructor(
         SharedAudioHandler.shareOriginalAudio(appScope, appContext, path)
 
     fun deleteLog(id: String) {
-        // TASK-599 F3: the row's cached annotated transcript must not
-        // outlive the row (long transcripts pin real memory).
-        annotatedByRow.remove(id)
-        firstPassByRow.remove(id)
-        segmentsByRow.remove(id)
+        evictRow(id)
         viewModelScope.launch {
             val entity = logDao.getById(id)
             logDao.deleteByIdWithParts(id)
@@ -823,9 +825,7 @@ class LogsViewModel @Inject constructor(
         // arrival a no-results view with a stale query in the field. The
         // mode reset rides in applySearchQuery (TASK-911).
         applySearchQuery("")
-        annotatedByRow.clear()
-        firstPassByRow.clear()
-        segmentsByRow.clear()
+        clearRowFlows()
         viewModelScope.launch {
             logDao.deleteAllWithParts()
             // TASK-1037 phase 4 review: the wipe takes the sessions too.
@@ -959,6 +959,25 @@ class LogsViewModel @Inject constructor(
     private val annotatedByRow = ConcurrentHashMap<String, StateFlow<String?>>()
     private val firstPassByRow = ConcurrentHashMap<String, StateFlow<String?>>()
     private val segmentsByRow = ConcurrentHashMap<String, StateFlow<String?>>()
+    private val rawTranscriptByRow = ConcurrentHashMap<String, StateFlow<String?>>()
+
+    /** TASK-599 F3: one row's cached flows must not outlive the row (long
+     *  transcripts pin real memory); the delete path's single eviction
+     *  point. */
+    private fun evictRow(id: String) {
+        annotatedByRow.remove(id)
+        firstPassByRow.remove(id)
+        segmentsByRow.remove(id)
+        rawTranscriptByRow.remove(id)
+    }
+
+    /** The wipe path's counterpart of [evictRow]: every row at once. */
+    private fun clearRowFlows() {
+        annotatedByRow.clear()
+        firstPassByRow.clear()
+        segmentsByRow.clear()
+        rawTranscriptByRow.clear()
+    }
 
     /**
      * TASK-612: the three per-row reads below MUST build their flows with
@@ -995,10 +1014,24 @@ class LogsViewModel @Inject constructor(
      * TASK-595 F5: the first-pass transcript of the expanded row, same lean
      * lifecycle as [speakerAnnotatedFlow] (the column left the list
      * projections: it duplicates the transcript and rides every re-emit).
+     * TASK-1132: the column ALSO left every point-read shape that names it
+     * whole (a marathon two-pass row's multi-MB first pass dies on the
+     * CursorWindow), so the flow rides the store's sliced read.
      */
     fun firstPassFlow(id: String): StateFlow<String?> = rowFlow(firstPassByRow, id) {
-        logDao.getFirstPass(id)
-            .distinctUntilChanged()
+        transcriptTextStore.fullFirstPassFlow(id)
+            .stateIn(viewModelScope, rowSharingStarted, null)
+    }
+
+    /**
+     * TASK-1132: the expanded row's raw pre-punctuation original (the
+     * "original" block, TASK-276 AC3). The column left the list
+     * projections with the other heavy payloads; same lean per-row
+     * lifecycle as [firstPassFlow], same sliced read (a marathon row's raw
+     * is multi-MB and walls a whole-column read).
+     */
+    fun rawTranscriptFlow(id: String): StateFlow<String?> = rowFlow(rawTranscriptByRow, id) {
+        transcriptTextStore.fullRawTranscriptFlow(id)
             .stateIn(viewModelScope, rowSharingStarted, null)
     }
 

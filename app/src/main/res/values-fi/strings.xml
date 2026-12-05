@@ -1184,6 +1184,10 @@
     </plurals>
     <string name="folder_watch_period_label">Tarkistusväli</string>
     <string name="folder_watch_grant_failed">Kansion käyttöoikeutta ei voitu säilyttää, joten sitä ei lisätty. Valitse se uudelleen.</string>
+    <plurals name="folder_watch_refused_files">
+        <item quantity="one">Ajastettu kansioiden valvonta ohitti pysyvästi %1$d tiedoston: se on pidempi kuin tämä laite pystyy käsittelemään kerralla. Käytä pitkissä tallenteissa mallia, jonka sovellus jakaa automaattisesti osiin, VAD pois päältä.</item>
+        <item quantity="other">Ajastettu kansioiden valvonta ohitti pysyvästi %1$d tiedostoa: ne ovat pidempiä kuin tämä laite pystyy käsittelemään kerralla. Käytä pitkissä tallenteissa mallia, jonka sovellus jakaa automaattisesti osiin, VAD pois päältä.</item>
+    </plurals>
     <string name="result_play_audio">Toista ääni</string>
     <string name="result_pause_audio">Tauota ääni</string>
     <string name="duplicate_found_title">Jo transkriboitu</string>

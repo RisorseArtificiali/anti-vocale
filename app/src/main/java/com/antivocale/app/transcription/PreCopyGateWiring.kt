@@ -2,6 +2,7 @@ package com.antivocale.app.transcription
 
 import com.antivocale.app.data.PreferencesManager
 import com.antivocale.app.util.SharedAudioHandler
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 
 /**
@@ -33,12 +34,23 @@ suspend fun TranscriptionBackendManager.preCopyGateFor(
 
 /**
  * The zero-decision shape of [preCopyGateFor]: the request runs on the
- * currently-selected backend. For every caller with no override (History
- * FAB, voice-note grant, folder worker); the share activity keeps the
- * explicit form because it has a real backendOverride decision.
+ * SELECTED preference backend, the same id the orchestrator resolves for
+ * an override-less enqueue (TASK-873: the backend the request WILL run
+ * on, not the resident engine, which can lag the selection or sit
+ * unloaded). For every caller with no override that needs no id of its
+ * own (History FAB, voice-note grant); the folder worker keeps the
+ * explicit per-scan form because it stamps the id, and the share
+ * activity keeps the explicit form because it has a real
+ * backendOverride decision. A blank selection (auto) or an id the
+ * registry lacks resolves no descriptor, so the probe is skipped
+ * (fail-open: the post-copy decode gates still refuse the staged file).
  */
-suspend fun TranscriptionBackendManager.preCopyGateForActiveBackend(
+suspend fun TranscriptionBackendManager.preCopyGateForSelectedBackend(
     backendRegistry: BackendRegistry,
     preferencesManager: PreferencesManager,
 ): SharedAudioHandler.PreCopyDurationGate? =
-    preCopyGateFor(activeBackendId.value, backendRegistry, preferencesManager)
+    preCopyGateFor(
+        preferencesManager.transcriptionBackend.first(),
+        backendRegistry,
+        preferencesManager,
+    )

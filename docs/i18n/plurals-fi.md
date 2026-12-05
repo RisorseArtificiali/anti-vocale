@@ -1,6 +1,6 @@
 # Plural rules for values-fi
 
-Extracted from values/strings.xml (1196 strings, 16 plural keys).
+Extracted from values/strings.xml (1196 strings, 17 plural keys).
 
 CLDR cardinal categories for fi: **one, other**
 
@@ -21,6 +21,7 @@ Every plural key in the package must supply exactly these quantities:
 - `conversation_group_count`: `one`, `other`
 - `subtitle_import_skipped_cues`: `one`, `other`
 - `folder_watch_period_value`: `one`, `other`
+- `folder_watch_refused_files`: `one`, `other`
 - `catchup_digest_text`: `one`, `other`
 
 No locale-specific plural lint traps apply.

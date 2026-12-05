@@ -1337,6 +1337,10 @@
     </plurals>
     <string name="folder_watch_period_label">Scan-Intervall</string>
     <string name="folder_watch_grant_failed">Der Zugriff auf diesen Ordner konnte nicht dauerhaft gespeichert werden, er wurde daher nicht hinzugefügt. Bitte erneut auswählen.</string>
+    <plurals name="folder_watch_refused_files">
+        <item quantity="one">Die Ordnerüberwachung hat %1$d Datei dauerhaft übersprungen: Sie ist länger, als dieses Gerät in einem Durchlauf verarbeiten kann. Verwende für lange Aufnahmen ein Modell, das die App automatisch aufteilt, mit deaktiviertem VAD.</item>
+        <item quantity="other">Die Ordnerüberwachung hat %1$d Dateien dauerhaft übersprungen: Sie sind länger, als dieses Gerät in einem Durchlauf verarbeiten kann. Verwende für lange Aufnahmen ein Modell, das die App automatisch aufteilt, mit deaktiviertem VAD.</item>
+    </plurals>
 
     <!-- Backup und Übertragung (TASK-843/844, GH #158) -->
 

@@ -1373,6 +1373,13 @@
     </plurals>
     <string name="folder_watch_period_label">Scan interval</string>
     <string name="folder_watch_grant_failed">Could not keep access to that folder, so it was not added. Try picking it again.</string>
+    <!-- The terminal-refusal scan summary (TASK-1130 stable/volatile split):
+         a file over the per-device single-pass bound is skipped forever and
+         would otherwise vanish silently (no History row, no notification). -->
+    <plurals name="folder_watch_refused_files">
+        <item quantity="one">The folder watch skipped %1$d file permanently: it is longer than this device can transcribe in a single pass. For long recordings use a model the app splits automatically, with VAD off.</item>
+        <item quantity="other">The folder watch skipped %1$d files permanently: they are longer than this device can transcribe in a single pass. For long recordings use a model the app splits automatically, with VAD off.</item>
+    </plurals>
 
     <!-- TASK-840 (GH #157 pt 1): result-row playback -->
     <string name="result_play_audio">Play audio</string>

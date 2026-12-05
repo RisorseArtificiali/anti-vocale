@@ -1046,6 +1046,9 @@
     <string name="folder_watch_description">選択したフォルダを監視し、新しい音声ファイルを自動で文字起こしします。スキャンはシステムが許可するスケジュールで実行されるため、強力な省電力機能では遅れることがあります。手動スキャンはいつでも使えます。</string>
     <string name="folder_watch_empty">監視中のフォルダはまだありません。</string>
     <string name="folder_watch_grant_failed">そのフォルダへのアクセスを保持できなかったため、追加されませんでした。もう一度選択してください。</string>
+    <plurals name="folder_watch_refused_files">
+        <item quantity="other">スケジュールによるフォルダ監視は %1$d 件のファイルを永久にスキップしました: この端末が一度に処理できる長さを超えています。長い録音では、アプリが自動分割するモデルを使用し、VADをオフにしてください。</item>
+    </plurals>
     <string name="folder_watch_period_label">スキャン間隔</string>
     <string name="folder_watch_remove">削除</string>
     <string name="folder_watch_scan_now">今すぐスキャン</string>

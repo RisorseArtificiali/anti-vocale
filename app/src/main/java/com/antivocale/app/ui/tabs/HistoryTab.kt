@@ -1724,6 +1724,9 @@ fun LogEntryItem(
     firstPassLabel: String = "",
     /** TASK-595: the first-pass transcript via the lean per-row flow. */
     firstPassTranscript: String? = null,
+    /** TASK-1132: the pre-punctuation original via the lean per-row flow
+     *  (the column left the list projection; same shape as firstPass). */
+    rawOriginal: String? = null,
     /** TASK-800: the row's raw cue JSON (lean per-row read). */
     rowSegmentsJson: String? = null,
     searchQuery: String = "",
@@ -2176,7 +2179,10 @@ fun LogEntryItem(
                         // TASK-276 AC3: the pre-punctuation original, when the pass
                         // changed the text. Always visible in the expanded card
                         // (the raw ASR output is what the model actually heard).
-                        log.rawTranscript?.let { original ->
+                        // TASK-1132: the lean per-row flow's collected value (the
+                        // column left the list projection; a marathon row's raw
+                        // is multi-MB and walls a whole-column read).
+                        rawOriginal?.let { original ->
                             LabeledTranscriptBlock(
                                 label = stringResource(R.string.logs_original_label),
                                 copyLabelRes = R.string.copy_original,
@@ -2864,6 +2870,14 @@ private fun LogEntryWithSwipe(
     } else {
         null
     }
+    // TASK-1132: the raw pre-punctuation original rides the same lean
+    // per-row flow (it left the list projection with the other heavy
+    // payloads; a marathon row's raw is multi-MB and walls the window).
+    val rawOriginal = if (isExpandedProvider()) {
+        viewModel.rawTranscriptFlow(log.id).collectAsState().value
+    } else {
+        null
+    }
     // TASK-800: the row's raw cues for the Share-as formats (the list
     // projection keeps the column null; same lean read as firstPass).
     val rowSegmentsJson = if (isExpandedProvider()) {
@@ -2932,6 +2946,7 @@ private fun LogEntryWithSwipe(
                 speakerAnnotated = speakerAnnotated,
                 firstPassLabel = firstPassLabel,
                 firstPassTranscript = firstPassTranscript,
+                rawOriginal = rawOriginal,
                 rowSegmentsJson = rowSegmentsJson,
                 searchQuery = searchQuery,
                 expanded = isExpandedProvider(),
@@ -3011,6 +3026,7 @@ private fun LogEntryWithSwipe(
                 speakerAnnotated = speakerAnnotated,
                 firstPassLabel = firstPassLabel,
                 firstPassTranscript = firstPassTranscript,
+                rawOriginal = rawOriginal,
                 rowSegmentsJson = rowSegmentsJson,
                 searchQuery = searchQuery,
                 expanded = isExpandedProvider(),

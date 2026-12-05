@@ -147,8 +147,11 @@ class AppDatabaseMigrationTest {
             db!!.logDao().update(row.copy(
                 rawTranscript = "привет как дела", result = "Привет, как дела?"))
         }
-        val updated = runBlocking { db!!.logDao().getByTaskId("task-1") }
-        assertEquals("привет как дела", updated!!.rawTranscript)
+        val updated = runBlocking { db!!.logDao().getByTaskId("task-1") }!!
+        // The heavy columns left the lean getByTaskId projection (TASK-1130
+        // round); preservation is asserted through the reads that name them.
+        assertEquals("привет как дела",
+            runBlocking { db!!.logDao().rawTranscriptSlice(updated.id, 1, 100) })
         assertEquals("Привет, как дела?", updated.result)
     }
 
@@ -219,7 +222,7 @@ class AppDatabaseMigrationTest {
         val updated = runBlocking { db!!.logDao().getByTaskId("task-1") }
         assertEquals(
             "[{\"startMs\":0,\"endMs\":4000,\"text\":\"ciao\"}]",
-            updated!!.segments
+            runBlocking { db!!.logDao().getSegmentsMetaByTaskId("task-1") }!!.segments
         )
     }
 

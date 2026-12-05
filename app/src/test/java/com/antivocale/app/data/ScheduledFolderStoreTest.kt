@@ -104,6 +104,29 @@ class ScheduledFolderStoreTest {
     }
 
     @Test
+    fun `a refusal's scoping backend round-trips, and absent means unscoped`() {
+        val snaps = listOf(
+            FileSnapshot("refused.m4a", 42, enqueuedAt = 1000, refusedBy = "llm"),
+            FileSnapshot("normal.m4a", 7, enqueuedAt = 1000),
+        )
+        val encoded = ScheduledFoldersJson.encode(listOf(folder(uri = "u").copy(snapshot = snaps)))
+        val decoded = ScheduledFoldersJson.decode(encoded).single().snapshot
+        assertEquals("llm", decoded.first { it.name == "refused.m4a" }.refusedBy)
+        // The pre-field and normal-enqueue shape: no key, no scoping.
+        assertEquals(null, decoded.first { it.name == "normal.m4a" }.refusedBy)
+        // A decode of the OLD shape (hand-built, no refusedBy key at all).
+        val legacy = JSONArray(listOf(
+            JSONObject()
+                .put("treeUri", "content://tree/legacy")
+                .put("displayName", "L")
+                .put("periodHours", 6)
+                .put("snapshot", JSONArray(listOf(
+                    JSONObject().put("name", "old.m4a").put("size", 1).put("enqueuedAt", 9))))))
+        assertEquals(null, ScheduledFoldersJson.decode(legacy.toString())
+            .single().snapshot.single().refusedBy)
+    }
+
+    @Test
     fun `garbage json decodes to empty instead of throwing`() {
         assertEquals(emptyList<WatchedFolder>(), ScheduledFoldersJson.decode("not json at all"))
         assertEquals(emptyList<WatchedFolder>(), ScheduledFoldersJson.decode(null))

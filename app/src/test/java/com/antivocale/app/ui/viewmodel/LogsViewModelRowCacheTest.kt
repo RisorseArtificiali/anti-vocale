@@ -61,7 +61,10 @@ class LogsViewModelRowCacheTest : ViewModelTeardownTest() {
         Dispatchers.setMain(testDispatcher)
         logDao = mockk(relaxed = true)
         every { logDao.getAll() } returns MutableStateFlow(emptyList())
-        every { logDao.getFirstPass(any()) } returns firstPassSource
+        // TASK-1132: the first-pass flow rides the seam's sliced observed
+        // read (the whole-column DAO query is gone; same migration the cues
+        // arm made in TASK-1122 increment 2).
+        every { partsStore.fullFirstPassFlow(any()) } returns firstPassSource
         // TASK-1122 increment 2: the cues arm rides the seam's observed
         // full-cues flow (the raw column read a spilled row cannot
         // reassemble from; the DAO query is gone).

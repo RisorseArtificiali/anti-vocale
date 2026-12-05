@@ -52,18 +52,20 @@ class VoiceNoteTreeGrantResolveUriTest {
         java.io.File(java.io.File(context.filesDir, "shared_audio").apply { mkdirs() }, name)
             .apply { writeText("opus") }
 
-    /** TASK-1129 wiring deps: the manager's activeBackendId gets a REAL
-     *  null-valued StateFlow (a relaxed mock's .value throws ClassCastException
-     *  before the copy arm), so gate resolution answers null (no active
-     *  backend) and every assert below keeps its original path. */
+    /** TASK-1129 wiring deps: the gate reads the SELECTED preference from
+     *  the real fake passed in (its default selection feeds the read), and
+     *  the registry and manager answer null, so gate resolution answers
+     *  null (fail-open skip: an id the registry lacks) and every assert
+     *  below keeps its original path. */
     private fun treeGrant(prefs: PreferencesManager): VoiceNoteTreeGrant =
         VoiceNoteTreeGrant(
             context, prefs,
             mockk<TranscriptionBackendManager>(relaxed = true) {
-                every { activeBackendId } returns
-                    kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+                every { gateInputsFor(any(), any()) } returns null
             },
-            mockk<BackendRegistry>(relaxed = true))
+            mockk<BackendRegistry>(relaxed = true) {
+                every { byBackendId(any()) } returns null
+            })
 
     /**
      * TASK-966: the document id must address the file at its REAL depth.
@@ -140,19 +142,23 @@ class VoiceNoteTreeGrantResolveUriTest {
      * [SharedAudioHandler.CopyResult.isTerminalPolicyRefusal]'s call.
      */
     @Test
-    fun `an absolute-clamp duration refusal is a distinct non-retryable outcome`() = runBlocking {
+    fun `a stable duration refusal is a distinct non-retryable outcome`() = runBlocking {
+        // Over the heap-only bound: the note is consumed (never re-offered),
+        // because no memory recovery can admit the file.
         assertEquals(
             VoiceNoteTreeGrant.ResolveOutcome.Refused,
             refusedResolveReturns(SharedAudioHandler.CopyResult.DurationTooLong(
-                com.antivocale.app.audio.AudioDurationPolicy.SESSION_MAX_SECONDS)))
+                600L, exceedsStableCeiling = true)))
     }
 
     @Test
-    fun `a memory-derived duration refusal stays the retryable outcome`() = runBlocking {
+    fun `a volatile duration refusal stays the retryable outcome`() = runBlocking {
+        // Over only the RAM-derived ceiling: notification redelivery
+        // re-offers the note; memory pressure lifting admits it.
         assertEquals(
             VoiceNoteTreeGrant.ResolveOutcome.Unresolved,
             refusedResolveReturns(SharedAudioHandler.CopyResult.DurationTooLong(
-                com.antivocale.app.audio.AudioDurationPolicy.SESSION_MAX_SECONDS - 1)))
+                600L, exceedsStableCeiling = false)))
     }
 
     @Test

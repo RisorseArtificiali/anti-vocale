@@ -52,8 +52,8 @@ class VoiceNoteTreeGrantTest {
         every { TreeUris.takePersistableReadGrant(context, any()) } returns take
         every { TreeUris.releasePersistableReadGrant(context, any()) } just runs
         every { VoiceNoteTreeGrant.looksLikeVoiceNotesTree(context, any()) } returns looksLikeTree
-        // TASK-1129 wiring deps: relaxed, so the acceptGrant policy under
-        // test here never resolves a gate (no active backend).
+        // TASK-1129 wiring deps: relaxed; the acceptGrant policy under
+        // test here never resolves a gate.
         return VoiceNoteTreeGrant(
             context, fake,
             mockk<TranscriptionBackendManager>(relaxed = true),

@@ -1367,6 +1367,12 @@
     </plurals>
     <string name="folder_watch_period_label">Interwał skanowania</string>
     <string name="folder_watch_grant_failed">Nie udało się zachować dostępu do tego folderu, więc nie został dodany. Wybierz go ponownie.</string>
+    <plurals name="folder_watch_refused_files">
+        <item quantity="one">Obserwowanie folderów trwale pominęło %1$d plik: jest dłuższy, niż to urządzenie może przetworzyć w jednym przebiegu. Przy długich nagraniach użyj modelu dzielonego automatycznie przez aplikację, z wyłączonym VAD.</item>
+        <item quantity="few">Obserwowanie folderów trwale pominęło %1$d pliki: są dłuższe, niż to urządzenie może przetworzyć w jednym przebiegu. Przy długich nagraniach użyj modelu dzielonego automatycznie przez aplikację, z wyłączonym VAD.</item>
+        <item quantity="many">Obserwowanie folderów trwale pominęło %1$d plików: są dłuższe, niż to urządzenie może przetworzyć w jednym przebiegu. Przy długich nagraniach użyj modelu dzielonego automatycznie przez aplikację, z wyłączonym VAD.</item>
+        <item quantity="other">Obserwowanie folderów trwale pominęło %1$d plików: są dłuższe, niż to urządzenie może przetworzyć w jednym przebiegu. Przy długich nagraniach użyj modelu dzielonego automatycznie przez aplikację, z wyłączonym VAD.</item>
+    </plurals>
 
     <!-- Kopia zapasowa i przenoszenie (TASK-843/844, GH #158) -->
 

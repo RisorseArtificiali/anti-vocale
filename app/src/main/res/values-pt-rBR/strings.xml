@@ -1205,6 +1205,10 @@
     </plurals>
     <string name="folder_watch_period_label">Intervalo de verificação</string>
     <string name="folder_watch_grant_failed">Não foi possível manter o acesso a essa pasta, então ela não foi adicionada. Tente escolher novamente.</string>
+    <plurals name="folder_watch_refused_files">
+        <item quantity="one">O monitoramento de pastas descartou %1$d arquivo permanentemente: ele é mais longo do que este dispositivo consegue processar em uma única passada. Para gravações longas, use um modelo que o app divide automaticamente, com o VAD desativado.</item>
+        <item quantity="other">O monitoramento de pastas descartou %1$d arquivos permanentemente: eles são mais longos do que este dispositivo consegue processar em uma única passada. Para gravações longas, use um modelo que o app divide automaticamente, com o VAD desativado.</item>
+    </plurals>
 
     <!-- Backup e transferência (TASK-843/844, GH #158) -->
 

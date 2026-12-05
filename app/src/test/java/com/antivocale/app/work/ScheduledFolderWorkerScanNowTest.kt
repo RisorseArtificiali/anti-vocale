@@ -32,4 +32,38 @@ class ScheduledFolderWorkerScanNowTest {
         assertEquals(true, request.workSpec.input.getBoolean(ScheduledFolderWorker.KEY_SCAN_NOW, false))
         assertTrue(request.workSpec.isPeriodic.not())
     }
+
+    /**
+     * The visible trace for terminally refused background files (the
+     * TASK-1130 split's sibling fix): where a copied-and-enqueued file
+     * got a visible ERROR row, a pre-copy refusal left none. One quiet
+     * self-replacing summary per refusing scan on the batch-summary
+     * channel; the builder is separated from the permission-gated post
+     * so this pin needs no notification-permission setup.
+     */
+    @Test
+    fun `the refused-files summary names the folder watch, the count and the fix`() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val notification = ScheduledFolderWorker.refusedSummaryNotification(context, 3)
+
+        assertEquals(
+            context.getString(com.antivocale.app.R.string.folder_watch_title),
+            notification.extras.getCharSequence(android.app.Notification.EXTRA_TITLE).toString())
+        assertEquals(
+            context.resources.getQuantityString(
+                com.antivocale.app.R.plurals.folder_watch_refused_files, 3, 3),
+            notification.extras.getCharSequence(android.app.Notification.EXTRA_TEXT).toString())
+        assertEquals(
+            com.antivocale.app.util.AppNotificationChannel.INTERRUPTED_RUNS.id,
+            notification.channelId)
+    }
+
+    @Test
+    fun `the refused-files summary id sits in the reserved fixed range`() {
+        // 2506: documented free headroom under the allocator base (see
+        // ResultNotificationFactory's table), one self-replacing slot.
+        assertTrue(
+            ScheduledFolderWorker.REFUSED_SUMMARY_NOTIFICATION_ID <
+                com.antivocale.app.service.ResultNotificationFactory.RESULT_NOTIFICATION_ID_BASE)
+    }
 }

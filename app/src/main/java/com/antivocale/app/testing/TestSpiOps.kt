@@ -991,8 +991,14 @@ internal class TestSpiOps(
      * lean projection carries is rendered, each string capped at
      * [LOG_READ_FIELD_CAP] so the whole reply stays far under the binder
      * limit even for repetition-loop rows (the TASK-506 class); only the
-     * heavy blobs (segments, firstPassTranscript) are absent by design,
-     * because getById's projection leaves them out.
+     * heavy blobs (segments, firstPassTranscript, rawTranscript) are
+     * absent from the row by design, because getById's projection leaves
+     * them out. TASK-1132: the raw original ships as ONE bounded prefix
+     * slice straight off the dao (the reply needs at most
+     * [LOG_READ_FIELD_CAP] chars, so the field cap is the slice bound; the
+     * old whole-column materialize-then-trim walked the multi-MB payload
+     * only to keep its head), so the punctuation-pass trials keep their
+     * oracle.
      */
     private suspend fun readLog(id: String?): String {
         if (id.isNullOrBlank()) throw IllegalArgumentException("missing 'value' extra (the row id)")
@@ -1016,7 +1022,9 @@ internal class TestSpiOps(
             .put("isPartial", row.isPartial)
             .put("failedChunkCount", row.failedChunkCount)
             .put("modelName", capped(row.modelName))
-            .put("rawTranscript", capped(row.rawTranscript))
+            // The slice is already bounded by the cap; a null column stays
+            // null, so no take() remains on this field.
+            .put("rawTranscript", dao.rawTranscriptSlice(row.id, 1, LOG_READ_FIELD_CAP) ?: JSONObject.NULL)
             .put("summary", capped(row.summary))
             .put("summarySkipReason", capped(row.summarySkipReason))
             .put("failureContext", capped(row.failureContext))
