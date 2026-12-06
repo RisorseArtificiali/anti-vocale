@@ -30,6 +30,7 @@ import com.antivocale.app.service.ResultNotificationFactory
 import com.antivocale.app.transcription.BackendRegistry
 import com.antivocale.app.transcription.TranscriptionBackendManager
 import com.antivocale.app.transcription.preCopyGateFor
+import com.antivocale.app.transcription.preCopyGateForSelectedBackend
 import com.antivocale.app.ui.dialogs.DuplicateFoundDialog
 import com.antivocale.app.ui.dialogs.ExternalModelChooserDialog
 import com.antivocale.app.ui.theme.AntiVocaleTheme
@@ -581,9 +582,24 @@ class ShareReceiverActivity : ComponentActivity() {
                 withContext(Dispatchers.IO) {
                     SharedAudioHandler.copyToAppStorage(
                         applicationContext, uri, mimeType,
-                        preCopyGate = transcriptionBackendManager.preCopyGateFor(
-                            backendOverride ?: transcriptionBackendManager.activeBackendId.value,
-                            backendRegistry, preferencesManager),
+                        // Found on TASK-1137's device leg, fixing the
+                        // TASK-1129 wiring: the no-alias fallback keys on
+                        // the SELECTED preference, not the resident engine
+                        // id (activeBackendId lags until the next load; the
+                        // TASK-873 one-identity rule: the gate must judge
+                        // with the backend that will run the file). The
+                        // override arm keeps its own resolution INCLUDING
+                        // a null gate (a family alias's "external"
+                        // sentinel resolves none; falling through to the
+                        // selected backend's gate would judge the share
+                        // with a backend the chooser never offered).
+                        preCopyGate = if (backendOverride != null) {
+                            transcriptionBackendManager.preCopyGateFor(
+                                backendOverride, backendRegistry, preferencesManager)
+                        } else {
+                            transcriptionBackendManager.preCopyGateForSelectedBackend(
+                                backendRegistry, preferencesManager)
+                        },
                     )
                 }
             }
