@@ -16,15 +16,27 @@ import java.io.File
  * the speakers (the TASK-1060.2 spike verdict: per-window clustering
  * merges speakers that no later reconcile can split again).
  *
+ * TASK-1072: cancellation is checked inside the window, not only between
+ * windows: between the segment and embed stages, per piece inside the embed
+ * stage, and inside the final clustering loops. The native segmentation call
+ * is the one floor (sherpa ignores the progress callback's return), so a
+ * cancel lands within one piece embedding, never one whole window (72 s
+ * measured, 179 s worst on the RMX3853).
+ *
  * @param segmentWindow the window's speech segments in seconds from the
  *        window's start; the speaker ids a diarizer assigns are discarded
  * @param embedWindow one raw embedding per sample range of the window, null
- *        where the range is too short to embed
+ *        where the range is too short to embed; must call [checkCancelled]
+ *        between pieces so a cancel stops within one embedding
  */
 class WindowedDiarizer(
     private val params: WindowedDiarizationParams,
     private val segmentWindow: (samples: FloatArray) -> List<TimeSpan>,
-    private val embedWindow: (samples: FloatArray, ranges: List<IntRange>) -> List<FloatArray?>,
+    private val embedWindow: (
+        samples: FloatArray,
+        ranges: List<IntRange>,
+        checkCancelled: () -> Unit,
+    ) -> List<FloatArray?>,
 ) {
     /** Segment ids stay unique across every window of the run. */
     private var nextSegmentId = 0L
@@ -73,13 +85,17 @@ class WindowedDiarizer(
                     diarizer.release()
                 }
             },
-            embedWindow = { samples, ranges ->
+            embedWindow = { samples, ranges, checkCancelled ->
                 val embeddings = SpeakerEmbeddings.create(embeddingModel, numThreads).getOrThrow()
                 try {
                     // Only the too-short verdict drops a piece; any other
                     // engine failure propagates so a wedged extractor fails
                     // the pass instead of yielding a silently empty result.
+                    // TASK-1072: one check per piece bounds a cancel to one
+                    // embedding; the native segmentation above stays the
+                    // window's uninterruptible floor.
                     ranges.map { range ->
+                        checkCancelled()
                         try {
                             embeddings.compute(
                                 samples.copyOfRange(range.first, range.last + 1), SAMPLE_RATE)
@@ -109,6 +125,13 @@ class WindowedDiarizer(
         totalSamples: Long? = null,
         onWindowDone: (done: Int, total: Int?) -> Unit = { _, _ -> },
     ): WindowedDiarization {
+        // TASK-1072: the one cancel check every non-suspend stage below
+        // carries, captured once from the calling coroutine. The per-chunk
+        // check in the collect below is not enough: a cancel arriving inside
+        // a window's segmentation or embedding otherwise waits out the whole
+        // window before it is noticed.
+        val context = currentCoroutineContext()
+        val checkCancelled: () -> Unit = { context.ensureActive() }
         val windowCount = totalSamples?.let(::windowCount)
         val windowSamples = PieceClustering.windowSamples(SAMPLE_RATE, params)
         val stride = windowSamples - PieceClustering.overlapSamples(SAMPLE_RATE, params)
@@ -134,7 +157,7 @@ class WindowedDiarizer(
         fun runWindow(samples: FloatArray, isLast: Boolean) {
             val plan = PieceClustering.window(
                 bufferStart, bufferStart + samples.size, isLast, SAMPLE_RATE, params)
-            pieces += embedPieces(samples, plan) { span, rejected ->
+            pieces += embedPieces(samples, plan, checkCancelled) { span, rejected ->
                 // Speech that could not be embedded is still speech without a
                 // speaker: it votes for no speaker (unlike absorb-dropped
                 // pieces, which reassignment may rejoin).
@@ -176,7 +199,8 @@ class WindowedDiarizer(
         // The diarizer takes the window as an exact array, so a partial last
         // window is briefly held twice.
         if (size > 0) runWindow(if (size == buffer.size) buffer else buffer.copyOf(size), isLast = true)
-        val diarization = PieceClustering.diarize(pieces, params)
+        checkCancelled()
+        val diarization = PieceClustering.diarize(pieces, params, checkCancelled)
         return WindowedDiarization(
             diarization.segments, diarization.centroids,
             diarization.stats.copy(unusableEmbeddings = unusable, nullEmbeddingDrops = nullEmbedding),
@@ -187,6 +211,7 @@ class WindowedDiarizer(
     private fun embedPieces(
         samples: FloatArray,
         plan: WindowPlan,
+        checkCancelled: () -> Unit,
         onDropped: (span: TimeSpan, rejected: Boolean) -> Unit,
     ): List<Piece> {
         val offsetSec = plan.startSample.toDouble() / SAMPLE_RATE
@@ -207,7 +232,10 @@ class WindowedDiarizer(
                 .coerceIn(0L, samples.size.toLong()).toInt()
             from until to
         }
-        return cuts.zip(embedWindow(samples, ranges)).mapNotNull { (cut, embedding) ->
+        // TASK-1072: the segmentation above is the window's uninterruptible
+        // floor; the cancel lands here, before any piece of the window embeds.
+        checkCancelled()
+        return cuts.zip(embedWindow(samples, ranges, checkCancelled)).mapNotNull { (cut, embedding) ->
             val (span, segment) = cut
             // A non-finite or unnormalizable embedding would poison every
             // cosine it meets (NaN) or sit at distance 1 from everything.

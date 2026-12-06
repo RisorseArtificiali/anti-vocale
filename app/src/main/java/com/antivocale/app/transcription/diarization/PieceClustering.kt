@@ -406,13 +406,21 @@ object PieceClustering {
      * then cutree_cdist, which applies exactly the merges whose height is
      * STRICTLY below the threshold (it stops at the first `height >= cdist`).
      * O(n^2) time and one condensed float matrix of n(n-1)/2 entries.
+     * TASK-1072: [checkCancelled] runs per matrix row and per chain merge,
+     * so a cancel stops the linkage (the up-to-5000-piece final pass)
+     * instead of waiting it out.
      *
      * @return a cluster label per row; only the partition is meaningful.
      */
-    fun completeLinkage(embeddings: List<FloatArray>, threshold: Float): IntArray {
+    fun completeLinkage(
+        embeddings: List<FloatArray>,
+        threshold: Float,
+        checkCancelled: (() -> Unit)? = null,
+    ): IntArray {
         val n = embeddings.size
         if (n <= 1) return IntArray(n)
-        val merges = nnChainComplete(n, condensedCosineDistances(n, embeddings.map(::normalized)))
+        val merges = nnChainComplete(
+            n, condensedCosineDistances(n, embeddings.map(::normalized), checkCancelled), checkCancelled)
         // Complete linkage heights are monotone up the dendrogram, so the
         // merges below the threshold form closed subtrees and their union
         // is the cutree_cdist partition, whatever order the chain found them.
@@ -423,12 +431,17 @@ object PieceClustering {
      *  order (the index layout [nnChainComplete] consumes). Float distances
      *  (sherpa keeps doubles): halves the matrix; only a height within float
      *  rounding of a threshold could cut differently. */
-    private fun condensedCosineDistances(n: Int, rows: List<FloatArray>): FloatArray {
+    private fun condensedCosineDistances(
+        n: Int,
+        rows: List<FloatArray>,
+        checkCancelled: (() -> Unit)? = null,
+    ): FloatArray {
         val pairs = n.toLong() * (n - 1) / 2
         require(pairs <= Int.MAX_VALUE) { "too many pieces for one condensed matrix: $n" }
         val distances = FloatArray(pairs.toInt())
         var k = 0
         for (i in 0 until n) {
+            checkCancelled?.invoke()
             for (j in i + 1 until n) {
                 distances[k++] = (1.0 - dot(rows[i], rows[j])).coerceAtLeast(0.0).toFloat()
             }
@@ -473,17 +486,18 @@ object PieceClustering {
      * the top. k <= 1 labels every row as one cluster. More clusters than
      * rows degenerates to one cluster per row.
      */
-    fun completeLinkageK(embeddings: List<FloatArray>, k: Int): IntArray {
+    fun completeLinkageK(embeddings: List<FloatArray>, k: Int, checkCancelled: (() -> Unit)? = null): IntArray {
         val n = embeddings.size
         if (n <= 1 || k <= 1) return IntArray(n)
-        val merges = nnChainComplete(n, condensedCosineDistances(n, embeddings.map(::normalized)))
+        val merges = nnChainComplete(
+            n, condensedCosineDistances(n, embeddings.map(::normalized), checkCancelled), checkCancelled)
             .sortedBy { it.height }
             .take((n - k).coerceAtLeast(0))
         return applyMerges(n, merges)
     }
 
     /** fastcluster's NN_chain_core for METHOD_METR_COMPLETE, tie-breaks included. */
-    private fun nnChainComplete(n: Int, d: FloatArray): List<Merge> {
+    private fun nnChainComplete(n: Int, d: FloatArray, checkCancelled: (() -> Unit)? = null): List<Merge> {
         fun index(i: Int, j: Int): Int =
             (n.toLong() * i - i.toLong() * (i + 1) / 2 + j - i - 1).toInt()
         val succ = IntArray(n + 1) { it + 1 }
@@ -502,6 +516,7 @@ object PieceClustering {
         var tip = 0
         val merges = ArrayList<Merge>(n - 1)
         repeat(n - 1) {
+            checkCancelled?.invoke()
             var idx1: Int
             var idx2: Int
             var min: Float
@@ -847,7 +862,8 @@ object PieceClustering {
      * test can observe the rows it receives. It is AUTO-MODE-ONLY: a set
      * [speakerCountHint] bypasses the seam and cuts the dendrogram at k
      * directly (see the parameter doc), so an injected [link] observes
-     * nothing on the hint path.
+     * nothing on the hint path. TASK-1072: [checkCancelled] reaches the
+     * linkage loops and the subsample fallback's per-row gate.
      */
     internal fun clusterBounded(
         embeddings: List<FloatArray>,
@@ -859,12 +875,16 @@ object PieceClustering {
          *  subsample path). Before [link] so trailing-lambda call sites
          *  keep binding to the seam. */
         speakerCountHint: Int = 0,
-        link: (List<FloatArray>, Float) -> IntArray = ::completeLinkage,
+        /** TASK-1072: bounds a cancel to inside the clustering, not the whole pass. */
+        checkCancelled: (() -> Unit)? = null,
+        link: (List<FloatArray>, Float, () -> Unit) -> IntArray =
+            { rows, t, check -> completeLinkage(rows, t, check) },
     ): BoundedClusters {
         val n = embeddings.size
+        val check: () -> Unit = checkCancelled ?: {}
         // TASK-1084: the hint replaces the stopping rule, not the linkage.
         fun cut(rows: List<FloatArray>): IntArray =
-            if (speakerCountHint > 0) completeLinkageK(rows, speakerCountHint) else link(rows, threshold)
+            if (speakerCountHint > 0) completeLinkageK(rows, speakerCountHint, check) else link(rows, threshold, check)
         if (n <= maxPieces) return cut(embeddings).let { BoundedClusters(it.toList(), distinctCount(it)) }
         if (n > 2L * maxPieces) return BoundedClusters(List(n) { null }, 0, refused = true)
         val random = java.util.Random(SUBSAMPLE_SEED)
@@ -886,6 +906,7 @@ object PieceClustering {
         sampled.forEachIndexed { j, row -> labels[row] = sampleLabels[j] }
         val row = FloatArray(embeddings[0].size)
         for (i in 0 until n) {
+            check()
             if (labels[i] != null) continue
             normalizeInto(embeddings[i], row)
             nearestWithinGate(centroids, row, maxDistance)?.let { labels[i] = clusterIds[it] }
@@ -928,13 +949,25 @@ object PieceClustering {
      * the file. That mirrors eval/diarization_windowed.py score-subsample,
      * the measurement behind the fallback, so the shipped floor is the one
      * that was scored.
+     *
+     * TASK-1072: [checkCancelled] runs between the stages and inside the
+     * clustering loops, so a cancel stops the global pass instead of
+     * waiting out the linkage over every piece.
      */
-    fun diarize(pieces: List<Piece>, params: WindowedDiarizationParams): WindowedDiarization {
+    fun diarize(
+        pieces: List<Piece>,
+        params: WindowedDiarizationParams,
+        checkCancelled: (() -> Unit)? = null,
+    ): WindowedDiarization {
+        val check: () -> Unit = checkCancelled ?: {}
+        check()
         val bounded = coarsen(pieces, params.maxPieces)
+        check()
         val hint = params.speakerCountHint
         val clusters = clusterBounded(
             bounded.map { it.embedding }, params.threshold, params.maxPieces, params.absorbMaxDistance,
-            speakerCountHint = hint)
+            speakerCountHint = hint, checkCancelled = check)
+        check()
         // TASK-1084: with a declared count the DENDROGRAM CUT is the
         // labeling (exactly k clusters, height-ordered merges), then
         // absorption runs WITH the floor as the orphan mitigation (a 1 s
@@ -966,6 +999,7 @@ object PieceClustering {
         } else {
             reassignDropped(stage2.labels, bounded, clusters.labels)
         }
+        check()
         val kept = ArrayList<Piece>(bounded.size)
         val keptLabels = ArrayList<Int>(bounded.size)
         val unlabeled = ArrayList<TimeSpan>()

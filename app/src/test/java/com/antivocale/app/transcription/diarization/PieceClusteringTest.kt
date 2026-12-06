@@ -1,5 +1,6 @@
 package com.antivocale.app.transcription.diarization
 
+import kotlinx.coroutines.CancellationException
 import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -84,6 +85,21 @@ class PieceClusteringTest {
         assertEquals(0, PieceClustering.completeLinkage(emptyList(), 0.8f).size)
         assertArrayEquals(intArrayOf(0),
             PieceClustering.completeLinkage(listOf(floatArrayOf(1f, 2f)), 0.8f))
+    }
+
+    @Test
+    fun `the clustering loops honor the cancellation check`() {
+        // TASK-1072: a cancel must stop the linkage mid-loop, not wait out
+        // the O(n^2) pass over up to 5000 pieces. The check throws on its
+        // second call: one row of the distance matrix completed, the next
+        // aborts.
+        val rows = (0 until 8).map { floatArrayOf(it.toFloat(), 1f) }
+        var checks = 0
+        val check = { if (++checks > 1) throw CancellationException("cancelled") }
+        val failure = runCatching { PieceClustering.completeLinkage(rows, 0.8f, check) }.exceptionOrNull()
+
+        assertTrue(failure is CancellationException)
+        assertEquals(2, checks)
     }
 
     @Test
@@ -514,7 +530,7 @@ class PieceClusteringTest {
     fun `clustering never receives more rows than maxPieces`() {
         val embeddings = (0 until 8).map { if (it % 2 == 0) floatArrayOf(1f, 0f) else floatArrayOf(0f, 1f) }
         val seen = ArrayList<Int>()
-        val labels = PieceClustering.clusterBounded(embeddings, 0.5f, maxPieces = 4, maxDistance = 0.45) { rows, threshold ->
+        val labels = PieceClustering.clusterBounded(embeddings, 0.5f, maxPieces = 4, maxDistance = 0.45) { rows, threshold, _ ->
             seen += rows.size
             PieceClustering.completeLinkage(rows, threshold)
         }.labels
@@ -556,7 +572,7 @@ class PieceClusteringTest {
     private fun sampledRows(n: Int, maxPieces: Int): Set<Int> {
         val probe = (0 until n).map { floatArrayOf(it.toFloat(), 1f) }
         val sampled = HashSet<Int>()
-        PieceClustering.clusterBounded(probe, 0.5f, maxPieces, maxDistance = 0.45) { rows, threshold ->
+        PieceClustering.clusterBounded(probe, 0.5f, maxPieces, maxDistance = 0.45) { rows, threshold, _ ->
             rows.forEach { row -> sampled += probe.indexOfFirst { it === row } }
             PieceClustering.completeLinkage(rows, threshold)
         }
@@ -628,7 +644,7 @@ class PieceClusteringTest {
         assertEquals(21, result.stats.unlabeledUnsampled)
         assertEquals(105.0, result.stats.unlabeledUnsampledSec, 1e-9)
         var linked = 0
-        PieceClustering.clusterBounded(pieces.map { it.embedding }, 0.8f, maxPieces = 10, maxDistance = 0.45) { rows, t ->
+        PieceClustering.clusterBounded(pieces.map { it.embedding }, 0.8f, maxPieces = 10, maxDistance = 0.45) { rows, t, _ ->
             linked++
             PieceClustering.completeLinkage(rows, t)
         }

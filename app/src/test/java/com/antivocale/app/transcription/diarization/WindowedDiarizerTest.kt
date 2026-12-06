@@ -1,5 +1,9 @@
 package com.antivocale.app.transcription.diarization
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
@@ -54,15 +58,16 @@ class WindowedDiarizerTest {
     }
 
     /** One-hot embedding of the slice's majority value: A and B are orthogonal. */
-    private val embedByValue: (FloatArray, List<IntRange>) -> List<FloatArray?> = { samples, ranges ->
-        ranges.map { range ->
-            val values = range.map { samples[it] }.filter { it != 0f }
-            if (values.isEmpty()) null else {
-                val a = values.count { it == 1f }
-                if (a * 2 >= values.size) floatArrayOf(1f, 0f) else floatArrayOf(0f, 1f)
+    private val embedByValue: (FloatArray, List<IntRange>, () -> Unit) -> List<FloatArray?> =
+        { samples, ranges, _ ->
+            ranges.map { range ->
+                val values = range.map { samples[it] }.filter { it != 0f }
+                if (values.isEmpty()) null else {
+                    val a = values.count { it == 1f }
+                    if (a * 2 >= values.size) floatArrayOf(1f, 0f) else floatArrayOf(0f, 1f)
+                }
             }
         }
-    }
 
     @Test
     fun `coarsening keeps an exact turn change between the two voices`() = runTest {
@@ -165,7 +170,7 @@ class WindowedDiarizerTest {
     @Test
     fun `pieces the embedder rejects are dropped and empty audio yields nothing`() = runTest {
         val samples = audio(30, Triple(0, 9, 1f))
-        val rejectAll: (FloatArray, List<IntRange>) -> List<FloatArray?> = { _, r -> r.map { null } }
+        val rejectAll: (FloatArray, List<IntRange>, () -> Unit) -> List<FloatArray?> = { _, r, _ -> r.map { null } }
         assertTrue(WindowedDiarizer(params, segmentBySpeech, rejectAll)
             .diarize(flowOf(samples)).segments.isEmpty())
         assertTrue(WindowedDiarizer(params, segmentBySpeech, embedByValue)
@@ -197,8 +202,8 @@ class WindowedDiarizerTest {
     fun `a non-finite embedding is dropped instead of poisoning the clustering`() = runTest {
         val samples = audio(30, Triple(0, 9, 1f), Triple(10, 20, 2f))
         // The first speaker's pieces embed as NaN; the second embeds normally.
-        val nanForFirst: (FloatArray, List<IntRange>) -> List<FloatArray?> = { window, ranges ->
-            embedByValue(window, ranges).map { e ->
+        val nanForFirst: (FloatArray, List<IntRange>, () -> Unit) -> List<FloatArray?> = { window, ranges, check ->
+            embedByValue(window, ranges, check).map { e ->
                 if (e != null && e[0] > e[1]) floatArrayOf(Float.NaN, 0f) else e
             }
         }
@@ -223,7 +228,7 @@ class WindowedDiarizerTest {
         // reassigns to the nearest merged centroid. Its one-hot embedding is
         // tilted 0.2 toward A so the nearest centroid is deterministic.
         val samples = audio(60, Triple(0, 20, 1f), Triple(21, 41, 2f), Triple(42, 45, 3f))
-        val oneHot: (FloatArray, List<IntRange>) -> List<FloatArray?> = { window, ranges ->
+        val oneHot: (FloatArray, List<IntRange>, () -> Unit) -> List<FloatArray?> = { window, ranges, _ ->
             ranges.map { range ->
                 val value = range.map { window[it] }.firstOrNull { it != 0f }
                 value?.let { v ->
@@ -240,5 +245,70 @@ class WindowedDiarizerTest {
         assertEquals(1, result.stats.reassignedPieces)
         // C's span now carries A's voice.
         assertTrue(result.segments.any { it.startSec <= 42.0 && it.endSec >= 45.0 && it.speaker == 0 })
+    }
+
+    @Test
+    fun `a cancel during the embed stage stops the pass within one piece`() = runTest {
+        // TASK-1072: the embed seam carries the pass's cancel check, and the
+        // fake mirrors the native embedWindow's per-piece placement. The job
+        // cancels after the first piece of the first window: the next check
+        // must throw before any further piece, window, or the final
+        // clustering runs (measured on the RMX3853: a whole window was
+        // 72 s, the worst 179 s).
+        val samples = audio(150,
+            Triple(0, 40, 1f), Triple(41, 100, 2f), Triple(101, 150, 1f))
+        lateinit var pass: Deferred<WindowedDiarization>
+        var windowsEmbedded = 0
+        var piecesEmbedded = 0
+        val embed: (FloatArray, List<IntRange>, () -> Unit) -> List<FloatArray?> =
+            { window, ranges, checkCancelled ->
+                windowsEmbedded++
+                val out = ArrayList<FloatArray?>(ranges.size)
+                for (range in ranges) {
+                    checkCancelled()
+                    out += embedByValue(window, listOf(range), checkCancelled).first()
+                    piecesEmbedded++
+                    if (piecesEmbedded == 1) pass.cancel()
+                }
+                out
+            }
+        pass = async(start = CoroutineStart.LAZY) {
+            WindowedDiarizer(params, segmentBySpeech, embed)
+                .diarize(flowOf(*chunked(samples, 7.3).toTypedArray()), samples.size.toLong())
+        }
+
+        val failure = runCatching { pass.await() }.exceptionOrNull()
+
+        assertTrue(failure is CancellationException)
+        assertEquals("no second window embeds", 1, windowsEmbedded)
+        assertEquals("cancel lands within one piece embedding", 1, piecesEmbedded)
+    }
+
+    @Test
+    fun `a cancel during the window segmentation stops before any piece embeds`() = runTest {
+        // TASK-1072: the native segmentation is the cancellation floor
+        // (sherpa ignores the progress callback's return value), so a cancel
+        // that lands while it runs takes effect at the check between the
+        // segment and embed stages: the window never embeds a piece.
+        val samples = audio(60, Triple(0, 55, 1f))
+        lateinit var pass: Deferred<WindowedDiarization>
+        val segmenting: (FloatArray) -> List<TimeSpan> = { window ->
+            val spans = segmentBySpeech(window)
+            pass.cancel()
+            spans
+        }
+        var embedCalls = 0
+        val embed: (FloatArray, List<IntRange>, () -> Unit) -> List<FloatArray?> = { _, _, _ ->
+            embedCalls++
+            emptyList()
+        }
+        pass = async(start = CoroutineStart.LAZY) {
+            WindowedDiarizer(params, segmenting, embed).diarize(flowOf(samples))
+        }
+
+        val failure = runCatching { pass.await() }.exceptionOrNull()
+
+        assertTrue(failure is CancellationException)
+        assertEquals("the embed stage never starts", 0, embedCalls)
     }
 }
