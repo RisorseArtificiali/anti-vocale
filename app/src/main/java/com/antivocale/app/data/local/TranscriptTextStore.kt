@@ -111,6 +111,42 @@ class TranscriptTextStore @Inject constructor(
     }
 
     /**
+     * TASK-1133: the crash-recovery seed's one-owner surface. The seed
+     * text lives in transcript_parts (kind 'seed' under [SEED_TASK_ID],
+     * split at the standard part size so every row read stays far under
+     * the CursorWindow), NOT in DataStore: a multi-MB seed made every 5s
+     * refresh rewrite the whole preferences file, and the refresher's
+     * contract (the 15s staleness gate) forbids throttling. The
+     * timestamp stays in DataStore, whose edits are tiny again. One
+     * transaction per save, clear-then-insert: a torn save leaves the
+     * old seed or the new one, never a mix.
+     */
+    suspend fun saveSeed(text: String) {
+        db.withTransaction {
+            partsDao.deleteByTaskId(SEED_TASK_ID, TranscriptPartEntity.KIND_SEED)
+            if (text.isNotEmpty()) {
+                partsDao.insertAll(splitParts(SEED_TASK_ID, TranscriptPartEntity.KIND_SEED, text))
+            }
+        }
+    }
+
+    /** The armed seed's full text, or null when none is stored. */
+    suspend fun seedText(): String? {
+        val parts = partsDao.byTaskId(SEED_TASK_ID, TranscriptPartEntity.KIND_SEED)
+        if (parts.isEmpty()) return null
+        return parts.joinToString("") { it.text }
+    }
+
+    /**
+     * The seed's half of the recovery-seed clear (store first, then the
+     * DataStore keys: a torn clear leaves a fresh timestamp with no text,
+     * which the probe reads as no offer).
+     */
+    suspend fun clearSeed() {
+        partsDao.deleteByTaskId(SEED_TASK_ID, TranscriptPartEntity.KIND_SEED)
+    }
+
+    /**
      * The observed variant for the expanded detail: re-emits when either
      * the logs row or the parts change (the join tracks both tables).
      * Orphan cleanup is deliberately absent here (a Flow arm must be
@@ -452,6 +488,14 @@ class TranscriptTextStore @Inject constructor(
         }
 
     companion object {
+        /**
+         * TASK-1133: the seed rows' pseudo-taskId. Never a real run's id
+         * (taskIds are minted uuids/spi- ids), and every parts read or
+         * cleanup that keys on a real row's taskId passes it by; the seed
+         * is reachable only through [saveSeed]/[seedText]/[clearSeed].
+         */
+        const val SEED_TASK_ID = "__seed__"
+
         private const val TAG = "TranscriptTextStore"
 
         /**

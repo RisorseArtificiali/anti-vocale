@@ -281,13 +281,12 @@ internal class FakePreferencesManager : PreferencesManager {
     override suspend fun saveLanguageChipEnabled(enabled: Boolean) { _languageChipEnabled.value = enabled }
     override suspend fun saveExternalModelsJson(json: String) { _externalModelsJson.value = json }
     override suspend fun saveScheduledFoldersJson(json: String?) { _scheduledFoldersJson.value = json }
-    override suspend fun savePartialTranscriptionState(text: String) {
-        _partialTranscriptionText.value = text
-        _partialTranscriptionTimestamp.value = System.currentTimeMillis()
-    }
     override suspend fun clearPartialTranscriptionState() {
         _partialTranscriptionText.value = null
         _partialTranscriptionTimestamp.value = null
+    }
+    override suspend fun refreshPartialTranscriptionTimestamp() {
+        _partialTranscriptionTimestamp.value = System.currentTimeMillis()
     }
     override suspend fun getLegacyLanguagePreference(): String = "en"
 

@@ -128,7 +128,14 @@ class TaskerRequestReceiver : BroadcastReceiver() {
         val requestType = intent.getStringExtra(EXTRA_REQUEST_TYPE) ?: "text"
         val prompt = intent.getStringExtra(EXTRA_PROMPT) ?: ""
         val filePath = intent.getStringExtra(EXTRA_FILE_PATH)
-        val taskId = intent.getStringExtra(EXTRA_TASK_ID) ?: "unknown_${System.currentTimeMillis()}"
+        val rawTaskId = intent.getStringExtra(EXTRA_TASK_ID) ?: "unknown_${System.currentTimeMillis()}"
+        // TASK-1133 review: a caller id equal to the seed's pseudo-taskId
+        // would make that run's parts deletes (kind-agnostic by taskId)
+        // wipe the armed crash-recovery seed of any concurrently live run;
+        // the reserved id is reminted, not rejected (an automation flow
+        // picking the reserved string still gets its transcript).
+        val taskId = if (rawTaskId == com.antivocale.app.data.local.TranscriptTextStore.SEED_TASK_ID)
+            "${rawTaskId}_reminted_${System.currentTimeMillis()}" else rawTaskId
         // TASK-274: consent gate, BEFORE the allowlist and any enqueue. The
         // automation surface is opt-in (default off); the reply names the
         // setting so an existing Tasker user learns what to flip. The

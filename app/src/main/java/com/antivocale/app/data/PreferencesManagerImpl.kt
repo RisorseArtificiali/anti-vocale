@@ -1047,17 +1047,16 @@ class PreferencesManagerImpl(
 
     override val partialTranscriptionTimestamp: Flow<Long?> = prefFlowUnseededNullable(PARTIAL_TRANSCRIPTION_TIMESTAMP)
 
-    override suspend fun savePartialTranscriptionState(text: String) {
-        dataStore.edit { preferences ->
-            preferences[PARTIAL_TRANSCRIPTION_TEXT] = text
-            preferences[PARTIAL_TRANSCRIPTION_TIMESTAMP] = System.currentTimeMillis()
-        }
-    }
-
     override suspend fun clearPartialTranscriptionState() {
         dataStore.edit { preferences ->
             preferences.remove(PARTIAL_TRANSCRIPTION_TEXT)
             preferences.remove(PARTIAL_TRANSCRIPTION_TIMESTAMP)
+        }
+    }
+
+    override suspend fun refreshPartialTranscriptionTimestamp() {
+        dataStore.edit { preferences ->
+            preferences[PARTIAL_TRANSCRIPTION_TIMESTAMP] = System.currentTimeMillis()
         }
     }
 

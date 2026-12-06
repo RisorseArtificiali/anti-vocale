@@ -28,6 +28,8 @@ fun stubPreferencesManager(): PreferencesManager = mockk(relaxed = true) {
     // real backend id here.
     every { transcriptionBackend } returns MutableStateFlow("")
     every { partialTranscriptionText } returns flowOf(null)
+    // TASK-1133: the probe reads the timestamp FIRST; a null here is the
+    // deterministic "no seed" for every suite that does not stub one.
     every { partialTranscriptionTimestamp } returns flowOf(null)
     every { groupLogsByConversation } returns flowOf(true)
     every { vadEnabled } returns flowOf(false)

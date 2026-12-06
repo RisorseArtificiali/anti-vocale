@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -983,6 +984,41 @@ class TranscriptTextStoreTest {
             TranscriptTextStore.SPILL_MAX_INLINE_BYTES, utf8Bytes(meta.result))
         assertEquals(1, partsDao.countByTaskId("t-fullint", TranscriptPartEntity.KIND_TEXT))
         assertEquals("byte-identical round trip", text, store.fullTextOf("t-fullint"))
+    }
+
+    @Test
+    fun `the seed round-trips whole across the part split`() = runBlocking {
+        // TASK-1133: the seed splits at the standard part size (each row
+        // read stays far under the CursorWindow) and reassembles byte-identical.
+        val text = buildString {
+            repeat(3) { i -> append(("w$i-").repeat(TranscriptTextStore.PART_CHARS / 4 + 100)) }
+        }
+        assertTrue("fixture spans several parts", text.length > 2 * TranscriptTextStore.PART_CHARS)
+        store.saveSeed(text)
+        assertEquals(text, store.seedText())
+        // Replace-in-place: a shorter seed leaves no stale tail.
+        store.saveSeed("tiny")
+        assertEquals("tiny", store.seedText())
+        store.clearSeed()
+        assertNull(store.seedText())
+    }
+
+    @Test
+    fun `an empty seed save clears instead of storing`() = runBlocking {
+        store.saveSeed("armed")
+        store.saveSeed("")
+        assertNull("an empty seed is no seed", store.seedText())
+    }
+
+    @Test
+    fun `the seed is invisible to the search parts arms`() = runBlocking {
+        // Kind-scoped by construction; pinned so a future arm-widening
+        // fails here instead of leaking recovery text into History search.
+        insertRow("t-searchseed", result = "nothing to see")
+        store.saveSeed("the quick brownfox straddle bait")
+        assertTrue(logDao.searchAll("brownfox").first().isEmpty())
+        assertTrue(
+            logDao.searchAnyRaw(logDao.searchAnySql(listOf("brownfox"))).isEmpty())
     }
 
     @Test

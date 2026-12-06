@@ -515,6 +515,9 @@ interface PreferencesManager {
 
     suspend fun getLegacyLanguagePreference(): String
 
+    /** Read-only legacy since TASK-1133 (no writer remains): honored only
+     *  for a seed armed by a pre-store build; fresh seeds live in the
+     *  transcript-parts store. */
     val partialTranscriptionText: Flow<String?>
     val partialTranscriptionTimestamp: Flow<Long?>
 
@@ -526,8 +529,16 @@ interface PreferencesManager {
      */
     val pendingBackendLoad: Flow<String?>
     suspend fun savePendingBackendLoad(backendId: String?)
-    suspend fun savePartialTranscriptionState(text: String)
     suspend fun clearPartialTranscriptionState()
+
+    /**
+     * TASK-1133: the seed's timestamp-only refresh (the seed TEXT lives in
+     * the transcript-parts store; see the text flow's legacy note above).
+     * A tiny edit: the live-run freshness contract (the 15s staleness
+     * gate) keeps its 5s cadence without rewriting a multi-MB preferences
+     * file.
+     */
+    suspend fun refreshPartialTranscriptionTimestamp()
 
     companion object {
         const val DEFAULT_KEEP_ALIVE_TIMEOUT = 5

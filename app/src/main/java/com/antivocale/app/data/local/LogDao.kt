@@ -654,7 +654,10 @@ interface LogDao {
         return deleteByModelName(modelName)
     }
 
-    @Query("DELETE FROM transcript_parts")
+    // TASK-1133 review: the history wipe spares the crash-recovery seed's
+    // rows (kind-scoped): a clear-all during a live non-session run must
+    // not disarm the one full-text copy a hard kill would need.
+    @Query("DELETE FROM transcript_parts WHERE kind != '" + TranscriptPartEntity.KIND_SEED + "'")
     suspend fun deleteAllParts()
 
     @androidx.room.Transaction

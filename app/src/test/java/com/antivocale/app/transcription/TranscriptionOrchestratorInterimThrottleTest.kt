@@ -182,7 +182,9 @@ class TranscriptionOrchestratorInterimThrottleTest : TranscriptionOrchestratorTe
         // part of the throttled path.
         coVerify(atLeast = 1) { transcriptTextStore.landPreview("throttle-task", accumulated) }
         coVerify(exactly = 0) { transcriptTextStore.landFullInterim(any(), any()) }
-        // TASK-602: the seed carries the FULL accumulated text.
-        coVerify(atLeast = 1) { preferencesManager.savePartialTranscriptionState(accumulated) }
+        // TASK-602 (TASK-1133 shape): the seed carries the FULL accumulated
+        // text, spilled to the store; the prefs half is timestamp-only.
+        coVerify(atLeast = 1) { transcriptTextStore.saveSeed(accumulated) }
+        coVerify(atLeast = 1) { preferencesManager.refreshPartialTranscriptionTimestamp() }
     }
 }

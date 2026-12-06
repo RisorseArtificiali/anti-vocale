@@ -497,10 +497,11 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
         assertFalse("a completed session must not be pausable",
             orchestrator.requestSessionPause(taskId))
         // The no-seed rule: no stint of a session run (fresh-engage or
-        // resumed) may write the DataStore partial-transcription seed that
-        // feeds the interrupted-run dialog (the plan's correction 1; the
-        // simplify round caught the fresh-engage path missing it).
-        io.mockk.coVerify(exactly = 0) { preferencesManager.savePartialTranscriptionState(any()) }
+        // resumed) may arm the recovery seed that feeds the
+        // interrupted-run dialog (the plan's correction 1; the simplify
+        // round caught the fresh-engage path missing it).
+        io.mockk.coVerify(exactly = 0) { transcriptTextStore.saveSeed(any()) }
+        io.mockk.coVerify(exactly = 0) { preferencesManager.refreshPartialTranscriptionTimestamp() }
     }
 
     @Test

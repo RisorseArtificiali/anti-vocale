@@ -35,5 +35,14 @@ data class TranscriptPartEntity(
 
         /** The spilled remainder of [LogEntity.segments] (the cues JSON). */
         const val KIND_CUES = "cues"
+
+        /**
+         * TASK-1133: the crash-recovery seed (the non-session run's full
+         * accumulated text, refreshed on every partial-save tick). Lives
+         * under [TranscriptTextStore]'s pseudo-taskId, never a log row's
+         * id, and no search arm matches it (every parts EXISTS is
+         * kind-scoped to [KIND_TEXT]).
+         */
+        const val KIND_SEED = "seed"
     }
 }

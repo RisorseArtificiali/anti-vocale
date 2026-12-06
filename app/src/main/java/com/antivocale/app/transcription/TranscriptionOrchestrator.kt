@@ -263,9 +263,9 @@ class TranscriptionOrchestrator @Inject constructor(
      * seed. The run-level heartbeat ticks only when this is set, so a run
      * that never seeds (subtitle import/extract, text LLM) costs no ticks,
      * and - the correctness half - a STALE seed left by an earlier crashed
-     * run is NOT refreshed by an unrelated later run: the tick's re-save
-     * would keep the dead run's recovery offer past the staleness gate
-     * forever. Reset at [processRequest] entry; set by the two seed-write
+     * run is NOT refreshed by an unrelated later run: the tick's timestamp
+     * refresh would keep the dead run's recovery offer past the staleness
+     * gate forever. Reset at [processRequest] entry; set by the two seed-write
      * sites ([updateInterimResult]'s throttled save and the first-pass
      * outcome save). Racy-by-design-adjacent: the serial service queue owns
      * runs, and the SubtitleChoiceTimeoutWorker concurrency is the
@@ -488,7 +488,7 @@ class TranscriptionOrchestrator @Inject constructor(
         // seed. It covers the pre-decode
         // stretches (accurate-model load, whole-file preprocessing) and
         // everything between, which the per-stretch chase kept missing. The
-        // subtitle arms never seed (verified: no savePartial in their
+        // subtitle arms never seed (verified: no seed arming in their
         // scopes) so their stay inside the span is a no-op.
         return runMutex.withLock {
             // Run-scoped resets INSIDE the lock (Fable advisor review
@@ -2572,8 +2572,7 @@ class TranscriptionOrchestrator @Inject constructor(
             // dialog for work that parks, the TASK-602 class; the row's
             // interim text is unaffected).
             if (!runIsSessionCandidate) {
-                runArmedSeed = true
-                preferencesManager.savePartialTranscriptionState(outcome.text)
+                armRecoverySeed(outcome.text)
             }
         }
         return FirstPassOutcome(
@@ -5973,10 +5972,31 @@ class TranscriptionOrchestrator @Inject constructor(
     private suspend fun assembledSessionTextOf(taskId: String): String =
         assembledSessionText(runCatching { sessionDao.contiguousPrefixRows(taskId) }.getOrDefault(emptyList()))
 
-    /** The terminal recovery-seed clear every close site shares (TASK-699: one mutex for every seed write). */
+    /** The terminal recovery-seed clear every close site shares. */
     private suspend fun clearRecoverySeed() {
-        seedSaveMutex.withLock { preferencesManager.clearPartialTranscriptionState() }
+        seedSaveMutex.withLock {
+            // TASK-1133: the store half first (a torn clear leaves a fresh
+            // timestamp with no text, which the probe reads as no offer).
+            transcriptTextStore.clearSeed()
+            preferencesManager.clearPartialTranscriptionState()
+        }
         lastPartialSaveMs = 0L
+    }
+
+    /**
+     * TASK-1133: the seed's ONE arming shape (the first-pass site and the
+     * interim tick): the text spills to the parts store, the timestamp to
+     * a tiny prefs edit (a multi-MB text in DataStore made every refresh
+     * rewrite the whole preferences file). Store first: a torn save leaves
+     * fresher text under a stale timestamp, which reads as recovery
+     * offered for a dead run, the correct outcome. Deliberately
+     * mutex-free (the first-pass site has never held the seed mutex; the
+     * interim tick keeps its own lock at the call site).
+     */
+    private suspend fun armRecoverySeed(text: String) {
+        runArmedSeed = true
+        transcriptTextStore.saveSeed(text)
+        preferencesManager.refreshPartialTranscriptionTimestamp()
     }
 
     /**
@@ -6628,8 +6648,9 @@ class TranscriptionOrchestrator @Inject constructor(
         // TASK-390: column-scoped update (no read): a whole-row write-back could
         // resurrect a row that a concurrent close (cancel/sweep) had just terminalized.
         // TASK-1122 increment 3 crash-survival contract: the ROW carries only
-        // the preview head while PROCESSING; durability lives in the DataStore
-        // seed below (non-session, always the FULL accumulated text) and the
+        // the preview head while PROCESSING; durability lives in the parts-
+        // store seed below (non-session, always the FULL accumulated text;
+        // TASK-1133 moved it out of DataStore) and the
         // session checkpoints (session runs); the full text lives in memory
         // and lands at the terminal writes. The row's isPartial partial-
         // survival role shrinks to the preview on a hard kill of a non-session
@@ -6638,7 +6659,7 @@ class TranscriptionOrchestrator @Inject constructor(
             transcriptTextStore.landPreview(taskId, accumulatedText)
         }
 
-        // TASK-1037: NO seed arming for session runs. The DataStore seed
+        // TASK-1037: NO seed arming for session runs. The recovery seed
         // feeds the interrupted-run dialog; a parked session has its own
         // resume surface, and a session's text riding that slot would offer
         // crash recovery for work that is merely paused (the TASK-602 class).
@@ -6655,9 +6676,7 @@ class TranscriptionOrchestrator @Inject constructor(
             lastPartialSaveMs = now
             runArmedSeed = true
             try {
-                seedSaveMutex.withLock {
-                    preferencesManager.savePartialTranscriptionState(accumulatedText)
-                }
+                seedSaveMutex.withLock { armRecoverySeed(accumulatedText) }
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to save partial transcription state", e)
             }
@@ -7002,23 +7021,25 @@ class TranscriptionOrchestrator @Inject constructor(
     // ---- Chunk Retry ----
 
     /**
-     * Serializes every crash-recovery seed write (the heartbeat's re-save and
-     * updateInterimResult's partial save): the heartbeat's read-then-save must
-     * be atomic against a concurrent completion save, or a tick that read
-     * older text could land after it and regress the seed with a fresh
-     * timestamp (code-review: crash before the end-of-run clear would then
-     * resume from the older text).
+     * Serializes the seed's timestamp writes (the heartbeat's tick and
+     * updateInterimResult's partial save) against the terminal clear:
+     * TASK-1133 split the seed (text in the parts store, timestamp in
+     * DataStore), so the old read-then-regress text hazard is gone; what
+     * remains ordered is a tick's refresh versus [clearRecoverySeed], so
+     * a clear cannot interleave with a refresh and resurrect a fresh
+     * timestamp for cleared-away text.
      */
     private val seedSaveMutex = Mutex()
 
     /**
-     * TASK-692/696: the seed heartbeat re-saves the partial-transcription seed
-     * every [PARTIAL_SAVE_INTERVAL_MS] so the recovery staleness gate sees a
-     * live run: re-saving the same text only refreshes the timestamp, and a
-     * silent decode stretch that outlasts the gate would otherwise let a
-     * reopen mid-run offer crash recovery for a LIVE run (TASK-602 F1 class).
-     * The isNullOrBlank guard makes it a no-op when nothing was seeded, and
-     * every write goes through [seedSaveMutex]. TASK-699 stage 2: the one
+     * TASK-692/696: the seed heartbeat refreshes the seed's TIMESTAMP every
+     * [PARTIAL_SAVE_INTERVAL_MS] so the recovery staleness gate sees a live
+     * run: a silent decode stretch that outlasts the gate would otherwise
+     * let a reopen mid-run offer crash recovery for a LIVE run (TASK-602 F1
+     * class). TASK-1133: the tick is timestamp-only (the text lives in the
+     * parts store and only changes on a real partial save); the
+     * [runArmedSeed] gate keeps it a no-op when nothing was seeded, and
+     * every refresh goes through [seedSaveMutex]. TASK-699 stage 2: the one
      * span is the run-level one (processRequest), so every stretch of a
      * seeded run ticks, including the emitInterim first decode whose
      * partials also refresh the seed themselves (a tick there is a
@@ -7040,11 +7061,11 @@ class TranscriptionOrchestrator @Inject constructor(
                 // exit: the seed arms mid-run (first interim), later ticks
                 // must run.
                 if (runArmedSeed) {
+                    // TASK-1133: the text is unchanged; only the timestamp
+                    // needs the refresh (a tiny edit now that the text
+                    // lives in the store).
                     seedSaveMutex.withLock {
-                        val seed = preferencesManager.partialTranscriptionText.first()
-                        if (!seed.isNullOrBlank()) {
-                            preferencesManager.savePartialTranscriptionState(seed)
-                        }
+                        preferencesManager.refreshPartialTranscriptionTimestamp()
                     }
                 }
             } catch (e: CancellationException) {

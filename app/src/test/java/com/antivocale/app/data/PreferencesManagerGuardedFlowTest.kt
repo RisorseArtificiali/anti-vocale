@@ -14,6 +14,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -113,16 +114,23 @@ class PreferencesManagerGuardedFlowTest {
         )
     }
 
-    /** The unseeded nullable twin (crash-recovery state, TASK-685 era). */
+    /** The unseeded nullable twin (the crash-recovery timestamp; the text
+     *  half is read-only legacy since TASK-1133 moved the seed to the
+     *  parts store, so its own-key writer is the refresh). The marker's
+     *  value is the wall clock, so this case pins the shape directly
+     *  instead of through the equality helper. */
     @Test
     fun `unrelated writes do not re-emit an unseeded nullable flow`() = runBlocking {
-        assertUnrelatedWriteIsInvisible(
-            store.prefs.partialTranscriptionText,
-            initial = null,
-            markerWrite = { store.prefs.savePartialTranscriptionState("boncompagni") },
-            expectedAfterMarker = "boncompagni",
-            shape = "unseeded nullable",
-        )
+        val emissions = Channel<Long?>(Channel.UNLIMITED)
+        val job = collectorScope.launch {
+            store.prefs.partialTranscriptionTimestamp.collect { emissions.send(it) }
+        }
+        withTimeout(5_000) { assertEquals(null, emissions.receive()) }
+        store.prefs.saveKeywordBiasing("unrelated write")
+        store.prefs.refreshPartialTranscriptionTimestamp()
+        val first = withTimeout(5_000) { emissions.receive() }
+        assertNotNull("the marker write emits its own key", first)
+        job.cancel()
     }
 
     /** The manual-guard shape: two-key legacy fallback (keepAliveTimeout). */

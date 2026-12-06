@@ -371,21 +371,40 @@ class LogsViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
-            val text = preferencesManager.partialTranscriptionText.first()
-            if (text != null) {
-                // Gate on staleness (issue #11): a fresh partial state means a transcription is
-                // still in flight (it re-saves every ~5s), not interrupted — raising the "was
-                // interrupted" dialog here was a false positive on the happy path. Only treat it
-                // as a genuine interruption when no save has happened for a while.
+            // TASK-1133 review: runCatching, because a sick disk makes the
+            // Room read throw (CorruptionRecoveringOpenHelperFactory
+            // rethrows its second failure by policy) and an uncaught
+            // exception here would crash at every History open; no offer
+            // beats a crash loop.
+            runCatching {
+                // Gate on staleness FIRST (issue #11): a fresh partial state
+                // means a transcription is still in flight (the tick
+                // refreshes every ~5s), and reading the timestamp alone
+                // skips the multi-MB seed join the fresh case never uses.
                 val timestamp = preferencesManager.partialTranscriptionTimestamp.first()
-                val ageMs = timestamp?.let { System.currentTimeMillis() - it } ?: Long.MAX_VALUE
-                if (ageMs >= RECOVERY_STALE_THRESHOLD_MS) {
-                    _interruptedTranscription.value = text
-                    preferencesManager.clearPartialTranscriptionState()
+                if (timestamp == null) return@runCatching
+                val ageMs = System.currentTimeMillis() - timestamp
+                if (ageMs < RECOVERY_STALE_THRESHOLD_MS) {
+                    // Fresh: leave the state; the orchestrator's terminal
+                    // clear wipes it on completion, or a later init
+                    // re-evaluates it as stale.
+                    return@runCatching
                 }
-                // else: fresh → leave the state; the orchestrator's terminal
-                // clear wipes it on completion, or a later init re-evaluates
-                // it as stale.
+                // Stale, so the offer path: the seed text lives in the parts
+                // store; the preferences flow stays as the LEGACY fallback
+                // (a seed armed by a pre-store build still reads there).
+                val text = transcriptTextStore.seedText()
+                    ?: preferencesManager.partialTranscriptionText.first()
+                    ?: return@runCatching
+                _interruptedTranscription.value = text
+                // Both surfaces, store first (the clear's torn ordering
+                // rule); clearing the prefs alone would leave the store's
+                // seed re-offering at every init.
+                transcriptTextStore.clearSeed()
+                preferencesManager.clearPartialTranscriptionState()
+            }.onFailure {
+                // TASK-1132 house contract: cancellation propagates.
+                if (it is kotlinx.coroutines.CancellationException) throw it
             }
         }
     }
