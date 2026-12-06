@@ -2,6 +2,7 @@ package com.antivocale.app.testing
 
 import com.antivocale.app.data.ExternalModelDeleter
 import com.antivocale.app.data.ExternalModelRecord
+import com.antivocale.app.util.onFailureRethrowingCancel
 import java.io.File
 import com.antivocale.app.data.ExternalModelImportOperations
 import com.antivocale.app.data.ExternalModelImporter
@@ -181,13 +182,13 @@ internal class TestSpiOps(
             OP_HELP -> help()
             else -> help(error = if (op == null) null else "unknown op '$op'")
         }
-    }.getOrElse { e ->
-        if (e is CancellationException) throw e
-        JSONObject()
-            .put("op", op ?: OP_HELP)
-            .put("error", e.message ?: e.javaClass.simpleName)
-            .toString()
-    }
+    }.onFailureRethrowingCancel()
+        .getOrElse { e ->
+            JSONObject()
+                .put("op", op ?: OP_HELP)
+                .put("error", e.message ?: e.javaClass.simpleName)
+                .toString()
+        }
 
     private suspend fun get(): String {
         val backend = preferences.transcriptionBackend.first()

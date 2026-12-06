@@ -1872,4 +1872,37 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
             sessionDao.sessions.containsKey(taskId))
         io.mockk.coVerify(exactly = 1) { logDao.closePausedAsError(taskId, any()) }
     }
+
+    @Test
+    fun `a cancellation from landFullInterim during a cooperative pause propagates out of the pipelined run`() = runTest {
+        // TASK-1137 (the task's AC): the park arm's cancel-rethrow is the
+        // one guard the consolidation must not drop or reorder. The stint
+        // arms a cooperative pause at chunk 2 (requestSessionPause, the
+        // real boundary sentinel path), the park's landFullInterim then
+        // throws the cancellation, and it must escape processRequest
+        // instead of being logged and parked past: without the rethrow the
+        // runCatching would swallow it, park the row PAUSED_USER, and
+        // return failure(paused) as if the pause had completed.
+        stubStream()
+        stubDecode { index ->
+            if (index == 2) {
+                assertTrue("a mid-stint pause must arm", orchestrator.requestSessionPause(taskId))
+            }
+            Result.success(TranscriptionResult(text = "w$index"))
+        }
+        coEvery { transcriptTextStore.landFullInterim(taskId, any()) } throws
+            CancellationException("cancelled mid-landing")
+
+        val thrown = try {
+            request(); null
+        } catch (e: CancellationException) { e }
+        assertNotNull("the cancellation must escape the pipelined run's park arm", thrown)
+        // TASK-1132's narrowing, pinned: the aborted park leaves the ACTIVE
+        // row to the cold-start recovery (the PAUSED_USER write and the row
+        // park both sit after the landing and never ran).
+        val row = sessionDao.sessions[taskId]
+        assertNotNull("the aborted park keeps the session row", row)
+        assertEquals(TranscriptionSessionEntity.STATE_ACTIVE, row?.state)
+        io.mockk.coVerify(exactly = 0) { logDao.parkProcessingAsPaused(any(), any()) }
+    }
 }

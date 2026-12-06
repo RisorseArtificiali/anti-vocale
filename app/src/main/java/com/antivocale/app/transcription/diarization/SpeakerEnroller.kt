@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.util.Log
 import com.antivocale.app.audio.AudioPreprocessor
+import com.antivocale.app.util.onFailureRethrowingCancel
 import java.io.File
 
 /**
@@ -199,19 +200,17 @@ class SpeakerEnroller(
                     ?.substringAfterLast('/')
                     ?.take(8)?.let { ".$it" } ?: ""
                 val cached = File(context.cacheDir, "speaker-enroll$suffix")
-                try {
+                runCatching {
                     context.contentResolver.openInputStream(uri)?.use { input ->
                         cached.outputStream().use { output -> input.copyTo(output) }
                     } ?: throw IllegalStateException("unreadable enrollment clip")
-                } catch (e: Throwable) {
+                }.onFailureRethrowingCancel {
                     // Review F5: this lambda runs BEFORE enroll's try/finally
                     // owns the file; a mid-copy failure (grant revoked, cloud
                     // provider drops the stream) must not leave the partial
                     // file behind.
-                    if (e is kotlinx.coroutines.CancellationException) throw e
                     cached.delete()
-                    throw e
-                }
+                }.getOrThrow()
                 cached
             },
             metadataSeconds = { cached ->

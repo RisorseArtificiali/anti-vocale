@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import java.util.concurrent.ConcurrentHashMap
 import com.antivocale.app.util.SubtitleFormatter
+import com.antivocale.app.util.onFailureRethrowingCancel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.distinctUntilChanged
 import android.content.Intent
@@ -402,10 +403,7 @@ class LogsViewModel @Inject constructor(
                 // seed re-offering at every init.
                 transcriptTextStore.clearSeed()
                 preferencesManager.clearPartialTranscriptionState()
-            }.onFailure {
-                // TASK-1132 house contract: cancellation propagates.
-                if (it is kotlinx.coroutines.CancellationException) throw it
-            }
+            }.onFailureRethrowingCancel()
         }
     }
 
@@ -685,13 +683,18 @@ class LogsViewModel @Inject constructor(
             // F3: the long-audio advisory shared with the retranscribe
             // flow (TASK-432); above threshold the SAME dialog confirms
             // before hours of compute can start.
-            // The in-memory active id is NULL while the model is idle-unloaded
-            // (the common pick-time state); the PERSISTED preference keeps the
-            // gate honest then (device-verified 2026-09-13: a null id fell to
-            // the whole-file ceiling and skipped the advisory entirely).
+            // TASK-1137 review: the SELECTED preference leads (the
+            // TASK-873 one-identity rule: the enqueue below with no
+            // override runs the file on the selected backend, and the
+            // resident id lags a just-made switch); the resident id only
+            // covers a flow that never persisted a selection. The old
+            // resident-first precedence judged with the PREVIOUS backend's
+            // ceiling right after a switch (device-verified 2026-09-13 for
+            // the null-id half: it fell to the whole-file ceiling and
+            // skipped the advisory entirely).
             longAudioGate(
-                transcriptionBackendManager.activeBackendId.value
-                    ?: preferencesManager.transcriptionBackend.first(),
+                preferencesManager.transcriptionBackend.first()
+                    ?: transcriptionBackendManager.activeBackendId.value,
                 localPath,
                 localizedContext,
                 proceed = {

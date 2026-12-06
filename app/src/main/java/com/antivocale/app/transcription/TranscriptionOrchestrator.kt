@@ -8,6 +8,7 @@ import com.antivocale.app.ui.AppNavigation
 import com.antivocale.app.manager.EngineWedgeTimeoutException
 import com.antivocale.app.util.DecodedOfTotalFormat
 import com.antivocale.app.util.SubtitleParser
+import com.antivocale.app.util.onFailureRethrowingCancel
 import com.antivocale.app.audio.AudioDurationPolicy
 import com.antivocale.app.audio.AudioPreprocessor
 import com.antivocale.app.service.ResultNotificationFactory
@@ -725,10 +726,7 @@ class TranscriptionOrchestrator @Inject constructor(
                     listener = listener, coroutineScope = coroutineScope,
                     onSkipped = { outcome -> dualSkip = outcome },
                 )
-            }.onFailure {
-                // Cancellation must propagate (the house contract): a
-                // cancelled job may not keep loading models.
-                if (it is kotlinx.coroutines.CancellationException) throw it
+            }.onFailureRethrowingCancel {
                 // TASK-584 review: an unexpected failure AFTER a skip was
                 // recorded left the degradation unreported on the row (the
                 // run degraded but carried no skip verdict); keep whatever
@@ -779,9 +777,7 @@ class TranscriptionOrchestrator @Inject constructor(
             // contract above), never break the run for the credit.
             runCatching {
                 logDao.setModelName(taskId, phase2Name ?: displayNameForBackend(context, phase2BackendId))
-            }.onFailure {
-                if (it is kotlinx.coroutines.CancellationException) throw it
-            }
+            }.onFailureRethrowingCancel()
             // TASK-1108 review: snapshot the resolved backend id at LOAD time
             // for the mid-stint NotInitialized self-heal's closure (the same
             // load-time-snapshot discipline as the language pin below): a
@@ -2574,6 +2570,11 @@ class TranscriptionOrchestrator @Inject constructor(
             if (!runIsSessionCandidate) {
                 armRecoverySeed(outcome.text)
             }
+        }.onFailureRethrowingCancel {
+            // TASK-1137 review: a swallowed CancellationException here let
+            // the already-cancelled run continue into phase-2 loading (the
+            // house contract this consolidation exists to close).
+            Log.w(TAG, "Fast first-pass landing failed for $taskId", it)
         }
         return FirstPassOutcome(
             text = outcome.text,
@@ -4921,8 +4922,7 @@ class TranscriptionOrchestrator @Inject constructor(
                     crashAtOffsetCount = 0,
                     updatedAtMs = now,
                 ).also { activeSession = it })
-            }.onFailure {
-                if (it is kotlinx.coroutines.CancellationException) throw it
+            }.onFailureRethrowingCancel {
                 // A failed checkpoint degrades to today's behavior (the
                 // chunk is in memory; the final result is unaffected; a
                 // later resume simply re-decodes this chunk's range).
@@ -5116,8 +5116,7 @@ class TranscriptionOrchestrator @Inject constructor(
                     updatedAtMs = System.currentTimeMillis(),
                 )
                 sessionDao.upsertSession(activeSession!!)
-            }.onFailure {
-                if (it is kotlinx.coroutines.CancellationException) throw it
+            }.onFailureRethrowingCancel {
                 Log.w(TAG, "Crash-loop tombstone write failed; decoding from the crash offset anyway", it)
             }
             // TASK-1044 single-writer rule: the row write above is the
@@ -5399,19 +5398,13 @@ class TranscriptionOrchestrator @Inject constructor(
                                     samples = chunk.samples.copyOf(headSamples),
                                     sampleRate = chunk.sampleRate,
                                     prompt = resolvedPrompt
-                                ).fold(
-                                    onSuccess = { tr ->
-                                        tr.text.trim().takeIf { text -> text.isNotEmpty() }
-                                    },
-                                    // Cancellation must propagate (the house
-                                    // contract); anything else just skips the
+                                ).map { tr ->
+                                    tr.text.trim().takeIf { text -> text.isNotEmpty() }
+                                }.onFailureRethrowingCancel {
+                                    // A non-cancel failure just skips the
                                     // preview, never the run, matching the
                                     // unguarded main decode beside it.
-                                    onFailure = {
-                                        if (it is kotlinx.coroutines.CancellationException) throw it
-                                        null
-                                    },
-                                )?.let { previewText ->
+                                }.getOrNull()?.let { previewText ->
                                     updateInterimResult(taskId, previewText, advanceThrottle = false)
                                     listener.onPreviewResult(previewText)
                                 }
@@ -5552,8 +5545,7 @@ class TranscriptionOrchestrator @Inject constructor(
                                     updatedAtMs = System.currentTimeMillis()).also {
                                     activeSession = it
                                 })
-                        }.onFailure {
-                            if (it is kotlinx.coroutines.CancellationException) throw it
+                        }.onFailureRethrowingCancel {
                             Log.w(TAG, "No-progress park counter write failed", it)
                         }
                         Log.e(TAG, "Session stalled: this resume advanced 0 samples toward the " +
@@ -5667,8 +5659,7 @@ class TranscriptionOrchestrator @Inject constructor(
                     updatedAtMs = now,
                 )
                 sessionDao.upsertSession(activeSession!!)
-            }.onFailure {
-                if (it is kotlinx.coroutines.CancellationException) throw it
+            }.onFailureRethrowingCancel {
                 Log.w(TAG, "Session COMPLETING transition write failed", it)
             }
         }
@@ -5796,11 +5787,9 @@ class TranscriptionOrchestrator @Inject constructor(
         // session.
         clearRecoverySeed()
         runCatching { transcriptTextStore.landFullInterim(taskId, paused.accumulatedText) }
-            .onFailure {
-                // TASK-1132: cancellation propagates (the house contract);
-                // an aborted park leaves the ACTIVE row to the cold-start
-                // recovery.
-                if (it is kotlinx.coroutines.CancellationException) throw it
+            .onFailureRethrowingCancel {
+                // TASK-1132: an aborted park leaves the ACTIVE row to the
+                // cold-start recovery.
                 Log.w(TAG, "Paused-stint text writeback failed for $taskId", it)
             }
         val session = runCatching { sessionDao.getSession(taskId) }.getOrNull()
@@ -6045,11 +6034,10 @@ class TranscriptionOrchestrator @Inject constructor(
         runCatching {
             if (text.isNotEmpty()) transcriptTextStore.landFullInterim(taskId, text)
             logDao.closePausedAsError(taskId, reason)
-        }.onFailure {
+        }.onFailureRethrowingCancel {
             // TASK-1132: same narrowing as the park arm; no sweep touches
             // a PAUSED row, so the aborted close leaves it to the user's
             // Resume or Cancel tap.
-            if (it is kotlinx.coroutines.CancellationException) throw it
             Log.w(TAG, "Close-as-partial row write failed for $taskId", it)
         }
         deleteSessionQuietly(taskId, "close-as-partial")
@@ -6600,7 +6588,13 @@ class TranscriptionOrchestrator @Inject constructor(
                         }
                         fullText?.let { transcriptTextStore.landFullInterim(taskId, it) }
                     }
-                }.onFailure { Log.w(TAG, "Cancel text landing failed for $taskId", it) }
+                }.onFailure {
+                    // TASK-1137 review: no CE rethrow here; the whole block
+                    // runs under withContext(NonCancellable) above, so a
+                    // cancellation cannot arise (the documented exclusion
+                    // beside degradeTo).
+                    Log.w(TAG, "Cancel text landing failed for $taskId", it)
+                }
                 // Session first: a death between the writes leaves a PROCESSING
                 // row for the cold-start sweep, never a resumable cancelled run.
                 deleteSessionQuietly(taskId, "cancel")

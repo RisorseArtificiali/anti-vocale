@@ -2,6 +2,7 @@ package com.antivocale.app.transcription
 
 import android.util.Log
 import com.antivocale.app.util.CrashReporter
+import com.antivocale.app.util.onFailureRethrowingCancel
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
 
@@ -56,10 +57,10 @@ object LlmBudget {
         prompt: String,
     ): Result<String> = runCatching {
         clock.generate(llm, prompt).map { it.trim() }
-    }.getOrElse { e ->
-        if (e is kotlinx.coroutines.CancellationException) throw e
-        Result.failure(e)
-    }
+    }.onFailureRethrowingCancel()
+        // The flatten back to Result<String> (generate both returns Result
+        // and may throw; the stdlib has no nested-Result flatten).
+        .getOrElse { e -> Result.failure(e) }
 
     /**
      * The breaker predicate: a failure of either timeout family means the

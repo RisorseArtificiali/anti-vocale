@@ -7,6 +7,7 @@ import android.media.MediaFormat
 import android.util.Log
 import com.antivocale.app.util.concatFloatArrays
 import com.antivocale.app.util.formatFileSize
+import com.antivocale.app.util.onFailureRethrowingCancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.channels.trySendBlocking
@@ -838,8 +839,7 @@ class AudioPreprocessor @Inject constructor() {
 
         val segmented = runCatching {
             buildSegmentedResume(inputPath, resumeOffsetSamples, totalOutputSamples, context)
-        }.onFailure {
-            if (it is kotlinx.coroutines.CancellationException) throw it
+        }.onFailureRethrowingCancel {
             Log.w(TAG, "Segmented resume unavailable; falling back to decode-and-discard", it)
         }.getOrNull()
 
