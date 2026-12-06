@@ -415,6 +415,24 @@ interface LogDao {
     suspend fun updateInterimResultFlagged(taskId: String, result: String, resultInParts: Boolean): Int
 
     /**
+     * TASK-1136: the interim write's companion promotion. InferenceService
+     * inserts the QUEUED entry in a launched coroutine and calls
+     * processQueue() synchronously right after; with an empty queue
+     * markProcessing's promotion races AHEAD of the insert (0 rows touched)
+     * and the row then sits QUEUED for the whole run (observed on the 4.59h
+     * gauntlet: chunks and previews landing on a QUEUED row). The first
+     * interim write proves work is running, so its landing carries this
+     * taskId-wide promotion: scoped to QUEUED and the legacy PENDING
+     * spelling only, so PAUSED (a parked stint is live work) and every
+     * terminal row keep their TASK-390 immunity. TaskId-wide on purpose:
+     * the text columns pin to the first-match row (the id-subquery contract
+     * above) but every status reader reads the NEWEST row, so a first-match
+     * promotion would miss the fresh QUEUED sibling on a legacy dup-row id.
+     */
+    @Query("UPDATE logs SET status = 'PROCESSING' WHERE taskId = :taskId AND status IN ('QUEUED', 'PENDING')")
+    suspend fun promoteQueuedByTaskId(taskId: String)
+
+    /**
      * TASK-568: decoded audio seconds at the failure point, column-scoped
      * like [updateInterimResultFlagged]. Written by the streaming catches when a
      * run dies mid-stream, so the ERROR row can say decoded-of-total; the

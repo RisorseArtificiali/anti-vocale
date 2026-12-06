@@ -930,6 +930,32 @@ class TranscriptTextStoreTest {
     }
 
     @Test
+    fun `the first interim write promotes a QUEUED row to PROCESSING and never a terminal one`() = runBlocking {
+        // TASK-1136: see promoteQueuedByTaskId's KDoc.
+        insertRow("t-promote", status = "QUEUED")
+        store.landPreview("t-promote", "work is happening")
+        assertEquals("PROCESSING", logDao.findLatestStatusByTaskId("t-promote"))
+        insertRow("t-terminal", status = "ERROR")
+        store.landPreview("t-terminal", "late interim on a closed row")
+        assertEquals("ERROR", logDao.findLatestStatusByTaskId("t-terminal"))
+        insertRow("t-done", status = "SUCCESS")
+        store.landPreview("t-done", "late interim on a completed row")
+        assertEquals("SUCCESS", logDao.findLatestStatusByTaskId("t-done"))
+    }
+
+    @Test
+    fun `the promotion is taskId-wide so a fresh QUEUED sibling is not left behind`() = runBlocking {
+        // TASK-1136: see promoteQueuedByTaskId's KDoc.
+        insertRow("t-dup", status = "ERROR")
+        logDao.insert(LogEntity(
+            id = "id-t-dup-fresh", timestamp = System.currentTimeMillis() + 1, taskId = "t-dup",
+            type = "AUDIO", status = "QUEUED", result = ""))
+        store.landPreview("t-dup", "work lands on the first-match row")
+        assertEquals("the fresh QUEUED sibling was promoted",
+            "PROCESSING", logDao.findLatestStatusByTaskId("t-dup"))
+    }
+
+    @Test
     fun `a landPreview trims an over-bound accumulated text to the head inline`() = runBlocking {
         // The throttled interim write used to rewrite the GROWING full text
         // every 5s; the preview landing bounds the row instead, and 30k

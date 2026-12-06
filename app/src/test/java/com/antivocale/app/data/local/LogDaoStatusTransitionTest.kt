@@ -111,7 +111,10 @@ class LogDaoStatusTransitionTest {
 
     @Test
     fun `interim column updates cannot resurrect a closed row`() = runBlocking {
-        // TASK-390: the column-scoped updates cannot touch status at all.
+        // TASK-390: the column-scoped updates cannot resurrect or close a
+        // terminal row; the TASK-1136 QUEUED-to-PROCESSING promotion (a
+        // separate taskId-wide statement, see promoteQueuedByTaskId) is the
+        // ONE deliberate status write on the interim path.
         val taskId = "resurrect-pin"
         insert(taskId, "PROCESSING")
         dao.failNonTerminal(taskId, "Cancelled", 0L)
@@ -123,6 +126,10 @@ class LogDaoStatusTransitionTest {
         assertEquals("partial text", row.result)
         assertEquals(12.5, row.audioDurationSeconds, 0.001)
         assertTrue("every interim landing is a partial write", row.isPartial)
+        // TASK-1136 pin: the promotion statement is scoped to QUEUED/PENDING,
+        // so this ERROR row and any PAUSED row are immune to it.
+        dao.promoteQueuedByTaskId(taskId)
+        assertEquals("ERROR", dao.getByTaskId(taskId)!!.status)
     }
 
     @Test

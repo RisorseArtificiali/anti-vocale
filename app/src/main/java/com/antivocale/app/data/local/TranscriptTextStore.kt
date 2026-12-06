@@ -281,7 +281,10 @@ class TranscriptTextStore @Inject constructor(
 
     /** The one interim body the two landings share. */
     private suspend fun landInterim(taskId: String, text: String) {
+        // TASK-1136: the interim landing proves work is running, so it also
+        // carries the enqueue-race promotion (see promoteQueuedByTaskId).
         withLanded(taskId, text, null) { resultColumn, resultInParts, _, _ ->
+            logDao.promoteQueuedByTaskId(taskId)
             logDao.updateInterimResultFlagged(taskId, resultColumn, resultInParts) > 0
         }
     }
