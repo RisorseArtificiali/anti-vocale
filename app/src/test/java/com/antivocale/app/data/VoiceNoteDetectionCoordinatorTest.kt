@@ -44,8 +44,13 @@ class VoiceNoteDetectionCoordinatorTest {
         val enqueued = mutableListOf<String>()
         val enqueuedCatchups = mutableListOf<Boolean>()
         val enqueuedUris = mutableListOf<String?>()
+        val enqueuedGates = mutableListOf<com.antivocale.app.util.SharedAudioHandler.PreCopyDurationGate?>()
         val preferences = FakePreferencesManager()
         val treeGrant = mockk<VoiceNoteTreeGrant>()
+        /** TASK-1135: the batch gate resolves through this mock's own
+         *  members (the real wiring extension), so both the resolution
+         *  count and the resolved gate are observable. */
+        val backendManager = mockk<com.antivocale.app.transcription.TranscriptionBackendManager>(relaxed = true)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val coordinator = VoiceNoteDetectionCoordinator(
             detector,
@@ -54,12 +59,15 @@ class VoiceNoteDetectionCoordinatorTest {
             // pinned in VoiceNoteColdCatchUpTest on the real detector).
             mockk<android.content.Context>(relaxed = true),
             preferences,
+            backendManager,
+            com.antivocale.app.transcription.staticRegistry(),
             treeGrant,
             mockk<VoiceNoteAutoTranscriber> {
-                coEvery { enqueue(any(), any(), any(), any(), any()) } coAnswers {
+                coEvery { enqueue(any(), any(), any(), any(), any(), any()) } coAnswers {
                     enqueued += firstArg<String>()
                     enqueuedUris += thirdArg<String?>()
                     enqueuedCatchups += arg<Boolean>(4)
+                    enqueuedGates.add(args[5] as com.antivocale.app.util.SharedAudioHandler.PreCopyDurationGate?)
                     VoiceNoteAutoTranscriber.EnqueueOutcome.ENQUEUED
                 }
             },
@@ -360,6 +368,99 @@ class VoiceNoteDetectionCoordinatorTest {
         val atDisarm = refreshes
         delay(250)
         assertEquals("disarm stopped the cadence", atDisarm.toLong(), refreshes.toLong())
+        h.scope.cancel()
+    }
+
+    @Test
+    fun `the pre-copy gate resolves once per reconcile, never per note`() = runBlocking {
+        // TASK-1135: the batch seam. The real wiring extension resolves
+        // through the manager's own members, so the resolution count is
+        // gateInputsFor's count and the resolved gate is the descriptor's;
+        // the per-note resolution this replaced would count one call per
+        // enqueued note.
+        val h = Harness({ true })
+        h.preferences._transcriptionBackend.value = "whisper"
+        every { h.backendManager.gateInputsFor("whisper", null) } returns
+            com.antivocale.app.transcription.TranscriptionBackendManager.GateInputs(
+                maxChunkDurationSeconds = 30, forcesVadAlignedChunking = false)
+        val expectedGate = com.antivocale.app.util.SharedAudioHandler.PreCopyDurationGate(
+            forcesVadAlignedChunking = false, maxChunkDurationSeconds = 30)
+        h.coordinator.reconcile(true, TREE_URI)
+        withTimeout(5_000) {
+            while (h.enqueued.size < 3) {
+                h.detections.tryEmit(entry("/w/PTT-a.opus"))
+                h.detections.tryEmit(entry("/w/PTT-b.opus"))
+                h.detections.tryEmit(entry("/w/PTT-c.opus"))
+                delay(10)
+            }
+        }
+        io.mockk.coVerify(exactly = 1) { h.backendManager.gateInputsFor("whisper", null) }
+        assertEquals("every note carries the batch-resolved gate",
+            listOf(expectedGate, expectedGate, expectedGate), h.enqueuedGates)
+        h.scope.cancel()
+    }
+
+    @Test
+    fun `a backend flip while detection stays on refreshes the gate`() = runBlocking {
+        // TASK-1135: the load-bearing placement. The reconcile-top refresh
+        // runs BEFORE the shouldRun==active short-circuit, so a backend
+        // switch re-resolves the gate without re-arming; a bottom
+        // placement would skip it (the R1 staleness class).
+        val h = Harness({ true })
+        var resolutions = 0
+        io.mockk.every { h.backendManager.gateInputsFor(any(), any()) } answers {
+            resolutions++; null
+        }
+        // Drive through the collector (the production path): the combine's
+        // initial emission arms, and a backend flip re-emits.
+        h.preferences._voiceNoteDetectionEnabled.value = true
+        h.coordinator.start()
+        withTimeout(5_000) { while (resolutions < 1) delay(10) }
+        // The flip: detection stays on, the combine re-emits through the
+        // transcriptionBackend input, the short-circuit fires, and the
+        // gate still refreshed.
+        h.preferences._transcriptionBackend.value = "whisper"
+        withTimeout(5_000) { while (resolutions < 2) delay(10) }
+        assertEquals(2, resolutions)
+        h.scope.cancel()
+    }
+
+    @Test
+    fun `an intra-llm model flip while detection stays on refreshes the gate`() = runBlocking {
+        // TASK-1135 review: the llm row's verdict keys on the SELECTED
+        // MODEL PATH (Gemma forces VAD, VibeVoice streams), so the flip
+        // changes no backend id; the modelPath combine input is what
+        // re-resolves the gate. Without it a Gemma-shaped gate refused
+        // VibeVoice-streamable notes for the whole rearm window.
+        val h = Harness({ true })
+        var resolutions = 0
+        io.mockk.every { h.backendManager.gateInputsFor(any(), any()) } answers {
+            resolutions++; null
+        }
+        h.preferences._voiceNoteDetectionEnabled.value = true
+        h.coordinator.start()
+        withTimeout(5_000) { while (resolutions < 1) delay(10) }
+        h.preferences._modelPath.value = "/models/gemma-4-e2b"
+        withTimeout(5_000) { while (resolutions < 2) delay(10) }
+        assertEquals(2, resolutions)
+        h.scope.cancel()
+    }
+
+    @Test
+    fun `the rearm tick refreshes the gate`() = runBlocking {
+        // TASK-1135: the backstop for long armed sessions.
+        val h = Harness({ true })
+        var resolutions = 0
+        io.mockk.every { h.backendManager.gateInputsFor(any(), any()) } answers {
+            resolutions++; null
+        }
+        h.coordinator.rearmIntervalMs = 100L
+        h.coordinator.reconcile(true, TREE_URI)
+        withTimeout(5_000) { while (resolutions < 3) delay(10) }
+        h.coordinator.reconcile(false, TREE_URI)
+        val atDisarm = resolutions
+        delay(250)
+        assertEquals("disarm stops the backstop too", atDisarm, resolutions)
         h.scope.cancel()
     }
 }

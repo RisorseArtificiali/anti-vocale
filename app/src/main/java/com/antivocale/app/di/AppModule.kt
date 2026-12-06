@@ -93,6 +93,8 @@ object AppModule {
         treeGrant: com.antivocale.app.data.VoiceNoteTreeGrant,
         autoTranscriber: com.antivocale.app.data.VoiceNoteAutoTranscriber,
         permissionChecker: com.antivocale.app.data.VoiceNotePermissionChecker,
+        transcriptionBackendManager: com.antivocale.app.transcription.TranscriptionBackendManager,
+        backendRegistry: com.antivocale.app.transcription.BackendRegistry,
         @ApplicationScope applicationScope: CoroutineScope,
     ): com.antivocale.app.data.VoiceNoteDetectionCoordinators =
         com.antivocale.app.data.VoiceNoteDetectionCoordinators(
@@ -101,6 +103,8 @@ object AppModule {
                     com.antivocale.app.data.VoiceNoteDetector(applicationScope, context, preferencesManager, source),
                     context,
                     preferencesManager,
+                    transcriptionBackendManager,
+                    backendRegistry,
                     treeGrant,
                     autoTranscriber,
                     permissionChecker,

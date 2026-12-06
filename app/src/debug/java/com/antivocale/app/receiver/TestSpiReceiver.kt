@@ -51,6 +51,7 @@ class TestSpiReceiver : BroadcastReceiver() {
     @Inject lateinit var importer: com.antivocale.app.data.ExternalModelImportOperations
     @Inject lateinit var voiceNoteIdentityCache: com.antivocale.app.receiver.VoiceNoteIdentityCache
     @Inject lateinit var backendManager: com.antivocale.app.transcription.TranscriptionBackendManager
+    @Inject lateinit var backendRegistry: com.antivocale.app.transcription.BackendRegistry
     // TASK-826: the armed flag behind op=voice_note_state.
     @Inject lateinit var voiceNoteDetectionCoordinators: com.antivocale.app.data.VoiceNoteDetectionCoordinators
     // TASK-911: the search and log ops run the History queries without UI.
@@ -325,6 +326,7 @@ class TestSpiReceiver : BroadcastReceiver() {
             voiceNoteIdentityCache,
             // TASK-791: the unload op drives the production backend manager.
             backendManager,
+            backendRegistry,
             // TASK-826: op=voice_note_state reads the live armed flag;
             // TASK-827 adds the gate state beside it (the divergence of the
             // two is a catchable signal, not an invariant).

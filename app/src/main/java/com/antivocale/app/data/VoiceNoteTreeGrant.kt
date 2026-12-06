@@ -5,9 +5,6 @@ import android.net.Uri
 import android.os.Environment
 import android.util.Log
 import androidx.documentfile.provider.DocumentFile
-import com.antivocale.app.transcription.BackendRegistry
-import com.antivocale.app.transcription.TranscriptionBackendManager
-import com.antivocale.app.transcription.preCopyGateForSelectedBackend
 import com.antivocale.app.util.SharedAudioHandler
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
@@ -33,8 +30,6 @@ import kotlinx.coroutines.flow.firstOrNull
 class VoiceNoteTreeGrant @Inject constructor(
     @ApplicationContext private val context: Context,
     private val preferencesManager: PreferencesManager,
-    private val transcriptionBackendManager: TranscriptionBackendManager,
-    private val backendRegistry: BackendRegistry,
 ) {
 
     /**
@@ -75,12 +70,16 @@ class VoiceNoteTreeGrant @Inject constructor(
         treeUri: String?,
         whatsappPath: String,
         source: VoiceNoteSource = VoiceNoteSource.WHATSAPP,
+        /** TASK-1135: the coordinator's batch-resolved pre-copy gate (null
+         *  is a resolved no-gate, not "resolve here": the per-note
+         *  resolution this replaces was the TASK-832 cold-query class). */
+        preCopyGate: SharedAudioHandler.PreCopyDurationGate?,
     ): ResolveOutcome = try {
         if (treeUri == null) {
             Log.w(TAG, "resolve called with no live tree URI supplied")
             ResolveOutcome.Unresolved
         } else {
-            resolveToSandbox(Uri.parse(treeUri), whatsappPath, source)
+            resolveToSandbox(Uri.parse(treeUri), whatsappPath, source, preCopyGate)
         }
     } catch (e: kotlinx.coroutines.CancellationException) {
         // Disarm cancels the collector mid-copy: cancellation is control
@@ -170,6 +169,7 @@ class VoiceNoteTreeGrant @Inject constructor(
         treeUri: Uri,
         whatsappPath: String,
         source: VoiceNoteSource,
+        preCopyGate: SharedAudioHandler.PreCopyDurationGate?,
     ): ResolveOutcome {
         val name = whatsappPath.substringAfterLast('/')
         val treeDocId = android.provider.DocumentsContract.getTreeDocumentId(treeUri)
@@ -183,9 +183,7 @@ class VoiceNoteTreeGrant @Inject constructor(
             return ResolveOutcome.Resolved(existing.absolutePath)
         }
         val result = SharedAudioHandler.copyToAppStorage(
-            context, noteUri, outputName = localName,
-            preCopyGate = transcriptionBackendManager.preCopyGateForSelectedBackend(
-                backendRegistry, preferencesManager))
+            context, noteUri, outputName = localName, preCopyGate = preCopyGate)
         fun refused(): ResolveOutcome {
             Log.i(TAG, "Pre-copy gate refused $whatsappPath: $result")
             return ResolveOutcome.Refused

@@ -5,6 +5,7 @@ import android.content.Intent
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.antivocale.app.R
+import com.antivocale.app.util.SharedAudioHandler
 import com.antivocale.app.audio.AudioPreprocessor
 import com.antivocale.app.receiver.VoiceNoteIdentityCache
 import com.antivocale.app.receiver.VoiceNoteSenderResolution
@@ -77,6 +78,11 @@ class VoiceNoteAutoTranscriber @Inject constructor(
         /** TASK-889: the cold-start sweep's flag, suppressing the per-note
          *  result notification (the digest replaces the burst's N posts). */
         catchup: Boolean = false,
+        /** TASK-1135: the coordinator's batch-resolved pre-copy gate; null
+         *  is a resolved no-gate (the per-note resolution moved out). No
+         *  default: every caller declares its gate choice (the silent-null
+         *  default let the SPI simulate site drift ungated). */
+        preCopyGate: SharedAudioHandler.PreCopyDurationGate?,
     ): EnqueueOutcome {
         // TASK-842: the completed-row silent dedup. The WhatsApp sources'
         // taskId derives from the note's unique PTT name (see
@@ -92,7 +98,7 @@ class VoiceNoteAutoTranscriber @Inject constructor(
         }
         // Runs on the coordinator's IO dispatcher; resolve is suspend all
         // the way down (SAF queries + copy), never a blocking bridge.
-        val localPath = when (val resolved = treeGrant.resolve(treeUri, whatsappPath, source)) {
+        val localPath = when (val resolved = treeGrant.resolve(treeUri, whatsappPath, source, preCopyGate)) {
             is VoiceNoteTreeGrant.ResolveOutcome.Resolved -> resolved.path
             VoiceNoteTreeGrant.ResolveOutcome.Refused -> {
                 Log.i(TAG, "note refused by the pre-copy policy gate, terminal: $whatsappPath")

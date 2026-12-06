@@ -1,5 +1,6 @@
 package com.antivocale.app.data
 
+import com.antivocale.app.transcription.staticRegistry
 import io.mockk.Runs
 import io.mockk.coEvery
 import io.mockk.every
@@ -28,13 +29,16 @@ import org.junit.Test
  * the auto-transcriber.
  */
 class VoiceNoteBusinessCoordinatorTest {
+    /** TASK-1135: the relaxed pair every coordinator construction shares. */
+    private val backendManager =
+        mockk<com.antivocale.app.transcription.TranscriptionBackendManager>(relaxed = true)
 
     private val preferences = FakePreferencesManager()
     private val treeGrant = mockk<VoiceNoteTreeGrant>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
     private val enqueued = mutableListOf<Pair<String, VoiceNoteSource>>()
     private val autoTranscriber = mockk<VoiceNoteAutoTranscriber> {
-        coEvery { enqueue(any(), any(), any(), any(), any()) } coAnswers {
+        coEvery { enqueue(any(), any(), any(), any(), any(), any()) } coAnswers {
             synchronized(enqueued) { enqueued += firstArg<String>() to arg<VoiceNoteSource>(3) }
             VoiceNoteAutoTranscriber.EnqueueOutcome.ENQUEUED
         }
@@ -59,7 +63,10 @@ class VoiceNoteBusinessCoordinatorTest {
                 // TASK-889: the digest post target; never fires in these
                 // lifecycle tests.
                 mockk<android.content.Context>(relaxed = true),
-                preferences, treeGrant, autoTranscriber,
+                preferences,
+                backendManager,
+                staticRegistry(),
+                treeGrant, autoTranscriber,
                 VoiceNotePermissionChecker { true }, scope, source)
         })
 
@@ -84,7 +91,10 @@ class VoiceNoteBusinessCoordinatorTest {
         val only = VoiceNoteDetectionCoordinator(
             detectors.getValue(VoiceNoteSource.WHATSAPP),
             mockk<android.content.Context>(relaxed = true),
-            preferences, treeGrant, autoTranscriber,
+            preferences,
+            backendManager,
+            staticRegistry(),
+            treeGrant, autoTranscriber,
             VoiceNotePermissionChecker { true }, scope)
         val failure = runCatching { VoiceNoteDetectionCoordinators(mapOf(VoiceNoteSource.WHATSAPP to only)) }
         assertTrue("a missing source must fail at construction", failure.isFailure)
@@ -173,7 +183,10 @@ class VoiceNoteBusinessCoordinatorTest {
                 VoiceNoteDetectionCoordinator(
                     detectors.getValue(source),
                     mockk<android.content.Context>(relaxed = true),
-                    preferences, treeGrant, autoTranscriber,
+                    preferences,
+                    backendManager,
+                    staticRegistry(),
+                    treeGrant, autoTranscriber,
                     VoiceNotePermissionChecker { granted }, scope, source)
             })
         preferences._voiceNoteDetectionEnabled.value = true

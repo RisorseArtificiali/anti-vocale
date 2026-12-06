@@ -9,6 +9,7 @@ import com.antivocale.app.data.ExternalModelStore
 import com.antivocale.app.data.ModelFamily
 import com.antivocale.app.transcription.ModelFamilySupport
 import com.antivocale.app.data.PreferencesManager
+import com.antivocale.app.transcription.preCopyGateForSelectedBackend
 import com.antivocale.app.data.prefsOrDefault
 import com.antivocale.app.data.resetVoiceNoteWatermark
 import com.antivocale.app.data.voiceNoteDetectionEnabled
@@ -68,8 +69,12 @@ internal class TestSpiOps(
      *  unchanged. */
     private val identityCache: com.antivocale.app.receiver.VoiceNoteIdentityCache? = null,
     /** TASK-791 device proof: the unload op needs the live backend manager
-     *  (same debug-passes-it story as the two params above). */
+     *  (same debug-passes-it story as the two params above). TASK-1135:
+     *  voice_note_simulate resolves the batch pre-copy gate through the
+     *  pair, the same one-shot resolution the coordinator runs per
+     *  reconcile; null under the shared unit fakes (an explicit no-gate). */
     private val backendManager: com.antivocale.app.transcription.TranscriptionBackendManager? = null,
+    private val backendRegistry: com.antivocale.app.transcription.BackendRegistry? = null,
     /** TASK-826: the detection coordinator's armed flag, passed by the
      *  debug receiver as { coordinator.armed }; null under the shared unit
      *  fakes, where the op answers null for the field. */
@@ -1639,7 +1644,17 @@ internal class TestSpiOps(
         val treeUri = preferences.voiceNoteTreeUri(src).first()
             ?: throw IllegalArgumentException(
                 "no tree grant for ${src.name}; run voice_note_grant_open once first")
-        val outcome = transcriber.enqueue(path, System.currentTimeMillis(), treeUri, src)
+        val gate = try {
+            requireNotNull(backendManager).preCopyGateForSelectedBackend(
+                requireNotNull(backendRegistry), preferences)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: IllegalStateException) {
+            // The debug wiring is absent (unit fakes): an explicit no-gate.
+            null
+        }
+        val outcome = transcriber.enqueue(
+            path, System.currentTimeMillis(), treeUri, src, preCopyGate = gate)
         return JSONObject()
             .put("op", OP_VOICE_NOTE_SIMULATE)
             .put("path", path)

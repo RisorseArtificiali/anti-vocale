@@ -2,8 +2,6 @@ package com.antivocale.app.data
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
-import com.antivocale.app.transcription.BackendRegistry
-import com.antivocale.app.transcription.TranscriptionBackendManager
 import com.antivocale.app.util.SharedAudioHandler
 import io.mockk.every
 import io.mockk.mockk
@@ -33,7 +31,7 @@ class VoiceNoteTreeGrantResolveUriTest {
         val grant = treeGrant(FakePreferencesManager())
         assertEquals(
             VoiceNoteTreeGrant.ResolveOutcome.Unresolved,
-            grant.resolve(treeUri = null, whatsappPath = "/w/PTT-1.opus"))
+            grant.resolve(treeUri = null, whatsappPath = "/w/PTT-1.opus", preCopyGate = null))
     }
 
     @Test
@@ -42,7 +40,7 @@ class VoiceNoteTreeGrantResolveUriTest {
         // strictness the assertion wants (review 3b).
         val prefs = mockk<FakePreferencesManager>()
         val grant = treeGrant(prefs)
-        grant.resolve(treeUri = "content://tree/live", whatsappPath = "/gone/PTT-x.opus")
+        grant.resolve(treeUri = "content://tree/live", whatsappPath = "/gone/PTT-x.opus", preCopyGate = null)
         // The property GET is the prerequisite of any store read, so its
         // absence covers the whole removed firstOrNull path.
         verify(exactly = 0) { prefs.voiceNoteTreeUri }
@@ -58,14 +56,7 @@ class VoiceNoteTreeGrantResolveUriTest {
      *  null (fail-open skip: an id the registry lacks) and every assert
      *  below keeps its original path. */
     private fun treeGrant(prefs: PreferencesManager): VoiceNoteTreeGrant =
-        VoiceNoteTreeGrant(
-            context, prefs,
-            mockk<TranscriptionBackendManager>(relaxed = true) {
-                every { gateInputsFor(any(), any()) } returns null
-            },
-            mockk<BackendRegistry>(relaxed = true) {
-                every { byBackendId(any()) } returns null
-            })
+        VoiceNoteTreeGrant(context, prefs)
 
     /**
      * TASK-966: the document id must address the file at its REAL depth.
@@ -105,7 +96,7 @@ class VoiceNoteTreeGrantResolveUriTest {
         assertEquals(
             VoiceNoteTreeGrant.ResolveOutcome.Resolved(copy.absolutePath),
             grant.resolve(watchedTree, "/storage/emulated/0/Music/Signal/note.m4a",
-                VoiceNoteSource.WATCHED_FOLDER))
+                VoiceNoteSource.WATCHED_FOLDER, preCopyGate = null))
     }
 
     private val tree = android.provider.DocumentsContract.buildTreeDocumentUri(
@@ -124,15 +115,15 @@ class VoiceNoteTreeGrantResolveUriTest {
 
         assertEquals(
             VoiceNoteTreeGrant.ResolveOutcome.Resolved(waCopy.absolutePath),
-            grant.resolve(tree, path, VoiceNoteSource.WHATSAPP))
+            grant.resolve(tree, path, VoiceNoteSource.WHATSAPP, preCopyGate = null))
         assertNotEquals(
             VoiceNoteTreeGrant.ResolveOutcome.Resolved(waCopy.absolutePath),
-            grant.resolve(tree, path, VoiceNoteSource.WHATSAPP_BUSINESS))
+            grant.resolve(tree, path, VoiceNoteSource.WHATSAPP_BUSINESS, preCopyGate = null))
 
         val w4bCopy = sandboxCopy("voicenote_w4b_PTT-20261020-WA0001.opus")
         assertEquals(
             VoiceNoteTreeGrant.ResolveOutcome.Resolved(w4bCopy.absolutePath),
-            grant.resolve(tree, path, VoiceNoteSource.WHATSAPP_BUSINESS))
+            grant.resolve(tree, path, VoiceNoteSource.WHATSAPP_BUSINESS, preCopyGate = null))
     }
 
     /**
@@ -187,7 +178,7 @@ class VoiceNoteTreeGrantResolveUriTest {
         } returns copyResult
         try {
             return treeGrant(FakePreferencesManager())
-                .resolve(tree, "/w/202642/PTT-unmapped-$copyResult.opus")
+                .resolve(tree, "/w/202642/PTT-unmapped-$copyResult.opus", preCopyGate = null)
         } finally {
             io.mockk.unmockkObject(SharedAudioHandler)
         }

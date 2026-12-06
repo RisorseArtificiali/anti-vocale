@@ -3,12 +3,9 @@ package com.antivocale.app.data
 import android.content.Context
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
-import com.antivocale.app.transcription.BackendRegistry
-import com.antivocale.app.transcription.TranscriptionBackendManager
 import com.antivocale.app.util.TreeUris
 import io.mockk.every
 import io.mockk.just
-import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.runs
 import io.mockk.unmockkObject
@@ -52,12 +49,7 @@ class VoiceNoteTreeGrantTest {
         every { TreeUris.takePersistableReadGrant(context, any()) } returns take
         every { TreeUris.releasePersistableReadGrant(context, any()) } just runs
         every { VoiceNoteTreeGrant.looksLikeVoiceNotesTree(context, any()) } returns looksLikeTree
-        // TASK-1129 wiring deps: relaxed; the acceptGrant policy under
-        // test here never resolves a gate.
-        return VoiceNoteTreeGrant(
-            context, fake,
-            mockk<TranscriptionBackendManager>(relaxed = true),
-            mockk<BackendRegistry>(relaxed = true))
+        return VoiceNoteTreeGrant(context, fake)
     }
 
     @Test
