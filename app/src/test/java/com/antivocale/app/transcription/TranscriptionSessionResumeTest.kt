@@ -1781,4 +1781,56 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
         assertEquals((0 until chunkCount).map { expectedCue(it) }, lastSegments)
         assertNull(sessionDao.sessions["completing-crashed"])
     }
+    @Test
+    fun `a cancellation escaping the close also escapes the resume gate's refusal path`() = runTest {
+        // TASK-1132 review: the production reach path is the drain's call
+        // into prepareSessionResume, whose refusal arms call the close
+        // bare (no runCatching); this pin holds that shape so a future
+        // wrap there cannot re-swallow the cancellation silently.
+        stubStream()
+        stubRow("ce-gate")
+        sessionDao.upsertSession(TranscriptionSessionEntity(
+            taskId = "ce-gate",
+            filePath = sessionFile.absolutePath, fileSizeBytes = 10L, fileMtimeMs = 42L,
+            backendId = "whisper", modelPath = "/models/whisper",
+            source = "share", state = TranscriptionSessionEntity.STATE_PAUSED_USER,
+            createdAtMs = 1L, updatedAtMs = 1L,
+        ))
+        sessionDao.insertChunk(SessionChunkEntity(
+            taskId = "ce-gate", startSample = 0L, endSample = 160_000L, text = "checkpointed text"))
+        coEvery { transcriptTextStore.landFullInterim("ce-gate", "checkpointed text") } throws
+            CancellationException("cancelled mid-landing")
+
+        val thrown = try {
+            orchestrator.prepareSessionResume("ce-gate", mockk(relaxed = true)); null
+        } catch (e: CancellationException) { e }
+        assertNotNull("the cancellation must escape the resume gate's refusal path", thrown)
+        assertTrue("the session stays for the user's Resume or Cancel tap",
+            sessionDao.sessions.containsKey("ce-gate"))
+    }
+
+    @Test
+    fun `a cancellation during the close-as-partial landing propagates instead of being logged`() = runTest {
+        // TASK-1132: no sweep touches a PAUSED row, so the aborted close
+        // leaves it to the user's Resume or Cancel tap instead of
+        // continuing past the cancellation.
+        sessionDao.upsertSession(TranscriptionSessionEntity(
+            taskId = taskId, filePath = sessionFile.absolutePath,
+            fileSizeBytes = sessionFile.length(), fileMtimeMs = sessionFile.lastModified(),
+            backendId = "whisper", modelPath = "/models/whisper",
+            source = "share", state = TranscriptionSessionEntity.STATE_PAUSED_SYSTEM,
+            totalOutputSamples = 160_000L, createdAtMs = 1L, updatedAtMs = 1L))
+        sessionDao.insertChunk(SessionChunkEntity(
+            taskId = taskId, startSample = 0L, endSample = 160_000L, text = "checkpointed text"))
+        coEvery { transcriptTextStore.landFullInterim(taskId, "checkpointed text") } throws
+            CancellationException("cancelled mid-landing")
+
+        val thrown = try {
+            orchestrator.closeSessionAsPartial(taskId, "Resume refused"); null
+        } catch (e: CancellationException) { e }
+        assertNotNull("the cancellation must propagate out of the close arm", thrown)
+        io.mockk.coVerify(exactly = 0) { logDao.closePausedAsError(any(), any()) }
+        assertTrue("the aborted close leaves the session for the user's Resume or Cancel tap",
+            sessionDao.sessions.containsKey(taskId))
+    }
 }

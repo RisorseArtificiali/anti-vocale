@@ -5786,15 +5786,24 @@ class TranscriptionOrchestrator @Inject constructor(
         paused: SessionPaused,
         context: Context,
     ) {
-        runCatching { transcriptTextStore.landFullInterim(taskId, paused.accumulatedText) }
-            .onFailure { Log.w(TAG, "Paused-stint text writeback failed for $taskId", it) }
         // Phase 4 review: the park is a run-terminal arm for this stint
         // and skips logSuccess/logError (whose clears are unconditional),
         // so the seed gets the same terminal clear here: a parked session
         // with an armed seed would raise the interrupted-run dialog
         // beside the paused notification (runs are serialized; the slot
-        // is this run's, the logError discipline).
+        // is this run's, the logError discipline). TASK-1132: the clear
+        // runs BEFORE the abortable landing, so a mid-landing
+        // cancellation cannot leave the armed seed beside the parked
+        // session.
         clearRecoverySeed()
+        runCatching { transcriptTextStore.landFullInterim(taskId, paused.accumulatedText) }
+            .onFailure {
+                // TASK-1132: cancellation propagates (the house contract);
+                // an aborted park leaves the ACTIVE row to the cold-start
+                // recovery.
+                if (it is kotlinx.coroutines.CancellationException) throw it
+                Log.w(TAG, "Paused-stint text writeback failed for $taskId", it)
+            }
         val session = runCatching { sessionDao.getSession(taskId) }.getOrNull()
         if (session == null) {
             Log.w(TAG, "SessionPaused without a session row for $taskId; only the row was parked")
@@ -6007,7 +6016,13 @@ class TranscriptionOrchestrator @Inject constructor(
         runCatching {
             if (text.isNotEmpty()) transcriptTextStore.landFullInterim(taskId, text)
             logDao.closePausedAsError(taskId, reason)
-        }.onFailure { Log.w(TAG, "Close-as-partial row write failed for $taskId", it) }
+        }.onFailure {
+            // TASK-1132: same narrowing as the park arm; no sweep touches
+            // a PAUSED row, so the aborted close leaves it to the user's
+            // Resume or Cancel tap.
+            if (it is kotlinx.coroutines.CancellationException) throw it
+            Log.w(TAG, "Close-as-partial row write failed for $taskId", it)
+        }
         deleteSessionQuietly(taskId, "close-as-partial")
         if (context != null) {
             runCatching { PausedSessionNotifier.post(context, sessionDao) }
