@@ -68,19 +68,26 @@ class SpeakerDiarizer private constructor(
          *        0 or negative keeps the auto threshold cut. Unlike the
          *        windowed arm's Kotlin port, THIS arm consumes sherpa's
          *        clustering output directly.
+         * @param computeConfidence TASK-1069: false skips sherpa's silhouette
+         *        pass (ComputeEmbeddings' silhouettes only feed the segments'
+         *        confidence field, offline-speaker-diarization-pyannote-impl.h
+         *        at the pinned srclib commit). The windowed arm discards the
+         *        confidence, so it passes false; the full-file arm keeps the
+         *        default true.
          */
         fun create(
             segmentationModel: File,
             embeddingModel: File,
             numThreads: Int,
             speakerCountHint: Int = 0,
+            computeConfidence: Boolean = true,
         ): Result<SpeakerDiarizer> = runCatching {
             val k = speakerCountHint.coerceAtLeast(0)
             val clustering =
                 FastClusteringConfig(
                     numClusters = if (k > 0) k else -1,
                     threshold = AUTO_THRESHOLD,
-                    computeConfidence = true,
+                    computeConfidence = computeConfidence,
                 )
             val config = OfflineSpeakerDiarizationConfig(
                 segmentation = OfflineSpeakerSegmentationModelConfig(

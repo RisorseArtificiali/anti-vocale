@@ -44,6 +44,15 @@ class WindowedDiarizer(
     companion object {
         const val SAMPLE_RATE = 16000
 
+        /**
+         * TASK-1069: the per-window segment-only diarizer skips sherpa's
+         * silhouette pass (it feeds only the confidence field this arm
+         * discards); see [native]'s KDoc for why this is the one clustering
+         * saving that leaves the piece set identical. Pinned by
+         * WindowedDiarizerTest.
+         */
+        internal const val SEGMENT_ONLY_CONFIDENCE = false
+
         /** The buffer's first size when the decode length is unknown: one minute. */
         private const val INITIAL_BUFFER_SAMPLES = 60L * SAMPLE_RATE
 
@@ -58,6 +67,24 @@ class WindowedDiarizer(
         }
 
         /**
+         * TASK-1069: the windowed per-window diarizer runs sherpa's FULL
+         * pipeline (segmentation + embedding + clustering) and keeps only the
+         * segmentation boundaries. The redundant embedding/clustering cannot
+         * be cut: the pinned AAR v2.0.2 exposes no segmentation-only entry
+         * point (javap on app/libs/sherpa-onnx.aar's classes.jar lists only
+         * OfflineSpeakerDiarization plus its config records; there is no
+         * OfflineSpeakerSegmentation class), so the per-window embedding of
+         * the window's own segments stays as the unavoidable cost. The
+         * clustering CUT is also kept threshold-identical: numClusters = 1
+         * would collapse overlapping-speech segments (ReLabel shrinks the
+         * label matrix to one column and FinalizeLabels' top-k then drops
+         * the second voice's frames in overlap regions, pinned srclib commit
+         * 5d2bd37) and change the piece set this pass feeds its own
+         * clustering. The one output-invariant saving is the silhouette
+         * pass, which feeds only the confidence field the windowed arm
+         * discards, so it is switched off via [SEGMENT_ONLY_CONFIDENCE];
+         * the segmentation model and its thresholds are untouched.
+         *
          * The native pass. Each window creates, uses and releases its own
          * diarizer, then its own embedding extractor, so two titanet
          * sessions are never alive at once (the TASK-679 OOM class). This is
@@ -76,8 +103,10 @@ class WindowedDiarizer(
         ) = WindowedDiarizer(
             params,
             segmentWindow = { samples ->
-                val diarizer = SpeakerDiarizer.create(segmentationModel, embeddingModel, numThreads)
-                    .getOrThrow()
+                val diarizer = SpeakerDiarizer.create(
+                    segmentationModel, embeddingModel, numThreads,
+                    computeConfidence = SEGMENT_ONLY_CONFIDENCE,
+                ).getOrThrow()
                 try {
                     diarizer.diarize(samples, SAMPLE_RATE, onSegmentProgress)
                         .map { TimeSpan(it.startSec.toDouble(), it.endSec.toDouble()) }

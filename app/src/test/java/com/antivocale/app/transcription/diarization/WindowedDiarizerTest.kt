@@ -311,4 +311,26 @@ class WindowedDiarizerTest {
         assertTrue(failure is CancellationException)
         assertEquals("the embed stage never starts", 0, embedCalls)
     }
+
+    @Test
+    fun `the windowed segment-only arm skips the silhouette pass`() {
+        // TASK-1069: the native() per-window diarizer keeps the clustering
+        // cut threshold-identical (numClusters = 1 would collapse
+        // overlapping-speech segments and change the piece set) and turns
+        // off only the confidence/silhouette pass, whose values this arm
+        // discards. SpeakerDiarizer.create's own default stays true for the
+        // full-file arm.
+        // SCOPE OF THIS PIN (code review, 2026-12-07): this asserts the
+        // CONSTANT only, not the wiring: it cannot prove native() still
+        // passes computeConfidence = SEGMENT_ONLY_CONFIDENCE into
+        // SpeakerDiarizer.create, because engine construction needs the
+        // native library and cannot run on the JVM. A silent reversion of
+        // the call site would survive this test; the review-dispensed
+        // alternative was dropping the pseudo-test, kept because the
+        // constant's existence (and the KDoc on native()) is the recorded
+        // decision this test at least keeps visible. Re-javap the AAR on
+        // sherpa bumps (TASK-1141): a segmentation-only entry point retires
+        // this whole discussion.
+        assertEquals(false, WindowedDiarizer.SEGMENT_ONLY_CONFIDENCE)
+    }
 }

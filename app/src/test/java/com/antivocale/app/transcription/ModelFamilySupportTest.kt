@@ -670,10 +670,22 @@ class ModelFamilySupportTest {
         // against sherpa's mask-length bug (k2-fsa#3975, PR #3976), fixed in
         // the v2.0.0 pin and verified uncapped on the harness (uk_008 20.4s
         // + tiled 21s/30s probes, all full text; RESULTS.md 2026-10-24).
-        assertEquals(30, ExternalSherpaBackend.familyChunkCapSeconds(ModelFamily.MOONSHINE))
+        assertEquals(30, ExternalSherpaBackend.familyChunkCapSeconds(ModelFamily.MOONSHINE, streaming = false))
         // TASK-718: 29, under sherpa's 29.5s whisper decode cap (30 dropped ~0.48s/window).
-        assertEquals(29, ExternalSherpaBackend.familyChunkCapSeconds(ModelFamily.WHISPER))
-        assertEquals(10, ExternalSherpaBackend.familyChunkCapSeconds(ModelFamily.CANARY))
-        assertNull(ExternalSherpaBackend.familyChunkCapSeconds(ModelFamily.TRANSDUCER))
+        assertEquals(29, ExternalSherpaBackend.familyChunkCapSeconds(ModelFamily.WHISPER, streaming = false))
+        assertEquals(10, ExternalSherpaBackend.familyChunkCapSeconds(ModelFamily.CANARY, streaming = false))
+        // TASK-1118: the old null else-branch is gone. Offline transducer
+        // mirrors the built-in Parakeet entry (models_catalog.json id
+        // "sherpa-onnx", chunkDurationSeconds 60); CTC mirrors built-in
+        // GigaAM v3 (id "gigaam", 30); SenseVoice and Dolphin take the same
+        // 30s single-pass default.
+        assertEquals(60, ExternalSherpaBackend.familyChunkCapSeconds(ModelFamily.TRANSDUCER, streaming = false))
+        assertEquals(30, ExternalSherpaBackend.familyChunkCapSeconds(ModelFamily.CTC, streaming = false))
+        assertEquals(30, ExternalSherpaBackend.familyChunkCapSeconds(ModelFamily.SENSE_VOICE, streaming = false))
+        assertEquals(30, ExternalSherpaBackend.familyChunkCapSeconds(ModelFamily.DOLPHIN, streaming = false))
+        // TASK-1118: a streaming transducer mirrors the built-in online entry
+        // (id "nemotron-streaming"), which carries NO chunkDurationSeconds
+        // flag: null, not an invented offline number.
+        assertNull(ExternalSherpaBackend.familyChunkCapSeconds(ModelFamily.TRANSDUCER, streaming = true))
     }
 }

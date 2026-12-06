@@ -58,34 +58,68 @@ class ExternalSherpaBackend @Inject constructor(
             ModelFamilySupport.forFamily(family).featureDim
 
         /**
-         * Family-declared chunk cap (TASK-402 whisper 30s, TASK-408 canary 10s;
-         * single-pass families have none). Shared by the engine property and the
-         * backend manager's cold gate query (TASK-432) so a record's predicted
-         * path can never drift from the loaded engine's behavior.
+         * Family-declared chunk cap (TASK-402 whisper 30s, TASK-408 canary 10s).
+         * TASK-1118: every family now carries a cap keyed on the record's
+         * streaming flag (the importer's persisted boolean drives family
+         * selection at request time, so the lookup must key on it too; the
+         * parameter is deliberately NOT defaulted, a two-value key a caller
+         * may not silently drop). Shared by the engine property and the
+         * backend manager's cold gate query (TASK-432) so a record's
+         * predicted path can never drift from the loaded engine's behavior.
+         *
+         * The catalog-mirror numbers, one home (simplify round): offline
+         * TRANSDUCER 60 mirrors the built-in Parakeet entry (models_catalog.json
+         * id "sherpa-onnx", flags.chunkDurationSeconds 60), the precedent the
+         * old null else-branch silently departed from; CTC 30 mirrors the
+         * built-in GigaAM v3 (id "gigaam", pinned by BundledModelCatalogTest);
+         * SENSE_VOICE and DOLPHIN take the same conservative 30s single-pass
+         * band; a streaming-flagged TRANSDUCER routes through
+         * [routesStreamingArm] and mirrors the built-in online entry
+         * (id "nemotron-streaming"), which carries NO chunkDurationSeconds
+         * flag: the built-in streaming arm takes the whole clip in one
+         * streaming pass, so the external arm mirrors null rather than
+         * inventing an offline-style number.
          */
-        fun familyChunkCapSeconds(family: ModelFamily): Int? = when (family) {
-            // TASK-718: 29, under sherpa's whisper decode cap (2950 frames =
-            // 29.5s); a 30s window silently drops its final ~0.48s, and this
-            // path appends a 1s pad per chunk on top (the 31s case).
-            ModelFamily.WHISPER -> 29
-            ModelFamily.CANARY -> 10
-            // Moonshine (GH #89, TASK-621 closed as moot): the 8s cap
-            // existed for the 2026-02-27 v2 .ort exports' 384-frame ceiling,
-            // which was SHERPA'S mask-length bug (k2-fsa/sherpa-onnx#3975,
-            // fix PR #3976 merged 2026-09-22), not a model defect. The pin
-            // is now v2.0.0, which carries the fix (verified at the tag in
-            // offline-moonshine-model-v2.cc) and empirically on the harness
-            // (2026-10-24, recorded in eval/smallclass/RESULTS.md): uk_008
-            // (20.4s, the 3976 verification clip) and 21s/30s tiled probes
-            // decode to full text in ONE uncapped pass where wheel 1.13.8
-            // returned empty. The post-fix graphs are contract-correct at
-            // any length (the moonshine impl feeds all frames; no
-            // whisper-style decode cap on this path), so the whisper-class
-            // 30s window applies as TASK-621 prescribed. If a v3 shape
-            // arrives, re-measure.
-            ModelFamily.MOONSHINE -> 30
-            else -> null
+        fun familyChunkCapSeconds(family: ModelFamily, streaming: Boolean): Int? {
+            if (routesStreamingArm(family, streaming)) return null
+            return when (family) {
+                ModelFamily.TRANSDUCER -> 60
+                // TASK-718: 29, under sherpa's whisper decode cap (2950 frames =
+                // 29.5s); a 30s window silently drops its final ~0.48s, and this
+                // path appends a 1s pad per chunk on top (the 31s case).
+                ModelFamily.WHISPER -> 29
+                ModelFamily.CANARY -> 10
+                // Moonshine (GH #89, TASK-621 closed as moot): the 8s cap
+                // existed for the 2026-02-27 v2 .ort exports' 384-frame ceiling,
+                // which was SHERPA'S mask-length bug (k2-fsa/sherpa-onnx#3975,
+                // fix PR #3976 merged 2026-09-22), not a model defect. The pin
+                // is now v2.0.0, which carries the fix (verified at the tag in
+                // offline-moonshine-model-v2.cc) and empirically on the harness
+                // (2026-10-24, recorded in eval/smallclass/RESULTS.md): uk_008
+                // (20.4s, the 3976 verification clip) and 21s/30s tiled probes
+                // decode to full text in ONE uncapped pass where wheel 1.13.8
+                // returned empty. The post-fix graphs are contract-correct at
+                // any length (the moonshine impl feeds all frames; no
+                // whisper-style decode cap on this path), so the whisper-class
+                // 30s window applies as TASK-621 prescribed. If a v3 shape
+                // arrives, re-measure.
+                ModelFamily.MOONSHINE -> 30
+                ModelFamily.CTC, ModelFamily.SENSE_VOICE, ModelFamily.DOLPHIN -> 30
+            }
         }
+
+        /**
+         * TASK-1118: the ONE streaming-arm routing key. initialize builds the
+         * OnlineRecognizer exactly when this answers true, transcribeAudio
+         * dispatches on the recognizer field, and the cap table keys its
+         * streaming-null arm on it. initialize's TRANSDUCER rejection gate
+         * keeps the LITERAL family check deliberately (code review
+         * 2026-12-07): it is a defensive echo of the import-time rule, and
+         * widening this predicate to a new streaming family must not
+         * silently flip that rejection gate with it.
+         */
+        internal fun routesStreamingArm(family: ModelFamily, streaming: Boolean): Boolean =
+            streaming && family == ModelFamily.TRANSDUCER
 
         /** TASK-719: option consumed, "true"/"1" enable (the sensevoice.itn
          *  convention for boolean options). */
@@ -137,6 +171,7 @@ class ExternalSherpaBackend @Inject constructor(
     @androidx.annotation.VisibleForTesting
     fun configureForTest(record: ExternalModelRecord) {
         configuredFamily = record.family
+        configuredStreaming = record.streaming
         lowercaseOutput = isLowercaseOutput(record)
     }
 
@@ -150,11 +185,18 @@ class ExternalSherpaBackend @Inject constructor(
     // models must chunk like the built-in one. CANARY (TASK-408) degrades past
     // ~10s (superlinear decode plus repetition), so it chunks shorter AND forces
     // VAD-aligned cuts via requiresVadAlignedChunking: fixed-position cuts make
-    // half its chunks decode empty. Transducer/CTC/SenseVoice are encoder-only
-    // and genuinely handle any length in one pass (single-pass like
-    // Parakeet/GigaAM, the original v2a assumption).
+    // half its chunks decode empty. TASK-1118: the remaining families carry
+    // catalog-mirrored caps (transducer 60 like the built-in Parakeet,
+    // CTC/SenseVoice/Dolphin 30 like GigaAM) instead of the old uncapped
+    // single-pass assumption.
+    // TASK-1118: the cap lookup keys on the loaded record's streaming flag
+    // (a paired field like configuredFamily, not a recognizer-field probe:
+    // unload nulls the recognizer BEFORE the state flip, and a half-unloaded
+    // streaming transducer must not briefly answer with the offline cap).
+    @Volatile private var configuredStreaming = false
+
     override val maxChunkDurationSeconds: Int?
-        get() = configuredFamily?.let(::familyChunkCapSeconds)
+        get() = configuredFamily?.let { familyChunkCapSeconds(it, configuredStreaming) }
 
     override val requiresVadAlignedChunking: Boolean
         get() = configuredFamily?.let(::familyForcesVadAlignedChunking) == true
@@ -362,6 +404,7 @@ class ExternalSherpaBackend @Inject constructor(
                     modelDir = record.dir
                     configuredId = record.backendId
                     configuredFamily = record.family
+                    configuredStreaming = record.streaming
                     // Streaming externals do not condition on language: the
                     // residency answer is "auto" (review: leaving the
                     // previous model's pin here reloaded the engine forever).
@@ -425,6 +468,7 @@ class ExternalSherpaBackend @Inject constructor(
                 modelDir = record.dir
                 configuredId = record.backendId
                 configuredFamily = record.family
+                configuredStreaming = record.streaming
                 lowercaseOutput = isLowercaseOutput(record)
                 isInitialized = true
                 keepAlive.start()
@@ -619,6 +663,7 @@ class ExternalSherpaBackend @Inject constructor(
         isInitialized = false
         configuredId = PLACEHOLDER_ID
         configuredFamily = null
+        configuredStreaming = false
         lowercaseOutput = false
         streamingBiasingArmed = false
     }
