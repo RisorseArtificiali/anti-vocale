@@ -1063,6 +1063,13 @@ class InferenceService : Service(), TranscriptionListener {
                 // PAUSED row and its notification stranded. The tracked
                 // list makes the retire join it first (TASK-336's list,
                 // already the general pending-teardown-work registry).
+                // TASK-1138: joining only delays a well-behaved retire; an
+                // onDestroy scope cancel can still abort the close
+                // mid-flight, between the row write and the session-row
+                // delete, and no sweep re-settles a PAUSED row
+                // (failNonTerminal skips PAUSED, getActiveSessions scans
+                // only ACTIVE/COMPLETING), so the close itself runs
+                // NonCancellable.
                 pendingResultNotifications.add(serviceScope.launch {
                     try {
                         runCatching { orchestrator.cancelSessionTask(taskId, applicationContext) }
@@ -1070,7 +1077,7 @@ class InferenceService : Service(), TranscriptionListener {
                         pendingResultNotifications.remove(coroutineContext[Job])
                     }
                 })
-                Log.i(TAG, "Per-task cancel for unknown/finished $taskId; nothing to do")
+                Log.i(TAG, "No in-flight or queued task for $taskId; tracked session close dispatched")
                 // TASK-978 review: a control delivery that revived a dead
                 // process lands here with an empty queue. The delivery
                 // promotion (onStartCommand's first statement) put this
@@ -1098,9 +1105,19 @@ class InferenceService : Service(), TranscriptionListener {
                     runCatching { orchestrator.settlePausedNotification(applicationContext) }
                 }
             } else {
-                serviceScope.launch {
-                    runCatching { orchestrator.cancelSessionTask(taskId, applicationContext) }
+                // TASK-1138: the same tracked close as the unknown-task
+                // arm above (the NonCancellable protection lives inside
+                // cancelSessionTask). LAZY + start closes the launch/add
+                // race the close-after-add gap would otherwise leave.
+                val closeJob = serviceScope.launch(start = CoroutineStart.LAZY) {
+                    try {
+                        runCatching { orchestrator.cancelSessionTask(taskId, applicationContext) }
+                    } finally {
+                        pendingResultNotifications.remove(coroutineContext[Job])
+                    }
                 }
+                pendingResultNotifications.add(closeJob)
+                closeJob.start()
             }
             // The nav-notification restore after the delivery promotion
             // lives in onStartCommand itself (signature-forced repost),

@@ -265,6 +265,13 @@ class InferenceServiceTeardownRaceTest {
         assertEquals("nothing may post to the destroyed service either", 1, resultNotificationsOn(service).size)
     }
 
+    // TASK-1138's protection lives INSIDE
+    // TranscriptionOrchestrator.cancelSessionTask (the cancelIfPending
+    // NonCancellable discipline); its pin is
+    // TranscriptionSessionResumeTest's scope-cancellation-mid-close test.
+    // The queued-cancel arm's tracked shape itself is not pinned here (no
+    // ACTION_CANCEL_TASK coverage exists in this suite).
+
     // ---- helpers ----
 
     /** Posts the given [value] into one of the service's @Inject lateinit fields. */

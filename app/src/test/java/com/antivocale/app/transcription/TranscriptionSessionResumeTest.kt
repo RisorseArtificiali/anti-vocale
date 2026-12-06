@@ -10,9 +10,15 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -1833,5 +1839,37 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
         io.mockk.coVerify(exactly = 0) { logDao.closePausedAsError(any(), any()) }
         assertTrue("the aborted close leaves the session for the user's Resume or Cancel tap",
             sessionDao.sessions.containsKey(taskId))
+    }
+    @Test
+    fun `cancelSessionTask survives a scope cancellation landing mid-close`() = runTest {
+        // TASK-1138: a PAUSED History row's Cancel rides the service's
+        // tracked launch; if onDestroy's scope cancel lands between the
+        // row write and the session delete, the NonCancellable INSIDE
+        // cancelSessionTask carries the close to completion (the
+        // cancelIfPending discipline), so the PAUSED row and its
+        // notification are not stranded (no sweep re-settles a PAUSED
+        // row). The gate freezes the close exactly in that gap.
+        sessionDao.upsertSession(TranscriptionSessionEntity(
+            taskId = taskId, filePath = sessionFile.absolutePath,
+            fileSizeBytes = sessionFile.length(), fileMtimeMs = sessionFile.lastModified(),
+            backendId = "whisper", modelPath = "/models/whisper",
+            source = "share", state = TranscriptionSessionEntity.STATE_PAUSED_USER,
+            totalOutputSamples = 160_000L, createdAtMs = 1L, updatedAtMs = 1L))
+        sessionDao.insertChunk(SessionChunkEntity(
+            taskId = taskId, startSample = 0L, endSample = 160_000L, text = "checkpointed text"))
+        val closeArrived = CompletableDeferred<Unit>()
+        val releaseClose = CompletableDeferred<Unit>()
+        io.mockk.coEvery { transcriptTextStore.landFullInterim(taskId, "checkpointed text") } coAnswers {
+            closeArrived.complete(Unit); releaseClose.await(); "checkpointed text"
+        }
+        val closeScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val job = closeScope.launch { orchestrator.cancelSessionTask(taskId, mockk(relaxed = true)) }
+        withTimeout(5_000) { closeArrived.await() }
+        closeScope.cancel()
+        releaseClose.complete(Unit)
+        job.join()
+        assertFalse("the close completed despite the mid-close scope cancel",
+            sessionDao.sessions.containsKey(taskId))
+        io.mockk.coVerify(exactly = 1) { logDao.closePausedAsError(taskId, any()) }
     }
 }

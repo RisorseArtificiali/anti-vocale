@@ -5890,10 +5890,19 @@ class TranscriptionOrchestrator @Inject constructor(
      * probes the session store itself.
      */
     suspend fun cancelSessionTask(taskId: String, context: Context) {
-        val ownsSession = runCatching { sessionDao.getSession(taskId) != null }.getOrDefault(false)
-        if (!ownsSession) return
-        runCatching { closeSessionAsPartial(taskId, "Cancelled", context) }
-            .onFailure { Log.w(TAG, "Session close on cancel failed for $taskId", it) }
+        // TASK-1138 review: the ownership probe sits INSIDE the
+        // NonCancellable with the close; outside it, a cancellation at the
+        // Room dispatcher switch would be swallowed by the runCatching and
+        // read as "no session", silently skipping the close (the same
+        // stranding class the close's own protection targets).
+        runCatching {
+            withContext(NonCancellable) {
+                val ownsSession = sessionDao.getSession(taskId) != null
+                if (ownsSession) {
+                    closeSessionAsPartial(taskId, "Cancelled", context)
+                }
+            }
+        }.onFailure { Log.w(TAG, "Session close on cancel failed for $taskId", it) }
     }
 
     /**
