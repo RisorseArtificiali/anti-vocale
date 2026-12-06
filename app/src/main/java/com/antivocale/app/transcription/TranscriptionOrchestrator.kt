@@ -326,24 +326,10 @@ class TranscriptionOrchestrator @Inject constructor(
     private val sessionPauseRequested: MutableSet<String> =
         java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap())
 
-    /**
-     * TASK-1037 phase 4 review: the user-cancel markers (task ids). The
-     * service marks a task BEFORE cancelling its job, because
-     * [cancelIfPending] cannot tell the two CancellationException paths
-     * apart by itself (the cancelled job's isActive is false on the user
-     * path too, which made the phase-3 "delete only on user cancel"
-     * branch dead code and let explicitly cancelled work resurrect as a
-     * PAUSED_SYSTEM session). Consumed by [cancelIfPending]; task ids are
-     * unique per run, so a marker whose cancellation never reached the
-     * catch is inert garbage keyed by a dead id.
-     */
     /** Phase 4 review: see the probe gate (the AMR arithmetic is there). */
     private val SESSION_PROBE_MIN_BYTES = 1_000_000L
 
-    private val userCancelRequested: MutableSet<String> =
-        java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap())
-
-    /**
+        /**
      * TASK-1132: the in-flight run's accumulated-text source (lazy: the
      * multi-MB copy is made only if a user cancel actually asks for it),
      * keyed by the owning task id: the read discards a publication from
@@ -353,15 +339,28 @@ class TranscriptionOrchestrator @Inject constructor(
      * in-scope accumulator here; the run is reset at [processRequest]
      * entry under the run mutex (serialized runs, so the field is always
      * THIS run's) and cleared in its finally so a finished marathon does
-     * not pin its text. Read ONLY from the cancelled run's own unwind
-     * ([cancelIfPending]'s user arm, reached from processRequestInner's
-     * catch): by then the pipeline's mutations have stopped, and the id
+     * not pin its text (skipped on a cancel exit: the cancelled coroutine's context is inactive there, and the finally clears only when active).
+     * Read ONLY from the caller's post-join settle ([settleUserCancel],
+     * TASK-1074): by then the run's mutations have stopped for good, and
+     * the id
      * key is the belt over the serialization assumption (a direct
      * concurrent processRequest, an Open Transcribe arrival, can have
      * re-published under its own id).
      * @Volatile: publish sites run on pipeline coroutines while the
      * cancel-side invoke() needs the latest publication visible without a
      * lock (a stale null would silently drop the full-text fallback).
+     *
+     * TASK-1074: the read moved OUT of the cancelled run's unwind into the
+     * CALLER's settle ([settleUserCancel], after its cancelAndJoin). The
+     * mutation-stop guarantee is the same and stronger (join waits for the
+     * run's whole finally, not just the pipeline's emissions), and the
+     * finally must NOT clear on a cancel exit or the settle would read
+     * null: the finally skips the clear on a cancel exit (the cancelled
+     * coroutine's context is inactive), the entry reset (the next run
+     * under the lock) and the settle's own keyed clear are the two
+     * consumers. A cancel whose caller never settles keeps the source
+     * pinned until the next run's entry reset: rare (the settle is
+     * NonCancellable), and bounded by the id-keyed discard guard.
      */
     private class RunAccumulatedText(val taskId: String, val source: () -> String?)
 
@@ -511,7 +510,11 @@ class TranscriptionOrchestrator @Inject constructor(
                 }
             } finally {
                 // TASK-1132: a finished run must not pin its multi-MB text.
-                runAccumulatedTextSource = null
+                // TASK-1074: EXCEPT a cancel exit: the caller's settle reads
+                // the accumulator after its cancelAndJoin, i.e. after this
+                // finally. The cancelled coroutine's context is inactive
+                // exactly then, so isActive is the gate (no flag needed).
+                if (currentCoroutineContext().isActive) runAccumulatedTextSource = null
             }
         }
     }
@@ -1200,7 +1203,17 @@ class TranscriptionOrchestrator @Inject constructor(
             return delivered.map { it.text }
 
         } catch (e: CancellationException) {
-            cancelIfPending(taskId, "Transcription cancelled", durationMs = 0, context = context)
+            // TASK-1074: NO Room work here. The cancellation decision lives
+            // with the caller that cancelled the job: a user cancel settles
+            // from ITS live scope after cancelAndJoin ([settleUserCancel]),
+            // a scope teardown (service stop, system kill) settles nothing
+            // and leaves the session ACTIVE for SuspendedRunRecovery (the
+            // TASK-1037 invariant). Inside the cancelled coroutine a Room
+            // write would itself be cancelled anyway (the marker channel
+            // existed only to route around that), so the catch keeps only
+            // the non-Room throttle-key cleanup and the exit flag that
+            // keeps the accumulator alive for the caller's settle.
+            lastInterimRoomWriteMs.remove(taskId)
             throw e
         } catch (e: OutOfMemoryError) {
             // TASK-396: OOM is an Error, not an Exception; without this catch it
@@ -2639,7 +2652,9 @@ class TranscriptionOrchestrator @Inject constructor(
      * ([SpeakerTimeline.Windowed]). It re-decodes the original file once
      * from the start on the pipeline's contiguous 16 kHz timeline (no VAD),
      * so its segments share the cues' timeline, and names clusters by their
-     * piece-embedding centroids.
+     * piece-embedding centroids. The resident backend is released before the
+     * first window (TASK-1066): the run never needs it again, and the
+     * next request or resumed stint reloads it cold like any idle unload.
      *
      * Resumed sessions keep the measured re-split when their persisted cues
      * carry measured words (TASK-1115): cues rebuilt from the session store
@@ -2656,6 +2671,23 @@ class TranscriptionOrchestrator @Inject constructor(
         timeline: SpeakerTimeline.Windowed,
         listener: TranscriptionListener,
     ): Result<TranscriptionResult> = speakerPass(context, result, listener) { threads ->
+        // TASK-1066: the windowed arm exists BECAUSE of memory pressure (the
+        // TASK-597 gate), yet its first windows ran on top of the idle ASR
+        // model until the keep-alive timer fired mid-pass (device run 2:
+        // peak PSS 1836 MB with both resident vs 277-479 MB after). The
+        // transcript is fully delivered by the time this arm is chosen, and
+        // the pass is terminal for backend use in the run (the row write and
+        // the listener callbacks never re-enter the manager), so the
+        // resident engine is dead weight: release it before the diarizer's
+        // own native session starts. Recoverability: the backend's unload
+        // stops its keep-alive timer itself, and the next request or a
+        // resumed stint reloads through ensureBackendLoaded exactly as after
+        // an idle unload. When the punctuation/summary swap already put the
+        // LLM in the active seat, this releases the LLM instead, which the
+        // same terminality covers. Like the backendOverride finally: an
+        // unload failure must not degrade the labels.
+        runCatching { backendManager.unloadActiveBackend() }
+            .onFailure { Log.w(TAG, "Unload before the windowed speaker pass failed; the pass continues", it) }
         Log.i(TAG, "Speaker labels: windowed pass, ${timeline.reason.logText}")
         val status = context.getString(R.string.speaker_labels_status)
         val startMs = System.currentTimeMillis()
@@ -5845,14 +5877,123 @@ class TranscriptionOrchestrator @Inject constructor(
     }
 
     /**
-     * TASK-1037 phase 4 review: the service marks a task's upcoming
-     * cancellation as USER-initiated (called BEFORE the job cancel) so
-     * [cancelIfPending] deletes the session instead of leaving it ACTIVE
-     * for the cold-start recovery. Cancelled work must not resurrect as a
-     * paused session.
+     * TASK-1074: the caller-side user-cancel settle, the replacement for
+     * the markUserCancel marker channel. The caller that DECIDED on the
+     * user cancel (the service's handleCancelTask/handleCancelRequest, the
+     * Open Transcribe client-cancel arms) calls this from ITS live scope
+     * AFTER cancelAndJoin on the cancelled run: with the run's mutations
+     * stopped, everything settles without the marker and without any
+     * Room write racing the cancelled coroutine. The [withContext] keeps
+     * the whole settle alive even if the caller's own scope is cancelled
+     * mid-settle (onDestroy racing the join, the TASK-1138 abort class).
+     *
+     * TASK-1037 invariant: ONLY this entry point deletes the session. A
+     * scope teardown performs no settle at all, so the session stays
+     * ACTIVE for SuspendedRunRecovery.
+     *
+     * Idempotent: the row close ([failNonTerminal]) no-ops on terminal
+     * rows, the text landing is guarded by [CANCEL_TEXT_STATUSES] and the
+     * extendsRow provenance guard, the session delete and the seed clear
+     * are no-ops when already done.
      */
-    fun markUserCancel(taskId: String) {
-        userCancelRequested.add(taskId)
+    suspend fun settleUserCancel(
+        taskId: String,
+        errorMessage: String,
+        durationMs: Long,
+        /** Settles the paused notification after the settle; the Open
+         *  Transcribe arms pass null (that origin is session-ineligible). */
+        context: Context? = null,
+    ) {
+        lastInterimRoomWriteMs.remove(taskId)
+        withContext(NonCancellable) {
+            val sessionText = assembledSessionTextOf(taskId)
+            // TASK-1132: the landing runs BEFORE every destructive clear
+            // (the session delete, the seed clear). The upgrade guard's
+            // two sources, in order: the SESSION text (an honest ledger's
+            // assembly, the pre-existing upgrade path), then the run's
+            // in-memory accumulator (the fallback for the shapes the
+            // session text cannot cover: a sessionless run has no ledger
+            // at all, and a measured-engage run's ledger starts at the
+            // engage boundary so the contiguous-prefix walk correctly
+            // refuses it). Without the fallback, increment 3's preview
+            // thinning turned those cancels into preview-only survivors
+            // while clearRecoverySeed dropped the seed that held the
+            // only other full copy. TASK-1074: the accumulator is read
+            // HERE, after the caller's cancelAndJoin: the run's mutations
+            // have stopped (join), and the finally's clear skipped this
+            // exit (the cancelled coroutine's context is inactive, so the
+            // finally skipped the clear), so the publication is still live.
+            runCatching {
+                val row = logDao.getByTaskId(taskId)
+                val rowText = row?.result.orEmpty().trim()
+                if (row?.status in CANCEL_TEXT_STATUSES) {
+                    val memoryText = runAccumulatedTextSource
+                        ?.let { published ->
+                            if (published.taskId == taskId) published.source()
+                            else {
+                                Log.w(TAG, "Discarding accumulated text published for " +
+                                    "${published.taskId}, not this run ($taskId)")
+                                null
+                            }
+                        }
+                        ?.trim().orEmpty()
+                    // The guard passes on a thinned preview row too: the
+                    // row's stored head is a verbatim prefix of the session
+                    // text's assembly (the same trimmed chunks, the same
+                    // single-space join, contiguous-prefix order), so
+                    // length> and startsWith still hold; see landPreview's
+                    // prefix contract. Same provenance discipline for the
+                    // accumulator: it must EXTEND the row's stored head,
+                    // never replace text of another origin.
+                    val extendsRow: (String) -> Boolean = { candidate ->
+                        candidate.length > rowText.length && candidate.startsWith(rowText)
+                    }
+                    val fullText = when {
+                        extendsRow(sessionText) -> sessionText
+                        extendsRow(memoryText) -> memoryText
+                        else -> null
+                    }
+                    fullText?.let { transcriptTextStore.landFullInterim(taskId, it) }
+                }
+            }.onFailure {
+                // TASK-1137 review: no CE rethrow here; the whole block
+                // runs under withContext(NonCancellable) above, so a
+                // cancellation cannot arise (the documented exclusion
+                // beside degradeTo).
+                Log.w(TAG, "Cancel text landing failed for $taskId", it)
+            }
+            // Release this run's accumulator now that the settle consumed
+            // it (the finally skipped the clear on this exit); the taskId
+            // guard never drops a newer run's publication.
+            runAccumulatedTextSource?.takeIf { it.taskId == taskId }?.let {
+                runAccumulatedTextSource = null
+            }
+            // Session first: a death between the writes leaves a PROCESSING
+            // row for the cold-start sweep, never a resumable cancelled run.
+            deleteSessionQuietly(taskId, "cancel")
+            clearRecoverySeed()
+            runCatching {
+                logDao.failNonTerminal(taskId, errorMessage, durationMs)
+            }.onFailure { Log.w(TAG, "Cancel row close failed for $taskId", it) }
+            if (context != null) {
+                runCatching { PausedSessionNotifier.post(context, sessionDao) }
+            }
+        }
+    }
+
+    /**
+     * TASK-1074: the live-scope close for a run that ended in a NON-cancel
+     * failure (the Open Transcribe unexpected-throw arm). The old
+     * [cancelIfPending]'s teardown arm closed the row only when the
+     * caller's context was still active; this entry point is called FROM a
+     * live scope by construction, so the close always runs. No session and
+     * no seed work: that origin is session-ineligible and never arms a
+     * seed.
+     */
+    suspend fun abandonRun(taskId: String, errorMessage: String, durationMs: Long) {
+        lastInterimRoomWriteMs.remove(taskId)
+        runCatching { logDao.failNonTerminal(taskId, errorMessage, durationMs) }
+            .onFailure { Log.w(TAG, "Row close failed for $taskId", it) }
     }
 
     fun requestSessionPause(taskId: String): Boolean {
@@ -6510,111 +6651,6 @@ class TranscriptionOrchestrator @Inject constructor(
         // Long). A null read means the row is gone: deleted stays deleted.
         val storedDurationMs = logDao.durationMsByTaskId(taskId) ?: return
         logDao.closeAsError(taskId, errorMessage, if (durationMs > 0) durationMs else storedDurationMs)
-    }
-
-    /**
-     * Settles a cancelled or failed run. A user cancel ([markUserCancel])
-     * settles everything under NonCancellable, because its callers sit in
-     * the cancelled run's catch where Room writes throw (TASK-1071): the
-     * session goes, then the recovery seed, then the row closes with the
-     * chunks' text when it extends the row's interim. A scope teardown
-     * leaves the session and the row to the cold-start recovery.
-     */
-    internal suspend fun cancelIfPending(
-        taskId: String,
-        errorMessage: String,
-        durationMs: Long,
-        /** TASK-1037: needed only to settle the paused notification when the
-         *  cancelled run owned a session; the Open Transcribe arms pass null
-         *  (they can never own one: that origin is session-ineligible). */
-        context: Context? = null,
-    ) {
-        lastInterimRoomWriteMs.remove(taskId)
-        // TASK-1037 + code review rounds: delete the session ONLY on a
-        // user-initiated cancel (the service's markUserCancel marker). A
-        // scope teardown (service stop, system kill) also lands here via
-        // CancellationException, but deleting the session there would
-        // discard all checkpointed chunks the cold-start recovery exists
-        // to preserve: the violent path would lose strictly more than the
-        // graceful one. Coroutine activity cannot make the distinction
-        // (the job the service cancels for the user is inactive on this
-        // path too), so the marker is the one signal.
-        if (userCancelRequested.remove(taskId)) {
-            withContext(NonCancellable) {
-                val sessionText = assembledSessionTextOf(taskId)
-                // TASK-1132: the landing runs BEFORE every destructive clear
-                // (the session delete, the seed clear). The upgrade guard's
-                // two sources, in order: the SESSION text (an honest ledger's
-                // assembly, the pre-existing upgrade path), then the run's
-                // in-memory accumulator (the fallback for the shapes the
-                // session text cannot cover: a sessionless run has no ledger
-                // at all, and a measured-engage run's ledger starts at the
-                // engage boundary so the contiguous-prefix walk correctly
-                // refuses it). Without the fallback, increment 3's preview
-                // thinning turned those cancels into preview-only survivors
-                // while clearRecoverySeed dropped the seed that held the
-                // only other full copy. The accumulator is read HERE only:
-                // this arm runs in the cancelled run's own unwind, after the
-                // pipeline's mutations stopped (see the field's contract).
-                runCatching {
-                    val row = logDao.getByTaskId(taskId)
-                    val rowText = row?.result.orEmpty().trim()
-                    if (row?.status in CANCEL_TEXT_STATUSES) {
-                        val memoryText = runAccumulatedTextSource
-                            ?.let { published ->
-                                if (published.taskId == taskId) published.source()
-                                else {
-                                    Log.w(TAG, "Discarding accumulated text published for " +
-                                        "${published.taskId}, not this run ($taskId)")
-                                    null
-                                }
-                            }
-                            ?.trim().orEmpty()
-                        // The guard passes on a thinned preview row too: the
-                        // row's stored head is a verbatim prefix of the session
-                        // text's assembly (the same trimmed chunks, the same
-                        // single-space join, contiguous-prefix order), so
-                        // length> and startsWith still hold; see landPreview's
-                        // prefix contract. Same provenance discipline for the
-                        // accumulator: it must EXTEND the row's stored head,
-                        // never replace text of another origin.
-                        val extendsRow: (String) -> Boolean = { candidate ->
-                            candidate.length > rowText.length && candidate.startsWith(rowText)
-                        }
-                        val fullText = when {
-                            extendsRow(sessionText) -> sessionText
-                            extendsRow(memoryText) -> memoryText
-                            else -> null
-                        }
-                        fullText?.let { transcriptTextStore.landFullInterim(taskId, it) }
-                    }
-                }.onFailure {
-                    // TASK-1137 review: no CE rethrow here; the whole block
-                    // runs under withContext(NonCancellable) above, so a
-                    // cancellation cannot arise (the documented exclusion
-                    // beside degradeTo).
-                    Log.w(TAG, "Cancel text landing failed for $taskId", it)
-                }
-                // Session first: a death between the writes leaves a PROCESSING
-                // row for the cold-start sweep, never a resumable cancelled run.
-                deleteSessionQuietly(taskId, "cancel")
-                clearRecoverySeed()
-                runCatching {
-                    logDao.failNonTerminal(taskId, errorMessage, durationMs)
-                }.onFailure { Log.w(TAG, "Cancel row close failed for $taskId", it) }
-                if (context != null) {
-                    runCatching { PausedSessionNotifier.post(context, sessionDao) }
-                }
-            }
-        } else {
-            Log.i(TAG, "Session left ACTIVE for cold-start recovery (scope teardown, not user cancel)")
-            // A cancelled caller leaves the row PROCESSING for that recovery;
-            // a live one (the Open Transcribe failure arm) closes it.
-            if (currentCoroutineContext().isActive) {
-                runCatching { logDao.failNonTerminal(taskId, errorMessage, durationMs) }
-                    .onFailure { Log.w(TAG, "Row close failed for $taskId", it) }
-            }
-        }
     }
 
     private suspend fun updateInterimResult(

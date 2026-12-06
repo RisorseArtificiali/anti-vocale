@@ -7,7 +7,6 @@ import com.antivocale.app.data.local.TranscriptionSessionEntity
 import com.antivocale.app.service.TranscriptionListener
 import com.antivocale.app.ui.viewmodel.LogEntry
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.cancel
@@ -225,8 +224,9 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
         stubDecodeFeed { samples -> answer(samples[0].toInt()) }
 
     /** [stubDecode] seeing the whole fed array (ladder feeds shift a chunk's marker off index 0). */
-    private fun stubDecodeFeed(answer: (FloatArray) -> Result<TranscriptionResult>) {
-        io.mockk.coEvery { backend.transcribeAudio(any(), any(), any()) } answers { answer(firstArg()) }
+    private fun stubDecodeFeed(answer: suspend (FloatArray) -> Result<TranscriptionResult>) {
+        // coAnswers so a gating answer may suspend inside (the teardown pin).
+        io.mockk.coEvery { backend.transcribeAudio(any(), any(), any()) } coAnswers { answer(firstArg()) }
     }
 
     /** The cues a token-less chunk of word i contributes (the positional cue). */
@@ -511,12 +511,11 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
     }
 
     @Test
-    fun `a user-marked cancel deletes the session, a scope teardown leaves it active`() = runTest {
-        // Phase 4 review: coroutine activity cannot distinguish the two
-        // CancellationException paths (the service-cancelled job is inactive
-        // too), so the service's markUserCancel marker is the one signal.
-        // Without it, explicitly cancelled work resurrects as a PAUSED_SYSTEM
-        // session at the next cold start.
+    fun `a caller-side cancel deletes the session, a torn-down run leaves it active`() = runTest {
+        // TASK-1074: the settle is the CALLER's entry point; the cancelled
+        // run itself does no Room work any more. The session delete lives
+        // ONLY in settleUserCancel, so a scope teardown (which performs no
+        // settle at all) leaves the session ACTIVE for recovery.
         stubStream()
         stubRow("user-cancel")
         sessionDao.upsertSession(TranscriptionSessionEntity(
@@ -526,44 +525,66 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
             source = "share", state = TranscriptionSessionEntity.STATE_ACTIVE,
             createdAtMs = 1L, updatedAtMs = 1L,
         ))
-        orchestrator.markUserCancel("user-cancel")
-        orchestrator.cancelIfPending("user-cancel", errorMessage = "Transcription cancelled", durationMs = 0)
-        assertNull("the user-marked cancel must delete the session",
+        orchestrator.settleUserCancel("user-cancel", errorMessage = "Transcription cancelled", durationMs = 0)
+        assertNull("the caller-side cancel must delete the session",
             sessionDao.sessions["user-cancel"])
 
-        sessionDao.upsertSession(TranscriptionSessionEntity(
-            taskId = "scope-teardown",
-            filePath = sessionFile.absolutePath, fileSizeBytes = 10L, fileMtimeMs = 42L,
-            backendId = "whisper", modelPath = "/models/whisper",
-            source = "share", state = TranscriptionSessionEntity.STATE_ACTIVE,
-            createdAtMs = 1L, updatedAtMs = 1L,
-        ))
-        orchestrator.cancelIfPending("scope-teardown", errorMessage = "Transcription cancelled", durationMs = 0)
-        assertNotNull("a scope teardown must leave the session ACTIVE for recovery",
-            sessionDao.sessions["scope-teardown"])
-        assertEquals(TranscriptionSessionEntity.STATE_ACTIVE,
-            sessionDao.sessions["scope-teardown"]!!.state)
-    }
-
-    /** Runs [cancelIfPending] from the catch of a really cancelled run, as the orchestrator does; returns what escaped it. */
-    private suspend fun kotlinx.coroutines.test.TestScope.cancelFromCancelledRun(taskId: String): Throwable? {
-        var escaped: Throwable? = null
-        val run = launch {
-            try {
-                awaitCancellation()
-            } catch (e: CancellationException) {
-                try {
-                    orchestrator.cancelIfPending(taskId, errorMessage = "Transcription cancelled", durationMs = 0)
-                } catch (t: Throwable) {
-                    escaped = t
-                }
-                throw e
-            }
+        // The teardown half is pinned against the REAL cancelled run: the
+        // orchestrator's CancellationException catch must perform no Room
+        // work, so a run cancelled mid-decode leaves the session and the
+        // row exactly as the cold-start recovery expects them.
+        val landed = recordLandedRowCloses()
+        val decodeGate = CompletableDeferred<Unit>()
+        var decodeReached = false
+        stubDecodeFeed { samples ->
+            decodeReached = true
+            decodeGate.await()
+            Result.success(TranscriptionResult(text = "w${samples[0].toInt()}"))
         }
-        testScheduler.runCurrent()
+        sessionDao.upsertSession(sessionIn("torn-down", TranscriptionSessionEntity.STATE_ACTIVE))
+        val run = launch { runCatching { request("torn-down") } }
+        testScheduler.runCurrent() // the run parks inside the first decode
+        assertTrue("the run must have reached the first decode before the cancel", decodeReached)
         run.cancel()
         run.join()
-        return escaped
+
+        assertEquals("a torn-down run must leave the session ACTIVE for recovery",
+            TranscriptionSessionEntity.STATE_ACTIVE,
+            sessionDao.sessions["torn-down"]?.state)
+        assertEquals("a torn-down run must close no row", emptyList<String>(), landed)
+    }
+
+    /**
+     * TASK-1074: the settle runs from the CALLER's live scope in
+     * production, but it must survive a caller whose own scope dies
+     * MID-settle (onDestroy racing the join, the TASK-1138 abort class):
+     * the NonCancellable inside must let the row close complete. The gate
+     * parks the settle inside its Room write; the caller is cancelled
+     * there; the write then lands anyway.
+     */
+    private suspend fun kotlinx.coroutines.test.TestScope.settleFromCancelledCaller(
+        taskId: String,
+        landed: MutableList<String>,
+    ) {
+        val gate = CompletableDeferred<Unit>()
+        coEvery { logDao.failNonTerminal(any(), any(), any()) } coAnswers {
+            gate.await()
+            currentCoroutineContext().ensureActive()
+            landed += firstArg<String>()
+        }
+        val caller = launch {
+            try {
+                orchestrator.settleUserCancel(taskId, errorMessage = "Transcription cancelled", durationMs = 0)
+            } catch (t: Throwable) {
+                // A cancellation escaping the settle would surface here.
+                landed += "ESCAPED:${t.javaClass.simpleName}"
+            }
+        }
+        testScheduler.runCurrent() // the settle is parked inside the row close
+        caller.cancel()
+        testScheduler.runCurrent()
+        gate.complete(Unit)
+        testScheduler.runCurrent()
     }
 
     /** Row closes that survive a Room-like cancellation check. */
@@ -585,17 +606,33 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
     )
 
     @Test
-    fun `a user cancel settles the session and the row from the cancelled run`() = runTest {
-        // TASK-1071: from the cancelled run's catch, Room writes throw unless NonCancellable.
+    fun `the settle survives a caller cancelled mid-settle`() = runTest {        // TASK-1074: the settle's NonCancellable must hold through an
+        // onDestroy racing the caller's join (the TASK-1138 abort class):
+        // the row close lands even though the caller died inside it.
         stubRow("cancelled-run")
         val landed = recordLandedRowCloses()
         sessionDao.upsertSession(sessionIn("cancelled-run", TranscriptionSessionEntity.STATE_COMPLETING))
-        orchestrator.markUserCancel("cancelled-run")
 
-        cancelFromCancelledRun("cancelled-run")
+        settleFromCancelledCaller("cancelled-run", landed)
 
         assertNull("the user cancel must delete the session", sessionDao.sessions["cancelled-run"])
         assertEquals(listOf("cancelled-run"), landed)
+    }
+
+    @Test
+    fun `a client-cancel settle closes a PROCESSING row instead of the TASK-1073 zombie`() = runTest {
+        // The Open Transcribe client cancel (TASK-1073): the pre-TASK-1074
+        // shape had no caller-side settle, so the cancelled coroutine's
+        // swallowed Room write left the row PROCESSING beside a deleted
+        // spool and the cold-start sweep mislabelled it an interrupted run.
+        // The settle is the one writer now: the row closes, the session
+        // arm is a no-op (the origin is session-ineligible), and a row
+        // text nothing extends is left untouched by the landing.
+        stubRow("opent", status = "PROCESSING", result = "partial words")
+        orchestrator.settleUserCancel("opent", errorMessage = "Cancelled by the client", durationMs = 0)
+        io.mockk.coVerify(exactly = 1) { logDao.failNonTerminal("opent", "Cancelled by the client", 0) }
+        io.mockk.coVerify(exactly = 0) { transcriptTextStore.landFullInterim("opent", any()) }
+        assertNull(sessionDao.sessions["opent"])
     }
 
     private suspend fun chunks(taskId: String, vararg texts: String) {
@@ -611,9 +648,8 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
         stubRow("post-pass", status = "PROCESSING", result = "alpha")
         sessionDao.upsertSession(sessionIn("post-pass", TranscriptionSessionEntity.STATE_COMPLETING))
         chunks("post-pass", "alpha", "beta", "gamma")
-        orchestrator.markUserCancel("post-pass")
-
-        cancelFromCancelledRun("post-pass")
+        // TASK-1074: the caller settles directly, from a live scope.
+        orchestrator.settleUserCancel("post-pass", errorMessage = "Transcription cancelled", durationMs = 0)
 
         io.mockk.coVerify { transcriptTextStore.landFullInterim("post-pass", "alpha beta gamma") }
         assertNull(sessionDao.sessions["post-pass"])
@@ -633,9 +669,8 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
             result = full.take(com.antivocale.app.data.local.TranscriptTextStore.PREVIEW_CHARS))
         sessionDao.upsertSession(sessionIn("thinned", TranscriptionSessionEntity.STATE_COMPLETING))
         chunks("thinned", full)
-        orchestrator.markUserCancel("thinned")
-
-        cancelFromCancelledRun("thinned")
+        // TASK-1074: the caller settles directly, from a live scope.
+        orchestrator.settleUserCancel("thinned", errorMessage = "Transcription cancelled", durationMs = 0)
 
         io.mockk.coVerify { transcriptTextStore.landFullInterim("thinned", full) }
         assertNull(sessionDao.sessions["thinned"])
@@ -650,9 +685,8 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
             taskId = "gapped", startSample = 0L, endSample = 100L, text = "alpha"))
         sessionDao.insertChunk(SessionChunkEntity(
             taskId = "gapped", startSample = 200L, endSample = 300L, text = "beta gamma delta"))
-        orchestrator.markUserCancel("gapped")
-
-        cancelFromCancelledRun("gapped")
+        // TASK-1074: the caller settles directly, from a live scope.
+        orchestrator.settleUserCancel("gapped", errorMessage = "Transcription cancelled", durationMs = 0)
 
         io.mockk.coVerify(exactly = 0) { transcriptTextStore.landFullInterim("gapped", any()) }
         assertNull(sessionDao.sessions["gapped"])
@@ -664,9 +698,8 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
         stubRow("other-text", status = "PROCESSING", result = "first pass words")
         sessionDao.upsertSession(sessionIn("other-text", TranscriptionSessionEntity.STATE_COMPLETING))
         chunks("other-text", "second", "pass", "words", "and", "more")
-        orchestrator.markUserCancel("other-text")
-
-        cancelFromCancelledRun("other-text")
+        // TASK-1074: the caller settles directly, from a live scope.
+        orchestrator.settleUserCancel("other-text", errorMessage = "Transcription cancelled", durationMs = 0)
 
         io.mockk.coVerify(exactly = 0) { transcriptTextStore.landFullInterim("other-text", any()) }
     }
@@ -680,9 +713,8 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
             sessionAtRowClose = sessionDao.sessions["ordered"]
         }
         sessionDao.upsertSession(sessionIn("ordered", TranscriptionSessionEntity.STATE_ACTIVE))
-        orchestrator.markUserCancel("ordered")
-
-        cancelFromCancelledRun("ordered")
+        // TASK-1074: the caller settles directly, from a live scope.
+        orchestrator.settleUserCancel("ordered", errorMessage = "Transcription cancelled", durationMs = 0)
 
         io.mockk.coVerify { logDao.failNonTerminal("ordered", any(), any()) }
         assertNull("the session must be gone when the row closes", sessionAtRowClose)
@@ -691,13 +723,13 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
 
     @Test
     fun `a user cancel never rewrites a paused row`() = runTest {
-        // A stale marker can land on a parked row; its text and partial flag stay as the pause left them.
+        // The provenance guard: a PAUSED row is not in CANCEL_TEXT_STATUSES,
+        // so its text and partial flag stay as the pause left them.
         stubRow("parked", status = "PAUSED", result = "alpha")
         sessionDao.upsertSession(sessionIn("parked", TranscriptionSessionEntity.STATE_ACTIVE))
         chunks("parked", "alpha", "beta")
-        orchestrator.markUserCancel("parked")
-
-        cancelFromCancelledRun("parked")
+        // TASK-1074: the caller settles directly, from a live scope.
+        orchestrator.settleUserCancel("parked", errorMessage = "Transcription cancelled", durationMs = 0)
 
         io.mockk.coVerify(exactly = 0) { transcriptTextStore.landFullInterim("parked", any()) }
     }
@@ -708,25 +740,11 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
         stubRow("db-full")
         coEvery { logDao.failNonTerminal("db-full", any(), any()) } throws IllegalStateException("disk full")
         sessionDao.upsertSession(sessionIn("db-full", TranscriptionSessionEntity.STATE_ACTIVE))
-        orchestrator.markUserCancel("db-full")
+        // TASK-1074: the caller settles directly, from a live scope.
+        val escaped = runCatching { orchestrator.settleUserCancel("db-full", errorMessage = "Transcription cancelled", durationMs = 0) }.exceptionOrNull()
 
-        val escaped = cancelFromCancelledRun("db-full")
-
-        assertNull("a row-write failure must not escape cancelIfPending", escaped)
+        assertNull("a row-write failure must not escape the settle", escaped)
         assertNull(sessionDao.sessions["db-full"])
-    }
-
-    @Test
-    fun `a scope teardown leaves the session and the row to the cold-start recovery`() = runTest {
-        // The recovery parks the session and labels the PROCESSING row; a closed row would contradict it.
-        stubRow("torn-down")
-        val landed = recordLandedRowCloses()
-        sessionDao.upsertSession(sessionIn("torn-down", TranscriptionSessionEntity.STATE_ACTIVE))
-
-        cancelFromCancelledRun("torn-down")
-
-        assertEquals(TranscriptionSessionEntity.STATE_ACTIVE, sessionDao.sessions["torn-down"]?.state)
-        assertEquals(emptyList<String>(), landed)
     }
 
     /**
@@ -747,9 +765,8 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
         stubRow("sessionless", status = "PROCESSING",
             result = full.take(com.antivocale.app.data.local.TranscriptTextStore.PREVIEW_CHARS))
         orchestrator.publishRunAccumulatedText("sessionless") { full }
-        orchestrator.markUserCancel("sessionless")
-
-        cancelFromCancelledRun("sessionless")
+        // TASK-1074: the caller settles directly, from a live scope.
+        orchestrator.settleUserCancel("sessionless", errorMessage = "Transcription cancelled", durationMs = 0)
 
         io.mockk.coVerify { transcriptTextStore.landFullInterim("sessionless", full) }
         io.mockk.coVerify { preferencesManager.clearPartialTranscriptionState() }
@@ -770,9 +787,8 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
             startSample = 30L * 16000L, endSample = 30L * 16000L + 100L,
             text = "tail words past the engage boundary"))
         orchestrator.publishRunAccumulatedText("measured") { full }
-        orchestrator.markUserCancel("measured")
-
-        cancelFromCancelledRun("measured")
+        // TASK-1074: the caller settles directly, from a live scope.
+        orchestrator.settleUserCancel("measured", errorMessage = "Transcription cancelled", durationMs = 0)
 
         io.mockk.coVerify { transcriptTextStore.landFullInterim("measured", full) }
         assertNull("the session still goes on cancel", sessionDao.sessions["measured"])
@@ -786,9 +802,8 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
         sessionDao.upsertSession(sessionIn("honest", TranscriptionSessionEntity.STATE_COMPLETING))
         chunks("honest", "alpha", "beta", "gamma")
         orchestrator.publishRunAccumulatedText("honest") { "zeta eta theta iota" }
-        orchestrator.markUserCancel("honest")
-
-        cancelFromCancelledRun("honest")
+        // TASK-1074: the caller settles directly, from a live scope.
+        orchestrator.settleUserCancel("honest", errorMessage = "Transcription cancelled", durationMs = 0)
 
         io.mockk.coVerify { transcriptTextStore.landFullInterim("honest", "alpha beta gamma") }
         io.mockk.coVerify(exactly = 0) { transcriptTextStore.landFullInterim("honest", "zeta eta theta iota") }
@@ -800,17 +815,15 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
         // shorter or divergent in-memory text never replaces the row's.
         stubRow("no-ext", status = "PROCESSING", result = "first pass words")
         orchestrator.publishRunAccumulatedText("no-ext") { "shorter" }
-        orchestrator.markUserCancel("no-ext")
-
-        cancelFromCancelledRun("no-ext")
+        // TASK-1074: the caller settles directly, from a live scope.
+        orchestrator.settleUserCancel("no-ext", errorMessage = "Transcription cancelled", durationMs = 0)
 
         io.mockk.coVerify(exactly = 0) { transcriptTextStore.landFullInterim("no-ext", any()) }
 
         stubRow("divergent", status = "PROCESSING", result = "first pass words")
         orchestrator.publishRunAccumulatedText("divergent") { "totally different and much longer text" }
-        orchestrator.markUserCancel("divergent")
-
-        cancelFromCancelledRun("divergent")
+        // TASK-1074: the caller settles directly, from a live scope.
+        orchestrator.settleUserCancel("divergent", errorMessage = "Transcription cancelled", durationMs = 0)
 
         io.mockk.coVerify(exactly = 0) { transcriptTextStore.landFullInterim("divergent", any()) }
     }
@@ -831,9 +844,8 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
         // finally clear, or a direct processRequest re-published since);
         // task B's cancel must not consume it.
         orchestrator.publishRunAccumulatedText("task-a") { foreign }
-        orchestrator.markUserCancel("task-b")
-
-        cancelFromCancelledRun("task-b")
+        // TASK-1074: the caller settles directly, from a live scope.
+        orchestrator.settleUserCancel("task-b", errorMessage = "Transcription cancelled", durationMs = 0)
 
         io.mockk.coVerify(exactly = 0) { transcriptTextStore.landFullInterim("task-b", any()) }
     }

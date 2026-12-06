@@ -266,8 +266,8 @@ class InferenceServiceTeardownRaceTest {
     }
 
     // TASK-1138's protection lives INSIDE
-    // TranscriptionOrchestrator.cancelSessionTask (the cancelIfPending
-    // NonCancellable discipline); its pin is
+    // TranscriptionOrchestrator.cancelSessionTask (the NonCancellable
+    // discipline, shared with settleUserCancel); its pin is
     // TranscriptionSessionResumeTest's scope-cancellation-mid-close test.
     // The queued-cancel arm's tracked shape itself is not pinned here (no
     // ACTION_CANCEL_TASK coverage exists in this suite).

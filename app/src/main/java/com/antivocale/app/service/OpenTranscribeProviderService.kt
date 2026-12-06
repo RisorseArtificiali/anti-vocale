@@ -29,7 +29,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -159,7 +162,7 @@ class OpenTranscribeProviderService : Service() {
             }
             return object : ITranscriptionSession.Stub() {
                 override fun cancel() {
-                    job.cancel()
+                    cancelClientRun(job, taskId)
                 }
             }
         }
@@ -198,7 +201,11 @@ class OpenTranscribeProviderService : Service() {
         callingPackage: String?,
         taskId: String,
     ) {
-        val bridge = OpenTranscribeCallbackBridge(RemoteEmitter(callback) { jobScope.cancel() })
+        // The dead-client rule: the emitter's cancel is the DECISION SITE
+        // (TASK-1074), so it cancels AND settles through the tracked
+        // helper instead of a bare jobScope.cancel().
+        val bridge = OpenTranscribeCallbackBridge(
+            RemoteEmitter(callback) { cancelClientRun(jobScope.coroutineContext[Job], taskId) })
         val spoolFile = File(cacheDir, "$taskId${spoolExtension(request)}")
         // Every provider-initiated failure carries the same false/0 flags;
         // only the decode classification varies.
@@ -251,8 +258,10 @@ class OpenTranscribeProviderService : Service() {
             // orchestratedRun owns the pipeline region; this arm owns the
             // pre-pipeline one (promotion, space gate, spooling). The
             // bridge drops whichever lands second.
+            // TASK-1074: no Room work here. The settle lives at the cancel
+            // decision site (cancelClientRun), which joins the run first;
+            // this catch keeps only the terminal delivery.
             bridge.deliverCancelled()
-            runCatching { orchestrator.cancelIfPending(taskId, "Cancelled by the client", 0) }
             throw e
         } catch (e: Exception) {
             // Review F2: the pre-pipeline region has no orchestrator
@@ -320,10 +329,12 @@ class OpenTranscribeProviderService : Service() {
                 coroutineScope = jobScope,
             )
         } catch (e: CancellationException) {
+            // TASK-1074: no Room work in the cancelled coroutine; the
+            // client-cancel settle runs at the cancel decision site
+            // (cancelClientRun), which joins the run first. A scope
+            // teardown lands here too and settles nothing: the spool dies
+            // with the process anyway, the same recovery shape as before.
             bridge.deliverCancelled()
-            // The spool file dies with this request, so an interrupted row
-            // must not survive to offer a resume on a vanished input.
-            runCatching { orchestrator.cancelIfPending(taskId, "Cancelled by the client", 0) }
             throw e
         } catch (e: Exception) {
             // Safety net for the exactly-one-terminal guarantee: any
@@ -332,10 +343,12 @@ class OpenTranscribeProviderService : Service() {
             // its idle timeout; the bridge drops this when a terminal
             // already fired. The row is failed the same way, so no
             // eternally-processing opentranscribe row outlives the throw.
+            // TASK-1074: this catch runs in a LIVE scope (no cancellation
+            // occurred), so the close is the direct abandonRun entry point.
             bridge.onError(taskId, "UNEXPECTED", e.message ?: e.javaClass.simpleName,
                 isShareRequest = false, isNoModelError = false, durationMs = 0,
                 isMemoryFailure = false, isDecodeError = false)
-            runCatching { orchestrator.cancelIfPending(taskId, e.message ?: e.javaClass.simpleName, 0) }
+            runCatching { orchestrator.abandonRun(taskId, e.message ?: e.javaClass.simpleName, 0) }
         } finally {
             runCatching { spoolFile.delete() }
         }
@@ -395,7 +408,11 @@ class OpenTranscribeProviderService : Service() {
             // and a dead job refuses further writes with ISE.
             writeGate = { jobRef.get()?.isActive != false },
         )
-        val bridge = OpenTranscribeCallbackBridge(RemoteEmitter(callback) { jobRef.get()?.cancel() })
+        // The dead-client rule: the emitter's cancel is the DECISION SITE
+        // (TASK-1074), so it cancels AND settles through the tracked
+        // helper instead of a bare jobRef cancel.
+        val bridge = OpenTranscribeCallbackBridge(
+            RemoteEmitter(callback) { cancelClientRun(jobRef.get(), taskId) })
         liveJobs.incrementAndGet()
         val job = serviceScope.launch {
             try {
@@ -407,9 +424,11 @@ class OpenTranscribeProviderService : Service() {
                     // The client cancelled, or went silent past the idle
                     // bound (review F5): the CANCELLED terminal, the row
                     // failed, no pipeline run on a stream that will never
-                    // finish.
+                    // finish. This IS the cancel decision site and the
+                    // scope is live (no pipeline job to join), so the
+                    // settle runs here directly (TASK-1074).
                     bridge.deliverCancelled()
-                    runCatching { orchestrator.cancelIfPending(taskId, "Cancelled by the client", 0) }
+                    runCatching { orchestrator.settleUserCancel(taskId, "Cancelled by the client", 0) }
                 } else {
                     orchestratedRun(
                         jobScope = this,
@@ -424,8 +443,11 @@ class OpenTranscribeProviderService : Service() {
                 // Service teardown or the dead-client rule landing while
                 // awaiting the finish: the guarded delivery makes a
                 // CANCELLED attempt to a dead binder a harmless no-op.
+                // TASK-1074: no Room work in the cancelled coroutine; the
+                // dead-client settle rides cancelClientRun, a scope
+                // teardown settles nothing (no row exists yet: the
+                // pipeline never ran).
                 bridge.deliverCancelled()
-                runCatching { orchestrator.cancelIfPending(taskId, "Cancelled by the client", 0) }
                 throw e
             } finally {
                 runCatching { spoolFile.delete() }
@@ -464,7 +486,9 @@ class OpenTranscribeProviderService : Service() {
                 // cancelled too and orchestratedRun's cancellation path
                 // delivers the terminal (review F4).
                 session.cancel()
-                jobRef.get()?.cancel()
+                // TASK-1074: the decision site cancels AND settles (join
+                // first, so the settle never races the pipeline's writes).
+                cancelClientRun(jobRef.get(), taskId)
             }
         }
     }
@@ -517,6 +541,28 @@ class OpenTranscribeProviderService : Service() {
     private fun callingPackageName(): String? = runCatching {
         packageManager.getPackagesForUid(Binder.getCallingUid())?.firstOrNull()
     }.getOrNull()
+
+    /**
+     * TASK-1074: the Open Transcribe CLIENT-cancel settle. The cancel
+     * decision sites (the binder Stub.cancel, the dead-binder RemoteEmitter,
+     * the stream cancel) cancel the run's job; this helper does the settle
+     * from the provider's live scope AFTER cancelAndJoin, so the row close
+     * no longer runs inside the cancelled coroutine (the pre-TASK-1074 bug:
+     * an unmarked catch in the cancelled job, whose Room write was swallowed
+     * and left the row PROCESSING on a deleted spool, TASK-1073). The origin
+     * is session-ineligible, so no session is touched; the settle's
+     * NonCancellable covers an onDestroy racing the join. Idempotent: repeat
+     * cancel() calls land second settles whose row close is a no-op on the
+     * already-terminal row.
+     */
+    private fun cancelClientRun(job: Job?, taskId: String) {
+        serviceScope.launch {
+            withContext(NonCancellable) {
+                job?.cancelAndJoin()
+                runCatching { orchestrator.settleUserCancel(taskId, "Cancelled by the client", 0) }
+            }
+        }
+    }
 
     private fun spoolExtension(request: TranscriptionRequest): String {
         // SharedAudioHandler owns the audio-format vocabulary (MimeMap plus

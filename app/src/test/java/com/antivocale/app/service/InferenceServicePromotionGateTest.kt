@@ -234,7 +234,7 @@ class InferenceServicePromotionGateTest {
     }
 
     @Test
-    fun `the batch cancel marks the in-flight task's session for deletion`() {
+    fun `the batch cancel settles the in-flight task from the caller's live scope`() {
         val service = Robolectric.buildService(InferenceService::class.java).create().get()
         val orchestrator = mockk<TranscriptionOrchestrator>(relaxed = true)
         inject(service, "orchestrator", orchestrator)
@@ -242,12 +242,25 @@ class InferenceServicePromotionGateTest {
         val f = InferenceService::class.java.getDeclaredField("currentTaskId")
         f.isAccessible = true
         f.set(service, "session-task")
+        // TASK-1074: the settle is asynchronous now (the tracked launch on
+        // the service scope), so the latch is the completion signal, never
+        // a pass condition on its own.
+        val settled = java.util.concurrent.CountDownLatch(1)
+        coEvery { orchestrator.settleUserCancel("session-task", any(), any(), any()) } answers {
+            settled.countDown()
+        }
 
         service.onStartCommand(
             Intent(service, InferenceService::class.java).setAction(InferenceService.ACTION_CANCEL),
             0, 1)
 
-        io.mockk.verify(exactly = 1) { orchestrator.markUserCancel("session-task") }
+        assertTrue(
+            "the batch cancel must settle the in-flight task",
+            settled.await(10, java.util.concurrent.TimeUnit.SECONDS),
+        )
+        io.mockk.coVerify(exactly = 1) {
+            orchestrator.settleUserCancel("session-task", "Cancelled", 0, any())
+        }
     }
 
     @Test

@@ -14,6 +14,7 @@ import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.slot
 import io.mockk.unmockkStatic
+import io.mockk.verify
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.flow
@@ -192,6 +193,45 @@ class TranscriptionOrchestratorSpeakerPassTest : TranscriptionOrchestratorTestBa
         assertEquals(0, wholeFileCalls)
         assertEquals(listOf(filePath to 16000L), windowedCalls)
         assertEquals(listOf(1), deliveredCues.map { it.speaker })
+    }
+
+    @Test
+    fun `the windowed arm releases the resident backend before the pass starts`() = runTest {
+        // TASK-1066: the arm exists for memory pressure, so the diarizer's
+        // native session must not run its first windows on top of the idle
+        // ASR model (the mock manager records the order; the diarization
+        // seam stands in for the pass's first native window).
+        val order = mutableListOf<String>()
+        every { backendManager.unloadActiveBackend() } answers { order += "unload" }
+        orchestrator.windowedDiarization = { _, _, _, _, _, _ ->
+            order += "windowed"
+            WindowedDiarization(
+                listOf(DiarizedSegment(0f, 1f, 1, null)), emptyMap(),
+                WindowedDiarizationStats(0, 0, 0, 0, 0.0, 0, 0.0))
+        }
+        every { audioPreprocessor.getAudioDuration(any()) } returns 2 * 3600.0
+        stubStream(FloatArray(16000))
+
+        val (result, _) = run()
+
+        assertTrue(result.isSuccess)
+        assertEquals(listOf("unload", "windowed"), order)
+    }
+
+    @Test
+    fun `the retained whole-file arm keeps the resident backend warm`() = runTest {
+        // TASK-1066 scoping: only the windowed arm unloads (the task names
+        // it: the over-budget long-file class the arm exists for). This
+        // pins that the release did not silently spread to the retained
+        // arm; extending it there is a maintainer call, not this task.
+        every { audioPreprocessor.getAudioDuration(any()) } returns 1.0
+        stubStream(FloatArray(16000))
+
+        val (result, _) = run()
+
+        assertTrue(result.isSuccess)
+        assertEquals(1, wholeFileCalls)
+        verify(exactly = 0) { backendManager.unloadActiveBackend() }
     }
 
     @Test

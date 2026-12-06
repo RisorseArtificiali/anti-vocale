@@ -982,13 +982,22 @@ class InferenceService : Service(), TranscriptionListener {
 
     private fun handleCancelRequest() {
         Log.i(TAG, "Cancel request received")
-        // Phase 4 review round 2: the batch cancel is a USER cancel for
-        // the in-flight task too; without the marker cancelIfPending
-        // would class it as a scope teardown and leave its session
-        // ACTIVE for cold-start recovery (cancelled work resurrecting
-        // as PAUSED_SYSTEM, the exact class the marker closed for the
-        // per-task arm).
-        currentTaskId?.let { orchestrator.markUserCancel(it) }
+        // TASK-1074: the batch cancel is a USER cancel for the in-flight
+        // task too, and it settles from HERE: the cancelled run unwinds
+        // into the orchestrator's no-Room catch, then this tracked job
+        // joins it and performs the settle from the (never cancelled)
+        // service scope. Without the settle, explicitly cancelled work
+        // resurrects as a PAUSED_SYSTEM session at the next cold start
+        // (the TASK-1037 phase-4 class); without the join, the settle
+        // would race the run's still-mutating pipeline (the TASK-1132
+        // contract). The whole settle rides withContext(NonCancellable)
+        // inside the orchestrator, so an onDestroy racing the join cannot
+        // abort it (the TASK-1138 abort class).
+        val cancelledId = currentTaskId
+        val inFlight = currentTaskJob
+        if (cancelledId != null) {
+            launchTrackedSettle(cancelledId, inFlight)
+        }
         currentProcessingJob?.cancel()
         failQueuedLogs("Cancelled")
         requestQueue.clear()
@@ -1034,13 +1043,19 @@ class InferenceService : Service(), TranscriptionListener {
         val isCurrent = taskId == currentTaskId
         if (isCurrent) {
             Log.i(TAG, "Per-task cancel for in-flight $taskId")
-            // TASK-1037 phase 4 review: mark BEFORE the cancel, so the
-            // CancellationException handler deletes the session instead
-            // of leaving it ACTIVE for cold-start recovery (cancelled
-            // work must not resurrect as a paused session; coroutine
-            // activity cannot tell the two paths apart).
-            orchestrator.markUserCancel(taskId)
-            currentTaskJob?.cancel()
+            // TASK-1074: the settle moves to the CALLER'S live scope. The
+            // cancelled run unwinds into the orchestrator's no-Room
+            // catch; this tracked job joins it, then performs the full
+            // settle (session delete, seed clear, row close) from the
+            // never-cancelled service scope. No separate row close is
+            // dispatched for this arm any more: the settle owns it, so
+            // the TASK-1071 race (two writers picking whichever
+            // "Cancelled" text lands first, the row closed while the
+            // session delete still waits out the cancel latency) is gone.
+            // LAZY + start closes the launch/add race (TASK-1138's
+            // pattern); the NonCancellable inside settleUserCancel keeps
+            // the settle alive through an onDestroy racing the join.
+            launchTrackedSettle(taskId, currentTaskJob)
         } else {
             val waiting = requestQueue.firstOrNull { it.taskId == taskId }
             val removed = waiting != null && requestQueue.removeIf { it.taskId == taskId }
@@ -1123,11 +1138,37 @@ class InferenceService : Service(), TranscriptionListener {
             // lives in onStartCommand itself (signature-forced repost),
             // which covers this arm: a queued cancel changes nothing the
             // nav signature tracks, so no further re-render is needed.
+            // The queued arms still close the row from here (a removed
+            // QUEUED request has no run to settle, and cancelSessionTask
+            // only covers the session-owning shape); the in-flight arm's
+            // row close belongs to the settle alone (TASK-1074: one
+            // writer, after the session delete, no "Cancelled"-text race).
+            serviceScope.launch { orchestrator.abandonRun(taskId, "Cancelled", 0) }
         }
-        serviceScope.launch {
-            runCatching { logDao.failNonTerminal(taskId, "Cancelled", durationMs = 0) }
-                .onFailure { Log.w(TAG, "Failed to close cancelled row for $taskId", it) }
+    }
+
+    /**
+     * TASK-1074: the tracked user-cancel settle shared by the batch and
+     * per-task in-flight arms. Joins the cancelled run, then settles from
+     * the never-cancelled service scope. LAZY + start: the job is in the
+     * tracked list before it can run (and so before its finally can
+     * remove it), closing the launch/add race (TASK-1138's pattern).
+     */
+    private fun launchTrackedSettle(taskId: String, inFlight: Job?) {
+        val settleJob = serviceScope.launch(start = CoroutineStart.LAZY) {
+            try {
+                withContext(NonCancellable) {
+                    inFlight?.cancelAndJoin()
+                    runCatching {
+                        orchestrator.settleUserCancel(taskId, "Cancelled", 0, applicationContext)
+                    }
+                }
+            } finally {
+                pendingResultNotifications.remove(coroutineContext[Job])
+            }
         }
+        pendingResultNotifications.add(settleJob)
+        settleJob.start()
     }
 
     /**
