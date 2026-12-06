@@ -248,11 +248,11 @@ class LogsViewModelBatchIntakeTest : ViewModelTeardownTest() {
             every { modelPathFlow(any()) } returns flowOf(null)
         }
         // The ViewModel's own UI reads still collect the resident StateFlow;
-        // the GATE reads the SELECTED preference flow.
+        // the GATE reads the SELECTED preference flow (helper stub + override,
+        // never a bare relaxed mock: see stubPreferencesManager's KDoc).
         every { gateManager.activeBackendId } returns MutableStateFlow("whisper")
-        val gatePrefs: PreferencesManager = mockk(relaxed = true) {
-            every { transcriptionBackend } returns MutableStateFlow("whisper")
-        }
+        val gatePrefs: PreferencesManager = stubPreferencesManager()
+        every { gatePrefs.transcriptionBackend } returns MutableStateFlow("whisper")
         every {
             gateManager.gateInputsFor("whisper", null)
         } returns TranscriptionBackendManager.GateInputs(
