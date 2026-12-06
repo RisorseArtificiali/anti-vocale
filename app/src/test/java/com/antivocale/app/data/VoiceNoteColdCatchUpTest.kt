@@ -127,11 +127,14 @@ class VoiceNoteColdCatchUpTest {
         expected: String?,
         source: VoiceNoteSource = VoiceNoteSource.WHATSAPP,
     ) {
-        // 5s: the 2s deadline flaked twice under full-suite load (a real
-        // IO-dispatched bump losing the race on a busy host); only the
-        // failure latency changes.
+        // 30s (the project's established await ceiling, incident #3
+        // 2026-11-07): the poll already reads the actual watermark state
+        // (deterministic), but the parallel-JVM sweep's IO-dispatched bump
+        // needs a wall-clock budget that survives full-suite load. 5s
+        // flaked repeatedly under load (TASK-1062: different cases at
+        // random); only the failure latency changes.
         kotlinx.coroutines.runBlocking {
-            withTimeout(5_000) {
+            withTimeout(30_000) {
                 while (storedWatermarks[source] != expected) delay(10)
             }
         }
@@ -184,7 +187,7 @@ class VoiceNoteColdCatchUpTest {
         detector.subscribe("content://tree/test")
 
         kotlinx.coroutines.runBlocking {
-            withTimeout(5_000) { while (entries.size < 2) kotlinx.coroutines.delay(25) }
+            withTimeout(30_000) { while (entries.size < 2) kotlinx.coroutines.delay(25) }
         }
         assertEquals(2, entries.size)
         assertTrue("every swept entry is a catchup entry", entries.all { it.catchup })
@@ -235,7 +238,7 @@ class VoiceNoteColdCatchUpTest {
 
         kotlinx.coroutines.runBlocking {
             detector.coldCatchUpScan(listOf(File(tmp.root, "100")))
-            withTimeout(5_000) {
+            withTimeout(30_000) {
                 while (entries.isEmpty()) kotlinx.coroutines.delay(25)
             }
         }
@@ -322,7 +325,7 @@ class VoiceNoteColdCatchUpTest {
             assertTrue("the fresh note is not emitted in the first round", entries.isEmpty())
             // The settle round runs catchUpDelayMs later on IO; poll with a
             // generous deadline instead of a fixed sleep (CI flakes).
-            withTimeout(5_000) {
+            withTimeout(30_000) {
                 while (entries.isEmpty()) kotlinx.coroutines.delay(25)
             }
         }
@@ -558,7 +561,7 @@ class VoiceNoteColdCatchUpTest {
         val watched = watchedDetector(sink)
         try {
             kotlinx.coroutines.runBlocking {
-                withTimeout(5_000) { while (sink.isEmpty()) delay(10) }
+                withTimeout(30_000) { while (sink.isEmpty()) delay(10) }
             }
             assertEquals("only the fresh note is emitted", 1, sink.size)
             assertTrue("the emission carries the catch-up flag", sink[0].catchup)
