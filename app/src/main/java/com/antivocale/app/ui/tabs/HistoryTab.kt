@@ -60,6 +60,7 @@ import com.antivocale.app.R
 import com.antivocale.app.ui.onboarding.tourRevealable
 import com.antivocale.app.transcription.SummaryPolicy
 import com.antivocale.app.transcription.TranscriptionLanguagePolicy
+import com.antivocale.app.transcription.diarization.SpeakerTimeline
 import com.antivocale.app.data.local.FailureContextJson
 import com.antivocale.app.data.local.ProcessingContextConverter
 import com.antivocale.app.util.AppInfoUtils
@@ -2167,13 +2168,15 @@ fun LogEntryItem(
                         // mapping for every token, so new reasons cannot
                         // bypass the caption silently.
                         summarySkipCaptionRes(log.summarySkipReason)?.let { captionRes ->
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = stringResource(captionRes),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.transcriptBlockSurface()
-                            )
+                            SkipCaption(captionRes)
+                        }
+
+                        // TASK-1058: a speaker-labels-on run that delivered
+                        // unlabeled text. Silence read as "the pass never
+                        // ran"; the caption names the real cause. One mapping
+                        // for every token, like the summary captions above.
+                        speakerSkipCaptionRes(log.speakerSkipReason)?.let { captionRes ->
+                            SkipCaption(captionRes)
                         }
 
                         // TASK-276 AC3: the pre-punctuation original, when the pass
@@ -3232,12 +3235,36 @@ private fun Modifier.transcriptBlockSurface(
 
 /** The single skip-reason-token to caption mapping (TASK-494); unknown or
  *  null tokens render nothing, pre-v7 rows stay silent. */
+/** The shared row-caption shape for skip reasons (reuse round 2026-12-07:
+ *  the summary and speaker blocks were byte-identical). */
+@Composable
+private fun SkipCaption(captionRes: Int) {
+    Spacer(modifier = Modifier.height(8.dp))
+    Text(
+        text = stringResource(captionRes),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.transcriptBlockSurface()
+    )
+}
+
 private fun summarySkipCaptionRes(reason: String?): Int? = when (reason) {
     SummaryPolicy.SKIP_REASON_GUARDS -> R.string.summary_skipped_guard
     SummaryPolicy.SKIP_REASON_CONTEXT -> R.string.summary_skipped_context
     SummaryPolicy.SKIP_REASON_NO_MODEL -> R.string.summary_skipped_no_model
     SummaryPolicy.SKIP_REASON_FAILED -> R.string.summary_skipped_failed
     SummaryPolicy.SKIP_REASON_TIMEOUT -> R.string.summary_skipped_timeout
+    else -> null
+}
+
+/** TASK-1058: one caption per skip token, so a new token cannot render
+ *  silently as nothing. */
+private fun speakerSkipCaptionRes(reason: String?): Int? = when (reason) {
+    SpeakerTimeline.SKIP_NO_TIMELINE -> R.string.speaker_skipped_no_timeline
+    SpeakerTimeline.SKIP_NATIVE_LABELS -> R.string.speaker_skipped_native_labels
+    SpeakerTimeline.SKIP_MEMORY_BUDGET -> R.string.speaker_skipped_memory_budget
+    SpeakerTimeline.SKIP_RESUMED_STINT -> R.string.speaker_skipped_resumed_stint
+    SpeakerTimeline.SKIP_PASS_FAILED -> R.string.speaker_skipped_pass_failed
     else -> null
 }
 

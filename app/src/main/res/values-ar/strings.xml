@@ -76,6 +76,11 @@
     <string name="summary_skipped_failed">فشل إنشاء الملخص؛ النص سليم.</string>
     <string name="summary_skipped_timeout">انتهى وقت التلخيص؛ النص سليم.</string>
     <string name="summary_skipped_guard">تم تخطي الملخص: جاء الملخص الناتج خارج حدود الطول (أقصر أو أطول من أن يُعد ملخصًا).</string>
+        <string name="speaker_skipped_pass_failed">تم تخطي تسميات المتحدثين: فشل تمرير المتحدثين؛ النص سليم.</string>
+<string name="speaker_skipped_no_timeline">تم تخطي تسميات المتحدثين: الخط الزمني الصوتي لهذا التسجيل غير متوفر.</string>
+    <string name="speaker_skipped_native_labels">تم تخطي تسميات المتحدثين: النص المفرّغ يتضمن تسميات متحدثين بالفعل.</string>
+    <string name="speaker_skipped_memory_budget">تم تخطي تسميات المتحدثين: هذا التسجيل طويل جداً لتحليله على هذا الجهاز.</string>
+    <string name="speaker_skipped_resumed_stint">تم تخطي تسميات المتحدثين: الاستئناف لا يعيد بناء الخط الزمني الصوتي.</string>
     <string name="summary_partial_note">(تعذّر تلخيص بعض أجزاء النص)</string>
     <string name="copy_summary">نسخ الملخص</string>
     <string name="copy_original">نسخ الأصل</string>

@@ -4,6 +4,7 @@ import android.content.Context
 import com.antivocale.app.audio.AudioPreprocessor
 import com.antivocale.app.transcription.diarization.DiarizedSegment
 import com.antivocale.app.transcription.diarization.SpeakerLabelTail
+import com.antivocale.app.transcription.diarization.SpeakerTimeline
 import com.antivocale.app.transcription.diarization.TimeSpan
 import com.antivocale.app.transcription.diarization.WindowedDiarization
 import com.antivocale.app.transcription.diarization.WindowedDiarizationStats
@@ -21,6 +22,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -409,6 +411,86 @@ class TranscriptionOrchestratorSpeakerPassTest : TranscriptionOrchestratorTestBa
             skip.contains("TASK-681 remote-offloaded"))
         assertTrue("skip cause must not blame the VAD path anymore, got: $skip",
             !skip.contains("VAD-segmented"))
+    }
+
+    @Test
+    fun `a native-label delivery stamps the native_labels skip reason on the row`() = runTest {
+        // TASK-872 round: the producer's own labels are the honest skip
+        // class; TASK-1058 carries that verdict onto the row, where the
+        // user looks for the speakers.
+        every { backend.emitsNativeSpeakerLabels } returns true
+        every { audioPreprocessor.getAudioDuration(any()) } returns 1.0
+        stubStream(FloatArray(16000))
+        coEvery { logDao.getByTaskId("speakers") } returns
+            com.antivocale.app.data.local.LogEntity(
+                id = "id-speakers", timestamp = 1L, taskId = "speakers",
+                type = "AUDIO", status = "PROCESSING", filePath = "x", result = "")
+        val written = io.mockk.slot<com.antivocale.app.data.local.RunTerminalColumns>()
+        coEvery { logDao.updateRunTerminal(any(), capture(written)) } returns 0
+
+        val (result, _) = run()
+
+        assertTrue(result.isSuccess)
+        assertEquals(0, wholeFileCalls)
+        assertTrue(windowedCalls.isEmpty())
+        assertEquals(SpeakerTimeline.SKIP_NATIVE_LABELS, written.captured.speakerSkipReason)
+    }
+
+    @Test
+    fun `the remote-offload arm stamps the no_timeline skip reason on the row`() = runTest {
+        // TASK-1058: the no-timeline log-only skip was exactly the silent
+        // class the user reported (Enrico, 2026-11-27). The row now names it.
+        every { backend.transcribesWholeContainer } returns true
+        coEvery { backend.transcribeFile(any(), any()) } returns
+            Result.success(TranscriptionResult(text = "Hello world today"))
+        every { audioPreprocessor.getAudioDuration(any()) } returns 1.0
+        coEvery { logDao.getByTaskId("speakers") } returns
+            com.antivocale.app.data.local.LogEntity(
+                id = "id-speakers", timestamp = 1L, taskId = "speakers",
+                type = "AUDIO", status = "PROCESSING", filePath = "x", result = "")
+        val written = io.mockk.slot<com.antivocale.app.data.local.RunTerminalColumns>()
+        coEvery { logDao.updateRunTerminal(any(), capture(written)) } returns 0
+
+        val (result, _) = run()
+
+        assertTrue(result.isSuccess)
+        assertEquals(SpeakerTimeline.SKIP_NO_TIMELINE, written.captured.speakerSkipReason)
+    }
+
+    @Test
+    fun `a degraded over-budget windowed pass stamps the memory_budget skip reason on the row`() = runTest {
+        // TASK-1058: when the windowed arm itself cannot complete, the row
+        // is unlabeled with the budget as the honest class (the arm's own
+        // reason, not the pass's generic failure).
+        every { audioPreprocessor.getAudioDuration(any()) } returns 2 * 3600.0
+        stubStream(FloatArray(16000))
+        orchestrator.windowedDiarization = { _, _, _, _, _, _ -> throw IllegalStateException("native failure") }
+        coEvery { logDao.getByTaskId("speakers") } returns
+            com.antivocale.app.data.local.LogEntity(
+                id = "id-speakers", timestamp = 1L, taskId = "speakers",
+                type = "AUDIO", status = "PROCESSING", filePath = "x", result = "")
+        val written = io.mockk.slot<com.antivocale.app.data.local.RunTerminalColumns>()
+        coEvery { logDao.updateRunTerminal(any(), capture(written)) } returns 0
+
+        val (result, _) = run()
+
+        assertTrue(result.isSuccess)
+        assertEquals("Hello world today", result.getOrNull())
+        assertEquals(SpeakerTimeline.SKIP_MEMORY_BUDGET, written.captured.speakerSkipReason)
+    }
+
+    @Test
+    fun `the skip-token mapping names the windowed arms honestly`() {
+        // TASK-1058: budget gates share one token, the resumed stint its
+        // own, and the VAD arm carries none (its shape is the toggle's
+        // choice, not a resource limit).
+        assertEquals(SpeakerTimeline.SKIP_MEMORY_BUDGET,
+            SpeakerTimeline.skipTokenFor(SpeakerTimeline.Reason.OVER_BUDGET))
+        assertEquals(SpeakerTimeline.SKIP_MEMORY_BUDGET,
+            SpeakerTimeline.skipTokenFor(SpeakerTimeline.Reason.RETENTION_ABANDONED))
+        assertEquals(SpeakerTimeline.SKIP_RESUMED_STINT,
+            SpeakerTimeline.skipTokenFor(SpeakerTimeline.Reason.RESUMED_SESSION))
+        assertNull(SpeakerTimeline.skipTokenFor(SpeakerTimeline.Reason.VAD_SEGMENTED))
     }
 
     /** Collects the orchestrator-tagged Log.i lines while [body] runs. */

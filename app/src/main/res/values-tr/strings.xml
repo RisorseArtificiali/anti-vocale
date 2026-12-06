@@ -96,6 +96,11 @@
     <string name="summary_skipped_failed">Özet oluşturulamadı; transkript sağlam.</string>
     <string name="summary_skipped_timeout">Özet zaman limitini aştı; transkript sağlam.</string>
     <string name="summary_skipped_guard">Özet atlandı: üretilen özet uzunluk sınırlarının dışında kaldı (bir özet için çok kısa veya çok uzun).</string>
+        <string name="speaker_skipped_pass_failed">Konuşmacı etiketleri atlandı: konuşmacı geçişi başarısız oldu; transkript sağlam.</string>
+<string name="speaker_skipped_no_timeline">Konuşmacı etiketleri atlandı: bu kaydın konuşma zaman çizelgesi kullanılamıyor.</string>
+    <string name="speaker_skipped_native_labels">Konuşmacı etiketleri atlandı: transkripsiyon zaten konuşmacı etiketleri içeriyor.</string>
+    <string name="speaker_skipped_memory_budget">Konuşmacı etiketleri atlandı: bu kayıt bu cihazda çözümlemek için çok uzun.</string>
+    <string name="speaker_skipped_resumed_stint">Konuşmacı etiketleri atlandı: sürdürülen bir çalışma konuşma zaman çizelgesini yeniden oluşturmaz.</string>
     <string name="summary_partial_note">(transkriptin bazı bölümleri özetlenemedi)</string>
     <string name="copy_summary">Özeti kopyala</string>
     <string name="copy_original">Orijinali kopyala</string>

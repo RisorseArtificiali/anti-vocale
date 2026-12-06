@@ -93,6 +93,11 @@
     <string name="summary_skipped_failed">Samenvatting mislukt tijdens het genereren; de transcriptie is intact.</string>
     <string name="summary_skipped_timeout">Samenvatting kreeg niet genoeg tijd; de transcriptie is intact.</string>
     <string name="summary_skipped_guard">Samenvatting overgeslagen: de gegenereerde samenvatting viel buiten de lengtegrenzen (te kort of te lang om een samenvatting te zijn).</string>
+        <string name="speaker_skipped_pass_failed">Sprekerlabels overgeslagen: de sprekerpassing is mislukt; de transcriptie is intact.</string>
+<string name="speaker_skipped_no_timeline">Sprekerlabels overgeslagen: de spraaktijdlijn van deze opname is niet beschikbaar.</string>
+    <string name="speaker_skipped_native_labels">Sprekerlabels overgeslagen: de transcriptie bevat al sprekerlabels.</string>
+    <string name="speaker_skipped_memory_budget">Sprekerlabels overgeslagen: deze opname is te lang om op dit apparaat te analyseren.</string>
+    <string name="speaker_skipped_resumed_stint">Sprekerlabels overgeslagen: een hervatte sessie bouwt de spraaktijdlijn niet opnieuw op.</string>
     <string name="summary_partial_note">(sommige delen van de transcriptie konden niet worden samengevat)</string>
     <string name="copy_summary">Samenvatting kopiëren</string>
     <string name="copy_original">Origineel kopiëren</string>

@@ -184,6 +184,9 @@ object BackupHistoryCodec {
             .put("rawTranscript", row.rawTranscript ?: JSONObject.NULL)
             .put("summary", row.summary ?: JSONObject.NULL)
             .put("summarySkipReason", row.summarySkipReason ?: JSONObject.NULL)
+            // TASK-1058's column joins after the format shipped; a missing key on
+            // import reads null (backwards compatible, no version bump).
+            .put("speakerSkipReason", row.speakerSkipReason ?: JSONObject.NULL)
             .put("segments", fullCues ?: JSONObject.NULL)
             .put("failureContext", row.failureContext ?: JSONObject.NULL)
             .put("processingContext", row.processingContext ?: JSONObject.NULL)
@@ -226,6 +229,7 @@ object BackupHistoryCodec {
         rawTranscript = if (o.isNull("rawTranscript")) null else o.optString("rawTranscript"),
         summary = if (o.isNull("summary")) null else o.optString("summary"),
         summarySkipReason = if (o.isNull("summarySkipReason")) null else o.optString("summarySkipReason"),
+        speakerSkipReason = if (o.isNull("speakerSkipReason")) null else o.optString("speakerSkipReason"),
         segments = if (o.isNull("segments")) null else o.optString("segments"),
         failureContext = if (o.isNull("failureContext")) null else o.optString("failureContext"),
         processingContext = if (o.isNull("processingContext")) null else o.optString("processingContext"),

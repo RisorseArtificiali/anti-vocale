@@ -865,6 +865,11 @@
     <string name="summary_skipped_context">要約をスキップしました。文字起こしが要約処理の対応可能な長さを超えています。</string>
     <string name="summary_skipped_failed">生成中に要約に失敗しました。文字起こしは保持されています。</string>
     <string name="summary_skipped_guard">要約をスキップしました。生成された要約が長さの制限（短すぎるか、長すぎる）を外れています。</string>
+        <string name="speaker_skipped_pass_failed">話者ラベルをスキップしました: 話者処理に失敗しました。文字起こしはそのままです。</string>
+<string name="speaker_skipped_no_timeline">話者ラベルをスキップしました:この録音の音声タイムラインは利用できません。</string>
+    <string name="speaker_skipped_native_labels">話者ラベルをスキップしました:文字起こしに既に話者ラベルが含まれています。</string>
+    <string name="speaker_skipped_memory_budget">話者ラベルをスキップしました:この録音はこの端末で解析するには長すぎます。</string>
+    <string name="speaker_skipped_resumed_stint">話者ラベルをスキップしました:再開されたセッションは音声タイムラインを再構築しません。</string>
     <string name="summary_skipped_no_model">要約をスキップしました。Gemma モデルが設定されていません。モデルタブからダウンロードすると要約を有効にできます。</string>
     <string name="summary_skipped_timeout">要約の時間が切れました。文字起こしは保持されています。</string>
     <string name="suspension_notification_text">文字起こし中にシステムがアプリを %1$s 停止したため、完了しませんでした。</string>

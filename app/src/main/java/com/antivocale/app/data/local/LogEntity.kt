@@ -47,6 +47,10 @@ data class LogEntity(
      *  pre-v7 rows, on every clean skip (toggle, short transcript), and on
      *  success. */
     val summarySkipReason: String? = null,
+    /** TASK-1058: stable token for why a run with speaker labels on
+     *  delivered unlabeled text (SpeakerTimeline's SKIP_* tokens). Null on
+     *  pre-v24 rows, on every labeled row, and when labels are off. */
+    val speakerSkipReason: String? = null,
     /** GH #92: JSON-serialized [TimedSegment] cues (see [TimedSegmentsConverter]);
      *  null when the request produced no honest timing or predates v8. */
     val segments: String? = null,
@@ -144,6 +148,7 @@ fun LogEntity.toLogEntry(): LogEntry = LogEntry(
     rawTranscript = rawTranscript,
     summary = summary,
     summarySkipReason = summarySkipReason,
+    speakerSkipReason = speakerSkipReason,
     segments = segments,
     failureContext = failureContext,
     processingContext = processingContext,
@@ -180,6 +185,7 @@ fun LogEntry.toEntity(): LogEntity = LogEntity(
     rawTranscript = rawTranscript,
     summary = summary,
     summarySkipReason = summarySkipReason,
+    speakerSkipReason = speakerSkipReason,
     segments = segments,
     failureContext = failureContext,
     processingContext = processingContext,

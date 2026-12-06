@@ -93,6 +93,11 @@
     <string name="summary_skipped_failed">تولید خلاصه ناموفق بود؛ متن رونویسی سالم است.</string>
     <string name="summary_skipped_timeout">خلاصه از زمان مجاز فراتر رفت؛ متن رونویسی سالم است.</string>
     <string name="summary_skipped_guard">خلاصه انجام نشد: خلاصه تولیدشده خارج از محدوده طول مجاز بود (برای خلاصه زیادی کوتاه یا زیادی بلند).</string>
+        <string name="speaker_skipped_pass_failed">برچسب‌های گوینده رد شد: مرحله گوینده شکست خورد؛ متن دست‌نخورده است.</string>
+<string name="speaker_skipped_no_timeline">برچسب‌های گوینده رد شد: خط زمانی صدای این ضبط در دسترس نیست.</string>
+    <string name="speaker_skipped_native_labels">برچسب‌های گوینده رد شد: پیاده‌شدن از قبل برچسب گوینده دارد.</string>
+    <string name="speaker_skipped_memory_budget">برچسب‌های گوینده رد شد: این ضبط برای تحلیل روی این دستگاه بیش از حد طولانی است.</string>
+    <string name="speaker_skipped_resumed_stint">برچسب‌های گوینده رد شد: ادامه‌ی اجرا خط زمانی صدا را بازسازی نمی‌کند.</string>
     <string name="summary_partial_note">(برخی بخش‌های متن رونویسی قابل خلاصه‌سازی نبود)</string>
     <string name="copy_summary">کپی خلاصه</string>
     <string name="copy_original">کپی اصل</string>

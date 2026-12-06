@@ -222,4 +222,18 @@ class LogEntityMapperTest {
         assertEquals("guards", entity.toLogEntry().summarySkipReason)
         assertEquals("guards", entity.toLogEntry().toEntity().summarySkipReason)
     }
+
+    @Test
+    fun `speakerSkipReason survives both mapping directions`() {
+        val entity = LogEntity(
+            id = "test-id",
+            timestamp = 1000L,
+            taskId = "task-1",
+            type = "AUDIO",
+            status = "SUCCESS",
+            speakerSkipReason = "memory_budget"
+        )
+        assertEquals("memory_budget", entity.toLogEntry().speakerSkipReason)
+        assertEquals("memory_budget", entity.toLogEntry().toEntity().speakerSkipReason)
+    }
 }

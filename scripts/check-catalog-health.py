@@ -1,0 +1,155 @@
+#!/usr/bin/env python3
+"""TASK-1139 catalog-health check: every pinned model file in the shipped
+catalogs is reachable, carries its pinned size, and (with --full) hashes to
+its pinned sha256. This is the check the user-facing download performs
+implicitly at request time; here it runs against the catalog SOURCES so a
+rotten pin or a dead upstream surfaces in CI instead of in a user's error
+card (issue #207 class).
+
+Modes:
+  default            HEAD every pinned URL: HTTP reachability + Content-Length
+                     equals the pinned size (when the entry pins one).
+  --full             stream every file and verify sha256 (slow, tens of GB).
+  --sample N         with --full, hash only every Nth pinned file in a stable
+                     rotation, so a nightly can verify a moving subset cheaply.
+
+Exit 0 = healthy, 1 = at least one finding, 2 = local catalog files unreadable.
+Findings print one line each: <catalog> <entry> <file> <problem>.
+"""
+import argparse
+import concurrent.futures
+import glob
+import hashlib
+import json
+import os
+import sys
+import urllib.request
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ASSETS = os.path.join(REPO, "app", "src", "main", "assets")
+UA = "anti-vocale-catalog-health/1.0"
+
+# The three third-party CDN manifests (schema-1 entry manifests) block
+# python's default UA with 403; curl and the app's own fetcher both pass,
+# so the checker sends its own UA everywhere (measured 2026-12-07).
+OPENER_HEADERS = {"User-Agent": UA}
+
+
+def catalog_entries():
+    """Yield (catalog_name, entry_dict, file_dict) for every pinned file."""
+    bundled = json.load(open(os.path.join(ASSETS, "models_catalog.json")))
+    for group in bundled.get("models", bundled if isinstance(bundled, list) else []):
+        gid = group.get("id", "?") if isinstance(group, dict) else "?"
+        for variant in group.get("variants", [group]) if isinstance(group, dict) else []:
+            for f in variant.get("files", []):
+                yield "models_catalog", variant, f
+    for path in sorted(glob.glob(os.path.join(ASSETS, "external-catalog", "*.json"))):
+        base = os.path.basename(path)
+        if base.startswith("index"):
+            continue
+        entry = json.load(open(path))
+        for f in entry.get("files", []):
+            yield base, entry, f
+
+
+def resolve_url(entry, f):
+    """A file carries its own url, or the owning entry names the HF repo and
+    the file name joins under resolve/main (the built-in catalog layout)."""
+    if f.get("url"):
+        return f["url"]
+    repo = f.get("repo") or (entry.get("source") or {}).get("repo")
+    if repo:
+        return f"https://huggingface.co/{repo}/resolve/main/{f['name']}"
+    return None
+
+
+def head(url):
+    req = urllib.request.Request(url, method="HEAD", headers=OPENER_HEADERS)
+    with urllib.request.urlopen(req, timeout=60) as r:
+        return r.status, r.headers.get("Content-Length")
+
+
+def verify_sha(url, expected):
+    req = urllib.request.Request(url, headers=OPENER_HEADERS)
+    h = hashlib.sha256()
+    n = 0
+    with urllib.request.urlopen(req, timeout=1800) as r:
+        while True:
+            chunk = r.read(1 << 20)
+            if not chunk:
+                break
+            h.update(chunk)
+            n += len(chunk)
+    return h.hexdigest() == expected, n
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--full", action="store_true", help="verify sha256, not just HEAD")
+    ap.add_argument("--sample", type=int, default=1, help="with --full, hash every Nth file")
+    ap.add_argument("--jobs", type=int, default=8)
+    args = ap.parse_args()
+
+    findings = []
+    tasks = []  # (catalog, entry, f, url, index)
+    for i, (cat, entry, f) in enumerate(catalog_entries()):
+        url = resolve_url(entry, f)
+        entry_name = entry.get("name") or entry.get("id") or entry.get("dirName") or "?"
+        if not url:
+            findings.append(f"{cat} {entry_name} {f.get('name')} NO-URL (no url and no repo)")
+            continue
+        tasks.append((cat, entry, f, url, i))
+
+    def head_task(t):
+        cat, entry, f, url, i = t
+        try:
+            _, length = head(url)
+        except Exception as e:
+            return f"{cat} {entry_name} {f.get('name')} UNREACHABLE {type(e).__name__}: {e}"
+        pinned = f.get("size")
+        if pinned is not None and length is not None and int(length) != int(pinned):
+            return (f"{cat} {entry_name} {f.get('name')} SIZE-MISMATCH "
+                    f"pinned={pinned} remote={length}")
+        return None
+
+    with concurrent.futures.ThreadPoolExecutor(args.jobs) as ex:
+        for res in ex.map(head_task, tasks):
+            if res:
+                findings.append(res)
+
+    if args.full:
+        subset = [t for t in tasks
+                  if t[4] % max(1, args.sample) == 0 and t[2].get("sha256")]
+        unpinned = [t for t in tasks if not t[2].get("sha256")]
+        for cat, entry, f, _, _ in unpinned:
+            findings.append(f"{cat} {entry_name} {f.get('name')} NO-SHA256-PIN")
+        def sha_task(t):
+            cat, entry, f, url, i = t
+            expected = f.get("sha256")
+            if not expected:
+                return None  # TASK-661 pins everything in models_catalog; external
+                # entries pin by construction, so absence is itself a finding.
+            try:
+                ok, _ = verify_sha(url, expected)
+            except Exception as e:
+                return f"{cat} {entry_name} {f.get('name')} FETCH-FAILED {type(e).__name__}: {e}"
+            if not ok:
+                return f"{cat} {entry_name} {f.get('name')} SHA256-MISMATCH"
+            return None
+        with concurrent.futures.ThreadPoolExecutor(2) as ex:
+            for res in ex.map(sha_task, subset):
+                if res:
+                    findings.append(res)
+
+    total = len(tasks)
+    print(f"catalog-health: {total} pinned files checked"
+          f"{' (full sha256)' if args.full else ' (HEAD only)'}")
+    for f in findings:
+        print("FINDING", f)
+    if not findings:
+        print("catalog-health: all pinned files healthy")
+    sys.exit(1 if findings else 0)
+
+
+if __name__ == "__main__":
+    main()

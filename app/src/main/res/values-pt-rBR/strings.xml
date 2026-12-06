@@ -1015,6 +1015,11 @@
     <string name="summary_skipped_failed">Falha ao gerar o resumo; a transcrição está intacta.</string>
     <string name="summary_skipped_timeout">O resumo excedeu o tempo limite; a transcrição está intacta.</string>
     <string name="summary_skipped_guard">Resumo ignorado: o resumo gerado ficou fora dos limites de comprimento (curto ou longo demais para ser um resumo).</string>
+        <string name="speaker_skipped_pass_failed">Etiquetas de falante ignoradas: a etapa de falantes falhou; a transcrição está intacta.</string>
+<string name="speaker_skipped_no_timeline">Rótulos de falantes ignorados: a linha de tempo de voz desta gravação não está disponível.</string>
+    <string name="speaker_skipped_native_labels">Rótulos de falantes ignorados: a transcrição já contém rótulos de falantes.</string>
+    <string name="speaker_skipped_memory_budget">Rótulos de falantes ignorados: esta gravação é longa demais para ser analisada neste dispositivo.</string>
+    <string name="speaker_skipped_resumed_stint">Rótulos de falantes ignorados: uma retomada não reconstrói a linha de tempo de voz.</string>
     <string name="summary_partial_note">(algumas partes da transcrição não puderam ser resumidas)</string>
     <string name="copy_summary">Copiar resumo</string>
     <string name="copy_original">Copiar original</string>

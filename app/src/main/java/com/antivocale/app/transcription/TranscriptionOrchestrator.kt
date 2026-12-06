@@ -329,7 +329,7 @@ class TranscriptionOrchestrator @Inject constructor(
     /** Phase 4 review: see the probe gate (the AMR arithmetic is there). */
     private val SESSION_PROBE_MIN_BYTES = 1_000_000L
 
-        /**
+    /**
      * TASK-1132: the in-flight run's accumulated-text source (lazy: the
      * multi-MB copy is made only if a user cancel actually asks for it),
      * keyed by the owning task id: the read discards a publication from
@@ -1035,6 +1035,12 @@ class TranscriptionOrchestrator @Inject constructor(
             // the phone) as the one local-success shape without a timeline.
             val deliveredFromFirstPass =
                 result.getOrNull()?.firstPass?.skipOutcome != null
+            // TASK-1058: the skip token a timeline-absent run stamps on its
+            // delivered result (the row's localized caption). A crash after
+            // the post-passes is a resumed-session class; the other causes
+            // (dual-refinement fallback, remote offload) share the honest
+            // no-timeline caption.
+            var speakerSkipToken: String? = null
             if (collectSpeakers && speakerTimeline == null && requestType == "audio" &&
                 delivered.isSuccess && delivered.getOrNull()?.text?.isNotBlank() == true
             ) {
@@ -1047,6 +1053,9 @@ class TranscriptionOrchestrator @Inject constructor(
                     else -> "TASK-681 remote-offloaded"
                 }
                 Log.i(TAG, "Speaker labels skipped: no sample timeline reached this pass ($cause)")
+                speakerSkipToken = if (postPassCrashed)
+                    SpeakerTimeline.SKIP_RESUMED_STINT
+                else SpeakerTimeline.SKIP_NO_TIMELINE
             }
             // TASK-872 gate round: a backend whose output carries its own
             // speaker attribution (VibeVoice's literal "Speaker N:" lines)
@@ -1070,6 +1079,7 @@ class TranscriptionOrchestrator @Inject constructor(
             if (producerEmitsNativeLabels && speakerTimeline != null && delivered.isSuccess) {
                 Log.i(TAG, "Speaker labels skipped: the delivered text carries native speaker labels (TASK-872)")
                 speakerTimeline = null
+                speakerSkipToken = SpeakerTimeline.SKIP_NATIVE_LABELS
             }
             // TASK-698: diarization (plus the first-use model download) is a
             // silent stretch. TASK-699 stage 2: the run-level span covers it.
@@ -1082,7 +1092,13 @@ class TranscriptionOrchestrator @Inject constructor(
                         // A timeline exists only for a file decode; the
                         // source path rides on the timeline itself.
                         applyWindowedSpeakerLabels(context, delivered, timeline, listener)
-                    null -> delivered
+                    // TASK-1058: a timeline-absent delivery stamps its skip
+                    // token; a labeled run carries none (the common case:
+                    // skip the byte-identical copy, simplify efficiency
+                    // round 2026-12-07).
+                    null ->
+                        if (speakerSkipToken == null) delivered
+                        else delivered.map { it.copy(speakerSkipReason = speakerSkipToken) }
                 }
             // The retained chunks must not outlive the pass.
             speakerTimeline = null
@@ -1123,6 +1139,7 @@ class TranscriptionOrchestrator @Inject constructor(
                         rawTranscript = transcriptionResult.rawTranscript,
                         summary = transcriptionResult.summary,
                         summarySkipReason = transcriptionResult.summarySkipReason,
+                        speakerSkipReason = transcriptionResult.speakerSkipReason,
                         segments = transcriptionResult.segments,
                         processing = transcriptionResult.processing
                             ?.withRefinement(
@@ -2670,7 +2687,11 @@ class TranscriptionOrchestrator @Inject constructor(
         result: Result<TranscriptionResult>,
         timeline: SpeakerTimeline.Windowed,
         listener: TranscriptionListener,
-    ): Result<TranscriptionResult> = speakerPass(context, result, listener) { threads ->
+    ): Result<TranscriptionResult> = speakerPass(context, result, listener,
+        // TASK-1058: a degraded windowed row is unlabeled, and the arm's own
+        // reason (budget, resumed stint) is the honest class. VAD_SEGMENTED
+        // maps to no token (its arm shape is the VAD toggle's choice).
+        skipReasonOnDegrade = SpeakerTimeline.skipTokenFor(timeline.reason)) { threads ->
         // TASK-1066: the windowed arm exists BECAUSE of memory pressure (the
         // TASK-597 gate), yet its first windows ran on top of the idle ASR
         // model until the keep-alive timer fired mid-pass (device run 2:
@@ -2809,6 +2830,13 @@ class TranscriptionOrchestrator @Inject constructor(
         context: Context,
         result: Result<TranscriptionResult>,
         listener: TranscriptionListener,
+        /** TASK-1058: the skip token a degraded row carries (the arm's honest
+         *  class); null keeps the row untouched. The default is
+         *  SKIP_PASS_FAILED (simplify altitude round: an arm whose timeline
+         *  existed but whose pass failed is its own class, and the stamp
+         *  lives HERE where degrade happens, not per call site). Arms with
+         *  a more specific honest reason pass it explicitly. */
+        skipReasonOnDegrade: String? = SpeakerTimeline.SKIP_PASS_FAILED,
         diarize: suspend (threads: Int) -> SpeakerPassLabels,
     ): Result<TranscriptionResult> {
         val transcription = result.getOrNull() ?: return result
@@ -2830,7 +2858,9 @@ class TranscriptionOrchestrator @Inject constructor(
         }.fold(
             onSuccess = { Result.success(it) },
             onFailure = { failure ->
-                Result.success(degradeTo(transcription, "Speaker labels", failure))
+                Result.success(degradeTo(
+                    transcription.copy(speakerSkipReason = skipReasonOnDegrade),
+                    "Speaker labels", failure))
             },
         )
     }
@@ -5903,6 +5933,13 @@ class TranscriptionOrchestrator @Inject constructor(
         /** Settles the paused notification after the settle; the Open
          *  Transcribe arms pass null (that origin is session-ineligible). */
         context: Context? = null,
+        /** 1074 review: the Open Transcribe arms pass false. That origin
+         *  never arms the seed, but the seed is GLOBAL: an OT client cancel
+         *  can race a live InferenceService run whose seed is armed, and
+         *  clearing it here would kill that run's recovery offer (the
+         *  TASK-1132 loss class). Only the run that owns the seed clears
+         *  it, the same taskId discipline as the accumulator release. */
+        clearSeed: Boolean = true,
     ) {
         lastInterimRoomWriteMs.remove(taskId)
         withContext(NonCancellable) {
@@ -5971,7 +6008,7 @@ class TranscriptionOrchestrator @Inject constructor(
             // Session first: a death between the writes leaves a PROCESSING
             // row for the cold-start sweep, never a resumable cancelled run.
             deleteSessionQuietly(taskId, "cancel")
-            clearRecoverySeed()
+            if (clearSeed) clearRecoverySeed()
             runCatching {
                 logDao.failNonTerminal(taskId, errorMessage, durationMs)
             }.onFailure { Log.w(TAG, "Cancel row close failed for $taskId", it) }
@@ -6554,6 +6591,8 @@ class TranscriptionOrchestrator @Inject constructor(
         summary: String? = null,
         /** TASK-494: why an attended summary attempt produced none. */
         summarySkipReason: String? = null,
+        /** TASK-1058: why a speaker-labels-on run delivered unlabeled text. */
+        speakerSkipReason: String? = null,
         /** GH #92: the subtitle cues (sentence-level when token timing exists,
          *  else chunk-level), stored as JSON on the row. */
         segments: List<TimedSegment> = emptyList(),
@@ -6613,6 +6652,7 @@ class TranscriptionOrchestrator @Inject constructor(
                 rawTranscript = rawTranscript,
                 summary = summary,
                 summarySkipReason = summarySkipReason,
+                speakerSkipReason = speakerSkipReason,
                 segments = cuesColumn,
                 segmentsInParts = cuesInParts,
                 processingContext = ProcessingContextConverter.toJson(processing),

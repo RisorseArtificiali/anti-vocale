@@ -94,6 +94,11 @@
     <string name="summary_skipped_failed">יצירת הסיכום נכשלה; התמליל עצמו שלם.</string>
     <string name="summary_skipped_timeout">יצירת הסיכום חרגה ממגבלת הזמן; התמליל עצמו שלם.</string>
     <string name="summary_skipped_guard">הסיכום דולג: הסיכום שנוצר חרג ממגבלות האורך (קצר מדי או ארוך מדי מכדי להיחשב סיכום).</string>
+        <string name="speaker_skipped_pass_failed">תוויות דוברים דולגו: מעבר הדוברים נכשל; התמלול תקין.</string>
+<string name="speaker_skipped_no_timeline">תוויות הדוברים דולגו: ציר הזמן הקולי של הקלטה זו אינו זמין.</string>
+    <string name="speaker_skipped_native_labels">תוויות הדוברים דולגו: התמלול כולל כבר תוויות דוברים.</string>
+    <string name="speaker_skipped_memory_budget">תוויות הדוברים דולגו: ההקלטה ארוכה מדי לניתוח במכשיר זה.</string>
+    <string name="speaker_skipped_resumed_stint">תוויות הדוברים דולגו: המשך הרצה אינו בונה מחדש את ציר הזמן הקולי.</string>
     <string name="summary_partial_note">(לא ניתן היה לסכם חלקים מהתמליל)</string>
     <string name="copy_summary">העתקת הסיכום</string>
     <string name="copy_original">העתקת המקור</string>

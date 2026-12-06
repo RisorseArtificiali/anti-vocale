@@ -1085,13 +1085,7 @@ class InferenceService : Service(), TranscriptionListener {
                 // (failNonTerminal skips PAUSED, getActiveSessions scans
                 // only ACTIVE/COMPLETING), so the close itself runs
                 // NonCancellable.
-                pendingResultNotifications.add(serviceScope.launch {
-                    try {
-                        runCatching { orchestrator.cancelSessionTask(taskId, applicationContext) }
-                    } finally {
-                        pendingResultNotifications.remove(coroutineContext[Job])
-                    }
-                })
+                launchTracked { runCatching { orchestrator.cancelSessionTask(taskId, applicationContext) } }
                 Log.i(TAG, "No in-flight or queued task for $taskId; tracked session close dispatched")
                 // TASK-978 review: a control delivery that revived a dead
                 // process lands here with an empty queue. The delivery
@@ -1124,15 +1118,7 @@ class InferenceService : Service(), TranscriptionListener {
                 // arm above (the NonCancellable protection lives inside
                 // cancelSessionTask). LAZY + start closes the launch/add
                 // race the close-after-add gap would otherwise leave.
-                val closeJob = serviceScope.launch(start = CoroutineStart.LAZY) {
-                    try {
-                        runCatching { orchestrator.cancelSessionTask(taskId, applicationContext) }
-                    } finally {
-                        pendingResultNotifications.remove(coroutineContext[Job])
-                    }
-                }
-                pendingResultNotifications.add(closeJob)
-                closeJob.start()
+                launchTracked { runCatching { orchestrator.cancelSessionTask(taskId, applicationContext) } }
             }
             // The nav-notification restore after the delivery promotion
             // lives in onStartCommand itself (signature-forced repost),
@@ -1143,8 +1129,33 @@ class InferenceService : Service(), TranscriptionListener {
             // only covers the session-owning shape); the in-flight arm's
             // row close belongs to the settle alone (TASK-1074: one
             // writer, after the session delete, no "Cancelled"-text race).
-            serviceScope.launch { orchestrator.abandonRun(taskId, "Cancelled", 0) }
+            // Tracked like its siblings (the untracked launch is the
+            // onDestroy-cancels-first abort class): LAZY + start, in the
+            // list before it can run.
+            launchTracked { orchestrator.abandonRun(taskId, "Cancelled", 0) }
         }
+    }
+
+    /**
+     * The ONE tracked-launch shape (simplify round 2026-12-07, five
+     * hand-rolled copies collapsed): LAZY launch so the job is in
+     * [pendingResultNotifications] before it can run (and so before its
+     * finally can remove it, TASK-1138's launch/add race), add, start,
+     * and the finally that removes it on any exit. Every close whose death
+     * would strand a row or a notification goes through here; a site that
+     * skips the tracking is the onDestroy-cancels-first abort class.
+     */
+    private fun launchTracked(block: suspend () -> Unit): Job {
+        val job = serviceScope.launch(start = CoroutineStart.LAZY) {
+            try {
+                block()
+            } finally {
+                pendingResultNotifications.remove(coroutineContext[Job])
+            }
+        }
+        pendingResultNotifications.add(job)
+        job.start()
+        return job
     }
 
     /**
@@ -1155,20 +1166,19 @@ class InferenceService : Service(), TranscriptionListener {
      * remove it), closing the launch/add race (TASK-1138's pattern).
      */
     private fun launchTrackedSettle(taskId: String, inFlight: Job?) {
-        val settleJob = serviceScope.launch(start = CoroutineStart.LAZY) {
-            try {
-                withContext(NonCancellable) {
-                    inFlight?.cancelAndJoin()
-                    runCatching {
-                        orchestrator.settleUserCancel(taskId, "Cancelled", 0, applicationContext)
-                    }
+        launchTracked {
+            // 1074 review: the join stays cancellable. Inside
+            // NonCancellable a wedged native run would block the join
+            // forever and hang onDestroy's tracked-list drain; a scope
+            // cancel mid-join skips the settle instead, which lands the
+            // row with the cold-start sweep (the teardown contract).
+            inFlight?.cancelAndJoin()
+            withContext(NonCancellable) {
+                runCatching {
+                    orchestrator.settleUserCancel(taskId, "Cancelled", 0, applicationContext)
                 }
-            } finally {
-                pendingResultNotifications.remove(coroutineContext[Job])
             }
         }
-        pendingResultNotifications.add(settleJob)
-        settleJob.start()
     }
 
     /**
@@ -1481,65 +1491,61 @@ class InferenceService : Service(), TranscriptionListener {
         // read as "the notification vanished and nothing arrived" (TASK-336).
         // TASK-820: the tracking now also spans the non-share auto-save below;
         // the teardown must not kill a save mid-write either.
-        pendingResultNotifications.add(serviceScope.launch {
-            try {
-                // TASK-820 (GH #128): the auto-save runs for every completed
-                // transcription of the app's own surfaces (the Export
-                // setting's promise), not just shares; it used to live
-                // inside the share branch, so browse/Tasker/retranscribe
-                // origins never saved at all, silently. Deliberately OUT:
-                // the Open Transcribe callback bridge (third-party requests
-                // must not write into the user's folder) and partial runs on
-                // non-share origins. The RESULT NOTIFICATION stays share-only
-                // (TASK-688's design); shares also keep saving partials
-                // exactly as before.
-                val saveResult =
-                    if (isShareRequest || !isPartial) {
-                        saveTranscriptToFileIfEnabled(resultText, sourcePackage, segments, failedChunkCount, request?.originTimestampMs)
-                    } else {
-                        TranscriptFileSaver.SaveResult.NotConfigured
-                    }
-                if (saveResult !is TranscriptFileSaver.SaveResult.NotConfigured) {
-                    logDao.setSaveOutcome(
-                        taskId,
-                        saveResult.savedFolderOrNull(),
-                        saveResult.savedFileNameOrNull(),
-                        saveResult.failureOrNull())
-                    // A non-share failure has no result notification to ride
-                    // the subtext of: a dedicated one names the reason.
-                    val failureReason = saveResult.failureOrNull()
-                    if (!postsResult && failureReason != null) {
-                        resultNotificationFactory.postSaveFailure(failureReason)
-                    }
+        launchTracked {
+            // TASK-820 (GH #128): the auto-save runs for every completed
+            // transcription of the app's own surfaces (the Export
+            // setting's promise), not just shares; it used to live
+            // inside the share branch, so browse/Tasker/retranscribe
+            // origins never saved at all, silently. Deliberately OUT:
+            // the Open Transcribe callback bridge (third-party requests
+            // must not write into the user's folder) and partial runs on
+            // non-share origins. The RESULT NOTIFICATION stays share-only
+            // (TASK-688's design); shares also keep saving partials
+            // exactly as before.
+            val saveResult =
+                if (isShareRequest || !isPartial) {
+                    saveTranscriptToFileIfEnabled(resultText, sourcePackage, segments, failedChunkCount, request?.originTimestampMs)
+                } else {
+                    TranscriptFileSaver.SaveResult.NotConfigured
                 }
-                if (postsResult) {
-                    // TASK-598 review F3: auto-copy must deliver the same text
-                    // the notification's Copy action delivers (the annotated
-                    // form derived once above, reused by the Tasker reply).
-                    // Auto-copy stays share-only: an automatic voice note
-                    // arriving in the background must not overwrite the
-                    // clipboard unasked.
-                    val copied = isShareRequest && autoCopyIfEnabled(annotatedResult, sourcePackage)
-                    val refinedFrom = refinementOutcome?.takeIf { it != DualRefinementPolicy.NOT_REFINED }
-                    resultNotificationFactory.postResult(
-                        preferencesManager, perAppPreferencesManager,
-                        annotatedResult, segments, saveResult,
-                        sourcePackage, taskId, confidence, detectedLanguage,
-                        isPartial, failedChunkCount,
-                        copiedToClipboard = copied,
-                        streamedWithoutVad = streamedWithoutVad,
-                        refinedFrom = refinedFrom,
-                        notRefined = refinementOutcome == DualRefinementPolicy.NOT_REFINED,
-                        repetitionSuspected = repetitionSuspected,
-                        originTag = "InferenceService",
-                        fromVoiceNote = fromVoiceNote,
-                        senderName = request?.senderName.takeIf { fromVoiceNote },
-                    )
+            if (saveResult !is TranscriptFileSaver.SaveResult.NotConfigured) {
+                logDao.setSaveOutcome(
+                    taskId,
+                    saveResult.savedFolderOrNull(),
+                    saveResult.savedFileNameOrNull(),
+                    saveResult.failureOrNull())
+                // A non-share failure has no result notification to ride
+                // the subtext of: a dedicated one names the reason.
+                val failureReason = saveResult.failureOrNull()
+                if (!postsResult && failureReason != null) {
+                    resultNotificationFactory.postSaveFailure(failureReason)
                 }
-            } finally {
-                pendingResultNotifications.remove(coroutineContext[Job])
             }
-        })
+            if (postsResult) {
+                // TASK-598 review F3: auto-copy must deliver the same text
+                // the notification's Copy action delivers (the annotated
+                // form derived once above, reused by the Tasker reply).
+                // Auto-copy stays share-only: an automatic voice note
+                // arriving in the background must not overwrite the
+                // clipboard unasked.
+                val copied = isShareRequest && autoCopyIfEnabled(annotatedResult, sourcePackage)
+                val refinedFrom = refinementOutcome?.takeIf { it != DualRefinementPolicy.NOT_REFINED }
+                resultNotificationFactory.postResult(
+                    preferencesManager, perAppPreferencesManager,
+                    annotatedResult, segments, saveResult,
+                    sourcePackage, taskId, confidence, detectedLanguage,
+                    isPartial, failedChunkCount,
+                    copiedToClipboard = copied,
+                    streamedWithoutVad = streamedWithoutVad,
+                    refinedFrom = refinedFrom,
+                    notRefined = refinementOutcome == DualRefinementPolicy.NOT_REFINED,
+                    repetitionSuspected = repetitionSuspected,
+                    originTag = "InferenceService",
+                    fromVoiceNote = fromVoiceNote,
+                    senderName = request?.senderName.takeIf { fromVoiceNote },
+                )
+            }
+        }
     }
 
     override fun onError(

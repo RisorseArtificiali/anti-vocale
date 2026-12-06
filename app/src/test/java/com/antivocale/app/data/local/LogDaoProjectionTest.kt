@@ -80,6 +80,9 @@ class LogDaoProjectionTest {
             segments = """[{"startMs":0,"endMs":9,"text":"c"}]""",
             summary = "s",
             summarySkipReason = "skip",
+            // TASK-1058: the fixture's own contract (non-null, so a column
+            // missing from a projection fails here).
+            speakerSkipReason = "no_timeline",
             failureContext = "fx",
             processingContext = "{}",
             firstPassTranscript = "first",

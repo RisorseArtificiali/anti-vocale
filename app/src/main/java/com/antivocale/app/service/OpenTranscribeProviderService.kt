@@ -32,6 +32,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -334,6 +336,13 @@ class OpenTranscribeProviderService : Service() {
             // (cancelClientRun), which joins the run first. A scope
             // teardown lands here too and settles nothing: the spool dies
             // with the process anyway, the same recovery shape as before.
+            // 1074 review: a CHILD's cancellation can also escape here
+            // while THIS job is still active; then no decision site runs
+            // and the row would sit PROCESSING forever, so a live context
+            // closes it directly (the row exists from logQueued above).
+            if (currentCoroutineContext().isActive) {
+                runCatching { orchestrator.abandonRun(taskId, "Cancelled", 0) }
+            }
             bridge.deliverCancelled()
             throw e
         } catch (e: Exception) {
@@ -428,7 +437,7 @@ class OpenTranscribeProviderService : Service() {
                     // scope is live (no pipeline job to join), so the
                     // settle runs here directly (TASK-1074).
                     bridge.deliverCancelled()
-                    runCatching { orchestrator.settleUserCancel(taskId, "Cancelled by the client", 0) }
+                    runCatching { orchestrator.settleUserCancel(taskId, "Cancelled by the client", 0, clearSeed = false) }
                 } else {
                     orchestratedRun(
                         jobScope = this,
@@ -557,9 +566,12 @@ class OpenTranscribeProviderService : Service() {
      */
     private fun cancelClientRun(job: Job?, taskId: String) {
         serviceScope.launch {
+            // The join stays cancellable (1074 review): a wedged run must
+            // not pin the service teardown inside NonCancellable; a scope
+            // cancel mid-join leaves the row to the cold-start sweep.
+            job?.cancelAndJoin()
             withContext(NonCancellable) {
-                job?.cancelAndJoin()
-                runCatching { orchestrator.settleUserCancel(taskId, "Cancelled by the client", 0) }
+                runCatching { orchestrator.settleUserCancel(taskId, "Cancelled by the client", 0, clearSeed = false) }
             }
         }
     }

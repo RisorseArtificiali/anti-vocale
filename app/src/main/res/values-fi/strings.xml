@@ -80,6 +80,11 @@
     <string name="summary_skipped_failed">Tiivistelmän luonti epäonnistui kesken; transkriptio on tallella.</string>
     <string name="summary_skipped_timeout">Tiivistämiseen loppui aika kesken; transkriptio on tallella.</string>
     <string name="summary_skipped_guard">Tiivistelmä ohitettiin: luodun tiivistelmän pituus ei pysynyt rajoissa (liian lyhyt tai liian pitkä ollakseen tiivistelmä).</string>
+        <string name="speaker_skipped_pass_failed">Puhujien tunnistus ohitettiin: puhujien käsittely epäonnistui; transkriptio on ennallaan.</string>
+<string name="speaker_skipped_no_timeline">Puhujien tunnisteet ohitettiin: tämän tallenteen ääniaikajana ei ole käytettävissä.</string>
+    <string name="speaker_skipped_native_labels">Puhujien tunnisteet ohitettiin: transkriptio sisältää jo puhujien tunnisteet.</string>
+    <string name="speaker_skipped_memory_budget">Puhujien tunnisteet ohitettiin: tallenne on liian pitkä analysoitavaksi tällä laitteella.</string>
+    <string name="speaker_skipped_resumed_stint">Puhujien tunnisteet ohitettiin: jatkettu ajo ei rakenna ääniaikajanaa uudelleen.</string>
     <string name="summary_partial_note">(osaa transkriptiosta ei voitu tiivistää)</string>
     <string name="copy_summary">Kopioi tiivistelmä</string>
     <string name="copy_original">Kopioi alkuperäinen</string>

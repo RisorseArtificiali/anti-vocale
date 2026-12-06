@@ -481,6 +481,11 @@ data class TranscriptionResult(
      *  no summary (the guards rejected the output). Rendered localized in
      *  the entry details; never user text. */
     val summarySkipReason: String? = null,
+    /** TASK-1058: stable token for why a run with speaker labels on
+     *  delivered unlabeled text (SpeakerTimeline's SKIP_* tokens in the
+     *  diarization package). Rendered localized in the entry details; never
+     *  user text. */
+    val speakerSkipReason: String? = null,
     /** GH #92: subtitle cues with offsets from the audio start: sentence-level
      *  when token timing exists, else one positional cue per chunk. Empty on the
      *  whole-clip paths that produce no cue data and whenever honest timing is unavailable; see the

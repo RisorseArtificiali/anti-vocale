@@ -1015,6 +1015,11 @@
     <string name="summary_skipped_failed">El resumen falló al generarse; la transcripción está intacta.</string>
     <string name="summary_skipped_timeout">El resumen agotó el tiempo; la transcripción está intacta.</string>
     <string name="summary_skipped_guard">Resumen omitido: el resumen generado quedó fuera de los límites de longitud (demasiado corto o demasiado largo para ser un resumen).</string>
+        <string name="speaker_skipped_pass_failed">Etiquetas de hablante omitidas: el pase de hablantes falló; la transcripción está intacta.</string>
+<string name="speaker_skipped_no_timeline">Etiquetas de hablantes omitidas: la línea de tiempo de voz de esta grabación no está disponible.</string>
+    <string name="speaker_skipped_native_labels">Etiquetas de hablantes omitidas: la transcripción ya incluye etiquetas de hablantes.</string>
+    <string name="speaker_skipped_memory_budget">Etiquetas de hablantes omitidas: esta grabación es demasiado larga para analizarla en este dispositivo.</string>
+    <string name="speaker_skipped_resumed_stint">Etiquetas de hablantes omitidas: una reanudación no reconstruye la línea de tiempo de voz.</string>
     <string name="summary_partial_note">(algunas partes de la transcripción no se pudieron resumir)</string>
     <string name="copy_summary">Copiar resumen</string>
     <string name="copy_original">Copiar original</string>

@@ -98,6 +98,11 @@
     <string name="summary_skipped_failed">Nie udało się wygenerować podsumowania; transkrypcja jest nienaruszona.</string>
     <string name="summary_skipped_timeout">Podsumowanie przekroczyło limit czasu; transkrypcja jest nienaruszona.</string>
     <string name="summary_skipped_guard">Pominięto podsumowanie: wygenerowane podsumowanie wyszło poza limity długości (za krótkie lub za długie na podsumowanie).</string>
+        <string name="speaker_skipped_pass_failed">Pominięto etykiety mówców: przebieg mówców nie powiódł się; transkrypcja jest nienaruszona.</string>
+<string name="speaker_skipped_no_timeline">Pominięto etykiety mówców: os czasu mowy tego nagrania jest niedostępna.</string>
+    <string name="speaker_skipped_native_labels">Pominięto etykiety mówców: transkrypcja zawiera już etykiety mówców.</string>
+    <string name="speaker_skipped_memory_budget">Pominięto etykiety mówców: to nagranie jest zbyt długie, by przeanalizować je na tym urządzeniu.</string>
+    <string name="speaker_skipped_resumed_stint">Pominięto etykiety mówców: wznowienie nie odbudowuje osi czasu mowy.</string>
     <string name="summary_partial_note">(niektórych części transkrypcji nie udało się podsumować)</string>
     <string name="copy_summary">Kopiuj podsumowanie</string>
     <string name="copy_original">Kopiuj oryginał</string>

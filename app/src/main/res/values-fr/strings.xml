@@ -1015,6 +1015,11 @@
     <string name="summary_skipped_failed">Le résumé a échoué à la génération ; la transcription est intacte.</string>
     <string name="summary_skipped_timeout">Le résumé a dépassé le temps imparti ; la transcription est intacte.</string>
     <string name="summary_skipped_guard">Résumé ignoré : le résumé généré dépassait les limites de longueur (trop court ou trop long pour être un résumé).</string>
+        <string name="speaker_skipped_pass_failed">Étiquettes de locuteur ignorées : le passage locuteur a échoué ; la transcription est intacte.</string>
+<string name="speaker_skipped_no_timeline">Étiquettes de locuteurs ignorées : la chronologie vocale de cet enregistrement n\'est pas disponible.</string>
+    <string name="speaker_skipped_native_labels">Étiquettes de locuteurs ignorées : la transcription contient déjà des étiquettes de locuteurs.</string>
+    <string name="speaker_skipped_memory_budget">Étiquettes de locuteurs ignorées : cet enregistrement est trop long pour être analysé sur cet appareil.</string>
+    <string name="speaker_skipped_resumed_stint">Étiquettes de locuteurs ignorées : une session reprise ne reconstruit pas la chronologie vocale.</string>
     <string name="summary_partial_note">(certaines parties de la transcription n\'ont pas pu être résumées)</string>
     <string name="copy_summary">Copier le résumé</string>
     <string name="copy_original">Copier l\'original</string>

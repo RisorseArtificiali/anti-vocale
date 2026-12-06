@@ -35,6 +35,9 @@ class BackupHistoryCodecTest {
         rawTranscript = "raw text",
         summary = "summary text",
         summarySkipReason = "context_limit",
+        // TASK-1058: the full-fidelity rule (non-default, so a dropped key
+        // fails the round-trip assert).
+        speakerSkipReason = "no_timeline",
         segments = """[{"startMs":0,"endMs":100,"text":"ciao"}]""",
         failureContext = """{"error":"oom"}""",
         processingContext = """{"decode":"ffmpeg"}""",

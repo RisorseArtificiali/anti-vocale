@@ -70,7 +70,8 @@ class TranscriptTextStoreTest {
     ) = RunTerminalColumns(
         status = "SUCCESS", result = result, resultInParts = inParts, durationMs = 1L,
         errorMessage = null, isPartial = false, failedChunkCount = 0, rawTranscript = null,
-        summary = null, summarySkipReason = null, segments = segments,
+        summary = null, summarySkipReason = null, speakerSkipReason = null,
+        segments = segments,
         segmentsInParts = segmentsInParts, processingContext = null,
         firstPassTranscript = null, detectedLanguage = null, languagePin = null)
 

@@ -100,6 +100,11 @@
     <string name="summary_skipped_failed">Не вдалося створити резюме; транскрипція не постраждала.</string>
     <string name="summary_skipped_timeout">Створення резюме перевищило ліміт часу; транскрипція не постраждала.</string>
     <string name="summary_skipped_guard">Резюме пропущено: згенероване резюме вийшло за межі обмежень довжини (занадто коротке чи задовге для резюме).</string>
+        <string name="speaker_skipped_pass_failed">Мітки мовців пропущено: прохід розпізнавання мовців не вдався; транскрипція без змін.</string>
+<string name="speaker_skipped_no_timeline">Мітки промовців пропущено: звукова шкала цього запису недоступна.</string>
+    <string name="speaker_skipped_native_labels">Мітки промовців пропущено: транскрипція вже містить мітки промовців.</string>
+    <string name="speaker_skipped_memory_budget">Мітки промовців пропущено: запис завтовщий для аналізу на цьому пристрої.</string>
+    <string name="speaker_skipped_resumed_stint">Мітки промовців пропущено: відновлений запуск не відбудовує звукову шкалу.</string>
     <string name="summary_partial_note">(деякі частини транскрипції не вдалося резюмувати)</string>
     <string name="copy_summary">Копіювати резюме</string>
     <string name="copy_original">Копіювати оригінал</string>

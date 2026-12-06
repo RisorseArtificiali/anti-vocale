@@ -95,6 +95,10 @@ data class LogEntry(
     val summary: String? = null,
     /** TASK-494: stable token from the entity; rendered localized. */
     val summarySkipReason: String? = null,
+    /** TASK-1058: stable token for why a run with speaker labels on
+     *  delivered unlabeled text (SpeakerTimeline's SKIP_* tokens);
+     *  rendered localized at the History caption. */
+    val speakerSkipReason: String? = null,
     /** GH #92: JSON-serialized timed cues (raw passthrough; see
      *  TimedSegmentsConverter). WRITE-PATH ONLY (TASK-599): both list
      *  projections deliberately exclude this column, so it is structurally

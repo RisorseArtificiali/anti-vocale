@@ -1147,6 +1147,11 @@
     <string name="summary_skipped_failed">Zusammenfassung scheiterte bei der Erzeugung; die Transkription ist unversehrt.</string>
     <string name="summary_skipped_timeout">Zusammenfassung hat das Zeitlimit überschritten; die Transkription ist unversehrt.</string>
     <string name="summary_skipped_guard">Zusammenfassung übersprungen: Die erzeugte Zusammenfassung lag außerhalb der Längengrenzen (zu kurz oder zu lang für eine Zusammenfassung).</string>
+        <string name="speaker_skipped_pass_failed">Sprecherbezeichnungen übersprungen: die Sprecheranalyse ist fehlgeschlagen; das Transkript ist unverändert.</string>
+<string name="speaker_skipped_no_timeline">Sprechermarken übersprungen: die Sprachzeitleiste dieser Aufnahme ist nicht verfügbar.</string>
+    <string name="speaker_skipped_native_labels">Sprechermarken übersprungen: die Transkription enthält bereits Sprechermarken.</string>
+    <string name="speaker_skipped_memory_budget">Sprechermarken übersprungen: diese Aufnahme ist zu lang, um sie auf diesem Gerät zu analysieren.</string>
+    <string name="speaker_skipped_resumed_stint">Sprechermarken übersprungen: eine fortgesetzte Sitzung baut die Sprachzeitleiste nicht neu auf.</string>
     <string name="summary_partial_note">(einige Teile der Transkription konnten nicht zusammengefasst werden)</string>
     <string name="copy_summary">Zusammenfassung kopieren</string>
     <string name="copy_original">Original kopieren</string>

@@ -76,6 +76,11 @@
     <string name="summary_skipped_failed">摘要生成失败，转写文本完好无损。</string>
     <string name="summary_skipped_timeout">摘要处理超时，转写文本完好无损。</string>
     <string name="summary_skipped_guard">已跳过摘要：生成的摘要超出了长度限制（过短或过长，不像一份摘要）。</string>
+        <string name="speaker_skipped_pass_failed">已跳过说话人标签：说话人处理失败；转写文本完好。</string>
+<string name="speaker_skipped_no_timeline">已跳过说话人标签:此录音的语音时间线不可用。</string>
+    <string name="speaker_skipped_native_labels">已跳过说话人标签:转写文本已带有说话人标签。</string>
+    <string name="speaker_skipped_memory_budget">已跳过说话人标签:此录音太长,无法在此设备上分析。</string>
+    <string name="speaker_skipped_resumed_stint">已跳过说话人标签:续跑不会重建语音时间线。</string>
     <string name="summary_partial_note">（转写文本的某些部分未能生成摘要）</string>
     <string name="copy_summary">复制摘要</string>
     <string name="copy_original">复制原文</string>

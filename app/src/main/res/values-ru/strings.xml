@@ -1172,6 +1172,11 @@
     <string name="summary_skipped_failed">Не удалось создать резюме; транскрипция не пострадала.</string>
     <string name="summary_skipped_timeout">Не удалось уложиться в лимит времени при создании резюме; транскрипция не пострадала.</string>
     <string name="summary_skipped_guard">Резюме пропущено: сгенерированное резюме вышло за пределы ограничений по длине (слишком короткое или слишком длинное для резюме).</string>
+        <string name="speaker_skipped_pass_failed">Метки говорящих пропущены: проход распознавания говорящих не удался; транскрипция не изменена.</string>
+<string name="speaker_skipped_no_timeline">Метки говорящих пропущены: звуковая шкала этой записи недоступна.</string>
+    <string name="speaker_skipped_native_labels">Метки говорящих пропущены: транскрипция уже содержит метки говорящих.</string>
+    <string name="speaker_skipped_memory_budget">Метки говорящих пропущены: запись слишком длинная для анализа на этом устройстве.</string>
+    <string name="speaker_skipped_resumed_stint">Метки говорящих пропущены: возобновлённый запуск не восстанавливает звуковую шкалу.</string>
     <string name="summary_partial_note">(некоторые части транскрипции не удалось резюмировать)</string>
     <string name="copy_summary">Копировать резюме</string>
     <string name="copy_original">Копировать оригинал</string>
