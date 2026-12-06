@@ -75,6 +75,18 @@ interface LogDao {
         private const val PARTS_GUARD_PREFIX =
             "transcript_parts.taskId = logs.taskId AND logs.resultInParts = 1 " +
                 "AND transcript_parts.kind = '" + TranscriptPartEntity.KIND_TEXT + "' "
+
+        /**
+         * TASK-1134: the part|part boundary window's guard, the same flag +
+         * kind law [PARTS_GUARD_PREFIX] states, spelled for the self-join's
+         * aliases (a JOIN b needs names; b's conjuncts ride the ON clause).
+         * A nested EXISTS could reuse PARTS_GUARD_PREFIX verbatim here; the
+         * JOIN is chosen for readability, so the law lives beside its
+         * sibling and a reader-law change touches the companion once.
+         */
+        private const val AB_GUARD =
+            "a.taskId = logs.taskId AND logs.resultInParts = 1 " +
+                "AND a.kind = '" + TranscriptPartEntity.KIND_TEXT + "' "
     }
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -172,12 +184,36 @@ interface LogDao {
     // tail differs (this arm binds one concatenated :query, that arm binds
     // N positional args), so the guard prefix is shared below and the tail
     // is review-enforced - edit both tails.
+    // TASK-1134: a term straddling ONE seam (the prefix|part0 boundary or
+    // any part|part boundary) lives wholly in neither side, so the
+    // per-side LIKEs miss it; the window concat of the left side's last
+    // length-1 chars and the right side's first length-1 chars holds a
+    // single-seam straddler whole. A term longer than one entire middle
+    // part (PART_CHARS chars) spans two seams and no window holds it; it
+    // also misses pre-fix, and typed queries never reach that bound.
+    // The p0 arm rides [PARTS_GUARD_PREFIX] un-aliased (one
+    // transcript_parts instance in its own EXISTS); the self-join arm
+    // rides [AB_GUARD]. The length > 1 conjunct drops the degenerate
+    // single-char case: one char cannot straddle a between-chars boundary
+    // and substr at length 0 has no window to build. On the literal arm
+    // length(:query) measures the ESCAPED text (searchAll hands the
+    // literal here), a superset window of the raw term's; benign by the
+    // same argument.
     @Query("SELECT id, timestamp, taskId, type, status, prompt, result, errorMessage, durationMs, " +
         "filePath, audioDurationSeconds, sourcePackageName, isPartial, failedChunkCount, " +
         "senderName, modelName, summary, summarySkipReason, failureContext, processingContext, detectedLanguage, languagePin, savedFolderName, savedFileName, saveFailureReason, contentHash, switchedToSibling, originTimestampMs, resultInParts, segmentsInParts FROM logs " +
         "WHERE (result LIKE '%' || :query || '%' ESCAPE '\\' " +
         "OR EXISTS (SELECT 1 FROM transcript_parts WHERE " + PARTS_GUARD_PREFIX +
-        "AND transcript_parts.text LIKE '%' || :query || '%' ESCAPE '\\')) " +
+        "AND transcript_parts.text LIKE '%' || :query || '%' ESCAPE '\\') " +
+        "OR EXISTS (SELECT 1 FROM transcript_parts WHERE " + PARTS_GUARD_PREFIX +
+        "AND transcript_parts.partIndex = 0 AND length(:query) > 1 " +
+        "AND substr(logs.result, -length(:query) + 1) || substr(transcript_parts.text, 1, length(:query) - 1) " +
+        "LIKE '%' || :query || '%' ESCAPE '\\') " +
+        "OR EXISTS (SELECT 1 FROM transcript_parts a JOIN transcript_parts b " +
+        "ON b.taskId = a.taskId AND b.kind = a.kind AND b.partIndex = a.partIndex + 1 " +
+        "WHERE " + AB_GUARD + "AND length(:query) > 1 " +
+        "AND substr(a.text, -length(:query) + 1) || substr(b.text, 1, length(:query) - 1) " +
+        "LIKE '%' || :query || '%' ESCAPE '\\')) " +
         "ORDER BY timestamp DESC LIMIT 500")
     fun searchAllRaw(query: String): Flow<List<LogEntity>>
 
@@ -205,6 +241,13 @@ interface LogDao {
      *  generated converter errors on a missing column). The same rule the
      *  list projections already carry. */
     fun searchAnySql(terms: List<String>): androidx.sqlite.db.SupportSQLiteQuery {
+        // Review finding (TASK-1134 round, pre-existing hole this function
+        // already carried): an empty terms list built "WHERE ( OR ...)",
+        // a SQLite parse error; an all-short-words Ask question landed in
+        // Error with the parser's message instead of the empty result the
+        // caller's fallback expects.
+        if (terms.isEmpty()) return androidx.sqlite.db.SimpleSQLiteQuery(
+            "SELECT id, timestamp, taskId, type, status, prompt, result, senderName, resultInParts FROM logs WHERE 0")
         // TASK-1130: a spilled row's `result` column holds only the inline
         // prefix, so the WHERE also carries the TASK-1122 EXISTS arm over
         // transcript_parts, the twin of searchAllRaw's EXISTS arm (same
@@ -218,11 +261,37 @@ interface LogDao {
         val patterns = terms.map { "%" + likeLiteral(it) + "%" }
         val inlineLikes = patterns.joinToString(" OR ") { "result LIKE ? ESCAPE '\\'" }
         val partsLikes = patterns.joinToString(" OR ") { "transcript_parts.text LIKE ? ESCAPE '\\'" }
-        val args = (patterns + patterns).toTypedArray()
+        // TASK-1134: the boundary-window EXISTS arms, positional twins of
+        // searchAllRaw's (the window concat per seam; the pattern binds
+        // into the window LIKE the same way it binds into the per-side
+        // ones). Only terms that CAN straddle build arms at all (more
+        // than one CODE POINT, counted the way SQLite's length()/substr()
+        // count: a lone surrogate pair is one char there and cannot
+        // straddle a code-point-aligned seam), so the SQL needs no length
+        // guard and the args stay two parallel pairs in textual ? order:
+        // per-side (inline, parts), then the two windows. Each window
+        // pattern binds its term three times: the two length() reads want
+        // the RAW term, the LIKE the escaped pattern.
+        val windowTerms = terms.filter { it.codePointCount(0, it.length) > 1 }
+        val windowPatterns = windowTerms.map { "%" + likeLiteral(it) + "%" }
+        fun windowLikes(left: String, right: String) = windowPatterns.indices
+            .joinToString(" OR ") {
+                "substr($left, -length(?) + 1) || substr($right, 1, length(?) - 1) LIKE ? ESCAPE '\\'"
+            }
+        val windowArgs = windowTerms.flatMapIndexed { i, t ->
+            listOf(t, t, windowPatterns[i])
+        }
+        val args = (patterns + patterns + windowArgs + windowArgs).toTypedArray()
+        val windowArms = if (windowTerms.isEmpty()) "" else
+            " OR EXISTS (SELECT 1 FROM transcript_parts WHERE $PARTS_GUARD_PREFIX" +
+                "AND transcript_parts.partIndex = 0 AND (${windowLikes("logs.result", "transcript_parts.text")})) " +
+                "OR EXISTS (SELECT 1 FROM transcript_parts a JOIN transcript_parts b " +
+                "ON b.taskId = a.taskId AND b.kind = a.kind AND b.partIndex = a.partIndex + 1 " +
+                "WHERE $AB_GUARD AND (${windowLikes("a.text", "b.text")}))"
         return androidx.sqlite.db.SimpleSQLiteQuery(
             "SELECT id, timestamp, taskId, type, status, prompt, result, senderName, resultInParts FROM logs " +
                 "WHERE ($inlineLikes OR EXISTS (SELECT 1 FROM transcript_parts " +
-                "WHERE $PARTS_GUARD_PREFIX AND ($partsLikes))) " +
+                "WHERE $PARTS_GUARD_PREFIX AND ($partsLikes))$windowArms) " +
                 "ORDER BY timestamp DESC", args)
     }
 

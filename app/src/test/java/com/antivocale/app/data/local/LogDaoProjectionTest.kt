@@ -223,6 +223,84 @@ class LogDaoProjectionTest {
         assertTrue(dao.searchAnyRaw(dao.searchAnySql(listOf("omega"))).isEmpty())
     }
 
+    /** TASK-1134: the boundary-window pins' shared fixture: a flagged (or
+     *  explicitly unflagged) row plus its text/cue parts, in one call. */
+    private suspend fun flaggedRowWithPart(
+        taskId: String, timestamp: Long, result: String,
+        vararg parts: TranscriptPartEntity, resultInParts: Boolean = true,
+    ) {
+        dao.insert(LogEntity(
+            id = taskId, timestamp = timestamp, taskId = taskId,
+            type = "AUDIO", status = "SUCCESS", result = result,
+            resultInParts = resultInParts))
+        db.transcriptPartDao().insertAll(parts.toList())
+    }
+
+    @Test
+    fun `the literal search finds a term straddling the prefix-part0 seam`() = runBlocking {
+        // TASK-1134: "brownfox" lives in neither side alone; the boundary
+        // window (prefix tail + part0 head) holds it whole. Red first:
+        // against the per-side LIKEs alone this returns nothing.
+        flaggedRowWithPart("t-straddle", 7_000_000L, "the quick brown",
+            TranscriptPartEntity("t-straddle", TranscriptPartEntity.KIND_TEXT, 0, "fox jumps over"))
+        assertEquals(listOf("t-straddle"), dao.searchAll("brownfox").first().map { it.taskId })
+        // The per-side terms still match through their own arms.
+        assertEquals(listOf("t-straddle"), dao.searchAll("quick").first().map { it.taskId })
+        assertEquals(listOf("t-straddle"), dao.searchAll("jumps").first().map { it.taskId })
+        assertTrue(dao.searchAll("slept").first().isEmpty())
+    }
+
+    @Test
+    fun `the Ask term scan finds a term straddling a seam, prefix or part boundary`() = runBlocking {
+        // TASK-1134: the any-arm's positional twins cover both seam kinds.
+        flaggedRowWithPart("t-straddle-a", 8_000_000L, "count to seven",
+            TranscriptPartEntity("t-straddle-a", TranscriptPartEntity.KIND_TEXT, 0, " eight then part"),
+            TranscriptPartEntity("t-straddle-a", TranscriptPartEntity.KIND_TEXT, 1, " nine done"))
+        // prefix|part0 seam
+        assertEquals(listOf("t-straddle-a"),
+            dao.searchAnyRaw(dao.searchAnySql(listOf("seven eight"))).map { it.taskId })
+        // part0|part1 seam
+        assertEquals(listOf("t-straddle-a"),
+            dao.searchAnyRaw(dao.searchAnySql(listOf("part nine"))).map { it.taskId })
+        // A LIKE metacharacter straddling the seam pins the binding order:
+        // the window only matches when the RAW term feeds the length()
+        // reads and the ESCAPED pattern feeds the LIKE (a swapped bind
+        // mis-sizes the window on the % and misses).
+        flaggedRowWithPart("t-straddle-mc", 8_500_000L, "deal ends at 50",
+            TranscriptPartEntity("t-straddle-mc", TranscriptPartEntity.KIND_TEXT, 0, "% off today"),
+            TranscriptPartEntity("t-straddle-mc", TranscriptPartEntity.KIND_TEXT, 1, " only"))
+        assertEquals(listOf("t-straddle-mc"),
+            dao.searchAnyRaw(dao.searchAnySql(listOf("50% off"))).map { it.taskId })
+        // A term in no window matches nothing.
+        assertTrue(dao.searchAnyRaw(dao.searchAnySql(listOf("omega"))).isEmpty())
+        // The empty-terms hole the TASK-1134 review closed: this used to
+        // build "WHERE ( OR ...)" and die as a SQLite parse error.
+        assertTrue(dao.searchAnyRaw(dao.searchAnySql(emptyList())).isEmpty())
+    }
+
+    @Test
+    fun `boundary windows obey the reader-law guards`() = runBlocking {
+        // TASK-1134: a flag-0 row never consults parts (even though its
+        // stored parts would straddle-match), and cue-kind parts never
+        // surface through the text windows.
+        flaggedRowWithPart("t-inline-straddle", 9_000_000L, "the quick brown",
+            TranscriptPartEntity("t-inline-straddle", TranscriptPartEntity.KIND_TEXT, 0, "fox jumps over"),
+            resultInParts = false)
+        assertTrue("a flag-0 row is inline-only by the reader law",
+            dao.searchAll("brownfox").first().isEmpty())
+
+        flaggedRowWithPart("t-cue-straddle", 9_500_000L, "the quick brown",
+            TranscriptPartEntity("t-cue-straddle", TranscriptPartEntity.KIND_CUES, 0, "fox jumps over"))
+        assertTrue("cue parts never match the text windows",
+            dao.searchAll("brownfox").first().isEmpty())
+        // The builder's window arms carry the same guards through the
+        // shared consts; both rows stay invisible through searchAnySql.
+        assertTrue("flag-0 stays inline-only through the builder",
+            dao.searchAnyRaw(dao.searchAnySql(listOf("brownfox"))).isEmpty())
+        assertTrue("cue parts stay invisible through the builder",
+            dao.searchAnyRaw(dao.searchAnySql(listOf("brownfox"))).isEmpty())
+    }
+
     @Test
     fun `the duplicate guard's hash lookup survives a fat row`() = runBlocking {
         dao.insert(fatRow("fat", "task-fat", 1L))
