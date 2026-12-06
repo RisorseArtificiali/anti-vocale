@@ -318,7 +318,15 @@ android {
                 // the runner's own RAM-derived ceiling just moves the OOM
                 // earlier. The deeper fix (unifying the SDK pins so fewer
                 // classspaces exist at all) is tracked in its own task.
-                test.forkEvery = 100
+                // 2026-12-06 (CI 47618643522, twice-reproduced): the
+                // TranscriptTextStoreTest fat-row fixtures (the 2MB-window
+                // wall tests ride multi-MB strings) raised the per-fork
+                // floor enough that a diarization fixture OOMed, a flow
+                // test timed out, and mockk's ByteBuddy attach failed in
+                // the same fork region on the CI runner. Halving the fork
+                // period halves the accumulation AND moves every boundary
+                // off the compositions that broke.
+                test.forkEvery = 50
                 // mockk's ByteBuddy agent must self-attach to the test JVM.
                 // Without this flag the self-attach is refused and the
                 // external-process fallback fails too, but ONLY when a
