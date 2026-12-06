@@ -1,0 +1,6 @@
+• New: transcribe audio of any length; long runs pause and resume
+• New: speaker labels survive very long recordings; re-run with a declared voice count
+• New: diarization sensitivity; Open Transcribe streaming
+• New: GigaAM v4 (best Russian); Japanese and Simplified Chinese
+• Fixed: imported models are no longer deleted when Models opens; Whisper no longer cut short
+• Note: streaming-flagged imports refuse audio beyond ~17 minutes (fix planned)

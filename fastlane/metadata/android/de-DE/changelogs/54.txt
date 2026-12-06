@@ -1,0 +1,6 @@
+• Neu: Transkription beliebiger Länge; lange Läufe pausieren und fortsetzen
+• Neu: Sprecher-Markierungen halten sehr lange Aufnahmen; erneuter Lauf mit Stimmenzahl
+• Neu: Diarisierungsempfindlichkeit; Open-Transcribe-Streaming
+• Neu: GigaAM v4 (bestes Russisch); Japanisch, Chinesisch (vereinfacht)
+• Behoben: importierte Modelle bleiben beim Öffnen von Modelle erhalten; Whisper bricht nicht mehr vorzeitig ab
+• Hinweis: Streaming-markierte Importe lehnen Audio über ~17 Min. ab (Behebung geplant)

@@ -1,0 +1,6 @@
+• Novo: transcreve áudio de qualquer duração; execuções longas pausam e retomam
+• Novo: rótulos de falantes sobrevivem a gravações muito longas; rode de novo com número de vozes
+• Novo: sensibilidade de diarização; streaming do Open Transcribe
+• Novo: GigaAM v4 (o melhor em russo); japonês e chinês simplificado
+• Corrigido: modelos importados não são mais apagados ao abrir Modelos; Whisper não é mais cortado
+• Nota: imports com streaming recusam áudio acima de ~17 minutos (correção prevista)

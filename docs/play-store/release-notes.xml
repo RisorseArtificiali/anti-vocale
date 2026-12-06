@@ -1,4 +1,25 @@
 <en-US>
+What's new in 1.18.0:
+• New: transcribe audio of any length: recordings past 30 minutes get a heads-up instead of a limit, and marathon transcripts no longer break the History list
+• New: long transcriptions pause and resume: a pause from the notification parks the run, and a kill or reboot picks up where it left off
+• New: speaker labels survive even very long recordings (windowed speaker pass with a re-run control)
+• New: re-run a transcript declaring how many voices it has, for exact speaker counts
+• New: diarization sensitivity setting (fewer or more speakers)
+• New: Open Transcribe clients can stream audio to Anti-Vocale
+• New: share the original audio of any history row
+• New: the row's original recording date on the entry and in the auto-save filename
+• New: community catalog: GigaAM v4 (best Russian quality, RU+EN)
+• New: Japanese and Simplified Chinese localization
+• Improved: resuming a long transcription re-decodes only the remaining audio
+• Improved: WhatsApp voice notes: a summary notification when notes are refused, faster batching
+• Improved: corrupted or interrupted transcripts recover instead of losing text
+• Fixed: imported models are no longer deleted when the Models tab opens
+• Fixed: Whisper transcripts are no longer cut short on long recordings
+• Fixed: streaming zipformer models import by folder or URL
+• Fixed: recordings without speech get a clear no-speech result
+• Fixed: automation and broadcast transcriptions post a result notification
+• Fixed: manually added apps stay saved in Per-App Settings
+• Known limitation: imported models flagged as streaming refuse audio longer than about 17 minutes on this path; the fix is planned
 What's new in 1.17.1:
 • Fixed: a rare crash when a background transcription starts on some devices; a start the system blocks is now kept as a tappable notification instead of being lost
 • Fixed: transcription could crash with models that append a silence pad, including the default Parakeet and GigaAM
@@ -70,6 +91,27 @@ What's new in 1.12.0:
 • Fixed: clearer low-memory and corrupt-model errors</en-US>
 
 <it-IT>
+Novità della versione 1.18.0:
+• Novità: trascrizioni di qualsiasi durata: oltre 30 minuti un avviso al posto del limite, e le trascrizioni lunghissime non bloccano più la cronologia
+• Novità: le trascrizioni lunghe si mettono in pausa e riprendono: una pausa dalla notifica parcheggia il lavoro, e un arresto riprende da dove era rimasto
+• Novità: le etichette parlante sopravvivono anche su registrazioni molto lunghe (passaggio parlanti a finestre con controllo di ri-esecuzione)
+• Novità: ri-esegui una trascrizione dichiarando quante voci contiene, per un conteggio parlanti esatto
+• Novità: impostazione di sensibilità della diarizzazione (più o meno parlanti)
+• Novità: i client Open Transcribe possono inviare audio in streaming
+• Novità: condividi l'audio originale di qualsiasi riga della cronologia
+• Novità: la data di registrazione originale sulla riga e nel nome del file salvato
+• Novità: catalogo community: GigaAM v4 (migliore qualità russa, RU+EN)
+• Novità: localizzazione giapponese e cinese semplificata
+• Migliorato: la ripresa di una trascrizione lunga decodifica solo l'audio rimanente
+• Migliorato: note vocali WhatsApp: una notifica di riepilogo quando vengono rifiutate, raggruppamento più rapido
+• Migliorato: le trascrizioni danneggiate o interrotte si ripristinano invece di perdere testo
+• Corretto: i modelli importati non vengono più eliminati all'apertura della scheda Modelli
+• Corretto: le trascrizioni Whisper non vengono più troncate sulle registrazioni lunghe
+• Corretto: i modelli streaming zipformer si importano da cartella o URL
+• Corretto: le registrazioni senza parlante ottengono un esito chiaro di assenza voce
+• Corretto: le trascrizioni da automazione e broadcast pubblicano una notifica di risultato
+• Corretto: le app aggiunte manualmente restano salvate nelle impostazioni per app
+• Limitazione nota: i modelli importati con flag streaming rifiutano audio oltre circa 17 minuti su questo percorso; il fix è pianificato
 Novità della versione 1.17.1:
 • Corretto: un raro crash all'avvio in background di una trascrizione su alcuni dispositivi; un avvio bloccato dal sistema viene ora conservato in una notifica toccabile invece di andare perso
 • Corretto: la trascrizione poteva andare in crash con i modelli che aggiungono una coda di silenzio, incluso il Parakeet predefinito e GigaAM
@@ -343,6 +385,27 @@ Novità dalla versione 1.0.3:
 • Backend LiteRT-LM per inferenza multimodale on-device (modelli Gemma con audio)</it-IT>
 
 <de-DE>
+Neuigkeiten in Version 1.18.0:
+• Neu: Transkription von Audio beliebiger Länge: Aufnahmen über 30 Minuten erhalten einen Hinweis statt einer Grenze, und extrem lange Transkripte blockieren die Verlaufsliste nicht mehr
+• Neu: lange Transkriptionen lassen sich pausieren und fortsetzen: eine Pause aus der Benachrichtigung heraus legt den Lauf still, und nach einem Abbruch oder Neustart geht es an derselben Stelle weiter
+• Neu: Sprecherkennzeichnungen überstehen auch sehr lange Aufnahmen (fensterweise Sprecher-Erkennung mit Kontrolle zur erneuten Ausführung)
+• Neu: eine Transkription erneut ausführen und dabei angeben, wie viele Stimmen sie enthält, für eine exakte Sprecherzahl
+• Neu: Empfindlichkeit der Diarisierung einstellen (weniger oder mehr Sprecher)
+• Neu: Clients von Open Transcribe können Audio an Anti-Vocale streamen
+• Neu: das Original-Audio jeder Verlaufszeile teilen
+• Neu: das ursprüngliche Aufnahmedatum der Zeile im Eintrag und im Dateinamen des Auto-Speicherns
+• Neu: Community-Katalog: GigaAM v4 (beste russische Qualität, RU+EN)
+• Neu: Oberfläche auf Japanisch und Chinesisch (vereinfacht)
+• Verbessert: das Fortsetzen einer langen Transkription decodiert nur das verbleibende Audio neu
+• Verbessert: WhatsApp-Sprachnachrichten: eine Zusammenfassungs-Benachrichtigung bei abgelehnten Nachrichten, schnelleres Bündeln
+• Verbessert: beschädigte oder unterbrochene Transkripte erholen sich, statt Text zu verlieren
+• Behoben: importierte Modelle werden beim Öffnen des Modell-Tab nicht mehr gelöscht
+• Behoben: Whisper-Transkripte werden auf langen Aufnahmen nicht mehr abgeschnitten
+• Behoben: Streaming-Zipformer-Modelle lassen sich aus Ordner oder URL importieren
+• Behoben: Aufnahmen ohne Sprache liefern ein klares Kein-Sprache-Ergebnis
+• Behoben: Automatisierungs- und Broadcast-Transkriptionen liefern eine Ergebnis-Benachrichtigung
+• Behoben: manuell hinzugefügte Apps bleiben in den Per-App-Einstellungen gespeichert
+• Bekannte Einschränkung: als streaming markierte importierte Modelle lehnen auf diesem Weg Audio länger als etwa 17 Minuten ab; die Korrektur ist geplant
 Neuigkeiten in Version 1.17.1:
 • Behoben: ein seltener Absturz, wenn auf einigen Geräten eine Transkription im Hintergrund startet; ein vom System blockierter Start bleibt jetzt als tippbare Benachrichtigung erhalten, statt verloren zu gehen
 • Behoben: die Transkription konnte mit Modellen abstürzen, die ein Silence-Pad anhängen, darunter das Standard-Parakeet und GigaAM
@@ -381,6 +444,27 @@ Neuigkeiten in Version 1.14.0:
 • Verbessert: kompakter Erweitert-Bereich, Gemma-Downloads auf eigener Seite</de-DE>
 
 <es-ES>
+Novedades de la versión 1.18.0:
+• Nuevo: transcribe audio de cualquier duración: las grabaciones de más de 30 minutos reciben un aviso en lugar de un límite, y las transcripciones maratónicas ya no rompen la lista del Historial
+• Nuevo: las transcripciones largas se pausan y se reanudan: una pausa desde la notificación deja el trabajo en espera, y tras un cierre o reinicio se retoma donde se quedó
+• Nuevo: las etiquetas de hablante sobreviven incluso en grabaciones muy largas (pase de hablantes por ventanas con control de reejecución)
+• Nuevo: reejecuta una transcripción declarando cuántas voces contiene, para un conteo exacto de hablantes
+• Nuevo: ajuste de sensibilidad de la diarización (menos o más hablantes)
+• Nuevo: los clientes de Open Transcribe pueden enviar audio en streaming a Anti-Vocale
+• Nuevo: comparte el audio original de cualquier fila del Historial
+• Nuevo: la fecha de grabación original de la fila, en la entrada y en el nombre del archivo autoguardado
+• Nuevo: catálogo de comunidad: GigaAM v4 (la mejor calidad de ruso, RU+EN)
+• Nuevo: interfaz en japonés y chino simplificado
+• Mejorado: reanudar una transcripción larga vuelve a decodificar solo el audio restante
+• Mejorado: notas de voz de WhatsApp: una notificación de resumen cuando se rechazan notas, agrupación más rápida
+• Mejorado: las transcripciones dañadas o interrumpidas se recuperan en lugar de perder texto
+• Corregido: los modelos importados ya no se borran al abrir la pestaña de Modelos
+• Corregido: las transcripciones de Whisper ya no se cortan en grabaciones largas
+• Corregido: los modelos streaming zipformer se importan por carpeta o URL
+• Corregido: las grabaciones sin habla obtienen un resultado claro de ausencia de voz
+• Corregido: las transcripciones de automatización y broadcast publican una notificación de resultado
+• Corregido: las apps añadidas manualmente permanecen guardadas en los ajustes por app
+• Limitación conocida: los modelos importados marcados como streaming rechazan el audio de más de unos 17 minutos por esta vía; la corrección está prevista
 Novedades de la versión 1.17.1:
 • Corregido: un fallo poco frecuente al iniciar una transcripción en segundo plano en algunos dispositivos; un inicio bloqueado por el sistema se conserva ahora como notificación tocable en lugar de perderse
 • Corregido: la transcripción podía fallar con modelos que añaden un colchón de silencio, incluidos el Parakeet predeterminado y GigaAM
@@ -419,6 +503,27 @@ Novedades de la versión 1.14.0:
 • Mejorado: sección Avanzado compacta, descargas de Gemma en su propia página</es-ES>
 
 <fr-FR>
+Nouveautés de la version 1.18.0 :
+• Nouveau : transcrivez de l'audio de n'importe quelle durée : les enregistrements de plus de 30 minutes reçoivent un avertissement au lieu d'une limite, et les transcriptions marathon ne cassent plus la liste d'historique
+• Nouveau : les longues transcriptions se mettent en pause et reprennent : une pause depuis la notification met le travail de côté, et après une fermeture forcée ou un redémarrage, la reprise se fait là où le travail s'était arrêté
+• Nouveau : les étiquettes de locuteur survivent même aux très longs enregistrements (passe locuteur par fenêtres avec contrôle de réexécution)
+• Nouveau : réexécutez une transcription en déclarant combien de voix elle contient, pour un décompte exact de locuteurs
+• Nouveau : réglage de sensibilité de la diarisation (moins ou plus de locuteurs)
+• Nouveau : les clients Open Transcribe peuvent envoyer l'audio en streaming à Anti-Vocale
+• Nouveau : partagez l'audio original de n'importe quelle ligne d'historique
+• Nouveau : la date d'enregistrement originale de la ligne, sur l'entrée et dans le nom du fichier auto-enregistré
+• Nouveau : catalogue communauté : GigaAM v4 (meilleure qualité russe, RU+EN)
+• Nouveau : interface en japonais et chinois simplifié
+• Amélioré : la reprise d'une longue transcription redécode uniquement l'audio restant
+• Amélioré : vocaux WhatsApp : une notification de résumé quand des vocaux sont refusés, regroupement plus rapide
+• Amélioré : les transcriptions corrompues ou interrompues se rétablissent au lieu de perdre du texte
+• Corrigé : les modèles importés ne sont plus supprimés à l'ouverture de l'onglet Modèles
+• Corrigé : les transcriptions Whisper ne sont plus tronquées sur les longs enregistrements
+• Corrigé : les modèles zipformer en streaming s'importent par dossier ou URL
+• Corrigé : les enregistrements sans parole obtiennent un résultat clair d'absence de voix
+• Corrigé : les transcriptions par automatisation et broadcast publient une notification de résultat
+• Corrigé : les apps ajoutées manuellement restent enregistrées dans les réglages par app
+• Limitation connue : les modèles importés marqués streaming refusent l'audio de plus de 17 minutes environ sur ce chemin ; le correctif est prévu
 Nouveautés de la version 1.17.1 :
 • Corrigé : un plantage rare au démarrage en arrière-plan d'une transcription sur certains appareils ; un démarrage bloqué par le système est désormais conservé dans une notification tapable au lieu d'être perdu
 • Corrigé : la transcription pouvait planter avec les modèles qui ajoutent un bourrage de silence, dont le Parakeet par défaut et GigaAM
@@ -457,6 +562,27 @@ Nouveautés de la version 1.14.0 :
 • Amélioré : section Avancé compacte, téléchargements Gemma sur leur propre page</fr-FR>
 
 <pt-BR>
+Novidades da versão 1.18.0:
+• Novo: transcreva áudio de qualquer duração: gravações acima de 30 minutos recebem um aviso em vez de um limite, e transcrições de maratona não quebram mais a lista do Histórico
+• Novo: transcrições longas pausam e retomam: uma pausa pela notificação deixa o trabalho em espera, e depois de uma interrupção ou reinício ela continua de onde parou
+• Novo: os rótulos de falante sobrevivem até em gravações muito longas (passagem de falantes em janelas com controle de reexecução)
+• Novo: reexecute uma transcrição declarando quantas vozes ela tem, para uma contagem exata de falantes
+• Novo: ajuste de sensibilidade da diarização (menos ou mais falantes)
+• Novo: clientes do Open Transcribe podem enviar áudio em streaming para o Anti-Vocale
+• Novo: compartilhe o áudio original de qualquer linha do Histórico
+• Novo: a data original de gravação da linha, na entrada e no nome do arquivo do salvamento automático
+• Novo: catálogo da comunidade: GigaAM v4 (melhor qualidade em russo, RU+EN)
+• Novo: interface em japonês e chinês simplificado
+• Melhorado: retomar uma transcrição longa decodifica de novo apenas o áudio restante
+• Melhorado: mensagens de voz do WhatsApp: uma notificação de resumo quando mensagens são recusadas, agrupamento mais rápido
+• Melhorado: transcrições corrompidas ou interrompidas se recuperam em vez de perder texto
+• Corrigido: modelos importados não são mais apagados ao abrir a aba de Modelos
+• Corrigido: transcrições do Whisper não são mais cortadas nas gravações longas
+• Corrigido: modelos zipformer de streaming importam por pasta ou URL
+• Corrigido: gravações sem fala recebem um resultado claro de ausência de voz
+• Corrigido: transcrições por automação e broadcast publicam uma notificação de resultado
+• Corrigido: apps adicionados manualmente continuam salvos nas configurações por app
+• Limitação conhecida: modelos importados marcados como streaming recusam áudio com mais de cerca de 17 minutos nesse caminho; a correção está planejada
 Novidades da versão 1.17.1:
 • Corrigido: uma falha rara ao iniciar uma transcrição em segundo plano em alguns dispositivos; um início bloqueado pelo sistema agora fica guardado como notificação tocável em vez de perder-se
 • Corrigido: a transcrição podia falhar com modelos que acrescentam um intervalo de silêncio, incluindo o Parakeet padrão e o GigaAM
@@ -498,6 +624,27 @@ Novidades da versão 1.14.0:
 • Melhorado: seção Avançada compacta, downloads do Gemma em página própria</pt-BR>
 
 <ru-RU>
+Что нового в версии 1.18.0:
+• Новое: расшифровка звука любой длительности: записи длиннее 30 минут получают предупреждение вместо лимита, а марафонные расшифровки больше не ломают список Истории
+• Новое: длинные расшифровки ставятся на паузу и возобновляются: пауза из уведомления паркует задачу, а после закрытия приложения или перезагрузки работа продолжается с того же места
+• Новое: метки говорящих сохраняются даже на очень длинных записях (проход говорящих по окнам с повторным запуском)
+• Новое: повторно запустите расшифровку, указав, сколько в ней голосов, для точного числа говорящих
+• Новое: настройка чувствительности диаризации (меньше или больше говорящих)
+• Новое: клиенты Open Transcribe могут передавать звук в Anti-Vocale потоково
+• Новое: делитесь исходным звуком любой строки Истории
+• Новое: исходная дата записи видна в строке и в имени файла автосохранения
+• Новое: каталог сообщества: GigaAM v4 (лучшее качество русского, RU+EN)
+• Новое: интерфейс на японском и упрощённом китайском
+• Улучшено: возобновление длинной расшифровки заново декодирует только оставшийся звук
+• Улучшено: голосовые WhatsApp: сводное уведомление, когда сообщения отклоняются, более быстрая группировка
+• Улучшено: повреждённые или прерванные расшифровки восстанавливаются вместо потери текста
+• Исправлено: импортированные модели больше не удаляются при открытии вкладки «Модели»
+• Исправлено: расшифровки Whisper больше не обрезаются на длинных записях
+• Исправлено: потоковые zipformer-модели импортируются из папки или по URL
+• Исправлено: записи без речи получают ясный результат «нет речи»
+• Исправлено: расшифровки, запущенные автоматизацией или broadcast, публикуют уведомление с результатом
+• Исправлено: вручную добавленные приложения остаются сохранёнными в настройках для приложений
+• Известное ограничение: импортированные модели с пометкой streaming отклоняют звук длиннее примерно 17 минут на этом пути; исправление запланировано
 Что нового в версии 1.17.1:
 • Исправлено: редкий сбой при запуске транскрипции в фоновом режиме на некоторых устройствах; заблокированный системой запуск теперь сохраняется как уведомление вместо потери
 • Исправлено: транскрипция могла завершаться сбоем на моделях, добавляющих тишину в конец, включая стандартный Parakeet и GigaAM
@@ -536,6 +683,27 @@ Novidades da versão 1.14.0:
 • Улучшено: компактный раздел «Дополнительно», загрузки Gemma на отдельной странице</ru-RU>
 
 <tr-TR>
+Sürüm 1.18.0 yenilikler:
+• Yeni: her uzunlukta sesi deşifre edin: 30 dakikayı aşan kayıtlar sınır yerine bir uyarı alır ve maraton deşifreler Geçmiş listesini artık bozmaz
+• Yeni: uzun deşifreler duraklatılır ve sürdürülür: bildirimden duraklatma işi beklemeye alır, kapatma veya yeniden başlatma sonrası kaldığı yerden devam edilir
+• Yeni: konuşmacı etiketleri çok uzun kayıtlarda bile korunur (pencere pencere konuşmacı geçişi, yeniden çalıştırma denetimiyle)
+• Yeni: bir deşifri yeniden çalıştırırken kaç ses içerdiğini belirtin, konuşmacı sayısı tam çıksın
+• Yeni: diyarizasyon hassasiyeti ayarı (daha az veya daha fazla konuşmacı)
+• Yeni: Open Transcribe istemcileri Anti-Vocale'e ses akıtabilir
+• Yeni: Geçmişteki herhangi bir satırın özgün sesini paylaşın
+• Yeni: satırın özgün kayıt tarihi girişte ve otomatik kayıt dosya adında
+• Yeni: topluluk kataloğu: GigaAM v4 (en iyi Rusça kalitesi, RU+EN)
+• Yeni: Japonca ve Basitleştirilmiş Çince arayüz
+• İyileştirildi: uzun bir deşifri sürdürmek yalnızca kalan sesi yeniden çözümler
+• İyileştirildi: WhatsApp sesli mesajlar: reddedilen mesajlarda özet bildirimi, daha hızlı gruplama
+• İyileştirildi: bozuk veya yarıda kalan deşifreler metin kaybetmek yerine kurtarılır
+• Düzeltildi: içe aktarılan modeller Modeller sekmesi açıldığında artık silinmiyor
+• Düzeltildi: Whisper deşifreleri uzun kayıtlarda artık erken kesilmiyor
+• Düzeltildi: akışlı zipformer modelleri klasörden veya URL'den içe aktarılıyor
+• Düzeltildi: konuşma içermeyen kayıtlar net bir "konuşma yok" sonucu alıyor
+• Düzeltildi: otomasyon ve broadcast deşifreleri bir sonuç bildirimi yayımlıyor
+• Düzeltildi: elle eklenen uygulamalar uygulama bazlı ayarlarda kayıtlı kalıyor
+• Bilinen sınırlama: akışlı olarak işaretlenen içe aktarılan modeller bu yolda yaklaşık 17 dakikadan uzun sesi reddediyor; düzeltme planlandı
 Sürüm 1.17.1 yenilikler:
 • Düzeltildi: bazı cihazlarda arka planda transkripsiyon başlarken nadir yaşanan çökme; sistem tarafından engellenen bir başlatma artık kaybolmak yerine dokunulabilir bir bildirimde saklanıyor
 • Düzeltildi: sessizlik dolgusu ekleyen modellerde (varsayılan Parakeet ve GigaAM dahil) transkripsiyon çökebiliyordu
@@ -574,6 +742,27 @@ Sürüm 1.14.0'daki yenilikler:
 • İyileştirildi: kompakt Gelişmiş bölümü, Gemma indirmeleri kendi sayfasında</tr-TR>
 
 <pl-PL>
+Nowości w wersji 1.18.0:
+• Nowość: transkrypcja audio dowolnej długości: nagrania powyżej 30 minut dostają ostrzeżenie zamiast limitu, a maratońskie transkrypcje nie psują już listy Historii
+• Nowość: długie transkrypcje można pauzować i wznawiać: pauza z powiadomienia parkuje zadanie, a po ubiciu aplikacji lub restarcie praca wraca tam, gdzie się zatrzymała
+• Nowość: etykiety mówców przetrwają nawet bardzo długie nagrania (przebieg mówców w oknach z możliwością ponownego uruchomienia)
+• Nowość: uruchom ponownie transkrypcję, podając, ile ma głosów, żeby policzyć mówców dokładnie
+• Nowość: ustawienie czułości diaryzacji (mniej lub więcej mówców)
+• Nowość: klienci Open Transcribe mogą streamować audio do Anti-Vocale
+• Nowość: udostępnij oryginalne audio dowolnego wiersza Historii
+• Nowość: oryginalna data nagrania w wierszu i w nazwie pliku autozapisu
+• Nowość: katalog społeczności: GigaAM v4 (najlepsza jakość rosyjskiego, RU+EN)
+• Nowość: interfejs po japońsku i w chińskim uproszczonym
+• Lepiej: wznowienie długiej transkrypcji dekoduje na nowo tylko pozostałe audio
+• Lepiej: notatki głosowe WhatsApp: powiadomienie zbiorcze, gdy notatki są odrzucane, szybsze grupowanie
+• Lepiej: uszkodzone lub przerwane transkrypcje odzyskują się zamiast tracić tekst
+• Naprawiono: importowane modele nie są już usuwane przy otwarciu karty Modeli
+• Naprawiono: transkrypcje Whisper nie są już ucinane na długich nagraniach
+• Naprawiono: streamingowe modele zipformer importują się z folderu lub z URL
+• Naprawiono: nagrania bez mowy dostają wyraźny wynik braku mowy
+• Naprawiono: transkrypcje z automatyzacji i broadcastu publikują powiadomienie z wynikiem
+• Naprawiono: ręcznie dodane aplikacje pozostają zapisane w ustawieniach dla aplikacji
+• Znane ograniczenie: importowane modele oznaczone jako streaming odrzucają audio dłuższe niż około 17 minut na tej ścieżce; poprawka jest zaplanowana
 Nowości w wersji 1.17.1:
 • Naprawiono: rzadka awaria przy uruchamianiu transkrypcji w tle na niektórych urządzeniach; start zablokowany przez system jest teraz zachowany jako powiadomienie do dotknięcia, zamiast przepaść
 • Naprawiono: transkrypcja mogła się kończyć awarią przy modelach dopisujących ciszę na końcu, w tym domyślny Parakeet i GigaAM
@@ -612,6 +801,27 @@ Nowości w wersji 1.14.0:
 • Ulepszone: kompaktowa sekcja Zaawansowane, pobieranie Gemma na osobnej stronie</pl-PL>
 
 <hi-IN>
+संस्करण 1.18.0 में नया क्या है:
+• नया: किसी भी लंबाई की ऑडियो ट्रांसक्राइब करें: 30 मिनट से लंबी रिकॉर्डिंग को सीमा की जगह एक चेतावनी मिलती है, और मैराथन ट्रांसक्रिप्शन अब इतिहास की सूची को नहीं तोड़ते
+• नया: लंबी ट्रांसक्रिप्शन रोकी और फिर चलाई जा सकती हैं: नोटिफ़िकेशन से पॉज़ काम को रोक कर रख देता है, और ऐप बंद या रीबूट होने पर वहीं से फिर चलती है जहाँ रुकी थी
+• नया: बहुत लंबी रिकॉर्डिंग में भी स्पीकर लेबल बचे रहते हैं (विंडो-वार स्पीकर पास, दोबारा चलाने के विकल्प के साथ)
+• नया: ट्रांसक्रिप्शन दोबारा चलाते समय बताएं कि उसमें कितनी आवाज़ें हैं, ताकि स्पीकर की गिनती सटीक रहे
+• नया: डायराइज़ेशन संवेदनशीलता की सेटिंग (कम या ज़्यादा स्पीकर)
+• नया: Open Transcribe क्लाइंट Anti-Vocale को ऑडियो स्ट्रीम कर सकते हैं
+• नया: इतिहास की किसी भी पंक्ति का मूल ऑडियो साझा करें
+• नया: पंक्ति की मूल रिकॉर्डिंग तारीख़ प्रविष्टि पर और ऑटो-सेव फ़ाइल के नाम में
+• नया: कम्युनिटी कैटलॉग: GigaAM v4 (सबसे अच्छी रूसी क्वालिटी, RU+EN)
+• नया: जापानी और सरलीकृत चीनी लोकलाइज़ेशन
+• बेहतर: लंबी ट्रांसक्रिप्शन फिर चलाने पर सिर्फ़ बचा हुआ ऑडियो दोबारा डिकोड होता है
+• बेहतर: WhatsApp वॉइस नोट्स: नोट्स अस्वीकार होने पर एक सारांश नोटिफ़िकेशन, तेज़ बैचिंग
+• बेहतर: खराब या बीच में टूटी ट्रांसक्रिप्शन टेक्स्ट खोने की जगह ठीक हो जाती हैं
+• सुधार: इंपोर्ट किए मॉडल अब मॉडल्स टैब खुलने पर नहीं मिटते
+• सुधार: लंबी रिकॉर्डिंग पर Whisper ट्रांसक्रिप्शन अब समय से पहले नहीं कटती
+• सुधार: स्ट्रीमिंग zipformer मॉडल फ़ोल्डर या URL से इंपोर्ट होते हैं
+• सुधार: बिना बोली गई रिकॉर्डिंग को साफ़ "कोई आवाज़ नहीं" परिणाम मिलता है
+• सुधार: ऑटोमेशन और ब्रॉडकास्ट से हुई ट्रांसक्रिप्शन परिणाम की नोटिफ़िकेशन देती हैं
+• सुधार: मैन्युअली जोड़े गए ऐप्स प्रति-ऐप सेटिंग में सेव रहते हैं
+• ज्ञात सीमा: स्ट्रीमिंग मार्क किए गए इंपोर्ट मॉडल इस रास्ते पर लगभग 17 मिनट से लंबी ऑडियो अस्वीकार करते हैं; सुधार की योजना है
 संस्करण 1.17.1 में नया क्या है:
 • सुधार: कुछ डिवाइस पर बैकग्राउंड में ट्रांसक्रिप्शन शुरू होने पर एक दुर्लभ क्रैश; सिस्टम द्वारा रोका गया आरंभ अब खोने के बजाय एक टैप की जा सकने वाली नोटिफ़िकेशन में सुरक्षित रहता है
 • सुधार: साइलेंस पैड जोड़ने वाले मॉडल के साथ ट्रांसक्रिप्शन क्रैश हो सकता था, जिनमें डिफ़ॉल्ट Parakeet और GigaAM शामिल हैं
@@ -650,6 +860,27 @@ Nowości w wersji 1.14.0:
 • बेहतर: कॉम्पैक्ट एडवांस्ड सेक्शन, Gemma डाउनलोड अलग पेज पर</hi-IN>
 
 <uk>
+Новинки версії 1.18.0:
+• Нове: транскрибування звуку будь-якої тривалості: записи довші за 30 хвилин отримують попередження замість ліміту, а марафонські розшифровки більше не ламають список Історії
+• Нове: довгі розшифровки стають на паузу і відновлюються: пауза зі сповіщення паркує роботу, а після завершення процесу чи перезавантаження все триває з того ж місця
+• Нове: мітки мовців виживають навіть на дуже довгих записах (прохід мовців вікнами з повторним запуском)
+• Нове: запустіть розшифровку повторно, вказавши, скільки в ній голосів, щоб отримати точну кількість мовців
+• Нове: налаштування чутливості діаризації (менше або більше мовців)
+• Нове: клієнти Open Transcribe можуть передавати звук в Anti-Vocale потоково
+• Нове: діліться початковим звуком будь-якого рядка Історії
+• Нове: початкова дата запису видно в самому рядку та в імені файлу автозбереження
+• Нове: каталог спільноти: GigaAM v4 (найкраща якість російської, RU+EN)
+• Нове: інтерфейс японською та спрощеною китайською
+• Краще: відновлення довгої розшифровки заново декодує лише решту звуку
+• Краще: голосові WhatsApp: підсумкове сповіщення, коли повідомлення відхиляються, швидше групування
+• Краще: пошкоджені або перервані розшифровки відновлюються замість втрати тексту
+• Виправлено: імпортовані моделі більше не видаляються при відкритті вкладки «Моделі»
+• Виправлено: розшифровки Whisper більше не обрізаються на довгих записах
+• Виправлено: потокові zipformer-моделі імпортуються з теки або за URL
+• Виправлено: записи без мови отримують ясний результат «без мови»
+• Виправлено: розшифровки, запущені автоматизацією або broadcast, публікують сповіщення з результатом
+• Виправлено: вручну додані програми залишаються збереженими в налаштуваннях для окремих програм
+• Відоме обмеження: імпортовані моделі з позначкою streaming відхиляють звук довший за приблизно 17 хвилин на цьому шляху; виправлення заплановано
 Новинки версії 1.17.1:
 • Виправлено: рідкий збій під час фонового запуску транскрипції на деяких пристроях; запуск, заблокований системою, тепер зберігається як сповіщення замість втрати
 • Виправлено: транскрибування могло завершуватися збоєм на моделях, що додають хвіст тиші, зокрема стандартний Parakeet і GigaAM
@@ -687,6 +918,27 @@ Nowości w wersji 1.14.0:
 • Нове: інтерфейс китайською; каталог спільноти понад 30 моделей з фільтром мови
 • Покращено: компактний розділ «Додатково», завантаження Gemma на окремій сторінці</uk>
 <he-IL>
+מה חדש בגרסה 1.18.0:
+• חדש: תמלול אודיו בכל אורך: הקלטות מעל 30 דקות מקבלות התראה מראש במקום מגבלה, ותמלילי מרתון כבר לא שוברים את רשימת ההיסטוריה
+• חדש: תמלולים ארוכים נכנסים להשהיה וממשיכים מאוחר יותר: השהיה מההתראה מקפיאה את העבודה, ואחרי סגירת האפליקציה או הפעלה מחדש ממשיכים מאיפה שהפסקנו
+• חדש: תוויות דוברים שורדות גם בהקלטות ארוכות מאוד (מעבר דוברים בחלונות עם אפשרות הרצה חוזרת)
+• חדש: הריצו מחדש תמליל תוך ציון כמה קולות יש בו, לספירת דוברים מדויקת
+• חדש: הגדרת רגישות דיאריזציה (פחות או יותר דוברים)
+• חדש: לקוחות Open Transcribe יכולים להזרים אודיו אל Anti-Vocale
+• חדש: שתפו את האודיו המקורי של כל שורה בהיסטוריה
+• חדש: תאריך ההקלטה המקורי של השורה, ברשומה ובשם קובץ השמירה האוטומטית
+• חדש: קטלוג הקהילה: GigaAM v4 (איכות הרוסית הטובה ביותר, RU+EN)
+• חדש: ממשק ביפנית ובסינית מפושטת
+• משופר: חידוש תמלול ארוך מפענח מחדש רק את האודיו שנותר
+• משופר: הודעות קוליות ב־WhatsApp: התראת סיכום כשהודעות נדחות, איחוד מהיר יותר
+• משופר: תמלילים פגומים או קטועים מתאוששים במקום לאבד טקסט
+• תוקן: מודלים מיובאים כבר לא נמחקים בפתיחת לשונית המודלים
+• תוקן: תמלילי Whisper כבר לא נקטעים בהקלטות ארוכות
+• תוקן: מודלי zipformer זורמים מיובאים מתיקיה או מכתובת
+• תוקן: הקלטות ללא דיבור מקבלות תוצאה ברורה של אין דיבור
+• תוקן: תמלולי אוטומציה ושידור מפרסמים התראת תוצאה
+• תוקן: אפליקציות שנוספו ידנית נשמרות בהגדרות פר אפליקציה
+• מגבלה ידועה: מודלים מיובאים המסומנים כזרימה דוחים אודיו ארוך מכ־17 דקות בערוץ הזה; התיקון מתוכנן
 מה חדש בגרסה 1.17.1:
 • תוקן: קריסה נדירה בהתחלת תמלול ברקע בחלק מהמכשירים; התחלה שהמערכת חוסמת נשמרת עכשיו כהתראה שניתן להקיש במקום ללכת לאיבוד
 • תוקן: התמלול יכול היה לקרוס עם מודלים שמוסיפים ריפוד שקט, לרבות Parakeet ברירת המחדל ו-GigaAM
@@ -727,6 +979,27 @@ Nowości w wersji 1.14.0:
 • חדש: ממשק בסינית; קטלוג הקהילה מעל 30 מודלים, מסונן לפי שפה
 • שופר: מקטע מתקדם קומפקטי, הורדות Gemma בעמוד משלהן</he-IL>
 <fa-IR>
+چه چیز جدید‌های نسخه 1.18.0:
+• جدید: تبدیل گفتار به متن با هر طولی: ضبط‌های بیش از 30 دقیقه به‌جای محدودیت یک هشدار می‌گیرند، و رونوشت‌های ماراتنی دیگر فهرست تاریخچه را نمی‌شکنند
+• جدید: رونوشت‌های طولانی توقف و ادامه دارند: توقف از اعلان کار را کنار می‌گذارد، و پس از بسته‌شدن یا راه‌اندازی مجدد از همان‌جا ادامه می‌یابد
+• جدید: برچسب گوینده‌ها حتی در ضبط‌های خیلی طولانی می‌مانند (گذر گوینده پنجره‌ای با امکان اجرای دوباره)
+• جدید: یک رونوشت را با اعلام تعداد صداهایش دوباره اجرا کنید، برای شمارش دقیق گوینده‌ها
+• جدید: تنظیم حساسیت دیاریزیشن (گوینده کمتر یا بیشتر)
+• جدید: کلاینت‌های Open Transcribe می‌توانند صدا را به‌صورت جریانی به Anti-Vocale بفرستند
+• جدید: صدای اصلی هر ردیف تاریخچه را هم‌رسانی کنید
+• جدید: تاریخ ضبط اصلی ردیف، در خود ردیف و در نام فایل ذخیره خودکار
+• جدید: کاتالوگ انجمن: GigaAM v4 (بهترین کیفیت روسی، RU+EN)
+• جدید: رابط ژاپنی و چینی ساده‌شده
+• بهبود: ادامه‌دادن یک رونوشت طولانی فقط صدای باقی‌مانده را دوباره رمزگشایی می‌کند
+• بهبود: پیام‌های صوتی واتس‌اپ: اعلان خلاصه وقتی پیام‌ها رد می‌شوند، دسته‌بندی سریع‌تر
+• بهبود: رونوشت‌های خراب یا نیمه‌کاره بازیابی می‌شوند به‌جای از دست دادن متن
+• رفع اشکال: مدل‌های درون‌ریزی‌شده دیگر با باز شدن سربرگ مدل‌ها پاک نمی‌شوند
+• رفع اشکال: رونوشت‌های Whisper دیگر در ضبط‌های طولانی کوتاه نمی‌شوند
+• رفع اشکال: مدل‌های جریانی zipformer با پوشه یا URL درون‌ریزی می‌شوند
+• رفع اشکال: ضبط‌های بدون گفتار نتیجه روشن «بدون گفتار» می‌گیرند
+• رفع اشکال: رونویسی‌های خودکارسازی و broadcast یک اعلان نتیجه منتشر می‌کنند
+• رفع اشکال: برنامه‌های افزوده‌شده به‌دست خودتان در تنظیمات هر برنامه ذخیره می‌مانند
+• محدودیت شناخته‌شده: مدل‌های درون‌ریزی‌شده که جریانی علامت خورده‌اند روی این مسیر صدای بیش از حدود 17 دقیقه را رد می‌کنند؛ اصلاح آن برنامه‌ریزی شده است
 چه چیز جدید‌های نسخه 1.17.1:
 • رفع اشکال: خرابی نادر هنگام شروع پس‌زمینه‌ای تبدیل گفتار به متن روی برخی دستگاه‌ها؛ شروعی که سیستم مسدودش می‌کند اکنون به‌جای از دست رفتن در یک اعلان قابل لمس حفظ می‌شود
 • رفع اشکال: تبدیل گفتار به متن با مدل‌هایی که سکوت انتهایی اضافه می‌کنند (از جمله Parakeet پیش‌فرض و GigaAM) می‌توانست خرابی ایجاد کند
@@ -764,6 +1037,27 @@ Nowości w wersji 1.14.0:
 • جدید: رابط چینی؛ کاتالوگ جامعه بالای 30 مدل، فیلتر زبان
 • بهبود: بخش پیشرفته فشرده، دانلودهای Gemma در صفحه خودشان</fa-IR>
 <zh-CN>
+1.18.0 版本更新:
+• 新增：转录任意时长的音频：超过 30 分钟的录音会收到提醒而非限制，超长转录不再破坏历史记录列表
+• 新增：长转录支持暂停与续传：从通知暂停会保留任务，进程被杀或重启后从上次进度继续
+• 新增：极长录音也能保留说话人标签（分窗口说话人处理，可重新运行）
+• 新增：重新运行转录时声明其中的声音数量，得到精确的说话人数
+• 新增：说话人分离灵敏度设置（更少或更多说话人）
+• 新增：Open Transcribe 客户端可以向 Anti-Vocale 流式传输音频
+• 新增：分享任意历史条目的原始音频
+• 新增：条目的原始录音日期显示在条目上并纳入自动保存的文件名
+• 新增：社区目录：GigaAM v4（最佳俄语质量，RU+EN）
+• 新增：日语和简体中文界面
+• 改进：恢复长转录时只重新解码剩余音频
+• 改进：WhatsApp 语音消息：被拒时给出汇总通知，批处理更快
+• 改进：损坏或中断的转录可恢复，不再丢失文字
+• 修复：打开模型页时不再删除已导入的模型
+• 修复：长录音上 Whisper 转录不再被提前截断
+• 修复：流式 zipformer 模型可从文件夹或 URL 导入
+• 修复：无语音的录音得到明确的“无语音”结果
+• 修复：自动化和广播触发的转录会发布结果通知
+• 修复：手动添加的应用在逐应用设置中保持保存
+• 已知限制：标记为流式的导入模型在该路径上拒绝超过约 17 分钟的音频；修复已在计划中
 1.17.1 版本更新:
 • 修复：部分设备上在后台开始转录时偶发的崩溃；被系统阻止的启动现在保留为一条可点按的通知，而不是丢失
 • 修复：使用追加静音填充的模型（包括默认 Parakeet 和 GigaAM）转录时可能崩溃

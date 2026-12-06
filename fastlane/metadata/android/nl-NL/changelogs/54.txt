@@ -1,0 +1,6 @@
+• Nieuw: transcribeer audio van elke lengte; lange runs pauzeren en hervatten
+• Nieuw: sprekerlabels overleven zeer lange opnames; opnieuw draaien met opgegeven stemaantal
+• Nieuw: diarisatiegevoeligheid; Open Transcribe-streaming
+• Nieuw: GigaAM v4 (beste voor Russisch); Japans en Vereenvoudigd Chinees
+• Opgelost: geïmporteerde modellen blijven bij openen van Modellen staan; Whisper wordt niet meer afgekapt
+• Let op: met streaming gemerkte imports weigeren audio boven ~17 min (fix gepland)
