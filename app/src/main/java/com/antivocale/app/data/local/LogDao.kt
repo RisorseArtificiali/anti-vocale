@@ -64,6 +64,19 @@ data class StoredCuesMeta(
 @Dao
 interface LogDao {
 
+    companion object {
+        /**
+         * The ONE reader-law guard prefix both parts-EXISTS arms carry
+         * (searchAllRaw's @Query literal concatenates it as a compile-time
+         * const; searchAnySql's builder interpolates it): a flagged row's
+         * text parts, kind-scoped. Order is fixed here so the twin arms
+         * textually align.
+         */
+        private const val PARTS_GUARD_PREFIX =
+            "transcript_parts.taskId = logs.taskId AND logs.resultInParts = 1 " +
+                "AND transcript_parts.kind = '" + TranscriptPartEntity.KIND_TEXT + "' "
+    }
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(log: LogEntity)
 
@@ -155,15 +168,15 @@ interface LogDao {
     // reader law: only a flagged row consults its parts, so parts left
     // stale under a row that re-landed inline can never surface a match.
     // TWIN ARM: [searchAnySql] builds the same EXISTS over transcript_parts
-    // with the same reader-law guards (kind = 'text' AND resultInParts = 1);
-    // the pairing cannot be hoisted into a shared literal (Room annotations
-    // need compile-time strings), so it is review-enforced - edit both.
+    // with the same reader-law guards ([PARTS_GUARD_PREFIX]); only the LIKE
+    // tail differs (this arm binds one concatenated :query, that arm binds
+    // N positional args), so the guard prefix is shared below and the tail
+    // is review-enforced - edit both tails.
     @Query("SELECT id, timestamp, taskId, type, status, prompt, result, errorMessage, durationMs, " +
         "filePath, audioDurationSeconds, sourcePackageName, isPartial, failedChunkCount, " +
         "senderName, modelName, summary, summarySkipReason, failureContext, processingContext, detectedLanguage, languagePin, savedFolderName, savedFileName, saveFailureReason, contentHash, switchedToSibling, originTimestampMs, resultInParts, segmentsInParts FROM logs " +
         "WHERE (result LIKE '%' || :query || '%' ESCAPE '\\' " +
-        "OR EXISTS (SELECT 1 FROM transcript_parts WHERE transcript_parts.taskId = logs.taskId " +
-        "AND transcript_parts.kind = 'text' AND logs.resultInParts = 1 " +
+        "OR EXISTS (SELECT 1 FROM transcript_parts WHERE " + PARTS_GUARD_PREFIX +
         "AND transcript_parts.text LIKE '%' || :query || '%' ESCAPE '\\')) " +
         "ORDER BY timestamp DESC LIMIT 500")
     fun searchAllRaw(query: String): Flow<List<LogEntity>>
@@ -195,10 +208,9 @@ interface LogDao {
         // TASK-1130: a spilled row's `result` column holds only the inline
         // prefix, so the WHERE also carries the TASK-1122 EXISTS arm over
         // transcript_parts, the twin of searchAllRaw's EXISTS arm (same
-        // shape and reader-law guards: kind 'text' on a flag-1 row;
-        // annotations cannot share the literal, so the pairing is
-        // review-enforced). The terms' text-LIKEs OR-group INSIDE one
-        // EXISTS instead of one EXISTS per term: identical match
+        // reader-law guards via [PARTS_GUARD_PREFIX]; only the LIKE tail
+        // differs by binding shape). The terms' text-LIKEs OR-group INSIDE
+        // one EXISTS instead of one EXISTS per term: identical match
         // semantics, one seek per row instead of one per term.
         // logs.resultInParts = 1 leads the non-join conjuncts: a plain
         // outer read with no seek, and spilled rows are the minority, so
@@ -210,8 +222,7 @@ interface LogDao {
         return androidx.sqlite.db.SimpleSQLiteQuery(
             "SELECT id, timestamp, taskId, type, status, prompt, result, senderName, resultInParts FROM logs " +
                 "WHERE ($inlineLikes OR EXISTS (SELECT 1 FROM transcript_parts " +
-                "WHERE transcript_parts.taskId = logs.taskId AND logs.resultInParts = 1 " +
-                "AND transcript_parts.kind = 'text' AND ($partsLikes))) " +
+                "WHERE $PARTS_GUARD_PREFIX AND ($partsLikes))) " +
                 "ORDER BY timestamp DESC", args)
     }
 
