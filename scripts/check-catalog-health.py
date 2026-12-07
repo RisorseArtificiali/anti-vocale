@@ -91,17 +91,22 @@ def main():
     args = ap.parse_args()
 
     findings = []
+    def entry_name_of(entry):
+        return entry.get("name") or entry.get("id") or entry.get("dirName") or "?"
+
     tasks = []  # (catalog, entry, f, url, index)
     for i, (cat, entry, f) in enumerate(catalog_entries()):
         url = resolve_url(entry, f)
-        entry_name = entry.get("name") or entry.get("id") or entry.get("dirName") or "?"
+        entry_name = entry_name_of(entry)
         if not url:
             findings.append(f"{cat} {entry_name} {f.get('name')} NO-URL (no url and no repo)")
             continue
         tasks.append((cat, entry, f, url, i))
 
+
     def head_task(t):
         cat, entry, f, url, i = t
+        entry_name = entry_name_of(entry)
         try:
             _, length = head(url)
         except Exception as e:
@@ -125,6 +130,7 @@ def main():
             findings.append(f"{cat} {entry_name} {f.get('name')} NO-SHA256-PIN")
         def sha_task(t):
             cat, entry, f, url, i = t
+            entry_name = entry_name_of(entry)
             expected = f.get("sha256")
             if not expected:
                 return None  # TASK-661 pins everything in models_catalog; external

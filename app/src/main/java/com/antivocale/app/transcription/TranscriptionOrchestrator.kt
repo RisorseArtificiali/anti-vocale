@@ -848,9 +848,22 @@ class TranscriptionOrchestrator @Inject constructor(
             // run owns this task id and the runMutex serializes writers, so
             // a dispatch-time read is exactly what the pipeline would read
             // moments later; the checkpoint sink only writes after it).
-            val resumePrefixRows = if (resumeSession != null)
-                runCatching { sessionDao.contiguousPrefixRows(taskId) }.getOrDefault(emptyList())
-            else emptyList()
+            // TASK-1077: the read is the WHOLE table for the task now, so the
+            // already-decoded tail past a failed (rowless) chunk can bank
+            // instead of re-decoding; the prefix walk rides
+            // [SessionDao.contiguousPrefixFrom] over the same list and the
+            // bank rows are everything anchored at or past the prefix end.
+            val resumePrefixRows: List<SessionChunkEntity>
+            val resumeBankRows: List<SessionChunkEntity>
+            if (resumeSession != null) {
+                val allRows = runCatching { sessionDao.getChunks(taskId) }.getOrDefault(emptyList())
+                resumePrefixRows = sessionDao.contiguousPrefixFrom(allRows)
+                val prefixEnd = resumePrefixRows.lastOrNull()?.endSample ?: 0L
+                resumeBankRows = allRows.filter { it.startSample >= prefixEnd }
+            } else {
+                resumePrefixRows = emptyList()
+                resumeBankRows = emptyList()
+            }
 
             // TASK-1037: a resumed session whose chunk store already covers
             // the whole file is a stint that died during the post-passes
@@ -926,6 +939,7 @@ class TranscriptionOrchestrator @Inject constructor(
                         // rows (the one chunk-store read).
                         resumeSession = resumeSession,
                         resumePrefixRows = resumePrefixRows,
+                        resumeBankRows = resumeBankRows,
                         sessionRun = sessionRun,
                         measuredSessionRun = measuredSessionRun,
                         probedDurationSeconds = probedDurationSeconds,
@@ -3507,6 +3521,10 @@ class TranscriptionOrchestrator @Inject constructor(
          *  [resumeSession] (the ONE chunk-store read of a resume request;
          *  the simplify round removed the pipeline's second read). */
         resumePrefixRows: List<SessionChunkEntity> = emptyList(),
+        /** TASK-1077: the already-decoded rows PAST the contiguous prefix
+         *  (the same ONE read), so a resumed stint banks their text instead
+         *  of re-decoding the tail behind a failed (rowless) chunk. */
+        resumeBankRows: List<SessionChunkEntity> = emptyList(),
         /** TASK-1037: the frozen identity for a fresh run's would-be
          *  session; non-null only when the request is session-eligible
          *  (long audio, in-app origin). Consumed at the pipeline's header
@@ -3762,6 +3780,7 @@ class TranscriptionOrchestrator @Inject constructor(
                 // never fires.
                 resumeSession = ratchetedSession,
                 resumePrefixRows = resumePrefixRows,
+                resumeBankRows = resumeBankRows,
                 sessionRun = sessionRun,
                 measuredSessionRun = measuredSessionRun,
                 // GH #83: the pipeline is the DEFAULT contiguous path
@@ -4787,6 +4806,9 @@ class TranscriptionOrchestrator @Inject constructor(
          *  dispatch-time contiguous-prefix rows), reused as the prefill so
          *  the pipeline does not read the table again. */
         resumePrefixRows: List<SessionChunkEntity> = emptyList(),
+        /** TASK-1077: the past-prefix rows of the same ONE read; the bank
+         *  arm replays their text past a failed chunk instead of decoding. */
+        resumeBankRows: List<SessionChunkEntity> = emptyList(),
         /** TASK-1037: the frozen identity for a fresh run's would-be session
          *  (null when ineligible); consumed at the header event, where the
          *  decoded duration decides whether a session engages. */
@@ -4881,6 +4903,27 @@ class TranscriptionOrchestrator @Inject constructor(
         var firstChunkInferStartMs = 0L
         var failedChunks = 0
         var blankChunks = 0
+        // TASK-1077 counter law: the UNRESOLVED missing-chunk count at last
+        // write. Fresh runs seed 0 and every failure outside a seed gap is
+        // new, so the value stays bit-identical to failedChunks there. A
+        // resumed stint seeds it from the store; only a HEAL (an exact
+        // seed-gap chunk landing) or a NEW failure moves it, so re-fails of
+        // inherited gaps and banked tails never inflate it again.
+        var unresolvedFailures = 0
+        // TASK-1077: the resume's inherited MISSING ranges past the prefix,
+        // derived from the banked tail's row breaks. Gaps stay implicit: they
+        // mark stored absence, never tombstones (those sit inside the prefix
+        // and are permanent skips). Each gap carries its SHARE of the stored
+        // unresolved-failure count (code review 2026-12-07: a gap left by N
+        // adjacent failed chunks carries N, and a heal that closes it must
+        // drop all N or the ghost survives with nothing missing); the shares
+        // distribute the stored count over the gaps proportionally to width,
+        // summing to exactly the stored total.
+        val seedGapRanges = mutableListOf<SeedGap>()
+        // TASK-1077 blank law: the tail's blank rows this stint has NOT yet
+        // consumed (banked or re-decoded); the checkpoint adds them back so
+        // an early park persists the stored count unchanged.
+        val pendingTailBlanks = mutableListOf<Pair<Long, Long>>()
         var minConfidence: Float? = null
         var detectedLang: String? = null
         // GH #92: cue boundaries from the running decoded total (container
@@ -4948,7 +4991,38 @@ class TranscriptionOrchestrator @Inject constructor(
             }
             processedChunks += prefillRows.size
             failedChunks += resumeSession.failedChunkCount
-            blankChunks += resumeSession.blankChunkCount
+            // TASK-1077 counter law seeding: the stored failed count IS the
+            // unresolved missing-chunk count at last write (checkpointChunk
+            // writes exactly this value), and the banked tail's blank rows
+            // are real TASK-1065 blanks this stint will bank and count, so
+            // they leave the seed (tombstones are always inside the prefix,
+            // never in the tail).
+            unresolvedFailures = resumeSession.failedChunkCount
+            // TASK-1077: the seed gaps past the prefix, read off the banked
+            // tail's own row breaks: [prefixEnd, firstBankRow.start) plus
+            // (row[i].end, row[i+1].start) at each break. A chunk attempt
+            // inside a gap is a heal-or-refail of INHERITED missing content,
+            // never a new failure; a gap the grid never reproduces exactly
+            // stays unresolved (the conservative branch). The same single
+            // pass over the sorted tail collects the blank rows into
+            // pendingTailBlanks.
+            // The DAO returns chunk rows ORDER BY startSample ASC (the fake
+            // in tests keeps the same contract), so no defensive sort here.
+            var gapCursor = prefixEnd
+            resumeBankRows.forEach { row ->
+                if (row.startSample > gapCursor) seedGapRanges.add(SeedGap(gapCursor, row.startSample, 0))
+                if (row.endSample > gapCursor) gapCursor = row.endSample
+                if (row.text.isBlank()) pendingTailBlanks.add(row.startSample to row.endSample)
+            }
+            distributeFailureShares(seedGapRanges, resumeSession.failedChunkCount)
+            // TASK-1077 blank law (code review 2026-12-07): the seed removes
+            // the tail's blank rows (this stint re-counts each one it banks),
+            // and the CHECKPOINT adds back the ones still unconsumed, so a
+            // stint that parks before reaching the tail persists the stored
+            // count unchanged instead of compounding the subtraction. The
+            // count is taken AFTER the single pass above populated the list
+            // (a capture before it read 0 and silently dropped the term).
+            blankChunks += resumeSession.blankChunkCount - pendingTailBlanks.size
             prefixBlankRows = minOf(prefillRows.count { it.text.isBlank() }, resumeSession.blankChunkCount)
             retriedChunks += resumeSession.retriedChunkCount
             decodedSamplesGlobal = prefixEnd
@@ -4986,6 +5060,18 @@ class TranscriptionOrchestrator @Inject constructor(
         val stintBlankBase = blankChunks - prefixBlankRows
         val stintRetriedBase = retriedChunks
 
+        /**
+         * TASK-1077 blank law: consumes the pending blank tail rows a
+         * resolved chunk range overlaps (a banked blank consumes its own row
+         * at the bank arm; a re-decoded blank consumes via recordBlankChunk;
+         * text over a stored blank consumes here). Failures never consume.
+         */
+        fun consumeTailBlankOverlap(startSample: Long, endSample: Long) {
+            pendingTailBlanks.removeIf { blank ->
+                blank.first < endSample && blank.second > startSample
+            }
+        }
+
         /** TASK-1037: one chunk-row insert plus the session counters IS the checkpoint. */
         suspend fun checkpointChunk(row: SessionChunkEntity) {
             val session = activeSession ?: return
@@ -4996,8 +5082,12 @@ class TranscriptionOrchestrator @Inject constructor(
                     state = TranscriptionSessionEntity.STATE_ACTIVE,
                     totalOutputSamples = session.totalOutputSamples ?: row.endSample,
                     accumulatedComputeMs = sessionBaseComputeMs + (now - pipelineStartMs),
-                    failedChunkCount = failedChunks,
-                    blankChunkCount = blankChunks,
+                    // TASK-1077 counter law: the store carries the UNRESOLVED
+                    // missing-chunk count at last write, not the cumulative
+                    // failedChunks (healed gaps and banked tails must not
+                    // keep failing forward across resumes).
+                    failedChunkCount = unresolvedFailures,
+                    blankChunkCount = blankChunks + pendingTailBlanks.size,
                     retriedChunkCount = retriedChunks,
                     crashAtOffsetCount = 0,
                     updatedAtMs = now,
@@ -5044,6 +5134,12 @@ class TranscriptionOrchestrator @Inject constructor(
             samples: FloatArray,
             tr: TranscriptionResult? = null,
         ) {
+            // TASK-1077 blank law (simplify round): a blank landing over a
+            // stored blank tail row re-counts what the seed subtracted, so
+            // the overlapped row is consumed HERE (resolved outcome), never
+            // upfront: a failed decode keeps the row pending and the stored
+            // count unchanged.
+            consumeTailBlankOverlap(startSample, endSample)
             blankChunks++
             checkpointChunk(SessionChunkEntity(
                 taskId = taskId, startSample = startSample, endSample = endSample, text = "",
@@ -5070,6 +5166,14 @@ class TranscriptionOrchestrator @Inject constructor(
             endSample: Long,
             interimSubText: String?,
         ) {
+            // TASK-1077 (simplify round): the heal and the blank-overlap
+            // consumption live HERE, before the checkpoint below, so every
+            // text-delivery site (the direct arm, the retry arm, and the
+            // TASK-664 ladder's recovered held chunk) resolves inherited
+            // missing content identically and the counters never persist a
+            // chunk stale.
+            unresolvedFailures -= consumeSeedGapHeal(seedGapRanges, startSample, endSample)
+            consumeTailBlankOverlap(startSample, endSample)
             val trimmed = tr.text.trim()
             if (accumulatedText.isNotEmpty()) accumulatedText.append(' ')
             accumulatedText.append(trimmed)
@@ -5191,7 +5295,10 @@ class TranscriptionOrchestrator @Inject constructor(
                     text = "",
                 ))
                 activeSession = activeSession!!.copy(
-                    failedChunkCount = failedChunks + 1,
+                    // TASK-1077 counter law: the tombstone is a NEW unresolved
+                    // range (unresolvedFailures + 1), never the cumulative
+                    // failedChunks the stint-local park ratio rides.
+                    failedChunkCount = unresolvedFailures + 1,
                     crashAtOffsetCount = 0,
                     updatedAtMs = System.currentTimeMillis(),
                 )
@@ -5206,6 +5313,7 @@ class TranscriptionOrchestrator @Inject constructor(
             // checkpoint's stale seed). The tombstone marker rides the
             // count's sidecar so the park ratio can exclude it.
             failedChunks++
+            unresolvedFailures++
             stintTombstonedChunks++
             Log.w(TAG, "Crash-loop guard: skipping engine-poisoned chunk at $resumeOffsetSamples " +
                 "($skipSamples samples, tombstone written); decode resumes at $tombstoneEnd")
@@ -5213,6 +5321,13 @@ class TranscriptionOrchestrator @Inject constructor(
             decodedSamplesGlobal = tombstoneEnd
             decodedSeconds = tombstoneEnd / SESSION_SAMPLE_RATE.toDouble()
         }
+
+        // TASK-1077: the bankable tail, keyed by the CURRENT grid's chunk
+        // start. Built AFTER the crash-loop tombstone arm above: the
+        // tombstone row starts at the OLD prefix end and must never bank.
+        val bankable = resumeBankRows
+            .filter { it.startSample >= resumeOffsetSamples }
+            .associateBy { it.startSample }
 
         // Phase 4: the pause boundary's captured sentinel (see the
         // boundary site for the escape mechanism).
@@ -5379,7 +5494,6 @@ class TranscriptionOrchestrator @Inject constructor(
                         val chunkStartSample = decodedSamplesGlobal
                         val chunkStartMs = (decodedSeconds * 1000).toLong()
                         decodedSamplesGlobal += chunk.samples.size.toLong()
-                        stintDecodedSamples += chunk.samples.size.toLong()
                         decodedSeconds = decodedSamplesGlobal.toDouble() / chunk.sampleRate
                         val chunkEndMs = (decodedSeconds * 1000).toLong()
                         val chunkEndSample = decodedSamplesGlobal
@@ -5491,6 +5605,45 @@ class TranscriptionOrchestrator @Inject constructor(
                             }
                         }
 
+                        // TASK-1077: the bank arm, placed BEFORE the
+                        // empty-chunk hold branch: a chunk whose EXACT range
+                        // matches a stored tail row banks instead of decoding.
+                        // Trust rule: the bank keys on an exact boundary
+                        // match against the CURRENT grid (start keyed, end
+                        // verified). A stale orphan from an older grid can
+                        // never collide, because its boundaries cannot equal
+                        // the current grid's; a miss degrades to exactly
+                        // today's full re-decode. The bank mirrors the
+                        // delivery path minus every store write (the row
+                        // already exists) and minus every listener emission
+                        // (nothing was inferred now); checkpointChunk,
+                        // probeBlankChunk and retriedChunks stay untouched.
+                        val bankedRow = bankable[chunkStartSample]
+                            ?.takeIf { it.endSample == chunkEndSample }
+                        if (bankedRow != null) {
+                            val bankedText = bankedRow.text.trim()
+                            if (bankedText.isNotEmpty()) {
+                                if (accumulatedText.isNotEmpty()) accumulatedText.append(' ')
+                                accumulatedText.append(bankedText)
+                            } else {
+                                blankChunks++
+                                pendingTailBlanks.removeIf { it.first == chunkStartSample }
+                            }
+                            bankedRow.cuesJson?.let {
+                                segments.addAll(TimedSegmentsConverter.fromJson(it))
+                            }
+                            bankedRow.confidence?.let {
+                                minConfidence = aggregateConfidence(minConfidence, it.toFloat())
+                            }
+                            if (detectedLang == null) detectedLang = bankedRow.detectedLanguage
+                            updateInterimResult(taskId, accumulatedText.toString(), writeRow = emitInterim)
+                        } else {
+                            // TASK-1077 (code review): the calibration dividend
+                            // counts DECODED audio only; a banked chunk (the
+                            // arm above) never reaches here, so a stint that
+                            // banks most of the tail cannot record a multiple
+                            // of the backend's real throughput.
+                            stintDecodedSamples += chunk.samples.size.toLong()
                         // TASK-698: silent stretch like the other arms' chunk
                         // decodes (partials fire between chunks, not within).
                         // TASK-699 stage 2: the run-level span covers it.
@@ -5567,11 +5720,24 @@ class TranscriptionOrchestrator @Inject constructor(
                                     },
                                     onFailure = { retryError ->
                                         failedChunks++
+                                        // TASK-1077 counter law: a failure whose
+                                        // exact [start,end) range falls inside a
+                                        // seed gap is a RE-FAIL of inherited
+                                        // missing content the store already
+                                        // counts (no increment); any other
+                                        // failure is NEW missing content.
+                                        if (seedGapRanges.none { gap ->
+                                                chunkStartSample >= gap.start &&
+                                                    chunkEndSample <= gap.endExclusive
+                                            }) {
+                                            unresolvedFailures++
+                                        }
                                         Log.e(TAG, "Pipeline chunk ${chunk.chunkIndex} retry also failed", retryError)
                                     }
                                 )
                             }
                         )
+                        }
 
                         if (isGlobalChunkZero && accumulatedText.isNotEmpty()) {
                             val ttft = System.currentTimeMillis() - firstChunkInferStartMs
@@ -7337,6 +7503,50 @@ class TranscriptionOrchestrator @Inject constructor(
     internal fun queueAwareAudioLabel(queuePosition: Int, queueTotal: Int): String =
         if (queueTotal > 1) "Processing audio ($queuePosition of $queueTotal)…"
         else "Processing audio…"
+
+    /**
+     * TASK-1077 (code review 2026-12-07): one inherited missing range with
+     * its SHARE of the stored unresolved-failure count. A gap left by N
+     * adjacent failed chunks carries N: a heal that closes the gap drops
+     * all N at once (a once-only decrement would leave a ghost count with
+     * nothing missing).
+     */
+    private data class SeedGap(val start: Long, val endExclusive: Long, var share: Int)
+
+    /**
+     * Distributes [total] across [gaps] proportionally to width (largest
+     * remainder; the last gap takes the residue so the shares sum to
+     * exactly [total]). Called once at resume seeding.
+     */
+    private fun distributeFailureShares(gaps: MutableList<SeedGap>, total: Int) {
+        if (gaps.isEmpty() || total <= 0) return
+        // Gaps are only created with strictly positive width, so the width
+        // sum is positive; the remainder is at most gaps.size - 1.
+        val widths = gaps.map { (it.endExclusive - it.start).toDouble() }
+        val widthSum = widths.sum()
+        val floors = widths.map { (it / widthSum * total).toInt() }
+        gaps.forEachIndexed { i, g -> g.share = floors[i] }
+        val remainder = total - floors.sum()
+        // Largest remainders first, ties by index; the sum stays exact.
+        gaps.indices.sortedByDescending { i -> widths[i] / widthSum * total - floors[i] }
+            .take(remainder)
+            .forEach { gaps[it].share++ }
+    }
+
+    /**
+     * The heal consumption: when a decoded chunk's range exactly closes a
+     * seed gap (start inside it, end at its end), the gap's whole share
+     * resolves and is removed. Partial covers (subdivided grids) resolve
+     * nothing: conservative, convergent, and the delivered events view
+     * stays exact regardless.
+     */
+    private fun consumeSeedGapHeal(gaps: MutableList<SeedGap>, chunkStart: Long, chunkEnd: Long): Int {
+        val idx = gaps.indexOfFirst { gap ->
+            chunkStart >= gap.start && chunkEnd == gap.endExclusive
+        }
+        if (idx < 0) return 0
+        return gaps.removeAt(idx).share
+    }
 
     internal fun queueAwareChunkLabel(completed: Int, totalChunks: Int, queuePosition: Int, queueTotal: Int): String =
         if (queueTotal > 1) "Processing chunk $completed/$totalChunks ($queuePosition of $queueTotal)…"

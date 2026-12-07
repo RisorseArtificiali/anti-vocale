@@ -1062,6 +1062,370 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
         assertNull("the terminal transition deleted the session rows", sessionDao.sessions[taskId])
     }
 
+    /** TASK-1077: stint 1 that fails chunk [failAt] (rowless) and parks at
+     *  chunk [parkAt]'s decode arm (honored at [parkAt]+1's arrival),
+     *  leaving the prefix 0..failAt-1 and a banked tail behind. */
+    private suspend fun parkAroundGap(failAt: Int, parkAt: Int): TranscriptionSessionEntity {
+        stubStream()
+        stubDecode { index ->
+            if (index == parkAt) {
+                assertTrue("a mid-stint pause must arm", orchestrator.requestSessionPause(taskId))
+            }
+            if (index == failAt) Result.failure(IllegalStateException("transient"))
+            else Result.success(TranscriptionResult(text = "w$index"))
+        }
+        stubRow(taskId)
+        assertTrue(request().isFailure)
+        return sessionDao.sessions[taskId]!!
+    }
+
+    @Test
+    fun `a resumed stint banks the tail past a failed chunk instead of re-decoding it`() = runTest {
+        // TASK-1077: stint 1 fails chunk 3 and parks at chunk 9's arrival;
+        // rows 0-2 and the tail 4-8 survive. The resume decodes ONLY the gap
+        // (chunk 3, still failing) and banks the stored tail: the backend
+        // never sees the tail's markers, and the delivery is the baseline
+        // minus the still-missing chunk 3.
+        val parked = parkAroundGap(failAt = 3, parkAt = 8)
+        assertEquals(1, parked.failedChunkCount)
+        assertEquals("rows 0-2 plus the tail 4-8", 8, sessionDao.getChunks(taskId).size)
+        sessionDao.upsertSession(parked.copy(state = TranscriptionSessionEntity.STATE_PAUSED_SYSTEM))
+
+        // The fed markers are recorded in the decode answer (the shared
+        // fixture array is read at call time); mockk must NOT see fresh
+        // per-chunk arrays here, it retains recorded arguments and 50+ of
+        // them at 2.5MB each OOM the test JVM.
+        stubStream()
+        val fedMarkers = mutableListOf<Int>()
+        stubDecodeFeed { samples ->
+            val index = samples[0].toInt()
+            fedMarkers += index
+            if (index == 3) Result.failure(IllegalStateException("transient"))
+            else Result.success(TranscriptionResult(text = "w$index"))
+        }
+        val resumed = request()
+        assertEquals("the resumed decode still starts at the store's prefix end",
+            3 * chunkSamples, lastStreamOffset)
+        assertEquals(expectedText(setOf(3)), resumed.getOrNull())
+        // The feed count the bank buys: chunk 3 twice (attempt + retry) plus
+        // chunks 9..59 once. Unbanked, the tail 4-8 would add 5 more.
+        assertEquals(53, fedMarkers.size)
+        assertFalse("the backend was never fed the banked tail markers",
+            fedMarkers.any { it in 4..8 })
+    }
+
+    @Test
+    fun `the checkpoint prefix walks through banked rows after the gap heals`() = runTest {
+        // TASK-1077: the same gap shape; the resumed stint heals chunk 3,
+        // banks the stored tail 4-8 (never re-decoded), and decodes chunk 9
+        // fresh before the pause lands at chunk 10's arrival. The NEXT
+        // resume's prefix walk must chain THROUGH the banked stint-1 rows:
+        // 0-2 (stint 1), 3 (healed), 4-8 (banked stint-1 rows), 9 (fresh).
+        parkAroundGap(failAt = 3, parkAt = 8).let { parked ->
+            sessionDao.upsertSession(parked.copy(state = TranscriptionSessionEntity.STATE_PAUSED_SYSTEM))
+        }
+        stubStream()
+        stubDecode { index ->
+            if (index == 9) {
+                assertTrue("a mid-stint pause must arm", orchestrator.requestSessionPause(taskId))
+            }
+            Result.success(TranscriptionResult(text = "w$index"))
+        }
+        stubRow(taskId, status = "PROCESSING")
+        assertTrue(request().isFailure)
+        assertEquals("the prefix walk chains through the healed gap and the banked tail",
+            10 * chunkSamples, sessionDao.contiguousPrefixEnd(taskId))
+    }
+
+    @Test
+    fun `healing the inherited gap drops the stored failed count`() = runTest {
+        // TASK-1077 counter law: stint 1's failedChunkCount is 1 (the gap at
+        // chunk 3). The resumed stint's chunk 3 lands exactly on the seed
+        // gap's bounds (a HEAL), so unresolvedFailures drops to 0 and every
+        // later checkpoint stores 0 on the parked row.
+        parkAroundGap(failAt = 3, parkAt = 8).let { parked ->
+            sessionDao.upsertSession(parked.copy(state = TranscriptionSessionEntity.STATE_PAUSED_SYSTEM))
+        }
+        stubStream()
+        stubDecode { index ->
+            // The arm sits on chunk 9, a chunk the resume DECODES (4-8 are
+            // banked, their decode answer never runs); the park lands at
+            // chunk 10's arrival and leaves the counters observable.
+            if (index == 9) {
+                assertTrue("a mid-stint pause must arm", orchestrator.requestSessionPause(taskId))
+            }
+            Result.success(TranscriptionResult(text = "w$index"))
+        }
+        stubRow(taskId, status = "PROCESSING")
+        assertTrue(request().isFailure)
+        val parked2 = sessionDao.sessions[taskId]!!
+        assertEquals("the healed gap must not stay counted",
+            0, parked2.failedChunkCount)
+    }
+
+    @Test
+    fun `a resume that parks before the tail persists the stored blank count`() = runTest {
+        // TASK-1077 blank law (simplify round): stint 1 fails chunk 3 (the
+        // gap caps the prefix at rows 0-2) and writes one BLANK tail row
+        // (chunk 4); stored blankChunkCount is 1. The resume decodes only the
+        // gap (chunk 3) and parks on its arrival, BEFORE consuming the blank
+        // tail row: the seed subtracted it, nothing re-counted it, and the
+        // checkpoint must add it back or every such resume compounds +1 (the
+        // pre-fix shape read the pending list before filling it and persisted
+        // stored+1 here).
+        // Ladder OFF (the sibling blank tests' own switch): the blank then
+        // lands through recordBlankChunk on the chunk's own feed, which the
+        // SHARED fixture array serves correctly, and the stint allocates no
+        // fresh 2.5MB arrays per chunk (the ladder-required fresh arrays
+        // OOM the shared test fork when this class runs late in the suite;
+        // the ladder-path blank tail is pinned by the banked-blank test).
+        orchestrator.emptyChunkRecoveryEnabled = false
+        stubStream()
+        stubDecodeFeed { samples ->
+            val index = samples[0].toInt()
+            if (index == 8) {
+                assertTrue("a mid-stint pause must arm", orchestrator.requestSessionPause(taskId))
+            }
+            if (index == 3) Result.failure(IllegalStateException("transient"))
+            else if (samples.any { it == 4f }) Result.success(TranscriptionResult(text = ""))
+            else Result.success(TranscriptionResult(text = "w$index"))
+        }
+        stubRow(taskId)
+        assertTrue(request().isFailure)
+        val parked = sessionDao.sessions[taskId]!!
+        assertEquals(1, parked.blankChunkCount)
+        sessionDao.upsertSession(parked.copy(state = TranscriptionSessionEntity.STATE_PAUSED_SYSTEM))
+
+        stubStream()
+        stubDecode { index ->
+            if (index == 3) {
+                assertTrue("a mid-stint pause must arm", orchestrator.requestSessionPause(taskId))
+            }
+            Result.success(TranscriptionResult(text = "w$index"))
+        }
+        stubRow(taskId, status = "PROCESSING")
+        assertTrue(request().isFailure)
+        val parked2 = sessionDao.sessions[taskId]!!
+        assertEquals("an unconsumed tail blank must not compound the stored count",
+            1, parked2.blankChunkCount)
+    }
+
+    @Test
+    fun `healing a two-chunk gap drops both stored failures`() = runTest {
+        // TASK-1077 code review (2026-12-07): a gap left by TWO adjacent
+        // failed chunks carries failedChunkCount 2; the resume heals both
+        // (the closing chunk lands on the gap's end under the aligned
+        // grid), so the gap's whole share resolves at once. A once-only
+        // decrement would park with a ghost 1 and nothing missing.
+        stubStream()
+        stubDecode { index ->
+            if (index == 8) {
+                assertTrue("a mid-stint pause must arm", orchestrator.requestSessionPause(taskId))
+            }
+            if (index == 3 || index == 4) Result.failure(IllegalStateException("transient"))
+            else Result.success(TranscriptionResult(text = "w$index"))
+        }
+        stubRow(taskId)
+        assertTrue(request().isFailure)
+        val parked = sessionDao.sessions[taskId]!!
+        assertEquals("two adjacent failures count twice", 2, parked.failedChunkCount)
+        sessionDao.upsertSession(parked.copy(state = TranscriptionSessionEntity.STATE_PAUSED_SYSTEM))
+
+        stubStream()
+        stubDecode { index ->
+            if (index == 9) {
+                assertTrue("a mid-stint pause must arm", orchestrator.requestSessionPause(taskId))
+            }
+            Result.success(TranscriptionResult(text = "w$index"))
+        }
+        stubRow(taskId, status = "PROCESSING")
+        assertTrue(request().isFailure)
+        val parked2 = sessionDao.sessions[taskId]!!
+        assertEquals("the healed two-chunk gap must clear both failures",
+            0, parked2.failedChunkCount)
+    }
+
+    @Test
+    fun `re-failing the inherited gap counts once`() = runTest {
+        // TASK-1077 counter law: stint 1 parks with failedChunkCount 1 (the
+        // gap at chunk 3, rows 0-2 and 4 behind it). The resume re-fails
+        // chunk 3: a RE-FAIL inside the seed gap increments nothing, and the
+        // later fresh chunks (5-7) checkpoint the still-1 count. A double
+        // count would read 2.
+        stubStream()
+        stubDecode { index ->
+            if (index == 4) {
+                assertTrue("a mid-stint pause must arm", orchestrator.requestSessionPause(taskId))
+            }
+            if (index == 3) Result.failure(IllegalStateException("transient"))
+            else Result.success(TranscriptionResult(text = "w$index"))
+        }
+        stubRow(taskId)
+        assertTrue(request().isFailure)
+        val parked = sessionDao.sessions[taskId]!!
+        assertEquals(1, parked.failedChunkCount)
+        sessionDao.upsertSession(parked.copy(state = TranscriptionSessionEntity.STATE_PAUSED_SYSTEM))
+
+        stubStream()
+        stubDecode { index ->
+            if (index == 7) {
+                assertTrue("a mid-stint pause must arm", orchestrator.requestSessionPause(taskId))
+            }
+            if (index == 3) Result.failure(IllegalStateException("still poisoned"))
+            else Result.success(TranscriptionResult(text = "w$index"))
+        }
+        stubRow(taskId, status = "PROCESSING")
+        assertTrue(request().isFailure)
+        val parked2 = sessionDao.sessions[taskId]!!
+        assertEquals("a re-fail must count once, never twice",
+            1, parked2.failedChunkCount)
+    }
+
+    @Test
+    fun `a completing resume reports the stored unresolved count`() = runTest {
+        // TASK-1077: a hand-planted store with TWO open gaps (chunks 3 and 5
+        // rowless, rows 4 and 6..59 present) and failedChunkCount 2. The
+        // resume re-fails both gaps (inherited, no increment), banks the
+        // stored tail, and completes: the delivery reports exactly the
+        // stored unresolved 2, never the cumulative re-fail count.
+        stubStream()
+        lastStreamOffset = -1L
+        var cursor = 0L
+        for (i in 0 until chunkCount) {
+            if (i != 3 && i != 5) {
+                sessionDao.insertChunk(SessionChunkEntity(
+                    taskId = taskId, startSample = cursor,
+                    endSample = cursor + chunkSamples, text = "w$i",
+                    // The real checkpoint carries the chunk's cues; the
+                    // TASK-910 paragraph-break rendering reads them, so the
+                    // planted rows must carry them for the gap breaks.
+                    cuesJson = com.antivocale.app.data.local.TimedSegmentsConverter.toJson(
+                        listOf(expectedCue(i)))))
+            }
+            cursor += chunkSamples
+        }
+        sessionDao.upsertSession(TranscriptionSessionEntity(
+            taskId = taskId,
+            filePath = sessionFile.absolutePath,
+            fileSizeBytes = sessionFile.length(), fileMtimeMs = sessionFile.lastModified(),
+            backendId = "whisper", modelPath = "/models/whisper",
+            source = "share", state = TranscriptionSessionEntity.STATE_PAUSED_SYSTEM,
+            totalOutputSamples = cursor,
+            failedChunkCount = 2,
+            createdAtMs = 1L, updatedAtMs = 1L,
+        ))
+        stubRow(taskId)
+        stubStream()
+        stubDecode { index ->
+            if (index == 3 || index == 5) Result.failure(IllegalStateException("engine poisoned"))
+            else Result.success(TranscriptionResult(text = "w$index"))
+        }
+        val resumed = request()
+        assertEquals(expectedText(setOf(3, 5)), resumed.getOrNull())
+        assertTrue("the two unresolved gaps mark the run partial", lastIsPartial)
+        assertEquals("the stored unresolved count rides through, not the cumulative 4",
+            2, lastFailedChunkCount)
+        assertNull("the completed resume deletes the session rows", sessionDao.sessions[taskId])
+    }
+
+    @Test
+    fun `a stale orphan row from an older grid never banks`() = runTest {
+        // TASK-1077 trust rule: the orphan's boundaries are off-grid, so the
+        // exact-match bank refuses it: chunk 4's range is FED and lands
+        // exactly once, and the orphan's text never reaches the transcript.
+        stubStream()
+        lastStreamOffset = -1L
+        for (i in 0 until 3) {
+            sessionDao.insertChunk(SessionChunkEntity(
+                taskId = taskId, startSample = i * chunkSamples,
+                endSample = (i + 1) * chunkSamples, text = "w$i"))
+        }
+        sessionDao.insertChunk(SessionChunkEntity(
+            taskId = taskId,
+            startSample = 4 * chunkSamples + 1_000L,
+            endSample = 4 * chunkSamples + 2_000L,
+            text = "stale-orphan"))
+        sessionDao.upsertSession(TranscriptionSessionEntity(
+            taskId = taskId,
+            filePath = sessionFile.absolutePath,
+            fileSizeBytes = sessionFile.length(), fileMtimeMs = sessionFile.lastModified(),
+            backendId = "whisper", modelPath = "/models/whisper",
+            source = "share", state = TranscriptionSessionEntity.STATE_PAUSED_SYSTEM,
+            totalOutputSamples = chunkCount * chunkSamples,
+            createdAtMs = 1L, updatedAtMs = 1L,
+        ))
+        stubRow(taskId)
+        // Fed markers recorded in the answer (mockk retains recorded
+        // arguments; fresh per-chunk arrays would OOM the test JVM).
+        stubStream()
+        val fedMarkers = mutableListOf<Int>()
+        stubDecodeFeed { samples ->
+            val index = samples[0].toInt()
+            fedMarkers += index
+            Result.success(TranscriptionResult(text = "w$index"))
+        }
+        val resumed = request()
+        assertEquals(expectedText(), resumed.getOrNull())
+        assertFalse("the orphan's text must never surface",
+            resumed.getOrNull()!!.contains("stale-orphan"))
+        // The off-grid range IS fed and appears exactly once (chunks 3..59,
+        // all fed; the orphan banked nothing).
+        assertEquals(57, fedMarkers.size)
+        assertEquals(listOf(4), fedMarkers.filter { it == 4 })
+    }
+
+    @Test
+    fun `a banked blank tail row is neither re-inferred nor double-counted`() = runTest {
+        // TASK-1077: stint 1 fails chunk 3 and blanks chunk 4 (TASK-1065's
+        // empty row), then parks. The resume heals 3, BANKS the blank row 4
+        // (never re-inferred, counted exactly once as a blank), and
+        // completes with the blank riding the delivered stint counts.
+        orchestrator.emptyChunkRecoveryEnabled = false
+        stubStream()
+        stubDecodeFeed { samples ->
+            val index = samples[0].toInt()
+            if (index == 6) {
+                assertTrue("a mid-stint pause must arm", orchestrator.requestSessionPause(taskId))
+            }
+            when {
+                index == 3 -> Result.failure(IllegalStateException("transient"))
+                index == 4 -> Result.success(TranscriptionResult(text = ""))
+                else -> Result.success(TranscriptionResult(text = "w$index"))
+            }
+        }
+        stubRow(taskId)
+        assertTrue(request().isFailure)
+        val parked = sessionDao.sessions[taskId]!!
+        assertEquals(1, parked.failedChunkCount)
+        assertEquals(1, parked.blankChunkCount)
+        assertEquals("the blank tail row survived",
+            "", sessionDao.getChunks(taskId).single { it.startSample == 4 * chunkSamples }.text)
+        sessionDao.upsertSession(parked.copy(state = TranscriptionSessionEntity.STATE_PAUSED_SYSTEM))
+
+        stubRow(taskId, status = "PROCESSING")
+        val written = io.mockk.slot<com.antivocale.app.data.local.RunTerminalColumns>()
+        io.mockk.coEvery { logDao.updateRunTerminal(any(), capture(written)) } returns 0
+        // Fed markers recorded in the answer (mockk retains recorded
+        // arguments; fresh per-chunk arrays would OOM the test JVM).
+        stubStream()
+        val fedMarkers = mutableListOf<Int>()
+        stubDecodeFeed { samples ->
+            val index = samples[0].toInt()
+            fedMarkers += index
+            Result.success(TranscriptionResult(text = "w$index"))
+        }
+        val resumed = request()
+        assertEquals(expectedText(setOf(4)), resumed.getOrNull())
+        // chunk 3 once (healed) plus chunks 7..59; the blank 4-6 tail is
+        // banked, never re-inferred.
+        assertEquals(54, fedMarkers.size)
+        assertFalse("the blank tail row is never re-inferred",
+            fedMarkers.contains(4))
+        assertEquals("the banked blank counts exactly once in the delivered run",
+            1, com.antivocale.app.data.local.ProcessingContextConverter
+                .fromJson(written.captured.processingContext)?.blankChunks)
+    }
+
     @Test
     fun `a short run engages no session`() = runTest {
         every { audioPreprocessor.getAudioDuration(sessionFile.absolutePath) } returns 12.0

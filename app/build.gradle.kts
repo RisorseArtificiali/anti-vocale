@@ -326,7 +326,14 @@ android {
                 // the same fork region on the CI runner. Halving the fork
                 // period halves the accumulation AND moves every boundary
                 // off the compositions that broke.
-                test.forkEvery = 50
+                // 2026-12-07 (local full-suite runs, twice-reproduced): the
+                // TASK-1058/1077 fixture additions raised the per-fork floor
+                // again (an OOM cascade through SegmentedResumeTest and five
+                // TranscriptionSessionResumeTest neighbors in one fork, the
+                // same signature as the 2026-12-06 incident above, green when
+                // the class runs alone). Same remedy as the precedent:
+                // halve the period, move every composition boundary.
+                test.forkEvery = 25
                 // mockk's ByteBuddy agent must self-attach to the test JVM.
                 // Without this flag the self-attach is refused and the
                 // external-process fallback fails too, but ONLY when a

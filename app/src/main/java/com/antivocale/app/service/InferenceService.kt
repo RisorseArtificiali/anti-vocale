@@ -61,6 +61,12 @@ class InferenceService : Service(), TranscriptionListener {
     @Inject lateinit var shareShortcutManager: ShareShortcutManager
 
     companion object {
+        /** TASK-1074 review round 2: the wall the user-cancel settle waits
+         * for the cancelled run's native exit before settling. Generous
+         * against the measured window-exit latencies (99-179s worst window
+         * pre-1072; the in-window checks cut the common case to seconds). */
+        private const val SETTLE_JOIN_BOUND_MS = 180_000L
+
         const val TAG = "InferenceService"
         val CHANNEL_ID = AppNotificationChannel.INFERENCE.id
         val RESULT_CHANNEL_ID = AppNotificationChannel.TRANSCRIPTION_RESULT.id
@@ -1176,13 +1182,18 @@ class InferenceService : Service(), TranscriptionListener {
      */
     private fun launchTrackedSettle(taskId: String, inFlight: Job?) {
         launchTracked {
-            // 1074 review: the join stays cancellable. Inside
-            // NonCancellable a wedged native run would block the join
-            // forever and hang onDestroy's tracked-list drain; a scope
-            // cancel mid-join skips the settle instead, which lands the
-            // row with the cold-start sweep (the teardown contract).
-            inFlight?.cancelAndJoin()
+            // 1074 review round 2 (2026-12-07): the join runs INSIDE
+            // NonCancellable under a BOUND. Fully outside, a scope cancel
+            // mid-join killed the settle before its NonCancellable region
+            // started, and the next cold start offered explicitly
+            // user-cancelled work as PAUSED_SYSTEM (the TASK-1037 class).
+            // Fully inside and unbounded, a wedged native run would hang
+            // onDestroy's tracked-list drain forever. The bound closes
+            // both: a well-behaved run joins (1072's in-window checks make
+            // native exits prompt), a wedged one settles after the bound
+            // while its native code winds down on its own.
             withContext(NonCancellable) {
+                withTimeoutOrNull(SETTLE_JOIN_BOUND_MS) { inFlight?.cancelAndJoin() }
                 runCatching {
                     orchestrator.settleUserCancel(taskId, "Cancelled", 0, applicationContext)
                 }

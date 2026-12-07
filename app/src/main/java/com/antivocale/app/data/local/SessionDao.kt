@@ -87,13 +87,22 @@ interface SessionDao {
      * Kotlin over the ordered read, not SQL: the walk is sequential state,
      * and SQL window functions are unavailable below API 30.
      */
-    suspend fun contiguousPrefixRows(taskId: String): List<SessionChunkEntity> {
-        val chunks = getChunks(taskId)
-        if (chunks.isEmpty() || chunks.first().startSample != 0L) return emptyList()
-        val prefix = mutableListOf(chunks.first())
-        for (i in 1 until chunks.size) {
-            if (chunks[i].startSample != prefix.last().endSample) break
-            prefix.add(chunks[i])
+    suspend fun contiguousPrefixRows(taskId: String): List<SessionChunkEntity> =
+        contiguousPrefixFrom(getChunks(taskId))
+
+    /**
+     * TASK-1077: the walk rule over an ALREADY-READ row list (the core the
+     * taskId-taking wrapper delegates to). A resume reads the chunk table
+     * once and derives BOTH the prefix and the past-prefix bankable tail
+     * from that one read, so the walk must accept rows without re-querying.
+     * Rows must be in startSample order (as [getChunks] returns them).
+     */
+    fun contiguousPrefixFrom(rows: List<SessionChunkEntity>): List<SessionChunkEntity> {
+        if (rows.isEmpty() || rows.first().startSample != 0L) return emptyList()
+        val prefix = mutableListOf(rows.first())
+        for (i in 1 until rows.size) {
+            if (rows[i].startSample != prefix.last().endSample) break
+            prefix.add(rows[i])
         }
         return prefix
     }

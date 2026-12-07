@@ -93,7 +93,7 @@
     <string name="summary_skipped_failed">Generazione del riepilogo non riuscita; la trascrizione è intatta.</string>
     <string name="summary_skipped_timeout">Il riepilogo ha esaurito il tempo a disposizione; la trascrizione è intatta.</string>
     <string name="summary_skipped_guard">Riepilogo saltato: il riepilogo generato era fuori dai limiti di lunghezza (troppo breve o troppo lungo per essere un riepilogo).</string>
-        <string name="speaker_skipped_pass_failed">Etichette parlanti saltate: la passaggio parlanti non è riuscito; la trascrizione è intatta.</string>
+        <string name="speaker_skipped_pass_failed">Etichette parlanti saltate: il passaggio parlanti non è riuscito; la trascrizione è intatta.</string>
 <string name="speaker_skipped_no_timeline">Etichette parlanti saltate: la timeline vocale di questa registrazione non è disponibile.</string>
     <string name="speaker_skipped_native_labels">Etichette parlanti saltate: la trascrizione contiene già le etichette dei parlanti.</string>
     <string name="speaker_skipped_memory_budget">Etichette parlanti saltate: la registrazione è troppo lunga per essere analizzata su questo dispositivo.</string>
