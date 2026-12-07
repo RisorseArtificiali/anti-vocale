@@ -373,13 +373,17 @@ class TranscriptionOrchestrator @Inject constructor(
     }
 
     /**
-     * TASK-1037 phase 4: the task id owning a pausable session stint right
+     * TASK-1037 phase 4: the task id owning a pausable session span right
      * now (null when none). Set at resume entry and at fresh engage, cleared
      * at stint end by the pipeline's finally: the boundary checks that
      * honor a pause exist only while a stint runs, so this is the gate that
      * keeps a stale Pause tap (between stints, after completion, on a
      * non-session task) from arming a flag the NEXT stint would park on.
-     * The serial queue means at most one stint. ONE carrier, the
+     * TASK-1068: the windowed speaker pass re-arms it for the pass's span
+     * (the pass has its own window-boundary check, and the long arm runs
+     * 13-40 minutes on the device, so a Pause tap there is honored instead
+     * of silently dropped); its finally applies the same residue
+     * discipline. The serial queue means at most one span. ONE carrier, the
      * MutableStateFlow: [activeSessionTaskId] is its synchronous read (a
      * plain nullable String property getter, so any test double sees and
      * stubs a String, never a flow), [activeSessionTaskIdFlow] the
@@ -984,7 +988,7 @@ class TranscriptionOrchestrator @Inject constructor(
             // silent-model demotion). The parking writes land inside
             // [parkSessionAtBoundary].
             (result.exceptionOrNull() as? SessionPaused)?.let { paused ->
-                parkSessionAtBoundary(taskId, paused, context)
+                parkSessionAtBoundary(taskId, paused.accumulatedText, context)
                 return Result.failure(paused)
             }
 
@@ -1104,7 +1108,18 @@ class TranscriptionOrchestrator @Inject constructor(
             }
             // TASK-698: diarization (plus the first-use model download) is a
             // silent stretch. TASK-699 stage 2: the run-level span covers it.
-            val speakerLabeled: Result<TranscriptionResult> =
+            // TASK-1068: a pause honored INSIDE the windowed pass unwinds
+            // here as [SpeakerPassPaused] (CancellationException-shaped, so
+            // [degradeTo] rethrows it instead of degrading the transcript).
+            // The catch is the post-pass park: the decode is complete and
+            // checkpointed (the session sits in COMPLETING), the delivered
+            // text is the store's assembly, so parking hands the run to the
+            // completing-resume arm, which skips the decode and reruns the
+            // post-passes from the store on Resume. Same contract as the
+            // stint park's interception above: no logError, no error
+            // surface, no demotion; the run's backendOverride finally still
+            // runs, since a return does not skip it.
+            val speakerLabeled: Result<TranscriptionResult> = try {
                 if (!delivered.isSuccess) delivered
                 else when (val timeline = speakerTimeline) {
                     is SpeakerTimeline.Retained ->
@@ -1112,7 +1127,7 @@ class TranscriptionOrchestrator @Inject constructor(
                     is SpeakerTimeline.Windowed ->
                         // A timeline exists only for a file decode; the
                         // source path rides on the timeline itself.
-                        applyWindowedSpeakerLabels(context, delivered, timeline, listener)
+                        applyWindowedSpeakerLabels(context, taskId, delivered, timeline, listener)
                     // TASK-1058: a timeline-absent delivery stamps its skip
                     // token; a labeled run carries none (the common case:
                     // skip the byte-identical copy, simplify efficiency
@@ -1121,6 +1136,23 @@ class TranscriptionOrchestrator @Inject constructor(
                         if (speakerSkipToken == null) delivered
                         else delivered.map { it.copy(speakerSkipReason = speakerSkipToken) }
                 }
+            } catch (e: SpeakerPassPaused) {
+                speakerTimeline = null
+                // Review (2026-12-07): the park's landing must never wipe
+                // the interim text the stint already wrote. The store
+                // assembly swallows a read failure to empty (the sick-disk
+                // class, TASK-1133), so the DELIVERED text backstops an
+                // empty store read. The two are NOT the same text: the
+                // store copy is the RAW per-chunk decode; the delivered
+                // result carries the polish chain's output. The fallback
+                // lands the polished class on the row (the better text);
+                // do not read this asymmetry away.
+                val parkedText = assembledSessionTextOf(taskId)
+                    .takeIf { it.isNotEmpty() }
+                    ?: delivered.getOrThrow().text
+                parkSessionAtBoundary(taskId, parkedText, context)
+                return Result.failure(e)
+            }
             // The retained chunks must not outlive the pass.
             speakerTimeline = null
 
@@ -2705,6 +2737,7 @@ class TranscriptionOrchestrator @Inject constructor(
      */
     private suspend fun applyWindowedSpeakerLabels(
         context: Context,
+        taskId: String,
         result: Result<TranscriptionResult>,
         timeline: SpeakerTimeline.Windowed,
         listener: TranscriptionListener,
@@ -2735,23 +2768,52 @@ class TranscriptionOrchestrator @Inject constructor(
         val startMs = System.currentTimeMillis()
         val durationSeconds = timeline.totalSamples?.let { (it / SESSION_SAMPLE_RATE).toInt() } ?: 0
         var lastPercent = -1
-        val diarization = windowedDiarization(context, timeline.filePath, timeline.totalSamples, threads, runSpeakerCountHint, { fraction ->
-            // The native callback fires per embedded chunk: post only percent changes.
-            val percent = (fraction * 100).toInt().coerceIn(0, 99)
-            if (percent != lastPercent) {
-                lastPercent = percent
-                listener.onProgress(status, percent, "", durationSeconds, startMs, 0)
-            }
-        }, { done, total ->
-            // TASK-1060.5: the pass runs 13-40 minutes on the device and the
-            // static status made it look hung. The per-window cadence is the
-            // bounded one (a window runs minutes, never seconds), so this
-            // fires once per window regardless of how many native chunks the
-            // segmentation reported inside it.
-            listener.onStatusUpdate(context.getString(
-                R.string.speaker_labels_window_progress,
-                done.toString(), total?.toString() ?: "?"))
-        })
+        // TASK-1068: the pass IS a pausable span of this session run (13-40
+        // minutes of windows on the device, each with a cheap cooperative
+        // boundary), so the stint's pause affordance stays armed for its
+        // length: the tracker re-arm below is what makes requestSessionPause
+        // answer true and what keeps the notification's Pause button and the
+        // History row's Pause on this task while the windows run. Sessionless
+        // runs never arm (a park needs a session to park; arming would strand
+        // the row). The finally applies the stint's residue discipline: a
+        // boundary the flag never reached, a pass exit of any kind, and the
+        // honored pause all leave the tracker null and the flag consumed, so
+        // no later stint of this task id ever parks on a stale tap.
+        // RESIDUE (code review 2026-12-07), documented not fixed: the
+        // punctuation/summary stretch that runs BETWEEN the stint's end and
+        // this re-arm keeps the stint's last notification (with its Pause
+        // button) on screen with the tracker null, so a tap there is
+        // refused (the same silent-drop shape, minutes wide instead of
+        // tens); fixing it needs that pass to repost without the button or
+        // gain its own boundary, deliberately out of this change.
+        if (runIsSessionRun) setActiveSessionTaskId(taskId)
+        val diarization = try {
+            windowedDiarization(context, timeline.filePath, timeline.totalSamples, threads, runSpeakerCountHint, { fraction ->
+                // The native callback fires per embedded chunk: post only percent changes.
+                val percent = (fraction * 100).toInt().coerceIn(0, 99)
+                if (percent != lastPercent) {
+                    lastPercent = percent
+                    listener.onProgress(status, percent, "", durationSeconds, startMs, 0)
+                }
+            }, { done, total ->
+                // TASK-1068: the window boundary is the pass's cooperative
+                // pause boundary, checked BEFORE the status update so a
+                // pause lands without a ghost repost of the processing
+                // notification. TASK-1060.5: the per-window cadence is the
+                // bounded one (a window runs minutes, never seconds), so
+                // this fires once per window regardless of how many native
+                // chunks the segmentation reported inside it. The thrown
+                // [SpeakerPassPaused] unwinds through the diarizer's
+                // collect (the decoder flow releases itself) and
+                // [degradeTo] rethrows it; [processRequestInner] parks.
+                if (sessionPauseRequested.remove(taskId)) throw SpeakerPassPaused()
+                listener.onStatusUpdate(context.getString(
+                    R.string.speaker_labels_window_progress,
+                    done.toString(), total?.toString() ?: "?"))
+            })
+        } finally {
+            if (runIsSessionRun) disarmSessionPauseAffordance(taskId)
+        }
         with(diarization.stats) {
             Log.i(TAG, "Speaker labels: windowed stats pieces=$piecesIn coarsened=$piecesAfterCoarsen " +
                 "rawClusters=$rawClusters absorbed=$absorbedClusters/${absorbedSec.toInt()}s " +
@@ -5870,9 +5932,12 @@ class TranscriptionOrchestrator @Inject constructor(
             // consumed at the boundary; both clears are no-ops), the
             // failure arms, and completion. The post-passes after the try
             // run with the tracker already null: they have no chunk
-            // boundary, so there is nothing left to pause.
-            setActiveSessionTaskId(null)
-            sessionPauseRequested.remove(taskId)
+            // boundary, so there is nothing left to pause. The ONE
+            // exception is the windowed speaker pass (TASK-1068): it has
+            // its own window-boundary check and re-arms the tracker for
+            // its own span, with the same residue discipline in its
+            // finally.
+            disarmSessionPauseAffordance(taskId)
         }
 
         val combinedResult = accumulatedText.toString()
@@ -6009,7 +6074,9 @@ class TranscriptionOrchestrator @Inject constructor(
     /**
      * The park site for a stint that honored the cooperative-pause flag at a
      * chunk boundary (the [SessionPaused] sentinel's ONE consumer, reached
-     * before every error surface in [processRequestInner]). Writes the
+     * before every error surface in [processRequestInner]), and since
+     * TASK-1068 for a pause honored inside the windowed speaker pass (the
+     * [SpeakerPassPaused] catch, same interception contract). Writes the
      * assembled text onto the row unthrottled (the boundary write inside the
      * sink may be up to one throttle window stale), flips the session to
      * PAUSED_USER and the row to PAUSED, and posts the paused notification.
@@ -6019,7 +6086,7 @@ class TranscriptionOrchestrator @Inject constructor(
      */
     private suspend fun parkSessionAtBoundary(
         taskId: String,
-        paused: SessionPaused,
+        accumulatedText: String,
         context: Context,
     ) {
         // Phase 4 review: the park is a run-terminal arm for this stint
@@ -6032,7 +6099,7 @@ class TranscriptionOrchestrator @Inject constructor(
         // cancellation cannot leave the armed seed beside the parked
         // session.
         clearRecoverySeed()
-        runCatching { transcriptTextStore.landFullInterim(taskId, paused.accumulatedText) }
+        runCatching { transcriptTextStore.landFullInterim(taskId, accumulatedText) }
             .onFailureRethrowingCancel {
                 // TASK-1132: an aborted park leaves the ACTIVE row to the
                 // cold-start recovery.
@@ -6053,17 +6120,6 @@ class TranscriptionOrchestrator @Inject constructor(
         runCatching { PausedSessionNotifier.post(context, sessionDao) }
     }
 
-    /**
-     * TASK-1037 phase 4: request the cooperative pause of a session's
-     * stint. Armed only when [activeSessionTaskId] names THIS task (a live
-     * stint with chunk boundaries remaining); every other caller (a tap
-     * between stints, after completion, on a non-session task) gets false
-     * and nothing is armed, so the flag can never ambush a later stint.
-     * The service's ACTION_PAUSE_TASK delivery is the
-     * caller. Consumed at the next chunk boundary by
-     * [processPipelinedAudio]; the pipeline's finally removes any residue
-     * the boundary never reached (the late-tap race).
-     */
     /**
      * TASK-1037 phase 4 review: History's row delete must not orphan a
      * parked session behind the deleted row (the paused notification
@@ -6215,6 +6271,32 @@ class TranscriptionOrchestrator @Inject constructor(
         lastInterimRoomWriteMs.remove(taskId)
         runCatching { logDao.failNonTerminal(taskId, errorMessage, durationMs) }
             .onFailure { Log.w(TAG, "Row close failed for $taskId", it) }
+    }
+
+    /**
+     * TASK-1037 phase 4: request the cooperative pause of a session's
+     * stint. Armed only when [activeSessionTaskId] names THIS task (a live
+     * stint with chunk boundaries remaining, or since TASK-1068 the same
+     * session's windowed speaker pass running post-stint, re-armed by
+     * [applyWindowedSpeakerLabels]); every other caller (a tap
+     * between stints, after completion, on a non-session task) gets false
+     * and nothing is armed, so the flag can never ambush a later stint.
+     * The service's ACTION_PAUSE_TASK delivery is the
+     * caller. Consumed at the next chunk boundary by
+     * [processPipelinedAudio], or at the next window boundary by the
+     * speaker pass; the owning finally removes any residue
+     * the boundary never reached (the late-tap race).
+     */
+    /**
+     * The ONE residue discipline every pausable span's finally applies
+     * (simplify round 2026-12-07: the pass and the pipeline each spelled
+     * it inline): tracker FIRST, flag second, so a boundary the flag never
+     * reached and a span exit of any kind both leave nothing for a later
+     * stint of the same task id to park on.
+     */
+    private fun disarmSessionPauseAffordance(taskId: String) {
+        setActiveSessionTaskId(null)
+        sessionPauseRequested.remove(taskId)
     }
 
     fun requestSessionPause(taskId: String): Boolean {
@@ -7144,6 +7226,20 @@ class TranscriptionOrchestrator @Inject constructor(
         val decodedSeconds: Double,
         val totalDurationSeconds: Double,
     ) : IllegalStateException("transcription session paused at a chunk boundary")
+
+    /**
+     * TASK-1068: a session pause honored INSIDE the windowed speaker pass
+     * (post-stint: the decode is complete, the pass is the remaining work).
+     * CancellationException-shaped so [degradeTo] and every other
+     * cancel-shaped handler on the throw-to-catch path rethrows it instead
+     * of degrading the transcript to unlabeled; it is NOT a job
+     * cancellation, so the coroutine that catches it stays alive and can
+     * run the park's suspend writes. [processRequestInner] intercepts it
+     * at the speaker-pass site (the same contract as [SessionPaused]: no
+     * error surface), parks the session and the row, and returns.
+     */
+    internal class SpeakerPassPaused :
+        CancellationException("transcription session paused inside the windowed speaker pass")
 
     /**
      * TASK-1037: the frozen identity of a fresh run's would-be session,

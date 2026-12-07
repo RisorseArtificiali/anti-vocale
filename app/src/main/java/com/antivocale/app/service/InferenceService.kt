@@ -1029,8 +1029,9 @@ class InferenceService : Service(), TranscriptionListener {
      * notification's button) targets whichever session stint is live; an
      * explicit id (the History row) must match it. The orchestrator gate
      * makes every stale shape (nothing live, wrong task, between stints) a
-     * logged no-op; only a live stint arms the cooperative pause that the
-     * next chunk boundary honors.
+     * logged no-op; only a live stint (or the session's windowed speaker
+     * pass running post-stint, TASK-1068) arms the cooperative pause that
+     * the next chunk or window boundary honors.
      */
     private fun handlePauseTask(taskId: String?) {
         val target = taskId ?: orchestrator.activeSessionTaskId
@@ -1039,7 +1040,7 @@ class InferenceService : Service(), TranscriptionListener {
             return
         }
         if (orchestrator.requestSessionPause(target)) {
-            Log.i(TAG, "Session pause requested for $target (honored at the next chunk boundary)")
+            Log.i(TAG, "Session pause requested for $target (honored at the next chunk or window boundary)")
         } else {
             Log.w(TAG, "Session pause not armed for $target (no live stint for that task)")
         }

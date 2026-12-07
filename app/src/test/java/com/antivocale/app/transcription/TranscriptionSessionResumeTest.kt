@@ -2129,6 +2129,76 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
     }
 
     @Test
+    fun `a pause during the windowed speaker pass parks the session and the resume reruns the pass`() = runTest {
+        // TASK-1068, the device-proven bug: session_pause delivered during
+        // the windowed pass (state COMPLETING, the stint over) was refused,
+        // and 13-40 minutes of windows ran on against a Pause the user had
+        // already tapped. The pass re-arms the stint's pause affordance for
+        // its own span, honors the request at the next window boundary,
+        // parks the COMPLETING session as PAUSED_USER (the decode is
+        // complete and checkpointed, so the completing-resume derivation
+        // skips the decode on Resume and reruns the pass from the store).
+        var cursor = 0L
+        for (i in 0 until chunkCount) {
+            sessionDao.insertChunk(SessionChunkEntity(
+                taskId = "completing-pause",
+                startSample = cursor,
+                endSample = cursor + chunkSamples,
+                text = "w$i",
+                cuesJson = com.antivocale.app.data.local.TimedSegmentsConverter.toJson(
+                    listOf(expectedCue(i))),
+            ))
+            cursor += chunkSamples
+        }
+        sessionDao.upsertSession(TranscriptionSessionEntity(
+            taskId = "completing-pause",
+            filePath = sessionFile.absolutePath,
+            fileSizeBytes = sessionFile.length(), fileMtimeMs = sessionFile.lastModified(),
+            backendId = "whisper", modelPath = "/models/whisper",
+            source = "share", state = TranscriptionSessionEntity.STATE_PAUSED_SYSTEM,
+            totalOutputSamples = cursor,
+            createdAtMs = 1L, updatedAtMs = 1L,
+        ))
+        every { preferencesManager.speakerLabelsEnabled } returns flowOf(true)
+        every { preferencesManager.speakerIdEnabled } returns flowOf(false)
+        orchestrator.ensureDiarizationModels = { Result.success(Unit) }
+        orchestrator.wholeFileDiarization = { _, _, _, _, _ ->
+            error("a session run must not retain its decode")
+        }
+        orchestrator.windowedDiarization = { _, filePath, _, _, _, _, onWindowProgress ->
+            assertEquals(sessionFile.absolutePath, filePath)
+            // The pass has re-armed the affordance: the gate accepts where
+            // the old stint-only gate refused, and the tracker names this
+            // task for the notification button and the History row.
+            assertEquals("completing-pause", orchestrator.activeSessionTaskId)
+            assertTrue(orchestrator.requestSessionPause("completing-pause"))
+            // The next window boundary consumes the flag and stops the pass.
+            onWindowProgress(1, 3)
+            error("the pass must not return after the honored pause")
+        }
+
+        val parked = request("completing-pause")
+
+        assertTrue(parked.isFailure)
+        assertEquals(TranscriptionSessionEntity.STATE_PAUSED_USER,
+            sessionDao.sessions.getValue("completing-pause").state)
+        io.mockk.coVerify { logDao.parkProcessingAsPaused("completing-pause", null) }
+        assertNull("the pass exit clears the affordance", orchestrator.activeSessionTaskId)
+
+        // The resume derives the completing shape from the store (prefix end
+        // equals the recorded total) and reruns the windowed pass, which now
+        // completes and delivers the labeled transcript.
+        val totals = armWindowedSpeakerPass()
+        val resumed = request("completing-pause")
+
+        assertTrue(resumed.isSuccess)
+        assertEquals(listOf<Long?>(cursor), totals)
+        assertTrue(lastSegments.isNotEmpty())
+        assertTrue(lastSegments.all { it.speaker == 0 })
+        assertNull(orchestrator.activeSessionTaskId)
+    }
+
+    @Test
     fun `a completing resume after a post-pass native death delivers unlabeled`() = runTest {
         // The recovery counted a native-crash or low-memory death after the
         // last checkpoint: the previous stint died inside the post-passes,

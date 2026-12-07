@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -196,6 +197,28 @@ class TranscriptionOrchestratorSpeakerPassTest : TranscriptionOrchestratorTestBa
         assertEquals(0, wholeFileCalls)
         assertEquals(listOf(filePath to 16000L), windowedCalls)
         assertEquals(listOf(1), deliveredCues.map { it.speaker })
+    }
+
+    @Test
+    fun `a sessionless windowed pass keeps the pause gate closed`() = runTest {
+        // TASK-1068: the tracker re-arms for SESSION runs only. A sessionless
+        // run has nothing to park (no session row to flip, no resume
+        // surface), so its pass must not open the gate: the request is
+        // refused and the pass completes untouched with no stale affordance.
+        every { audioPreprocessor.getAudioDuration(any()) } returns 2 * 3600.0
+        orchestrator.windowedDiarization = { _, _, _, _, _, _, onWindowProgress ->
+            assertFalse(orchestrator.requestSessionPause("speakers"))
+            onWindowProgress(1, 2)
+            WindowedDiarization(
+                listOf(DiarizedSegment(0f, 1f, 1, null)), emptyMap(),
+                WindowedDiarizationStats(0, 0, 0, 0, 0.0, 0, 0.0))
+        }
+        stubStream(FloatArray(16000))
+
+        val (result, _) = run()
+
+        assertTrue(result.isSuccess)
+        assertNull(orchestrator.activeSessionTaskId)
     }
 
     @Test
