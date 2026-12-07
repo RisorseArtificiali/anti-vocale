@@ -201,17 +201,17 @@
     <string name="nemotron_downloaded">%1$s downloaded successfully</string>
     <string name="nemotron_deleted">%1$s deleted</string>
 
-    <!-- GigaAM v3 model -->
-    <string name="gigaam_title">GigaAM v3</string>
-    <string name="gigaam_description">~%1$dMB • Fast • Russian ASR with punctuation</string>
-    <string name="gigaam_name">GigaAM v3</string>
+    <!-- GigaAM v4 model -->
+    <string name="gigaam_title">GigaAM v4</string>
+    <string name="gigaam_description">~%1$dMB • Fast • Russian and English ASR with punctuation</string>
+    <string name="gigaam_name">GigaAM v4</string>
     <string name="whistle_name">Whistle (%1$d MB)</string>
     <string name="whistle_description">~%1$dMB • Very fast • %2$d languages, detected automatically</string>
     <string name="benchmark_unsupported_engine">Benchmarking is not supported for this engine</string>
     <string name="model_info_best_for_whistle">Fastest on-device start: %1$d MB, %2$d languages, instant first text</string>
     <string name="model_info_notes_whistle">Word accuracy trails Parakeet on Italian; music can transcribe as text (the engine has no music filter)</string>
-    <string name="gigaam_download_confirm_title">Download GigaAM v3?</string>
-    <string name="gigaam_download_confirm_message">This will download ~%1$dMB. GigaAM v3 is a Russian-only ASR model from Sber with strong Russian accuracy.</string>
+    <string name="gigaam_download_confirm_title">Download GigaAM v4?</string>
+    <string name="gigaam_download_confirm_message">GigaAM v4 is a Russian and English ASR model from Sber with strong Russian accuracy.</string>
     <string name="gigaam_download">Download GigaAM</string>
     <string name="gigaam_downloaded">%1$s downloaded successfully</string>
     <string name="gigaam_deleted">%1$s deleted</string>
@@ -840,9 +840,9 @@
     <string name="speed_comparison_qwen3_name">Qwen3-ASR</string>
     <string name="speed_comparison_qwen3_speed">~2x</string>
     <string name="speed_comparison_qwen3_quality">%1$d langs, variable</string>
-    <string name="speed_comparison_gigaam_name">GigaAM v3</string>
+    <string name="speed_comparison_gigaam_name">GigaAM v4</string>
     <string name="speed_comparison_gigaam_speed">Fast</string>
-    <string name="speed_comparison_gigaam_quality">Russian only</string>
+    <string name="speed_comparison_gigaam_quality">Russian and English</string>
     <string name="speed_comparison_nemotron_name">Nemotron 3.5</string>
     <string name="speed_comparison_nemotron_speed">Streaming</string>
     <string name="speed_comparison_nemotron_quality">Experimental</string>
@@ -1044,7 +1044,7 @@
     <string name="model_info_best_for_parakeet">Fastest transcription (4.0%% WER in Italian)</string>
     <string name="model_info_notes_parakeet">No audio length limit. VAD not needed. Best for users who prioritize speed.</string>
 <string name="model_info_best_for_gigaam">Best Russian accuracy on-device</string>
-<string name="model_info_notes_gigaam">Russian only. Native punctuation and capitalization.</string>
+<string name="model_info_notes_gigaam">Russian and English. Native punctuation and capitalization.</string>
 <string name="model_info_best_for_nemotron">Streaming transcription for long audio</string>
 <string name="model_info_notes_nemotron">Low-latency streaming transducer. Multilingual auto-detect with a per-stream language option.</string>
     <string name="model_info_best_for_gemma">Multimodal LLM for text + audio tasks</string>

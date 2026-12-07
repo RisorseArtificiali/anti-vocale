@@ -8,7 +8,7 @@ BUILT-IN MODELS
 - Whisper Medium / Small: more accuracy or smaller download
 - Nemotron 3.5 streaming: text appears in real time while it decodes, 45 languages
 - Qwen3-ASR: compact, 59 languages
-- GigaAM v3: Russian, very small and fast
+- GigaAM v4: Russian and English, very small and fast
 - Gemma 4 / 3n (LiteRT): multimodal AI with customizable prompts
 
 BRING YOUR OWN MODELS
@@ -48,6 +48,6 @@ Apache 2.0. Source code: https://github.com/RisorseArtificiali/anti-vocale
 
 REQUIREMENTS
 
-Android 8.0+ | 4GB+ RAM recommended | 326MB-4.7GB storage per model
+Android 8.0+ | 4GB+ RAM recommended | 248MB-4.7GB storage per model
 
 NOTE: on some phones with aggressive battery savers (Realme, OnePlus, Vivo), open the app once after sharing audio so the transcription can finish; the Background transcription protection setting helps keep long runs alive with the screen off.

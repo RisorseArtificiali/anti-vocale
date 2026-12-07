@@ -1,6 +1,6 @@
-• Nowość: transkrypcja audio dowolnej długości; długie przebiegi pauzują i wznawiają
-• Nowość: etykiety mówców w bardzo długich nagraniach; ponowny przebieg z liczbą głosów
+• Nowość: transkrypcja dowolnej długości; długie przebiegi pauzują i wznawiają
+• Nowość: etykiety mówców w długich nagraniach; ponowny przebieg z liczbą głosów
 • Nowość: czułość diaryzacji; strumieniowanie Open Transcribe
-• Nowość: GigaAM v4 (najlepszy rosyjski); japoński i chiński uproszczony
-• Naprawiono: modele importowane nie są już usuwane przy otwarciu Modeli; Whisper nie jest ucinany
-• Uwaga: importy oznaczone jako strumieniowe odrzucają audio powyżej ~17 min (plan naprawy)
+• Nowość: wbudowany GigaAM v4 (najlepszy rosyjski); japoński, chiński uproszczony
+• Naprawiono: importy nie znikają przy otwarciu Modeli; Whisper nie jest ucinany; perski import strumieniowy działa
+• Uwaga: importy strumieniowe odrzucają audio powyżej ~17 min (plan naprawy)

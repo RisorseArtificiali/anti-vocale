@@ -31,7 +31,7 @@ on the same FLEURS test clips and compute the error rate the same way.
 | German | Whisper Turbo | 6.01 |
 | Spanish | Whisper Turbo | 2.42 |
 | Portuguese | Whisper Turbo | 4.10 |
-| Russian | GigaAM v3 | 5.52 |
+| Russian | GigaAM v4 | 5.52 (v3 measurement; the v4 successor ships built in, upstream-bench ~6.0 RU WER with English capability) |
 | Turkish | Whisper Turbo | 7.24 |
 | Ukrainian | Whisper Turbo | 6.84 |
 | Polish | Whisper Turbo | 11.45 |
@@ -46,7 +46,7 @@ on the same FLEURS test clips and compute the error rate the same way.
 | Hebrew | Whisper Turbo | 39.80 |
 | English | Whisper Turbo | 5.72 |
 
-Leaders: Parakeet TDT in French; Whisper Turbo in 17 of 20 measured languages outright, tied for best in Italian; Whisper Distil Italian ties Whisper Turbo in Italian; GigaAM v3 in Russian.
+Leaders: Parakeet TDT in French; Whisper Turbo in 17 of 20 measured languages outright, tied for best in Italian; Whisper Distil Italian ties Whisper Turbo in Italian; GigaAM v4 in Russian (the row carries the v3 measurement; v4 was validated for clean decode, not re-benched).
 Speed on this harness (median RTF): Parakeet TDT 0.05 vs Whisper Distil Italian 0.18 (the fastest Whisper here); the device-measured gap is wider still.
 Italian, every measured model (WER): Parakeet TDT 3.95, Whisper Distil Italian 3.46, Whisper Small 8.00, Whisper Turbo 3.46.
 <!-- claim-pins: whisper-distil-it-attn=3.46 parakeet-stock-int8=3.95 (scripts/check-model-sizes.sh reads this line; do not reword inside the block) -->
@@ -54,8 +54,10 @@ Italian, every measured model (WER): Parakeet TDT 3.95, Whisper Distil Italian 3
 
 ## Reading the table
 
-Russian has a dedicated specialist: GigaAM v3 is both the best and by far
-the smallest download. Italian is the measured tie in the table above, and
+Russian has a dedicated specialist: GigaAM v4 is the best and by far
+the smallest download (the measured 5.52 is its v3 predecessor on our harness;
+the v4 successor was validated for clean decode on 8/8 Russian clips but not
+re-benched for WER here, and adds an English-capable bilingual head). Italian is the measured tie in the table above, and
 the distilled Italian Whisper decodes faster than Turbo on this harness, so
 it stays the Italian pick. Hindi is the weakest pair for every model we
 measured; if Hindi matters to you, tell us (we track it).

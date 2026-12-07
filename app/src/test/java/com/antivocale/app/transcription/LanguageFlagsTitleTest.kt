@@ -59,7 +59,7 @@ class LanguageFlagsTitleTest {
             val entry = entries.first { it.id == id }
             return LanguageFlags.titled("", entry.variants.flatMap(entry::languagesFor))
         }
-        assertEquals("gigaam carries the Russian flag", "\uD83C\uDDF7\uD83C\uDDFA ", titleFor("gigaam"))
+        assertEquals("gigaam carries the Russian and English flags", "\uD83C\uDDF7\uD83C\uDDFA\uD83C\uDDEC\uD83C\uDDE7 ", titleFor("gigaam"))
         assertEquals("parakeet carries the earth prefix",
             "\uD83C\uDF0D ", titleFor("sherpa-onnx"))
         assertEquals("whisper carries the earth prefix",

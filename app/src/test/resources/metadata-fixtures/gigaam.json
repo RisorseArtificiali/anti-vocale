@@ -5,24 +5,24 @@
   "modelType": "nemo_transducer",
   "scanWindowBytes": 2097152,
   "variants": {
-    "v3": {
-      "encoder": "gigaam_v3_e2e_rnnt_encoder_int8.onnx",
+    "v4": {
+      "encoder": "encoder.int8.onnx",
       "keys": [
         "comment",
-        "encoder_dim",
+        "feat_dim",
         "is_giga_am",
-        "joint_hidden",
         "language",
         "license",
         "model_author",
         "model_type",
+        "normalize_type",
         "pred_hidden",
         "pred_rnn_layers",
         "subsampling_factor",
         "version",
         "vocab_size"
       ],
-      "sha256": "2cac62d0c270bd128f898f2be1a2d34780d524a6e9483888ebac7b00f97410f1"
+      "sha256": "0d46e94184d9894ccef618cb2a2f9cfe6579a5bb82bb3a8ee2a8f36ecc06154e"
     }
   }
 }

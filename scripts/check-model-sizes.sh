@@ -160,7 +160,7 @@ readme_rows = {
     'Distil Italian': ('whisper', 'distil-large-v3-it'),
     'Parakeet TDT (stock int8)': ('sherpa-onnx', 'stock-int8'),
     'Parakeet TDT (SmoothQuant)': ('sherpa-onnx', 'smoothquant'),
-    'GigaAM v3': ('gigaam', 'v3'),
+    'GigaAM v4': ('gigaam', 'v4'),
     'Qwen3-ASR 0.6B': ('qwen3-asr', '0.6b-int4'),
 }
 readme = (repo / 'README.md').read_text()

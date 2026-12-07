@@ -3067,10 +3067,10 @@ private fun SpeedComparisonDialog(onDismiss: () -> Unit) {
                             quality = stringResource(
                                 R.string.speed_comparison_qwen3_quality, qwen3LanguageCount)
                         )
-                        // GigaAM v3 (Russian)
+                        // GigaAM v4 (Russian and English)
                         ComparisonRow(
                             name = stringResource(R.string.speed_comparison_gigaam_name),
-                            size = catalogSpeedSize("gigaam", "v3"),
+                            size = catalogSpeedSize("gigaam", "v4"),
                             speed = stringResource(R.string.speed_comparison_gigaam_speed),
                             quality = stringResource(R.string.speed_comparison_gigaam_quality)
                         )

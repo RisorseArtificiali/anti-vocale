@@ -46,7 +46,7 @@ Os modelos diferem em tamanho, velocidade, cobertura de idiomas e precisão. A a
 | Whisper Distil Italian | 984 MB | Apenas italiano | Melhor precisão em italiano do conjunto embutido |
 | Qwen3-ASR | 938 MB | Multilíngue | Arquitetura alternativa |
 | Nemotron streaming | 640 MB | Multilíngue | Mostra o texto enquanto você fala (streaming) |
-| GigaAM v3 | 326 MB | Russo | Especialista em russo |
+| GigaAM v4 | 248 MB | Russo e inglês | Especialista em russo, com inglês |
 
 Regras práticas:
 - Se você transcreve principalmente um idioma, um modelo especialista (Distil Italian, GigaAM) supera um generalista do mesmo tamanho.

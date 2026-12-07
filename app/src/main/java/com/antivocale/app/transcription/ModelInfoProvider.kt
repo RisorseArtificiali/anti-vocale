@@ -143,7 +143,7 @@ object ModelInfoProvider {
             // Nemotron single-variant: key is the catalog variant dir-name.
             put("nemotron-3.5-asr-streaming-0.6b-1120ms-int8", nemotronInfo)
 
-            put("gigaam-v3", ModelInfo(
+            put("gigaam-v4", ModelInfo(
                 architectureType = ArchitectureType.TRANSDUCER,
                 recommendedThreads = 4..6,
                 quantizationLevel = "INT8",

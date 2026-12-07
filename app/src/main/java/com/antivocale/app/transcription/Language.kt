@@ -133,8 +133,9 @@ object Language {
         "sk", "sl", "et", "lv", "lt", "mt",
     )
 
-    /** GigaAM v3: Russian only (E2E RNNT, Sber). */
-    val GIGAAM: Set<String> = setOf("ru")
+    /** GigaAM v4: Russian and English (E2E RNNT, Sber; the bilingual head
+     *  also carries accented/L2 English, TASK-1082 slot swap). */
+    val GIGAAM: Set<String> = setOf("ru", "en")
 
     /** Gemma models: broad multilingual (140+ languages). */
     val GEMMA: Set<String> = setOf(

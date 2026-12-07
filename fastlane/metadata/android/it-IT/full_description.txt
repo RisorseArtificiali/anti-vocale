@@ -8,7 +8,7 @@ MODELLI INCLUSI
 - Whisper Medium / Small: più accuratezza o download più leggero
 - Nemotron 3.5 streaming: il testo appare in tempo reale durante la decodifica, 45 lingue
 - Qwen3-ASR: compatto, 59 lingue
-- GigaAM v3: russo, molto piccolo e veloce
+- GigaAM v4: russo e inglese, molto piccolo e veloce
 - Gemma 4 / 3n (LiteRT): IA multimodale con prompt personalizzabili
 
 PORTA I TUOI MODELLI
@@ -48,6 +48,6 @@ Licenza Apache 2.0. Codice sorgente: https://github.com/RisorseArtificiali/anti-
 
 REQUISITI
 
-Android 8.0+ | 4GB+ di RAM consigliati | 326MB-4.7GB di spazio per modello
+Android 8.0+ | 4GB+ di RAM consigliati | 248MB-4.7GB di spazio per modello
 
 NOTA: su alcuni telefoni con gestori batteria aggressivi (Realme, OnePlus, Vivo), apri l'app una volta dopo la condivisione per completare la trascrizione; la protezione in background aiuta le esecuzioni lunghe a schermo spento.

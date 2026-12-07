@@ -143,25 +143,23 @@ class ExternalCatalogTest {
         // and surface via both name and language-code search.
         val text = RepoFiles.readText(BUNDLED_INDEX_PATH)
         val entries = ExternalCatalog.parseIndex(text)
-        // Count pin, 43 today. The per-entry why (measurements, licenses,
+        // Count pin, 42 today (the gigaam-v4 community entry left with the 1.18.0 built-in slot swap). The per-entry why (measurements, licenses,
         // hosting, and the removal rationale) is docs/model-catalog.md's
         // community table: the doc-listing test at the bottom ties every
         // index entry to a row there, so a count change lands with its doc
         // row instead of a new stanza here. Not counted: zipformer korean
         // (removed on measurement, TASK-864) and the 2026-11-12 parakeet
         // redux (caught in review, never shipped).
-        assertEquals(43, entries.size)
+        assertEquals(42, entries.size)
 
-        // TASK-1082: the GigaAM v4 entry surfaces under "ru" and "en";
-        // its entryUrl pin is the generic our-repo + committed-asset rule
-        // in the asset-pairing test (trimmed here per the simplify round).
+        // TASK-1082 slot swap: the GigaAM v4 entry left the community
+        // catalog for the built-in catalog (the 1.18.0 RU slot); it must
+        // NOT surface here anymore, and "ru" lost one community match.
         val gigaam = ExternalCatalog.filter(entries, "gigaam")
-        assertEquals(1, gigaam.size)
-        assertEquals(ModelFamily.TRANSDUCER, gigaam[0].family)
-        assertEquals(listOf("ru", "en"), gigaam[0].languages)
-        // "ru" matches gigaam + zipformer russian + the two multilingual
-        // catalogs that declare ru (parakeet ultra, transcribepsy).
-        assertEquals(4, ExternalCatalog.filter(entries, "ru").size)
+        assertEquals(0, gigaam.size)
+        // "ru" matches zipformer russian + the two multilingual catalogs
+        // that declare ru (parakeet ultra, transcribepsy).
+        assertEquals(3, ExternalCatalog.filter(entries, "ru").size)
 
         // The three schema-1 manifest entries: family/languages from the index,
         // entryUrl is the live manifest (no committed asset; see the
@@ -256,10 +254,6 @@ class ExternalCatalogTest {
             Triple("french.json", "WHISPER" to "", 3),
             // TASK-970: the Ultra quality alternative (4-file transducer).
             Triple("parakeet-ultra.json", "TRANSDUCER" to "nemo_transducer", 4),
-            // TASK-1082: the RU quality pick; nemo_transducer is
-            // load-critical (the generic transducer path needs decoder
-            // vocab_size metadata these exports do not carry).
-            Triple("gigaam-v4-russian.json", "TRANSDUCER" to "nemo_transducer", 5),
             // GH #183 maintainer decision: the German full fine-tune ships
             // ALONGSIDE turbo (domain pick: CV15 3.00 on its training
             // domain, FLEURS 7.48 vs turbo 6.01 on ours).
@@ -300,8 +294,7 @@ class ExternalCatalogTest {
             "french.json" to "fr",
             "parakeet-ultra.json" to "en",
             "german-large.json" to "de",
-            "gigaam-v4-russian.json" to "ru",
-        ).forEach { (file, lang) ->
+                    ).forEach { (file, lang) ->
             val obj = org.json.JSONObject(
                 RepoFiles.readText("src/main/assets/external-catalog/$file"))
             assertEquals("$file language", lang, obj.getJSONArray("languages").getString(0))

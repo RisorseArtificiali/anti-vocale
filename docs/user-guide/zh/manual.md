@@ -46,7 +46,7 @@ Anti-Vocale 在您的 Android 设备上完全离线地转写语音消息。音�
 | Whisper Distil Italian | 984 MB | 仅意大利语 | 内置模型中意大利语准确率最高 |
 | Qwen3-ASR | 938 MB | 多语言 | 另一种架构 |
 | Nemotron streaming | 640 MB | 多语言 | 边说边显示文字（流式）|
-| GigaAM v3 | 326 MB | 俄语 | 俄语专精 |
+| GigaAM v4 | 248 MB | 俄语+英语 | 俄语专精，支持英语 |
 
 经验法则：
 - 如果您主要转写一种语言，同样体积下专用模型（Distil Italian、GigaAM）胜过通用模型。

@@ -130,8 +130,8 @@ class BundledModelCatalogTest {
         // own 25s training max on the same data (research 2026-09-05).
         assertEquals(200, gigaam.flags.maxAudioDurationSeconds)
         assertEquals(listOf("vocab_size", "subsampling_factor", "model_type"), gigaam.flags.metaKeys)
-        assertEquals("pantinor/gigaam-v3", gigaam.defaultVariant.source.repo)
-        assertEquals("gigaam-v3", gigaam.defaultVariant.dirName)
+        assertEquals("Altushkins/GigaAM-v4-onnx/gigaam-v4-rnnt", gigaam.defaultVariant.source.repo)
+        assertEquals("gigaam-v4", gigaam.defaultVariant.dirName)
         // 30s chunks + the 1s tail pad: quality-bounded, not crash-bounded
         // (TASK-448). Sber trains on 25s utterances; 30s is the measured-safe
         // ceiling and matches the Whisper/Qwen3 chunk size.
@@ -141,7 +141,7 @@ class BundledModelCatalogTest {
         // 30..390 guard in ParakeetCatalogChunkingTest.
         assertTrue("gigaam chunk cap ${gigaam.flags.chunkDurationSeconds}s must stay below the 200s native rotary limit",
             gigaam.flags.chunkDurationSeconds < gigaam.flags.maxAudioDurationSeconds)
-        assertEquals(326L, gigaam.defaultVariant.estimatedSizeMB)
+        assertEquals(248L, gigaam.defaultVariant.estimatedSizeMB)
         assertTrue("gigaam files must keep their SHA-256 pins", gigaam.defaultVariant.files.all { it.sha256 != null })
     }
 

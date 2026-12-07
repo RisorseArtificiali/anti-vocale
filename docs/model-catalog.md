@@ -53,13 +53,13 @@ The only streaming model: it shows partial results while audio is still being pr
 - Original model: [nvidia/nemotron-3.5-asr-streaming-0.6b](https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b)
 - Downloads from: [csukuangfj2/sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-1120ms-int8-2026-06-11](https://huggingface.co/csukuangfj2/sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-1120ms-int8-2026-06-11)
 
-### GigaAM v3
+### GigaAM v4
 
-Russian specialist transducer from SberDevices.
+Russian specialist transducer from SberDevices, RU WER ~6.0 (v3 measured 9.51 on the same bench) with an English-capable bilingual head: it also carries accented/L2 English, our known pain axis.
 
-- Size: 326 MB; audio limit 200 s per segment (a rotary positional table in the NeMo export), split automatically at 30 s (quality, not the crash limit: measured degradation above ~60 s per pass)
-- Original model: [ai-sage/GigaAM-v3](https://huggingface.co/ai-sage/GigaAM-v3)
-- Downloads from: [pantinor/gigaam-v3](https://huggingface.co/pantinor/gigaam-v3)
+- Size: 248 MB int8; audio limit 200 s per segment (the built-in flag, kept from v3: conservative for the same engine class), split automatically at 30 s; native end-to-end punctuation; hotwords/dictionary biasing armed via the bundled bpe.vocab
+- Original model: [ai-sage/GigaAM-v4](https://huggingface.co/ai-sage/GigaAM-v4)
+- Downloads from: [Altushkins/GigaAM-v4-onnx](https://huggingface.co/Altushkins/GigaAM-v4-onnx) (the gigaam-v4-rnnt subtree, sha-pinned; replaced the community-catalog entry at the 1.18.0 slot swap, TASK-1082)
 
 ### Whistle (Cactus)
 
@@ -95,7 +95,6 @@ One-tap imports from the in-app catalog. Where we publish our own sherpa-onnx re
 | Spanish (very light) | Moonshine Base Spanish int8 (light model, Moonshine Community License, non-commercial) | ~62 MB | Useful Sensors [moonshine](https://github.com/UsefulSensors/moonshine) (base, community fine-tune; our FLEURS check: 4.7% WER capped, 3.0% uncapped) | [csukuangfj2/sherpa-onnx-moonshine-base-es-quantized-2026-02-27](https://huggingface.co/csukuangfj2/sherpa-onnx-moonshine-base-es-quantized-2026-02-27) (non-commercial Moonshine Community License) |
 | Ukrainian (light) | Moonshine Base Ukrainian int8 (light model, Moonshine Community License, non-commercial) | ~135 MB | Useful Sensors moonshine (base, community fine-tune; our FLEURS check: 21.0% WER capped; the only light dedicated Ukrainian entry, omnilingual covers uk too at ~349 MB but experimental) | [csukuangfj2/sherpa-onnx-moonshine-base-uk-quantized-2026-02-27](https://huggingface.co/csukuangfj2/sherpa-onnx-moonshine-base-uk-quantized-2026-02-27) (non-commercial Moonshine Community License) |
 | Vietnamese (light) | Moonshine Base Vietnamese int8 (light model, Moonshine Community License, non-commercial) | ~135 MB | Useful Sensors moonshine (base, community fine-tune; our FLEURS check: 15.7% WER capped; the zipformer row below stays the smaller Vietnamese option at ~74 MB, permissively licensed) | [csukuangfj2/sherpa-onnx-moonshine-base-vi-quantized-2026-02-27](https://huggingface.co/csukuangfj2/sherpa-onnx-moonshine-base-vi-quantized-2026-02-27) (non-commercial Moonshine Community License) |
-| Russian (best) + English | GigaAM v4 Russian English int8 (best Russian, native punctuation) | ~236 MB | Sber GigaAM v4 (238M, RU+EN code-switching, native e2e casing/punctuation; RU WER 5.99 on their bench vs 9.51 for the v3 built-in; our desktop check on sherpa 2.0.2: clean decode of 8/8 Russian clips incl. an 89s concatenation, ~42x realtime) | [Altushkins/GigaAM-v4-onnx](https://huggingface.co/Altushkins/GigaAM-v4-onnx) (MIT, gigaam-v4-rnnt subtree; the entry ships bpe.vocab so in-app dictionary biasing can arm) |
 | Russian (light) | Zipformer Russian int8 (Vosk-based, sherpa) | ~69 MB | Vosk project (via sherpa-onnx re-export) | [csukuangfj/sherpa-onnx-zipformer-ru-int8-2025-04-20](https://huggingface.co/csukuangfj/sherpa-onnx-zipformer-ru-int8-2025-04-20) |
 | Persian (Farsi, streaming) | Farsi Streaming Nemotron int8 (best Persian, OpenMDW-1.1) | ~667 MB | [mehdi-hf/nemotron-asr-streaming-farsi](https://huggingface.co/mehdi-hf/nemotron-asr-streaming-farsi) (Nemotron 3.5 streaming fine-tune, 1,024-piece Persian BPE; our FLEURS fa_ir bench: WER 24.25 raw jiwer / 21.2 ZWNJ-normalized vs Parakeet v3 100.60 = complete fa failure; device: RSS 972MB, warm RTF 1.12) | [mentisialog/sherpa-onnx-nemotron-asr-streaming-farsi-1120ms-int8](https://huggingface.co/mentisialog/sherpa-onnx-nemotron-asr-streaming-farsi-1120ms-int8) (the community sherpa int8 export, pinned) |
 | Persian (Farsi) | Shenava Koochik v1.5 Persian (NeMo RNNT int8, Apache-2.0) | ~130 MB | [nvidia/stt_fa_fastconformer_hybrid_large](https://huggingface.co/nvidia/stt_fa_fastconformer_hybrid_large) fine-tuned by the [Shenava project](https://huggingface.co/Reza2kn) (our desktop FLEURS fa_ir check when adopting: 15.9% WER, 13.3% ZWNJ-normalized) | [Reza2kn/Shenava-Koochik-v1.5-RNNT-sherpa-onnx](https://huggingface.co/Reza2kn/Shenava-Koochik-v1.5-RNNT-sherpa-onnx) (the author's own sherpa int8 export, downloaded directly) |

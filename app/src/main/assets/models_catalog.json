@@ -839,7 +839,7 @@
       },
       "noteKey": "model_info_best_for_gigaam",
       "shareAlias": "com.antivocale.app.ShareGigaam",
-      "storageDir": "gigaam-v3",
+      "storageDir": "gigaam-v4",
       "flags": {
         "tailPadSeconds": 1,
         "chunkDurationSeconds": 30,
@@ -851,40 +851,41 @@
         ]
       },
       "languages": [
-        "ru"
+        "ru",
+        "en"
       ],
       "variants": [
         {
-          "name": "v3",
+          "name": "v4",
           "title": {
             "resourceKey": "gigaam_name"
           },
-          "dirName": "gigaam-v3",
-          "estimatedSizeMB": 326,
+          "dirName": "gigaam-v4",
+          "estimatedSizeMB": 248,
           "source": {
             "kind": "huggingface",
-            "repo": "pantinor/gigaam-v3"
+            "repo": "Altushkins/GigaAM-v4-onnx/gigaam-v4-rnnt"
           },
           "files": [
             {
-              "name": "gigaam_v3_e2e_rnnt_encoder_int8.onnx",
-              "sha256": "2cac62d0c270bd128f898f2be1a2d34780d524a6e9483888ebac7b00f97410f1"
+              "name": "encoder.int8.onnx",
+              "sha256": "0d46e94184d9894ccef618cb2a2f9cfe6579a5bb82bb3a8ee2a8f36ecc06154e"
             },
             {
-              "name": "gigaam_v3_e2e_rnnt_decoder.onnx",
-              "sha256": "781971998e6a355d6a714f6932a30eab295e7ba0d14fd7e0f78c83b87e811860"
+              "name": "decoder.onnx",
+              "sha256": "556831dbabe2e889d1ec3cfa7e28a3e246ad675fca43639542bd2892a2e88ad2"
             },
             {
-              "name": "gigaam_v3_e2e_rnnt_joint.onnx",
-              "sha256": "602ff7017a93311aad34df1437c8d7f49911353c13d6eae7a6ee7b041339465c"
+              "name": "joiner.onnx",
+              "sha256": "7f827da91e0663858b729100c6ee729ed6ad767d3d5f558cae2a9eafda77bd37"
             },
             {
-              "name": "gigaam_v3_e2e_rnnt_tokens.txt",
-              "sha256": "7ddf22514c42c531358182c81446a8159771e9921019f09ae743ea622d40221d"
+              "name": "tokens.txt",
+              "sha256": "4af4f59269ff664ea6a55838b12fa0cb5e07bd5e019202b4d38f3fbc9275e923"
             }
           ],
           "supplements": [
-            {"name": "bpe.vocab", "sha256": "af72e53d851552fca7510fd1aa8ca7db340407ee1c57bd34c4bafaec1a79529c"}
+            {"name": "bpe.vocab", "sha256": "c36a18d3e9553e0e0632b58b883c4021ee8afbdf43d55e79f11bc787f456e016"}
           ]
         }
       ]

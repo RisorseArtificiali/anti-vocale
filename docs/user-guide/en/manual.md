@@ -46,7 +46,7 @@ Models differ in size, speed, language coverage, and accuracy. The Model tab sho
 | Whisper Distil Italian | 984 MB | Italian only | Best Italian accuracy of the built-in set |
 | Qwen3-ASR | 938 MB | Multilingual | Alternative architecture |
 | Nemotron streaming | 640 MB | Multilingual | Shows text while you speak (streaming) |
-| GigaAM v3 | 326 MB | Russian | Russian specialist |
+| GigaAM v4 | 248 MB | Russian + English | Russian specialist with English support |
 
 Rules of thumb:
 - If you mostly transcribe one language, a specialist model (Distil Italian, GigaAM) beats a generalist of the same size.

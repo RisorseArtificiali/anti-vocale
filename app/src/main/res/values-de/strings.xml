@@ -171,17 +171,17 @@
     <string name="nemotron_downloaded">%1$s erfolgreich heruntergeladen</string>
     <string name="nemotron_deleted">%1$s gelöscht</string>
 
-    <!-- GigaAM v3 model -->
-    <string name="gigaam_title">GigaAM v3</string>
-    <string name="gigaam_description">~%1$d MB • Schnell • Russische Spracherkennung mit Interpunktion</string>
-    <string name="gigaam_name">GigaAM v3</string>
+    <!-- GigaAM v4 model -->
+    <string name="gigaam_title">GigaAM v4</string>
+    <string name="gigaam_description">~%1$d MB • Schnell • Russische und englische Spracherkennung mit Interpunktion</string>
+    <string name="gigaam_name">GigaAM v4</string>
     <string name="whistle_name">Whistle (%1$d MB)</string>
     <string name="whistle_description">~%1$dMB • Sehr schnell • %2$d Sprachen, automatisch erkannt</string>
     <string name="benchmark_unsupported_engine">Benchmarks werden fuer diese Engine nicht unterstuetzt</string>
     <string name="model_info_best_for_whistle">Schnellster Start auf dem Gerät: %1$d MB, %2$d Sprachen, sofortiger erster Text</string>
     <string name="model_info_notes_whistle">Wortgenauigkeit hinter Parakeet bei Italienisch; Musik kann als Text erscheinen (kein Musikfilter)</string>
-    <string name="gigaam_download_confirm_title">GigaAM v3 herunterladen?</string>
-    <string name="gigaam_download_confirm_message">Dies lädt etwa %1$d MB herunter. GigaAM v3 ist ein russischsprachiges ASR-Modell von Sber mit starker Genauigkeit für Russisch.</string>
+    <string name="gigaam_download_confirm_title">GigaAM v4 herunterladen?</string>
+    <string name="gigaam_download_confirm_message">Dies lädt etwa %1$d MB herunter. GigaAM v4 ist ein russisch- und englischsprachiges ASR-Modell von Sber mit starker russischer Genauigkeit.</string>
     <string name="gigaam_download">GigaAM herunterladen</string>
     <string name="gigaam_downloaded">%1$s erfolgreich heruntergeladen</string>
     <string name="gigaam_deleted">%1$s gelöscht</string>
@@ -765,9 +765,9 @@
     <string name="speed_comparison_qwen3_name">Qwen3-ASR</string>
     <string name="speed_comparison_qwen3_speed">~2x</string>
     <string name="speed_comparison_qwen3_quality">%1$d Sprachen, variabel</string>
-    <string name="speed_comparison_gigaam_name">GigaAM v3</string>
+    <string name="speed_comparison_gigaam_name">GigaAM v4</string>
     <string name="speed_comparison_gigaam_speed">Schnell</string>
-    <string name="speed_comparison_gigaam_quality">Nur Russisch</string>
+    <string name="speed_comparison_gigaam_quality">Russisch und Englisch</string>
     <string name="speed_comparison_nemotron_name">Nemotron 3.5</string>
     <string name="speed_comparison_nemotron_speed">Streaming</string>
     <string name="speed_comparison_nemotron_quality">Experimentell</string>
@@ -952,7 +952,7 @@
     <string name="model_info_best_for_parakeet">Schnellste Transkription (4,0%% WER auf Italienisch)</string>
     <string name="model_info_notes_parakeet">Keine Begrenzung der Audiolänge. VAD nicht nötig. Am besten für Nutzer, denen Geschwindigkeit wichtig ist.</string>
 <string name="model_info_best_for_gigaam">Beste Genauigkeit für Russisch auf dem Gerät</string>
-<string name="model_info_notes_gigaam">Nur Russisch. Natürliche Zeichensetzung und Großschreibung.</string>
+<string name="model_info_notes_gigaam">Russisch und Englisch. Natürliche Interpunktion und Großschreibung.</string>
 <string name="model_info_best_for_nemotron">Streaming-Transkription für lange Audios</string>
 <string name="model_info_notes_nemotron">Streaming-Transducer mit niedriger Latenz. Mehrsprachige automatische Erkennung mit Sprachoption pro Stream.</string>
     <string name="model_info_best_for_gemma">Multimodales LLM für Text- + Audio-Aufgaben</string>

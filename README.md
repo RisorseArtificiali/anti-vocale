@@ -53,7 +53,7 @@ Measured by us, not declared by vendors: the per-language error rates of every m
 
 ### Models
 
-- **Multiple ASR engines** - Choose between Gemma (LLM), Whisper, Parakeet TDT, Qwen3-ASR, GigaAM v3, Nemotron 3.5 (streaming), or import your own
+- **Multiple ASR engines** - Choose between Gemma (LLM), Whisper, Parakeet TDT, Qwen3-ASR, GigaAM v4, Nemotron 3.5 (streaming), or import your own
 - **Custom model import** - Bring any sherpa-onnx model (transducer, Whisper, CTC, SenseVoice, Canary, Moonshine, Dolphin) from a folder or HuggingFace URL, no app update needed; one-tap validated entries live in the community catalog, and only models matching a supported family's layout import ([docs](docs/external-models.md#what-import-is-for-and-what-it-does-not-promise))
 - **Full user manual** - Getting started, choosing a model, troubleshooting and FAQ, in 8 languages ([user guide](docs/user-guide/))
 - **Any audio length** - Long inputs are automatically split and stitched; the streaming path has no length limit (battery, free space and patience are the practical bounds), whole-file runs stay bounded by device memory, and runs past 30 minutes become pausable, resumable sessions with a remaining-time estimate (see the [FAQ](FAQ.md))
@@ -185,7 +185,7 @@ Long transcripts are split into pages you can read without leaving the notificat
 |-------|------|-----------|-------|
 | **Parakeet TDT (stock int8)** | ~640MB | 25 European | The default: fastest and lightest full multilingual option, close to Whisper Turbo in most languages we measured (inputs over 1 minute are chunked and stitched, sized to free RAM; see [FAQ](FAQ.md)) |
 | **Parakeet TDT (SmoothQuant)** | ~862MB | 25 European | Alternative to the default (the default through 1.13.x) |
-| **GigaAM v3** | ~326MB | Russian | Best Russian accuracy, native punctuation |
+| **GigaAM v4** | ~248MB | Russian + English | Best Russian accuracy, native punctuation, English-capable |
 | **Qwen3-ASR 0.6B** | ~606MB | 59 | 59 languages incl. Chinese dialects; poor Italian accuracy |
 
 ### Custom Models (ONNX Sherpa)
@@ -269,7 +269,7 @@ AudioPreprocessor (16kHz mono WAV; chunk size per model family + free RAM)
     |
     v
 TranscriptionOrchestrator
-    |--- SherpaBackend (one engine; bundled catalog entries: Parakeet TDT, Whisper, Qwen3-ASR, GigaAM v3, Nemotron 3.5 streaming)
+    |--- SherpaBackend (one engine; bundled catalog entries: Parakeet TDT, Whisper, Qwen3-ASR, GigaAM v4, Nemotron 3.5 streaming)
     |--- WhistleBackend (Whistle native engine, tiny English-first)
     |--- ExternalSherpaBackend (user-imported models: Transducer/Whisper/CTC/SenseVoice/Canary/Moonshine/Dolphin)
     |--- LlmTranscriptionBackend (Gemma via LiteRT-LM)

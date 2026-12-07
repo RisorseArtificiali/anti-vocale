@@ -137,7 +137,7 @@ class ModelManagerCatalogTest {
         assertEntry("whisper", "whisper")
         assertEntry("qwen3-asr", "qwen3-asr")
         assertEntry("nemotron-streaming", "nemotron")
-        assertEntry("gigaam", "gigaam-v3")
+        assertEntry("gigaam", "gigaam-v4")
     }
 
     @Test
@@ -220,8 +220,8 @@ class ModelManagerCatalogTest {
     fun `gigaam manager validates against catalog files`() {
         val manager = SherpaModelManager.of("gigaam")
         val variant = BundledCatalog.byId("gigaam")!!.defaultVariant
-        installVariant("gigaam", variant.dirName, "gigaam-v3")
-        val dir = File(context.filesDir, "gigaam-v3/${variant.dirName}")
+        installVariant("gigaam", variant.dirName, "gigaam-v4")
+        val dir = File(context.filesDir, "gigaam-v4/${variant.dirName}")
         assertTrue(manager.isValidModelPath(dir.absolutePath))
         assertNotNull(manager.validateModelDirectory(dir))
     }

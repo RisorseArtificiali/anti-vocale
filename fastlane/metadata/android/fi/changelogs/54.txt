@@ -1,6 +1,6 @@
 • Uutta: transkriptoi ääntä mitta pituuteen; pitkät ajot tekevät tauon ja jatkavat
-• Uutta: puhujamerkinnät säilyvät hyvin pitkissä nauhoituksissa; uusi ajo ilmoitetulla äänimäärällä
+• Uutta: puhujamerkinnät säilyvät pitkissä nauhoituksissa; uusi ajo annetulla äänimäärällä
 • Uutta: diarisaation herkkyys; Open Transcribe -suoratoisto
-• Uutta: GigaAM v4 (paras venäjäksi); japani ja yksinkertaistettu kiina
-• Korjattu: tuotuja malleja ei enää poisteta, kun Mallit avataan; Whisper ei katkea kesken
-• Huom: suoratoistoksi merkityt tuonnit hylkäävät yli ~17 min äänen (korjaus suunnitteilla)
+• Uutta: sisäinen GigaAM v4 (paras venäjäksi); japani, yksinkertaistettu kiina
+• Korjattu: tuotuja malleja ei poisteta Mallit avattaessa; Whisper ei katkea; persian suoratoistotuonti toimii
+• Huom: suoratoistotuonnit hylkäävät yli ~17 min äänen (korjaus tulossa)
