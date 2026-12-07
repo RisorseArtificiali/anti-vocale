@@ -9,6 +9,9 @@ card (issue #207 class).
 Modes:
   default            HEAD every pinned URL: HTTP reachability + Content-Length
                      equals the pinned size (when the entry pins one).
+                     Entries flagged requiresAuth (gated HF repos the app
+                     downloads with the user's stored token) are skipped
+                     with an INFO line, not a finding.
   --full             stream every file and verify sha256 (slow, tens of GB).
   --sample N         with --full, hash only every Nth pinned file; with
                      --rotate the ISO week advances the slice, so N weekly
@@ -35,6 +38,15 @@ UA = "anti-vocale-catalog-health/1.0"
 # python's default UA with 403; curl and the app's own fetcher both pass,
 # so the checker sends its own UA everywhere (measured 2026-12-07).
 OPENER_HEADERS = {"User-Agent": UA}
+
+
+def entry_requires_auth(entry, f):
+    """The catalog's own flag: gated repos (the Gemma LLM entries) are
+    downloaded WITH the user's stored HF token by the app (ModelDownloader's
+    checkPublicAccess -> getEffectiveToken flow, with the clean
+    add-your-token error when absent). A tokenless probe of a gated entry
+    EXPECTS 401; that is not rot, so the checker reports it info-only."""
+    return bool(f.get("requiresAuth") or entry.get("requiresAuth"))
 
 
 def catalog_entries():
@@ -105,6 +117,11 @@ def main():
         entry_name = entry_name_of(entry)
         if not url:
             findings.append(f"{cat} {entry_name} {f.get('name')} NO-URL (no url and no repo)")
+            continue
+        if entry_requires_auth(entry, f):
+            print(f"INFO {cat} {entry_name} {f.get('name')} gated (requiresAuth): "
+                  "skipped by the tokenless probe; the app downloads it with the "
+                  "user's HF token")
             continue
         tasks.append((cat, entry, f, url, i))
 
