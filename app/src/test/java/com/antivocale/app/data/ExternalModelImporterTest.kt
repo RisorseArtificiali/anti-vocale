@@ -45,12 +45,18 @@ class ExternalModelImporterTest {
         key.toByteArray() + byteArrayOf(0x12, value.length.toByte()) + value.toByteArray()
 
     /** Source dir with the four role files; the encoder carries the metadata keys in its tail. */
-    private fun sourceDir(name: String = "gigaam-v3", featDim: String? = null): File {
+    private fun sourceDir(
+        name: String = "gigaam-v3",
+        featDim: String? = null,
+        isGigaAm: String? = null,
+        modelType: String = "nemo_transducer",
+    ): File {
         val dir = tmp.newFolder(name)
         File(dir, "some_encoder_int8.onnx").writeBytes(
             ByteArray(2048) { if (it == 0) 8 else 1 } + "vocab_size=1024 subsampling_factor=8 ".toByteArray() +
-                metadataProp("model_type", "nemo_transducer") +
-                (featDim?.let { metadataProp("feat_dim", it) } ?: ByteArray(0)))
+                metadataProp("model_type", modelType) +
+                (featDim?.let { metadataProp("feat_dim", it) } ?: ByteArray(0)) +
+                (isGigaAm?.let { metadataProp("is_giga_am", it) } ?: ByteArray(0)))
         File(dir, "some_decoder.onnx").writeBytes(ByteArray(maxOf(16, 2048)) { if (it == 0) 8 else 2 })
         File(dir, "some_joiner.onnx").writeBytes(ByteArray(maxOf(16, 2048)) { if (it == 0) 8 else 3 })
         File(dir, "tokens.txt").writeText((0..99).joinToString("\n") { "tok$it $it" })
@@ -135,9 +141,9 @@ class ExternalModelImporterTest {
      *  or a garbage decode (GH #68 class). */
     @Test
     fun `feat_dim mismatching the family table is rejected at import`() = runTest {
-        val src = sourceDir(featDim = "128")
+        val src = sourceDir(featDim = "128", modelType = "")
 
-        val result = runCatching { importer.importFromDirectory(src) }
+        val result = runCatching { importer.importFromDirectory(src, modelType = "") }
 
         assertTrue(result.isFailure)
         assertTrue(
@@ -168,6 +174,105 @@ class ExternalModelImporterTest {
 
         assertEquals(ModelFamily.TRANSDUCER, record.family)
         assertEquals(1, store.records().size)
+    }
+
+    /** TASK-1146: the is_giga_am class passes with its own feat_dim (the
+     *  mechanism lives on SherpaBackend.IS_GIGA_AM_METADATA_KEY's KDoc). */
+    @Test
+    fun `gigaam export declaring 64 bands imports clean under is_giga_am (TASK-1146)`() = runTest {
+        val record = importer.importFromDirectory(sourceDir(featDim = "64", isGigaAm = "1"))
+
+        assertEquals(ModelFamily.TRANSDUCER, record.family)
+        assertEquals(1, store.records().size)
+    }
+
+    @Test
+    fun `plain transducer with a foreign feat_dim still rejects without is_giga_am`() = runTest {
+        val result = runCatching { importer.importFromDirectory(sourceDir(featDim = "96", modelType = ""), modelType = "") }
+
+        assertTrue(result.isFailure)
+        assertTrue(
+            "error must name feat_dim and the family expectation: ${result.exceptionOrNull()?.message}",
+            result.exceptionOrNull()?.message?.contains("feat_dim=96") == true &&
+                result.exceptionOrNull()?.message?.contains("TRANSDUCER") == true)
+        assertEquals(0, store.records().size)
+    }
+
+    @Test
+    fun `an explicit is_giga_am zero is not the exempt class`() = runTest {
+        // Review round: for the nemo subtype a POSITIVE declared feat_dim is
+        // authoritative; 0 is not positive, so the family comparison applies.
+        val result = runCatching { importer.importFromDirectory(sourceDir(featDim = "96", isGigaAm = "0", modelType = ""), modelType = "") }
+
+        assertTrue(result.isFailure)
+        assertTrue(
+            "the zero value must not bless the class: ${result.exceptionOrNull()?.message}",
+            result.exceptionOrNull()?.message?.contains("feat_dim=96") == true)
+        assertEquals(0, store.records().size)
+    }
+
+    @Test
+    fun `an unparseable is_giga_am is not the exempt class`() = runTest {
+        // Sherpa's metadata macro exits on a non-integer is_giga_am at load;
+        // the review-round probe rejects the bad value at import, named.
+        val result = runCatching { importer.importFromDirectory(sourceDir(featDim = "64", isGigaAm = "junk")) }
+
+        assertTrue(result.isFailure)
+        assertTrue(
+            "the bad value must die named: ${result.exceptionOrNull()?.message}",
+            result.exceptionOrNull()?.message?.contains("is_giga_am") == true)
+        assertEquals(0, store.records().size)
+    }
+
+    @Test
+    fun `a negative is_giga_am is rejected at import, not at first decode`() = runTest {
+        // Review finding 1: sherpa's macro EXITS the process for a negative
+        // value; -1 must never pass the gate.
+        val result = runCatching { importer.importFromDirectory(sourceDir(featDim = "64", isGigaAm = "-1")) }
+
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull()?.message?.contains("is_giga_am") == true)
+        assertEquals(0, store.records().size)
+    }
+
+    @Test
+    fun `a nemo export with its own positive feat_dim imports (sherpa honors it)`() = runTest {
+        // Review finding 3: the nemo PostInit honors any declared feat_dim>0
+        // (the parakeet-tdt-0.6b-v2 shape, 128 bands); the family table's 80
+        // is inert for the subtype.
+        val record = importer.importFromDirectory(sourceDir(featDim = "128"))
+
+        assertEquals(ModelFamily.TRANSDUCER, record.family)
+        assertEquals(1, store.records().size)
+    }
+
+    @Test
+    fun `a non-nemo transducer with is_giga_am keeps the family comparison`() = runTest {
+        // Review finding 2: only the nemo loader reads is_giga_am; the plain
+        // transducer path would run our 80-band config into the foreign
+        // front-end, so the gate must still reject.
+        val result = runCatching {
+            importer.importFromDirectory(sourceDir(featDim = "96", isGigaAm = "1", modelType = ""), modelType = "")
+        }
+
+        assertTrue(result.isFailure)
+        assertTrue(
+            "error must name feat_dim and the family expectation: ${result.exceptionOrNull()?.message}",
+            result.exceptionOrNull()?.message?.contains("feat_dim=96") == true)
+        assertEquals(0, store.records().size)
+    }
+
+    @Test
+    fun `a present but unparseable feat_dim is rejected named`() = runTest {
+        // Review finding 4: the missing-key fail-open does not extend to a
+        // garbage value; corrupt exports die at import.
+        val result = runCatching { importer.importFromDirectory(sourceDir(featDim = "8O")) }
+
+        assertTrue(result.isFailure)
+        assertTrue(
+            "error must name the unparseable value: ${result.exceptionOrNull()?.message}",
+            result.exceptionOrNull()?.message?.contains("unparseable feat_dim") == true)
+        assertEquals(0, store.records().size)
     }
 
     @Test

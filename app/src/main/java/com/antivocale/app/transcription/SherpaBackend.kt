@@ -192,6 +192,20 @@ class SherpaBackend(
         const val FEAT_DIM_METADATA_KEY = "feat_dim"
 
         /**
+         * ONNX metadata key marking the GigaAM encoder class, meaningful ONLY
+         * on the nemo_transducer path (no other sherpa loader reads it).
+         * Sherpa parses it as a non-negative int (the metadata macro EXITS
+         * the process on a negative value), and the transducer nemo_impl's
+         * PostInit then FORCES the 64-bin GigaAM front-end, overriding both
+         * the FeatureConfig we pass and the encoder's own feat_dim. The
+         * importer therefore treats a declared positive feat_dim as
+         * authoritative for the whole nemo subtype and rejects a bad
+         * is_giga_am value at import time (TASK-1146): the family mel bands
+         * are inert there.
+         */
+        const val IS_GIGA_AM_METADATA_KEY = "is_giga_am"
+
+        /**
          * Returns the metadata keys from [requiredKeys] that are NOT present in [file].
          *
          * ONNX stores metadata_props (protobuf key-value pairs); writers place them

@@ -837,12 +837,49 @@ internal fun buildCopyPlan(files: List<String>, family: ModelFamily = ModelFamil
         // Reject it named, here. Exports without the key fail open: not every
         // writer declares feat_dim, and the key-presence gate above already
         // covers the metadata the family actually requires.
+        // TASK-1146 (review round, verified against the sherpa v2.0.2 source
+        // at the pinned srclib): the nemo_transducer subtype is exempt from
+        // the family comparison because sherpa's nemo PostInit honors any
+        // declared feat_dim > 0 and then, for the is_giga_am class, FORCES
+        // the 64-bin GigaAM front-end (the full mechanism lives on
+        // SherpaBackend.IS_GIGA_AM_METADATA_KEY's KDoc; the catalog's
+        // gigaam-v4 entry, feat_dim=64, was a regression casualty of this
+        // probe). Non-nemo subtypes keep the full comparison: their loaders
+        // read neither is_giga_am nor the encoder's feat_dim, so the family
+        // bands we pass are what actually runs there. A PRESENT but
+        // unparseable feat_dim is a corrupt export and dies HERE (the
+        // missing-key fail-open does not extend to garbage values); a
+        // non-positive declared feat_dim is the same corruption on the nemo
+        // path where sherpa would ignore it and run our (mismatched) config.
         SherpaBackend.onnxMetadataValue(metadataFile, SherpaBackend.FEAT_DIM_METADATA_KEY)?.let { raw ->
-            raw.trim().toIntOrNull()?.takeIf { it != support.featureDim }?.let { dim ->
+            val declaredDim = raw.trim().toIntOrNull()
+            if (declaredDim == null) {
                 throw IllegalArgumentException(
-                    "the ${support.metadataFileRole()} declares feat_dim=$dim, but the $family family expects " +
+                    "the ${support.metadataFileRole()} declares an unparseable feat_dim (${raw.trim()}): " +
+                        "the export is corrupt or hand-edited; re-export it or fix the metadata.")
+            }
+            val nemoSubtype = effectiveModelType == "nemo_transducer"
+            if (nemoSubtype && declaredDim > 0) return@let
+            if (declaredDim != support.featureDim) {
+                throw IllegalArgumentException(
+                    "the ${support.metadataFileRole()} declares feat_dim=$declaredDim, but the $family family expects " +
                         "${support.featureDim}-band features: decoding would fail to load or produce garbage. " +
                         "Re-export the model with the family's feature dimension, or import it under the matching family.")
+            }
+        }
+        // TASK-1146 (review finding 1): is_giga_am is ONLY meaningful on the
+        // nemo subtype, and sherpa's metadata macro EXITS the process on a
+        // negative or (strictly) non-integer value, so a present-but-bad
+        // value must die at import, never at the first transcription.
+        if (effectiveModelType == "nemo_transducer") {
+            SherpaBackend.onnxMetadataValue(metadataFile, SherpaBackend.IS_GIGA_AM_METADATA_KEY)?.let { raw ->
+                val v = raw.trim().toIntOrNull()
+                if (v == null || v < 0) {
+                    throw IllegalArgumentException(
+                        "the ${support.metadataFileRole()} declares is_giga_am='${raw.trim()}' " +
+                            "(unparseable or negative): sherpa aborts the process at load for that value; " +
+                            "re-export the model or fix the metadata.")
+                }
             }
         }
 
