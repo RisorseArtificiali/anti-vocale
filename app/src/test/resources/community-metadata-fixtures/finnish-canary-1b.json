@@ -1,0 +1,21 @@
+{
+  "encoderSha256": "8342623508dcf97c81d48f930655bb26aeb05bae7ae9336cd0001e6f5f544888",
+  "entry": "finnish-canary-1b.json",
+  "family": "CANARY",
+  "generatedBy": "scripts/extract-metadata-fixtures.py --community",
+  "modelType": "",
+  "roleFile": "encoder.int8.onnx",
+  "scanWindowBytes": 2097152,
+  "values": {
+    "decoder_hidden_size": "1024",
+    "feat_dim": "128",
+    "model_author": "NeMo",
+    "model_type": "EncDecMultiTaskModel",
+    "normalize_type": "per_feature",
+    "num_decoder_layers": "10",
+    "subsampling_factor": "8",
+    "url": "https://huggingface.co/nvidia/canary-1b-v2",
+    "version": "1",
+    "vocab_size": "16384"
+  }
+}

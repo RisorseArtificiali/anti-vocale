@@ -1,0 +1,21 @@
+{
+  "encoderSha256": "b9d975c1af77002f83897017e3adaaa6510148c6ba332df92b8d281369f2fdd3",
+  "entry": "persian-small.json",
+  "family": "TRANSDUCER",
+  "generatedBy": "scripts/extract-metadata-fixtures.py --community",
+  "modelType": "nemo_transducer",
+  "roleFile": "encoder.int8.onnx",
+  "scanWindowBytes": 2097152,
+  "values": {
+    "comment": "Offline RNNT (transducer) branch of Shenava Koochik v1.5",
+    "model_author": "Reza2kn / VisualEars",
+    "model_type": "EncDecHybridRNNTCTCBPEModel",
+    "onnx.infer": "onnxruntime.quant",
+    "pred_hidden": "640",
+    "pred_rnn_layers": "1",
+    "subsampling_factor": "8",
+    "url": "https://huggingface.co/Reza2kn/Shenava-Koochik-v1.5",
+    "version": "1",
+    "vocab_size": "1024"
+  }
+}

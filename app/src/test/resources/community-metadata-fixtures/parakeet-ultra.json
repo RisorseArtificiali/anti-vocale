@@ -1,0 +1,22 @@
+{
+  "encoderSha256": "b43072e1b721f18a3df03fcfeb763ff7c4debdf29843598a3aba2f703e2780a3",
+  "entry": "parakeet-ultra.json",
+  "family": "TRANSDUCER",
+  "generatedBy": "scripts/extract-metadata-fixtures.py --community",
+  "modelType": "nemo_transducer",
+  "roleFile": "encoder.int8.onnx",
+  "scanWindowBytes": 2097152,
+  "values": {
+    "comment": "Only the transducer branch is exported",
+    "feat_dim": "128",
+    "model_author": "Moondream",
+    "model_type": "EncDecRNNTBPEModel",
+    "normalize_type": "per_feature",
+    "pred_hidden": "640",
+    "pred_rnn_layers": "2",
+    "subsampling_factor": "8",
+    "url": "https://huggingface.co/moondream/parakeet-ultra (tdt, trained from nvidia/parakeet-tdt-0.6b-v3)",
+    "version": "2",
+    "vocab_size": "8192"
+  }
+}

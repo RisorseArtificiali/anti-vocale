@@ -812,76 +812,39 @@ internal fun buildCopyPlan(files: List<String>, family: ModelFamily = ModelFamil
         val effectiveStreaming = streaming || probedStreaming
         val effectiveModelType = if (probedStreaming) resolveModelType(null, family, streaming = true) else modelType
         // Pre-native metadata validation BEFORE persisting: a wrong family is an
-        // import-time error, never a transcription-time exit(255). Both the checked
-        // file and the required keys are family-routed ([ModelFamilySupport]); the
-        // value-aware [ModelFamilySupport.validateImportedModel] call is mandatory
-        // alongside the key-presence check, otherwise a generic-name transducer set
-        // imported as WHISPER passes (NeMo transducer encoders also carry a
-        // model_type key; only the VALUE discriminates them).
+        // import-time error, never a transcription-time exit(255). The file
+        // reads happen here; every DECISION lives in [ImportMetadataValueGate]
+        // (TASK-1082: pure over the values, so the community-catalog contract
+        // test replays the exact probes on every published entry's fixture;
+        // the 1146 class, a probe change rejecting a published entry, becomes
+        // CI-visible). Both the checked file and the required keys are
+        // family-routed ([ModelFamilySupport]); the value-aware validation is
+        // mandatory alongside the key-presence check (NeMo transducer
+        // encoders also carry a model_type key; only the VALUE discriminates).
         val (missingMeta, metadataValue) = SherpaBackend.missingOnnxMetadataAndValue(
             metadataFile, support.metadataKeys(effectiveModelType), support.valueMetadataKey())
-        if (missingMeta.isNotEmpty()) {
-            // TASK-481: the family's cure (for transducer: which exports are
-            // known good and why k2/streaming ones fail) rides the EARLIEST
-            // failure, import time, not only the load-time echo.
-            val guidance = support.metadataFailureGuidance()?.let { " $it." } ?: ""
-            throw IllegalArgumentException(
-                "the ${support.metadataFileRole()} is missing required ONNX metadata ($missingMeta): " +
-                    "the files may be corrupt, an incompatible export, or the wrong family.$guidance")
+        val featDimRaw = SherpaBackend.onnxMetadataValue(
+            metadataFile, SherpaBackend.FEAT_DIM_METADATA_KEY)
+        val isGigaAmRaw = if (effectiveModelType == "nemo_transducer") {
+            SherpaBackend.onnxMetadataValue(
+                metadataFile, SherpaBackend.IS_GIGA_AM_METADATA_KEY)
+        } else {
+            null
         }
-        support.validateImportedModel(metadataValue)
-
-        // TASK-1119: the family table decides the FeatureConfig's mel bands at
-        // engine time, so an export whose feat_dim disagrees would only surface
-        // later as a native load failure or a garbage decode (GH #68 class).
-        // Reject it named, here. Exports without the key fail open: not every
-        // writer declares feat_dim, and the key-presence gate above already
-        // covers the metadata the family actually requires.
-        // TASK-1146 (review round, verified against the sherpa v2.0.2 source
-        // at the pinned srclib): the nemo_transducer subtype is exempt from
-        // the family comparison because sherpa's nemo PostInit honors any
-        // declared feat_dim > 0 and then, for the is_giga_am class, FORCES
-        // the 64-bin GigaAM front-end (the full mechanism lives on
-        // SherpaBackend.IS_GIGA_AM_METADATA_KEY's KDoc; the catalog's
-        // gigaam-v4 entry, feat_dim=64, was a regression casualty of this
-        // probe). Non-nemo subtypes keep the full comparison: their loaders
-        // read neither is_giga_am nor the encoder's feat_dim, so the family
-        // bands we pass are what actually runs there. A PRESENT but
-        // unparseable feat_dim is a corrupt export and dies HERE (the
-        // missing-key fail-open does not extend to garbage values); a
-        // non-positive declared feat_dim is the same corruption on the nemo
-        // path where sherpa would ignore it and run our (mismatched) config.
-        SherpaBackend.onnxMetadataValue(metadataFile, SherpaBackend.FEAT_DIM_METADATA_KEY)?.let { raw ->
-            val declaredDim = raw.trim().toIntOrNull()
-            if (declaredDim == null) {
-                throw IllegalArgumentException(
-                    "the ${support.metadataFileRole()} declares an unparseable feat_dim (${raw.trim()}): " +
-                        "the export is corrupt or hand-edited; re-export it or fix the metadata.")
+        // The author shape (model_type): reuse the combined probe's result
+        // for the families whose value key IS model_type (whisper, canary);
+        // a second bounded scan everywhere else.
+        val modelTypeMetadata =
+            if (support.valueMetadataKey() == SherpaBackend.MODEL_TYPE_METADATA_KEY) {
+                metadataValue
+            } else {
+                SherpaBackend.onnxMetadataValue(
+                    metadataFile, SherpaBackend.MODEL_TYPE_METADATA_KEY)
             }
-            val nemoSubtype = effectiveModelType == "nemo_transducer"
-            if (nemoSubtype && declaredDim > 0) return@let
-            if (declaredDim != support.featureDim) {
-                throw IllegalArgumentException(
-                    "the ${support.metadataFileRole()} declares feat_dim=$declaredDim, but the $family family expects " +
-                        "${support.featureDim}-band features: decoding would fail to load or produce garbage. " +
-                        "Re-export the model with the family's feature dimension, or import it under the matching family.")
-            }
-        }
-        // TASK-1146 (review finding 1): is_giga_am is ONLY meaningful on the
-        // nemo subtype, and sherpa's metadata macro EXITS the process on a
-        // negative or (strictly) non-integer value, so a present-but-bad
-        // value must die at import, never at the first transcription.
-        if (effectiveModelType == "nemo_transducer") {
-            SherpaBackend.onnxMetadataValue(metadataFile, SherpaBackend.IS_GIGA_AM_METADATA_KEY)?.let { raw ->
-                val v = raw.trim().toIntOrNull()
-                if (v == null || v < 0) {
-                    throw IllegalArgumentException(
-                        "the ${support.metadataFileRole()} declares is_giga_am='${raw.trim()}' " +
-                            "(unparseable or negative): sherpa aborts the process at load for that value; " +
-                            "re-export the model or fix the metadata.")
-                }
-            }
-        }
+        ImportMetadataValueGate.check(
+            family, effectiveModelType, missingMeta.toSet(), metadataValue,
+            featDimRaw, isGigaAmRaw, effectiveStreaming, modelTypeMetadata,
+            support.metadataFileRole())
 
         // TASK-720: streaming flag vs the actual encoder graph (family-routed;
         // plain zipformers; a NeMo export fails open inside the gate, its

@@ -1,0 +1,10 @@
+{
+  "encoderSha256": "5a63cf0e248ef463776fbad50784813b4185eb73136f1fb062c5722e667130dc",
+  "entry": "moonshine-vietnamese.json",
+  "family": "MOONSHINE",
+  "generatedBy": "scripts/extract-metadata-fixtures.py --community",
+  "modelType": "",
+  "roleFile": "encoder_model.ort",
+  "scanWindowBytes": 2097152,
+  "values": {}
+}

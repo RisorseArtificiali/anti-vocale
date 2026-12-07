@@ -1,0 +1,10 @@
+{
+  "encoderSha256": "331aafa2fc7f7e55ba28376eef08eaf919ae105bb719cd64ba6875505dca72b3",
+  "entry": "moonshine-spanish.json",
+  "family": "MOONSHINE",
+  "generatedBy": "scripts/extract-metadata-fixtures.py --community",
+  "modelType": "",
+  "roleFile": "encoder_model.ort",
+  "scanWindowBytes": 2097152,
+  "values": {}
+}

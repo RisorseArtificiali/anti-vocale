@@ -1,0 +1,21 @@
+{
+  "encoderSha256": "9177a9146cf32ee0cc8152276ef95116f312018d316be37ccf57f7efea81fc1a",
+  "entry": "parakeet-110m-english.json",
+  "family": "CTC",
+  "generatedBy": "scripts/extract-metadata-fixtures.py --community",
+  "modelType": "nemo_ctc",
+  "roleFile": "model.int8.onnx",
+  "scanWindowBytes": 2097152,
+  "values": {
+    "comment": "Only the CTC branch is exported",
+    "doc": "parakeet-tdt_ctc-110m is an ASR model that transcribes speech with Punctuations and Capitalizations of the English alphabet. It was trained on 36K hours of English speech collected and prepared by NVIDIA NeMo and Suno teams.",
+    "model_author": "NeMo",
+    "model_type": "EncDecHybridRNNTCTCBPEModel",
+    "normalize_type": "per_feature",
+    "onnx.infer": "onnxruntime.quant",
+    "subsampling_factor": "8",
+    "url": "https://catalog.ngc.nvidia.com/orgs/nvidia/teams/nemo/models/parakeet-tdt_ctc-110m",
+    "version": "1",
+    "vocab_size": "1024"
+  }
+}

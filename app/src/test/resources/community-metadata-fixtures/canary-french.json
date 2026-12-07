@@ -1,0 +1,19 @@
+{
+  "encoderSha256": "7a75b4e2a5857a6dcc0819503bbe3fad66943db4a3ccf21d3f27c633667d303f",
+  "entry": "canary-french.json",
+  "family": "CANARY",
+  "generatedBy": "scripts/extract-metadata-fixtures.py --community",
+  "modelType": "",
+  "roleFile": "encoder.int8.onnx",
+  "scanWindowBytes": 2097152,
+  "values": {
+    "feat_dim": "128",
+    "model_author": "NeMo",
+    "model_type": "EncDecMultiTaskModel",
+    "normalize_type": "per_feature",
+    "subsampling_factor": "8",
+    "url": "https://huggingface.co/nvidia/canary-180m-flash",
+    "version": "1",
+    "vocab_size": "5248"
+  }
+}

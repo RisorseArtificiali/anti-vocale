@@ -1,0 +1,20 @@
+{
+  "encoderSha256": "1ea81e55c4b9b12624c9d02a5b9c1b6f7c871c78a55ff52d333f81cb5136eaf2",
+  "entry": "indicconformer-mr.json",
+  "family": "CTC",
+  "generatedBy": "scripts/extract-metadata-fixtures.py --community",
+  "modelType": "nemo_ctc",
+  "roleFile": "model.int8.onnx",
+  "scanWindowBytes": 2097152,
+  "values": {
+    "comment": "ai4bharat indicconformer, mr, CTC-only, masked, int8 MatMul-only",
+    "model_author": "ai4bharat",
+    "model_type": "EncDecCTCModelBPE",
+    "normalize_type": "per_feature",
+    "onnx.infer": "onnxruntime.quant",
+    "onnx.quant.pre_process": "onnxruntime.quant",
+    "subsampling_factor": "4",
+    "version": "1",
+    "vocab_size": "5633"
+  }
+}

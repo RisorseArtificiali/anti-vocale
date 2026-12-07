@@ -1,0 +1,21 @@
+{
+  "encoderSha256": "b8bb98c98e0eaba9f7005abf0e30ec17aa386a8bbe1d6cd45c9ddb685a041cac",
+  "entry": "transcribepsy-eu.json",
+  "family": "TRANSDUCER",
+  "generatedBy": "scripts/extract-metadata-fixtures.py --community",
+  "modelType": "nemo_transducer",
+  "roleFile": "encoder.onnx",
+  "scanWindowBytes": 2097152,
+  "values": {
+    "comment": "TranscribePsy-250M-EU trunk + CAFE adapters folded into the encoder graph",
+    "feat_dim": "128",
+    "model_author": "qvac/Tether AI Research",
+    "model_type": "nemo_transducer",
+    "pred_hidden": "640",
+    "pred_rnn_layers": "1",
+    "subsampling_factor": "8",
+    "url": "https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3",
+    "version": "2",
+    "vocab_size": "8192"
+  }
+}

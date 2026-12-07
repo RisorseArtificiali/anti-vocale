@@ -1,0 +1,19 @@
+{
+  "encoderSha256": "e7c4e54ee4c4c47829cc6667d5d00ed8ea7bef1dcfeef0fce766f77752a2726c",
+  "entry": "omnilingual-300m.json",
+  "family": "CTC",
+  "generatedBy": "scripts/extract-metadata-fixtures.py --community",
+  "modelType": "omnilingual_ctc",
+  "roleFile": "encoder.int8.onnx",
+  "scanWindowBytes": 2097152,
+  "values": {
+    "comment": "300M-CTC",
+    "model_author": "facebookresearch",
+    "model_type": "omnilingual-asr",
+    "onnx.infer": "onnxruntime.quant",
+    "sample_rate": "16000",
+    "url": "https://github.com/facebookresearch/omnilingual-asr",
+    "version": "1",
+    "vocab_size": "9812"
+  }
+}

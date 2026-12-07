@@ -1,0 +1,16 @@
+{
+  "encoderSha256": "8b196d723421a0513c98ec25da2c43420c029e817f5e4a90b29ff80291c0af2b",
+  "entry": "zipformer-korean.json",
+  "family": "TRANSDUCER",
+  "generatedBy": "scripts/extract-metadata-fixtures.py --community",
+  "modelType": "",
+  "roleFile": "encoder-epoch-99-avg-1.int8.onnx",
+  "scanWindowBytes": 2097152,
+  "values": {
+    "comment": "non-streaming zipformer2",
+    "model_author": "k2-fsa",
+    "model_type": "zipformer2",
+    "onnx.infer": "onnxruntime.quant",
+    "version": "1"
+  }
+}

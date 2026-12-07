@@ -1,0 +1,10 @@
+{
+  "encoderSha256": "ea37ff7a2c308b566def1fd6e6860e23db4968590f192d5cc0fbc494666e30f9",
+  "entry": "moonshine-ukrainian.json",
+  "family": "MOONSHINE",
+  "generatedBy": "scripts/extract-metadata-fixtures.py --community",
+  "modelType": "",
+  "roleFile": "encoder_model.ort",
+  "scanWindowBytes": 2097152,
+  "values": {}
+}

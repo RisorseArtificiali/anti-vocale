@@ -191,6 +191,12 @@ class SherpaBackend(
          */
         const val FEAT_DIM_METADATA_KEY = "feat_dim"
 
+        /** The encoder metadata key carrying the export's author shape
+         *  ("EncDec*" for NeMo exports, "zipformer2"/... for icefall k2);
+         *  the discriminator both the streaming-flag gate and the import
+         *  value gate key on (TASK-1149). */
+        const val MODEL_TYPE_METADATA_KEY = "model_type"
+
         /**
          * ONNX metadata key marking the GigaAM encoder class, meaningful ONLY
          * on the nemo_transducer path (no other sherpa loader reads it).
