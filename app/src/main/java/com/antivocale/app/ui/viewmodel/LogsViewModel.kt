@@ -219,6 +219,14 @@ class LogsViewModel @Inject constructor(
     /** TASK-1122 (GH #190): the transcript-parts seam (the full-text
      *  consumers' one owner; see [fullTextOf]). */
     private val transcriptTextStore: com.antivocale.app.data.local.TranscriptTextStore,
+    /** TASK-1147: every IO hop in this ViewModel (intake copy/hash, staged-
+     *  copy reclaims, duration probe, full-text assembly). Production rides
+     *  the [com.antivocale.app.di.IoDispatcher] binding; the default keeps
+     *  direct test constructions on the real pool (the appScope contract two
+     *  params above), and a suite that needs deterministic hops substitutes
+     *  its own dispatcher. */
+    @com.antivocale.app.di.IoDispatcher
+    private val ioDispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
     companion object {
         private const val TAG = "LogsViewModel"
@@ -530,7 +538,7 @@ class LogsViewModel @Inject constructor(
         // with no suspension points, so the coroutine can outlive the
         // Activity's teardown, and nothing here needs the Activity.
         val appContext = localizedContext.applicationContext
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             // copyToAppStorage never throws: every path lands in a
             // CopyResult variant (the FGS start below is the throwing step).
             // TASK-1129: the gate rides the SELECTED backend (the one the
@@ -583,9 +591,10 @@ class LogsViewModel @Inject constructor(
                             resolved = dialogResolved,
                         )
                         // Review V1: hold this intake's slot until the dialog
-                        // resolves; both arms go through
-                        // [clearPendingBrowseDuplicate], which completes the
-                        // gate. Round-3 review: the dialog is app STATE, not a
+                        // resolves; both arms (Open, Reprocess) reach the
+                        // gate through [dismissPending], which clears the
+                        // slot BEFORE completing it (the TASK-1147 ordering
+                        // contract). Round-3 review: the dialog is app STATE, not a
                         // composition: it re-presents on every History
                         // recomposition (rotation included), so leaving the
                         // tab parks this batch until the user returns and
@@ -631,15 +640,14 @@ class LogsViewModel @Inject constructor(
     val pendingBrowseDuplicate: StateFlow<PendingBrowseDuplicate?> =
         _pendingBrowseDuplicate.asStateFlow()
 
-    /** Either arm's dismissal; also the dialog's cancel path (open).
-     *  Completes the pending state's gate (BEFORE the slot clears) so the
-     *  sequential intake loop starts the next file (review V1; the ordering
-     *  the gate leans on). */
+    /** The plain dismissal, no arm: the seam the batch-serialization tests
+     *  drive (the product's dialog always resolves through Open or
+     *  Reprocess). NOT a product cancel path: it neither enqueues nor
+     *  reclaims, so a production caller would silently drop the pending
+     *  pick and orphan its staged copy until the 24h sweep. */
+    @androidx.annotation.VisibleForTesting
     fun clearPendingBrowseDuplicate() {
-        _pendingBrowseDuplicate.value?.let { pending ->
-            pending.resolved.complete(Unit)
-            _pendingBrowseDuplicate.value = null
-        }
+        dismissPending()
     }
 
     /**
@@ -647,19 +655,51 @@ class LogsViewModel @Inject constructor(
      * pick enqueues nothing, so the staged copy in shared_audio has no
      * consumer; delete it now instead of parking it until the 24h sweep.
      * The reprocess arm keeps the file (its enqueue consumes it) and goes
-     * through [clearPendingBrowseDuplicate] instead.
+     * through [reprocessPendingBrowseDuplicate] instead.
      */
-    fun onBrowseDuplicateOpen(existingTaskId: String) {
+    fun onBrowseDuplicateOpen(pending: PendingBrowseDuplicate) {
         // Highlight even when the slot was already consumed (a stale tap or
-        // a recomposition racing a clear must still navigate, review F4).
-        _pendingBrowseDuplicate.value?.let { pending ->
-            pending.resolved.complete(Unit)
-            _pendingBrowseDuplicate.value = null
-            appScope.launch(Dispatchers.IO) {
-                SharedAudioHandler.deleteStagedCopy(pending.localPath)
+        // a recomposition racing a clear must still navigate, review F4):
+        // identity-guarded so a stale tap cannot dismiss a QUEUED file's
+        // dialog and reclaim its staged copy.
+        dismissPending(pending)?.let { dismissed ->
+            appScope.launch(ioDispatcher) {
+                SharedAudioHandler.deleteStagedCopy(dismissed.localPath)
             }
         }
-        highlightLogEntry(existingTaskId)
+        highlightLogEntry(pending.existingTaskId)
+    }
+
+    /** The dialog's Reprocess arm: the request resumes only when THIS
+     *  dialog still owns the slot, so a double tap enqueues once and a
+     *  stale tap after a queued duplicate took the slot no-ops instead of
+     *  dismissing that queued file's dialog (TASK-1147, fable review). */
+    fun reprocessPendingBrowseDuplicate(pending: PendingBrowseDuplicate) {
+        if (dismissPending(pending) != null) pending.continueRequest()
+    }
+
+    /**
+     * The ONE dismissal transition (TASK-1147). Ordering contract: the slot
+     * clears BEFORE the gate completes, which is correct under ANY
+     * resumption order. The pre-1147 complete-first order let the next
+     * file's intake (resumed by the completion) emit its own pending state
+     * inside the complete-to-null window on a resumption that runs before
+     * the null write, and the trailing null clobbered it: the queued
+     * file's dialog vanished with its intake parked forever; on the real
+     * pool the same window opens whenever the dismissing thread is
+     * preempted between the two statements. Identity-guarded through
+     * [MutableStateFlow.compareAndSet] so only the dialog that owns the
+     * slot can dismiss it (and completes the gate only when the CAS wins).
+     * The serialization the gate leans on is the completion itself (review
+     * V1), which every dismissal path reaches through here. Returns the
+     * dismissed state for the arms' side effects.
+     */
+    private fun dismissPending(expected: PendingBrowseDuplicate? = null): PendingBrowseDuplicate? {
+        val current = _pendingBrowseDuplicate.value ?: return null
+        if (expected != null && current !== expected) return null
+        if (!_pendingBrowseDuplicate.compareAndSet(current, null)) return null
+        current.resolved.complete(Unit)
+        return current
     }
 
     /** The browse intake past the duplicate guard (both the no-hit path and
@@ -671,7 +711,7 @@ class LogsViewModel @Inject constructor(
         contentHash: String?,
         originTimestampMs: Long? = null,
     ) {
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch(ioDispatcher) {
             // F5: the shared probe+offer; when a choice prompt is posted it
             // owns the request and this flow ends here.
             if (com.antivocale.app.receiver.SubtitleChoice.offerIfTracks(
@@ -709,7 +749,7 @@ class LogsViewModel @Inject constructor(
                 // displaced earlier advisory chains its own reclaim (its
                 // dialog never showed).
                 onDecline = {
-                    appScope.launch(Dispatchers.IO) {
+                    appScope.launch(ioDispatcher) {
                         SharedAudioHandler.deleteStagedCopy(localPath)
                     }
                 },
@@ -735,7 +775,7 @@ class LogsViewModel @Inject constructor(
         // Off-main ALWAYS: callers arrive on either dispatcher and the probe
         // is a container parse (code-review: the extraction had dropped the
         // retranscribe path's withContext(IO) wrapper).
-        val duration = withContext(Dispatchers.IO) {
+        val duration = withContext(ioDispatcher) {
             runCatching { audioPreprocessor.getAudioDuration(filePath) }.getOrDefault(0.0)
         }
         val descriptor = backendId?.let { backendRegistry.byBackendId(it) }
@@ -1118,7 +1158,7 @@ class LogsViewModel @Inject constructor(
      *  dispatcher); the callback hops back to Main, where the clipboard
      *  write, the toast and the chooser live. */
     fun launchFullText(entry: LogEntry, annotated: String?, onReady: (String) -> Unit) {
-        appScope.launch(Dispatchers.IO) {
+        appScope.launch(ioDispatcher) {
             val text = fullTextOf(entry, annotated)
             withContext(Dispatchers.Main) { onReady(text) }
         }

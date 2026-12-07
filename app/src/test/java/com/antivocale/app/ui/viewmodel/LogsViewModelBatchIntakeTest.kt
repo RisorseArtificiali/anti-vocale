@@ -54,7 +54,10 @@ class LogsViewModelBatchIntakeTest : ViewModelTeardownTest() {
     @Before
     fun setup() {
         // Real unconfined Main: the intake hops are stubbed to instant work,
-        // so the test can synchronize on the pending state itself.
+        // so the test can synchronize on the pending state itself. The
+        // ViewModel's IO hops ride the injected ioDispatcher (Unconfined
+        // here, TASK-1147): no wait depends on real pool latency, and the
+        // wall budgets below are pure deadlock tripwires.
         Dispatchers.setMain(Dispatchers.Unconfined)
         mockkObject(SharedAudioHandler)
         mockkObject(LocaleManager)
@@ -79,21 +82,34 @@ class LogsViewModelBatchIntakeTest : ViewModelTeardownTest() {
         // descriptor); the manager answers null so the probe is skipped and
         // the 4-arg copy stubs below keep matching a null fifth argument.
         every { transcriptionBackendManager.gateInputsFor(any(), any()) } returns null
-        viewModel = register(LogsViewModel(
-            transcriptionBackendManager,
-            mockk(relaxed = true),
-            stubPreferencesManager(),
-            staticRegistry(),
-            mockk(relaxed = true),
-            mockk(relaxed = true),
-            mockk(relaxed = true),
-            mockk(relaxed = true),
-            orchestrator = mockk(relaxed = true),
-            duplicateGuard = duplicateGuard,
-            appScope = appScope,
-            transcriptTextStore = viewModelPartsStore(),
-        ))
+        viewModel = buildViewModel(Dispatchers.Unconfined)
     }
+
+    /** The shared construction; the ioDispatcher is the knob TASK-1147 added
+     *  (Unconfined for deterministic inline hops, the real pool for the
+     *  production-topology tripwire). The collaborator defaults exist so
+     *  special-cased tests (the gated 1129 one) override only what differs:
+     *  ONE site owns the full parameter list. */
+    private fun buildViewModel(
+        ioDispatcher: kotlinx.coroutines.CoroutineDispatcher,
+        backendManager: TranscriptionBackendManager = transcriptionBackendManager,
+        registry: BackendRegistry = staticRegistry(),
+        prefs: PreferencesManager = stubPreferencesManager(),
+    ): LogsViewModel = register(LogsViewModel(
+        backendManager,
+        mockk(relaxed = true),
+        prefs,
+        registry,
+        mockk(relaxed = true),
+        mockk(relaxed = true),
+        mockk(relaxed = true),
+        mockk(relaxed = true),
+        orchestrator = mockk(relaxed = true),
+        duplicateGuard = duplicateGuard,
+        appScope = appScope,
+        transcriptTextStore = viewModelPartsStore(),
+        ioDispatcher = ioDispatcher,
+    ))
 
     /** Mock-free leftovers reclaim, after the ordered harness teardown. */
     override fun afterTeardown() {
@@ -117,14 +133,6 @@ class LogsViewModelBatchIntakeTest : ViewModelTeardownTest() {
         } returns true
     }
 
-    /** A subscriber awaited before the triggering action, so a report routes
-     *  to the snackbar path instead of the notification path the mock
-     *  context cannot run. Join it after. Under the Unconfined Main the
-     *  launch subscribes before its first suspension point, so subscription
-     *  is deterministic without a timed sleep. */
-    private fun awaitFirstReport(scope: kotlinx.coroutines.CoroutineScope): kotlinx.coroutines.Job =
-        scope.launch { viewModel.historyError.first() }
-
     /** The ViewModel's error path guards on subscriptionCount > 0 before
      *  emitting (it skips orphans). On a slow CI runner the runBlocking
      *  event loop may not have dispatched the collector's launch before
@@ -141,9 +149,15 @@ class LogsViewModelBatchIntakeTest : ViewModelTeardownTest() {
 
     @Test
     fun `second file's intake waits for the first dialog to resolve`() = runBlocking {
+        // Fable review on TASK-1147: this ONE serialization test stays on
+        // the REAL pool (the suite's other intakes ride injected Unconfined,
+        // so nothing else exercises the production cross-thread topology).
+        // It is also the historical CI flake surface, now the tripwire for
+        // any third cause the inline variant could hide.
+        val realPoolVm = buildViewModel(Dispatchers.IO)
         val uris = listOf(Uri.parse("content://picker/1"), Uri.parse("content://picker/2"))
 
-        viewModel.transcribeLocalFiles(mockk(relaxed = true), uris)
+        realPoolVm.transcribeLocalFiles(mockk(relaxed = true), uris)
 
         // TASK-960: the wall budgets are 30s because the CI fdroid runner
         // reds a 5s budget under load while the test logic is correct (4/4
@@ -152,15 +166,15 @@ class LogsViewModelBatchIntakeTest : ViewModelTeardownTest() {
         // for the slow-runner half (a real deadlock still fails in 30s).
         // File 1 owns the single dialog slot...
         val first = withTimeout(30_000) {
-            viewModel.pendingBrowseDuplicate.first { it != null }
+            realPoolVm.pendingBrowseDuplicate.first { it != null }
         }
         assertEquals("model-a", first?.modelName)
 
         // ...and file 2 cannot take the slot until it is dismissed (the
         // pick arm: clear without reprocess).
-        viewModel.clearPendingBrowseDuplicate()
+        realPoolVm.clearPendingBrowseDuplicate()
         val second = withTimeout(30_000) {
-            viewModel.pendingBrowseDuplicate.first { it?.modelName == "model-b" }
+            realPoolVm.pendingBrowseDuplicate.first { it?.modelName == "model-b" }
         }
         assertEquals("model-b", second?.modelName)
     }
@@ -177,7 +191,10 @@ class LogsViewModelBatchIntakeTest : ViewModelTeardownTest() {
         // intake lock behind the first dialog (fresh files proceed; the
         // "fresh file proceeds" test pins that half).
         viewModel.transcribeLocalFiles(mockk(relaxed = true), listOf(Uri.parse("content://picker/2")))
-        delay(200)
+        // Inline hops: batch 2's intake suspends at the contended intakeMutex
+        // before transcribeLocalFiles returns, so the slot is model-a with no
+        // timed sleep (code-review: the delay was the timed-wait class the
+        // dispatcher injection set out to eliminate).
         assertEquals("model-a", viewModel.pendingBrowseDuplicate.value?.modelName)
 
         viewModel.clearPendingBrowseDuplicate()
@@ -262,20 +279,12 @@ class LogsViewModelBatchIntakeTest : ViewModelTeardownTest() {
         every {
             SharedAudioHandler.copyToAppStorage(any(), any(), any(), any(), expectedGate)
         } returns SharedAudioHandler.CopyResult.Success("/tmp/browse-copy")
-        val gatedVm = register(LogsViewModel(
-            gateManager,
-            mockk(relaxed = true),
-            gatePrefs,
-            registry,
-            mockk(relaxed = true),
-            mockk(relaxed = true),
-            mockk(relaxed = true),
-            mockk(relaxed = true),
-            orchestrator = mockk(relaxed = true),
-            duplicateGuard = duplicateGuard,
-            appScope = appScope,
-            transcriptTextStore = viewModelPartsStore(),
-        ))
+        val gatedVm = buildViewModel(
+            Dispatchers.Unconfined,
+            backendManager = gateManager,
+            registry = registry,
+            prefs = gatePrefs,
+        )
 
         gatedVm.transcribeLocalFiles(mockk(relaxed = true), listOf(Uri.parse("content://picker/1")))
         withTimeout(30_000) { gatedVm.pendingBrowseDuplicate.first { it != null } }
@@ -304,9 +313,9 @@ class LogsViewModelBatchIntakeTest : ViewModelTeardownTest() {
     fun `TASK-934 the open arm deletes the staged copy`() = runBlocking {
         val staged = stagedRealFile()
         viewModel.transcribeLocalFiles(mockk(relaxed = true), listOf(Uri.parse("content://picker/1")))
-        withTimeout(30_000) { viewModel.pendingBrowseDuplicate.first { it != null } }
+        val pending = withTimeout(30_000) { viewModel.pendingBrowseDuplicate.first { it != null } }!!
 
-        viewModel.onBrowseDuplicateOpen("task-1")
+        viewModel.onBrowseDuplicateOpen(pending)
         withTimeout(30_000) {
             while (staged.exists()) delay(20)
         }
@@ -320,8 +329,7 @@ class LogsViewModelBatchIntakeTest : ViewModelTeardownTest() {
         viewModel.transcribeLocalFiles(mockk(relaxed = true), listOf(Uri.parse("content://picker/1")))
         val hit = withTimeout(30_000) { viewModel.pendingBrowseDuplicate.first { it != null } }!!
 
-        viewModel.clearPendingBrowseDuplicate()
-        hit.continueRequest()
+        viewModel.reprocessPendingBrowseDuplicate(hit)
         withTimeout(30_000) {
             verify(timeout = 10_000) {
                 SubtitleChoice.offerIfTracks(
@@ -331,5 +339,70 @@ class LogsViewModelBatchIntakeTest : ViewModelTeardownTest() {
         // The probe owns the request (stubbed true) and the file survives
         // for the flow that consumes it.
         assertTrue(staged.exists())
+    }
+
+    /** TASK-1147 (fable review): the Reprocess arm resumes the request only
+     *  when THIS dialog still owns the slot, so a double tap before the
+     *  recomposition removes the dialog enqueues once, not twice. */
+    @Test
+    fun `a double tap on reprocess enqueues the request once`() = runBlocking {
+        stubSubtitleProbe()
+        viewModel.transcribeLocalFiles(mockk(relaxed = true), listOf(Uri.parse("content://picker/1")))
+        val hit = withTimeout(30_000) { viewModel.pendingBrowseDuplicate.first { it != null } }!!
+
+        viewModel.reprocessPendingBrowseDuplicate(hit)
+        viewModel.reprocessPendingBrowseDuplicate(hit)
+        withTimeout(30_000) {
+            verify(timeout = 10_000, exactly = 1) {
+                SubtitleChoice.offerIfTracks(
+                    any(), any(), eq("/tmp/browse-copy"), any(), any(), any(), any())
+            }
+        }
+    }
+
+    /** TASK-1147 (fable review): a stale reprocess tap after the slot was
+     *  dismissed is a full no-op: no enqueue, no slot resurrection. */
+    @Test
+    fun `a stale reprocess tap after the slot cleared is a no-op`() = runBlocking {
+        stubSubtitleProbe()
+        viewModel.transcribeLocalFiles(mockk(relaxed = true), listOf(Uri.parse("content://picker/1")))
+        val hit = withTimeout(30_000) { viewModel.pendingBrowseDuplicate.first { it != null } }!!
+
+        viewModel.clearPendingBrowseDuplicate()
+        viewModel.reprocessPendingBrowseDuplicate(hit)
+
+        assertEquals(null, viewModel.pendingBrowseDuplicate.value)
+        verify(exactly = 0) {
+            SubtitleChoice.offerIfTracks(any(), any(), any(), any(), any(), any(), any())
+        }
+    }
+
+    /** Code-review on TASK-1147: the dismissal-order contract must be pinned
+     *  through the REPROCESS arm too, not only the plain clear. A two-file
+     *  pick where file 1's dialog is answered with Reprocess must let file
+     *  2's pending state land (the pre-1147 complete-first order clobbered
+     *  exactly this through either arm). */
+    @Test
+    fun `reprocess on a two-file pick lets the queued file's dialog land`() = runBlocking {
+        stubSubtitleProbe()
+        viewModel.transcribeLocalFiles(
+            mockk(relaxed = true),
+            listOf(Uri.parse("content://picker/1"), Uri.parse("content://picker/2")))
+        val first = withTimeout(30_000) { viewModel.pendingBrowseDuplicate.first { it != null } }!!
+        assertEquals("model-a", first.modelName)
+
+        viewModel.reprocessPendingBrowseDuplicate(first)
+        // File 1's request resumed past the guard...
+        withTimeout(30_000) {
+            verify(timeout = 10_000) {
+                SubtitleChoice.offerIfTracks(
+                    any(), any(), eq("/tmp/browse-copy"), any(), any(), any(), any())
+            }
+        }
+        // ...and file 2's dialog took the slot intact.
+        val second = withTimeout(30_000) {
+            viewModel.pendingBrowseDuplicate.first { it?.modelName == "model-b" }
+        }
+        assertEquals("model-b", second?.modelName)
     }
 }

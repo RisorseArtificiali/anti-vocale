@@ -1119,11 +1119,8 @@ fun HistoryTab(
         // config-change recreation must not cancel a live dialog).
         com.antivocale.app.ui.dialogs.DuplicateFoundDialog(
             modelName = hit.modelName,
-            onOpen = { viewModel.onBrowseDuplicateOpen(hit.existingTaskId) },
-            onReprocess = {
-                viewModel.clearPendingBrowseDuplicate()
-                hit.continueRequest()
-            },
+            onOpen = { viewModel.onBrowseDuplicateOpen(hit) },
+            onReprocess = { viewModel.reprocessPendingBrowseDuplicate(hit) },
         )
     }
     // Lifecycle-aware (code review F1): collect only while RESUMED, so a
