@@ -4357,6 +4357,12 @@ class TranscriptionOrchestrator @Inject constructor(
         var minConfidence: Float? = null
         var detectedLang: String? = null
         val segments = mutableListOf<TimedSegment>()
+        // TASK-873: the same seam fusion as the pipeline arm (each VAD-merged
+        // segment is its own transcribeAudio call, so a native-label producer
+        // restarts its numbering per segment here too). Null on every
+        // non-emitting backend: Gemma text passes through untouched.
+        val seamFuser =
+            if (backend.emitsNativeSpeakerLabels) NativeSpeakerLabelSeamFuser() else null
 
         for (i in chunks.indices) {
             val segNumber = i + 1
@@ -4380,7 +4386,13 @@ class TranscriptionOrchestrator @Inject constructor(
             segResult.fold(
                 onSuccess = { tr ->
                     if (tr.text.isNotBlank()) {
-                        val trimmed = tr.text.trim()
+                        // TASK-873: fused at the join seam, before the
+                        // accumulator, the cue and the interim surfaces read
+                        // it (numbers already shown never flip later).
+                        val rawTrimmed = tr.text.trim()
+                        val trimmed =
+                            if (seamFuser != null) seamFuser.fuseChunk(rawTrimmed)
+                            else rawTrimmed
                         if (accumulatedText.isNotEmpty()) accumulatedText.append(' ')
                         accumulatedText.append(trimmed)
                         // GH #92: a failed segment leaves no cue (honest gap).
@@ -4625,6 +4637,15 @@ class TranscriptionOrchestrator @Inject constructor(
             // no in-memory text to keep, the pre-existing behavior).
             publishRunAccumulatedText(taskId) { progressiveText?.toString() }
             var seedText = ""
+            // TASK-873: the parallel arm emits per-chunk interim text too
+            // (progressiveText), so the fusion runs HERE, at the land sites of
+            // the await loop below, not as a post-pass on the joined result.
+            // The awaits run in index order in this one coroutine, so the
+            // fusion state walks the chunks in stream order; the interim
+            // surfaces then carry the same fused form the row will deliver.
+            // Null on every non-emitting backend: Gemma text passes through.
+            val seamFuser =
+                if (backend.emitsNativeSpeakerLabels) NativeSpeakerLabelSeamFuser() else null
 
             // TASK-606 (round 16): a wedge is recorded and the run RETURNs a
             // failure like the VAD twin (the old throw escaped
@@ -4638,7 +4659,10 @@ class TranscriptionOrchestrator @Inject constructor(
                 chunkResult.fold(
                     onSuccess = { tr ->
                         if (tr.text.isNotBlank()) {
-                            val trimmed = tr.text.trim()
+                            val rawTrimmed = tr.text.trim()
+                            val trimmed =
+                                if (seamFuser != null) seamFuser.fuseChunk(rawTrimmed)
+                                else rawTrimmed
                             results[index] = trimmed
                             chunkTokens[index] = tr.tokens
                             chunkConfidences[index] = tr.confidence
@@ -4694,7 +4718,10 @@ class TranscriptionOrchestrator @Inject constructor(
                             onSuccess = { tr ->
                                 Log.i(TAG, "Parallel chunk ${index + 1} retry succeeded")
                                 if (tr.text.isNotBlank()) {
-                                    val trimmed = tr.text.trim()
+                                    val rawTrimmed = tr.text.trim()
+                                    val trimmed =
+                                        if (seamFuser != null) seamFuser.fuseChunk(rawTrimmed)
+                                        else rawTrimmed
                                     results[index] = trimmed
                                     chunkTokens[index] = tr.tokens
                                     chunkConfidences[index] = tr.confidence
@@ -5037,12 +5064,30 @@ class TranscriptionOrchestrator @Inject constructor(
         // TASK-1105 review: true when this stint continued a paused run
         // (prefix PCM gone, its blanks unprobed here).
         val resumedStint = resumeSession != null
+        // TASK-873: the seam-fusion state for a native-label producer
+        // (VibeVoice's literal "Speaker N:" lines restart at every chunk seam,
+        // one Conversation per transcribeAudio call). Null on every
+        // non-emitting backend: Gemma text passes through untouched. The gate
+        // reads the RUN's backend once per stint (the producer of every chunk
+        // this arm lands; the loaded path cannot change mid-stream, the same
+        // stability the TASK-872 post-pass gate leans on).
+        val seamFuser =
+            if (backend.emitsNativeSpeakerLabels) NativeSpeakerLabelSeamFuser() else null
         if (resumeSession != null) {
             val prefillRows = resumePrefixRows
             val prefixEnd = prefillRows.lastOrNull()?.endSample ?: 0L
             resumeOffsetSamples = prefixEnd
             prefillRows.forEach { row ->
                 val text = row.text.trim()
+                // TASK-873: prefix rows are checkpointed in the fused form; the
+                // stint rebuilds the fusion MAPPING from them (the rank rule)
+                // so the first live chunk's seam decision matches the
+                // uninterrupted run's numbering for the continuation rule.
+                // The uniform-restart guard's state is NOT rebuildable from
+                // fused text (the fuser's KDoc states the divergence and the
+                // escape); the resumed stint re-locks the cast after one
+                // repeated restart.
+                seamFuser?.advanceFromFused(text)
                 if (text.isNotEmpty()) {
                     if (accumulatedText.isNotEmpty()) accumulatedText.append(' ')
                     accumulatedText.append(text)
@@ -5236,7 +5281,15 @@ class TranscriptionOrchestrator @Inject constructor(
             // chunk stale.
             unresolvedFailures -= consumeSeedGapHeal(seedGapRanges, startSample, endSample)
             consumeTailBlankOverlap(startSample, endSample)
-            val trimmed = tr.text.trim()
+            val rawTrimmed = tr.text.trim()
+            // TASK-873: the fusion lands HERE, at the one join seam, before
+            // anything downstream reads the text: the accumulated text, the
+            // cue, the checkpoint row and the interim surfaces all carry the
+            // same globally numbered form, so numbers already shown mid-run
+            // never flip later (the streaming placement's reason; a
+            // final-text pass would rewrite text the PROCESSING row already
+            // displayed). A null fuser is a non-emitting backend: untouched.
+            val trimmed = if (seamFuser != null) seamFuser.fuseChunk(rawTrimmed) else rawTrimmed
             if (accumulatedText.isNotEmpty()) accumulatedText.append(' ')
             accumulatedText.append(trimmed)
             // TASK-851 invariant: NO anchors here, deliberately. This arm
@@ -5684,6 +5737,11 @@ class TranscriptionOrchestrator @Inject constructor(
                             ?.takeIf { it.endSample == chunkEndSample }
                         if (bankedRow != null) {
                             val bankedText = bankedRow.text.trim()
+                            // TASK-873: the banked row was checkpointed fused;
+                            // only the fusion state advances (the text already
+                            // carries global numbers), so the next decoded
+                            // chunk's seam decision compares against it.
+                            seamFuser?.advanceFromFused(bankedText)
                             if (bankedText.isNotEmpty()) {
                                 if (accumulatedText.isNotEmpty()) accumulatedText.append(' ')
                                 accumulatedText.append(bankedText)
