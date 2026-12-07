@@ -743,6 +743,26 @@ fun buildContextMenuActions(log: LogEntry, canRetranscribe: Boolean): List<Conte
 }
 
 /**
+ * TASK-1060.6: whether the expanded row offers the "Identify speakers"
+ * chip. Pure and unit-tested like [buildContextMenuActions]. The gates:
+ * an AUDIO row whose source still has a stored path (the click-time
+ * existence probe is reTranscribe's own), a delivered SUCCESS transcript
+ * (a failed row's re-run is Retry's job), NOT already speaker-labeled
+ * ([speakerAnnotated] is the same detectable signal the VoicesChip gates
+ * on; the labeled row tunes the count there instead), and not a
+ * subtitle-sourced row (its text was not ASR output; re-running would
+ * REPLACE it, which this action's name does not promise). Rows whose pass
+ * skipped honestly (the speakerSkipReason tokens) stay offered: the
+ * windowed arm can succeed where the original run's arm refused.
+ */
+fun showsIdentifySpeakersAction(log: LogEntry, speakerAnnotated: String?): Boolean =
+    log.type == LogEntry.Type.AUDIO &&
+        log.filePath != null &&
+        log.status == LogEntry.Status.SUCCESS &&
+        speakerAnnotated == null &&
+        !ProcessingContextConverter.isSubtitleSourced(log.processingContext)
+
+/**
  * Builds the list of swipe actions for a log entry.
  * Copy appears whenever a transcript exists, final or interim (TASK-711,
  * GH #123); Share only on completed results. Delete always appears.
@@ -1763,6 +1783,12 @@ fun LogEntryItem(
      *  absorbed). No default, same convention: a call site that forgets
      *  it must not compile. */
     onReRunWithSpeakerCount: (Int) -> Unit,
+    /** TASK-1060.6: gain speaker labels on this row by re-running its
+     *  audio with the pass forced on (LogsViewModel.identifySpeakers).
+     *  Null hides the chip (the render gates on it AND
+     *  [showsIdentifySpeakersAction]); no default, same convention: a
+     *  call site that forgets it must not compile. */
+    onIdentifySpeakers: (() -> Unit)?,
     /** TASK-1114 (GH #194): share this row's original audio. No default,
      *  same convention: a call site that forgets the pass-through must be a
      *  compile error, not a silently dead arm. Backed by the app scope (via
@@ -2355,6 +2381,24 @@ fun LogEntryItem(
                             // (speakerAnnotated, non-null iff labeled).
                             if (speakerAnnotated != null) {
                                 VoicesChip(onReRunWithCount = onReRunWithSpeakerCount)
+                            }
+                            // TASK-1060.6: the identify-speakers chip on an
+                            // UNLABELED audio row, the voices chip's
+                            // counterpart (labeled rows tune the count
+                            // there; unlabeled ones gain labels here). The
+                            // re-run is the ordinary retranscribe enqueue
+                            // with the pass forced on for that one request
+                            // (LogsViewModel.identifySpeakers): it
+                            // re-decodes the audio, the same cost the
+                            // windowed speaker arm already pays, and lands
+                            // as a fresh row.
+                            if (onIdentifySpeakers != null &&
+                                showsIdentifySpeakersAction(log, speakerAnnotated)
+                            ) {
+                                RowChipButton(
+                                    label = stringResource(R.string.identify_speakers),
+                                    onClick = onIdentifySpeakers,
+                                )
                             }
                             // TASK-809 (GH #146): the one-line language
                             // advisory. Fires ONLY on the auto-detect path
@@ -2978,6 +3022,7 @@ private fun LogEntryWithSwipe(
                 reRunLanguages = reRunLanguages,
                 onReRunWithLanguage = { code -> viewModel.reTranscribeWithLanguage(log, code, context) },
                 onReRunWithSpeakerCount = { k -> viewModel.reTranscribeWithSpeakerCount(log, k, context) },
+                onIdentifySpeakers = { viewModel.identifySpeakers(log, context) },
                 onShareOriginalAudio = viewModel::shareOriginalAudio,
                 resolveFullText = { annotated -> viewModel.fullTextOf(log, annotated) },
                 launchFullText = { annotated, onReady ->
@@ -3052,6 +3097,7 @@ private fun LogEntryWithSwipe(
                 reRunLanguages = reRunLanguages,
                 onReRunWithLanguage = { code -> viewModel.reTranscribeWithLanguage(log, code, context) },
                 onReRunWithSpeakerCount = { k -> viewModel.reTranscribeWithSpeakerCount(log, k, context) },
+                onIdentifySpeakers = { viewModel.identifySpeakers(log, context) },
                 onShareOriginalAudio = viewModel::shareOriginalAudio,
                 resolveFullText = { annotated -> viewModel.fullTextOf(log, annotated) },
                 launchFullText = { annotated, onReady ->

@@ -1220,6 +1220,42 @@ class LogsViewModel @Inject constructor(
     }
 
     /**
+     * TASK-1060.6: the History row's "Identify speakers" action. Gains
+     * speaker labels on an EXISTING row by re-running its audio through the
+     * ordinary retranscribe enqueue with the speaker pass FORCED on for
+     * that one request (the row this action targets is usually one whose
+     * global speakerLabelsEnabled toggle is off) and the row's own language
+     * pin as the transient override, so the re-run reproduces the original
+     * run's conditioning.
+     *
+     * Design trade (the task-shaped decision): the orchestrator exposes no
+     * re-diarize-only entry point, and a no-ASR arm would be new engine
+     * work. The windowed speaker arm already re-decodes the file on its own
+     * contiguous timeline, so this action pays the same decode ON TOP of a
+     * full re-ASR; no new decode path is added and the result lands as a
+     * fresh row, the same re-run model the language and voices chips use.
+     * The re-run's resplit rides the words-based tier (the resplit tokens
+     * are transient, TASK-678) and degrades to its documented lower tiers
+     * where no words timeline exists; the tiers themselves are unchanged.
+     * Gating mirrors reTranscribe: the file-existence probe with its toast
+     * (24h shared_audio cleanup; recorded files have no expiry) and the
+     * long-audio advisory gate.
+     */
+    fun identifySpeakers(
+        originalEntry: LogEntry,
+        context: android.content.Context
+    ) {
+        viewModelScope.launch {
+            reTranscribe(
+                originalEntry,
+                null,
+                context,
+                languageOverride = originalEntry.languagePin,
+                speakerLabelsOverride = true)
+        }
+    }
+
+    /**
      * TASK-546 AC3: the chip's one-tap recovery. Re-runs the same audio with
      * a chosen language as a TRANSIENT per-request override
      * ([InferenceService.EXTRA_LANGUAGE_OVERRIDE]): the persisted preference
@@ -1249,7 +1285,10 @@ class LogsViewModel @Inject constructor(
         /** TASK-546 AC3: request-scoped language; absent on the backend retranscribe. */
         languageOverride: String? = null,
         /** TASK-1084: declared speaker count; 0 = the automatic pass. */
-        speakerCountHint: Int = 0
+        speakerCountHint: Int = 0,
+        /** TASK-1060.6: the identify-speakers action's one-request pass
+         *  force; null (every other caller) reads the preference. */
+        speakerLabelsOverride: Boolean? = null
     ) {
         val resolvedBackendId = backendId ?: preferencesManager.transcriptionBackend.first()
         val filePath = originalEntry.filePath ?: return
@@ -1260,7 +1299,8 @@ class LogsViewModel @Inject constructor(
         val appContext = context.applicationContext
         longAudioGate(resolvedBackendId, filePath, appContext, proceed = {
             dispatchTranscription(
-                originalEntry, resolvedBackendId, filePath, appContext, languageOverride, speakerCountHint)
+                originalEntry, resolvedBackendId, filePath, appContext, languageOverride,
+                speakerCountHint, speakerLabelsOverride)
         })
     }
 
@@ -1272,7 +1312,10 @@ class LogsViewModel @Inject constructor(
         /** TASK-546 AC3: request-scoped language; absent on the backend retranscribe. */
         languageOverride: String? = null,
         /** TASK-1084: declared speaker count; 0 = the automatic pass. */
-        speakerCountHint: Int = 0
+        speakerCountHint: Int = 0,
+        /** TASK-1060.6: the identify-speakers action's one-request pass
+         *  force; null (every other caller) reads the preference. */
+        speakerLabelsOverride: Boolean? = null
     ) {
         val newTaskId = UUID.randomUUID().toString()
 
@@ -1303,6 +1346,11 @@ class LogsViewModel @Inject constructor(
             // the dendrogram cut; 0 (or absent) keeps the automatic pass.
             if (speakerCountHint > 0) {
                 putExtra(InferenceService.EXTRA_SPEAKER_COUNT_HINT, speakerCountHint)
+            }
+            // TASK-1060.6: the identify-speakers action forces the pass for
+            // this one request; absent/false keeps the preference read.
+            if (speakerLabelsOverride == true) {
+                putExtra(InferenceService.EXTRA_SPEAKER_LABELS, true)
             }
         }
         // F2: unified enqueue; a restricted start rides the fallback

@@ -534,7 +534,8 @@ class TranscriptionOrchestrator @Inject constructor(
         // TASK-1089: the bundle's fields, unpacked once so the pipeline
         // below reads them as the plain names it always had. All of them
         // are consumed in this body (trackIndex by the subtitle arm,
-        // senderName by the row write); speakerCountHint is consumed at
+        // senderName by the row write, speakerLabelsOverride by the
+        // collectSpeakers gate); speakerCountHint is consumed at
         // processRequest entry above.
         val prompt = overrides.prompt
         val source = overrides.source
@@ -543,6 +544,7 @@ class TranscriptionOrchestrator @Inject constructor(
         val languageOverride = overrides.languageOverride
         val trackIndex = overrides.trackIndex
         val senderName = overrides.senderName
+        val speakerLabelsOverride = overrides.speakerLabelsOverride
         val isShareRequest = source == InferenceService.SOURCE_SHARE
 
         // Log request start
@@ -832,9 +834,14 @@ class TranscriptionOrchestrator @Inject constructor(
             // ASR releases its own working set). The fast first pass passes
             // no collector.
             var speakerTimeline: SpeakerTimeline? = null
-            val collectSpeakers = runCatching {
-                preferencesManager.speakerLabelsEnabled.first()
-            }.getOrDefault(false)
+            // TASK-1060.6: the request-scoped override wins (the History
+            // row's identify-speakers action forces the pass on a run whose
+            // global toggle is off; null keeps the preference read, the
+            // languageOverride idiom).
+            val collectSpeakers = speakerLabelsOverride
+                ?: runCatching {
+                    preferencesManager.speakerLabelsEnabled.first()
+                }.getOrDefault(false)
 
             // TASK-1037: the resume arm's ONE chunk-store read, shared by the
             // completeness decision below and the pipeline's prefill (the

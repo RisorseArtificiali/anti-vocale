@@ -1248,6 +1248,7 @@
     <string name="voices_chip_label">Голоси</string>
     <string name="voices_dialog_title">Повторно запустити з кількістю голосів</string>
     <string name="voices_dialog_body">Аудіо буде розшифровано знову зі збереженням не більше ніж цієї кількості голосів. Корисно, коли кількість визначено помилково.</string>
+    <string name="identify_speakers">Визначати мовців</string>
     <string name="curated_section_title">Для вашої мови</string>
     <string name="curated_browse_all">Переглянути всі мови</string>
     <string name="curated_suggest_model">Запропонуйте модель для вашої мови</string>

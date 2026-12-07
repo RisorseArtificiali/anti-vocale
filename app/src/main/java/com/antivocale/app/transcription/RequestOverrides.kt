@@ -33,7 +33,10 @@ package com.antivocale.app.transcription
  * would make the divergence live: row-wins for the hint, request-carried
  * values for the hydrated six. trackIndex is not part of the frozen set
  * (a resumed stint is an audio run; the subtitle arms never engage
- * sessions).
+ * sessions). speakerLabelsOverride is the same shape as the hint but with
+ * NO row column behind it: a resumed identify-speakers stint falls back to
+ * the speakerLabelsEnabled preference (its field KDoc names the
+ * consequence).
  */
 data class RequestOverrides(
     val prompt: String = "",
@@ -49,6 +52,20 @@ data class RequestOverrides(
      *  resumed stint always runs under the session row's frozen value
      *  (TASK-1088): on a resume this parameter is discarded. */
     val speakerCountHint: Int = 0,
+    /** TASK-1060.6: force the speaker-labeling pass on for THIS request
+     *  (the History row's identify-speakers action: the row it targets is
+     *  typically one whose global speakerLabelsEnabled toggle is off, so
+     *  the preference read alone would re-deliver unlabeled text). Null
+     *  (every other caller) keeps reading the preference, the
+     *  [languageOverride] idiom. Like the request-carried overrides above,
+     *  this is request-scoped: a resumed stint carries no values of its
+     *  own and the session row freezes no speaker-labels column, so a
+     *  system-parked identify-speakers stint that later resumes falls back
+     *  to the preference read; with the toggle off that resumed delivery
+     *  lands unlabeled and the action can be tapped again. The honest
+     *  alternative (a session-row column) is a schema change this task
+     *  deliberately does not take. */
+    val speakerLabelsOverride: Boolean? = null,
     val trackIndex: Int = -1,
     /** TASK-1037: the matched voice-note sender (share flow), part of a
      *  session's frozen identity; default null keeps every other caller
