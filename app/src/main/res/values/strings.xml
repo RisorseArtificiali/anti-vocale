@@ -1273,6 +1273,7 @@
          matches speaker_labels_title per locale on purpose: the Settings
          toggle and this action name the same feature. -->
     <string name="identify_speakers">Identify speakers</string>
+    <string name="identify_speakers_started">Restarting with speaker identification…</string>
     <!-- Curated Model-tab profiles (GH #70): per-language recommendation copy -->
     <string name="curated_section_title">For your language</string>
     <string name="curated_browse_all">Browse all languages</string>

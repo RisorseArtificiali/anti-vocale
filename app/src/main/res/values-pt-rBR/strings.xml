@@ -1089,6 +1089,7 @@
     <string name="voices_dialog_title">Executar novamente com uma contagem de vozes</string>
     <string name="voices_dialog_body">O áudio é transcrito novamente mantendo no máximo este número de vozes. Útil quando a contagem saiu errada.</string>
     <string name="identify_speakers">Identificar falantes</string>
+    <string name="identify_speakers_started">Reiniciando com identificação de falantes…</string>
     <string name="curated_section_title">Para o seu idioma</string>
     <string name="curated_browse_all">Ver todos os idiomas</string>
     <string name="curated_suggest_model">Sugira um modelo para o seu idioma</string>

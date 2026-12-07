@@ -1027,6 +1027,7 @@
     <string name="voices_dialog_title">إعادة التشغيل بعدد أصوات</string>
     <string name="voices_dialog_body">يُعاد تفريغ الصوت مع الاحتفاظ بحد أقصى بهذا العدد من المتحدثين. مفيد عندما خرج العدد خاطئاً.</string>
     <string name="identify_speakers">تحديد المتحدثين</string>
+    <string name="identify_speakers_started">إعادة التشغيل مع تحديد المتحدثين…</string>
     <string name="curated_section_title">حسب لغتك</string>
     <string name="curated_browse_all">استعراض جميع اللغات</string>
     <string name="curated_suggest_model">اقترح نموذجًا للغتك</string>

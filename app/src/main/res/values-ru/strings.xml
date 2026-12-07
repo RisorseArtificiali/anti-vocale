@@ -1248,6 +1248,7 @@
     <string name="voices_dialog_title">Повторить с числом голосов</string>
     <string name="voices_dialog_body">Аудио будет расшифровано заново с сохранением не более этого числа голосов. Полезно, если количество было определено неверно.</string>
     <string name="identify_speakers">Определять говорящих</string>
+    <string name="identify_speakers_started">Перезапуск с распознаванием говорящих…</string>
     <string name="curated_section_title">Для вашего языка</string>
     <string name="curated_browse_all">Показать все языки</string>
     <string name="curated_suggest_model">Предложить модель для вашего языка</string>

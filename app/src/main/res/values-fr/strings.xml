@@ -1089,6 +1089,7 @@
     <string name="voices_dialog_title">Relancer avec un nombre de voix</string>
     <string name="voices_dialog_body">L\'audio est retranscrit en conservant au maximum ce nombre de voix. Utile quand le compte était erroné.</string>
     <string name="identify_speakers">Identifier les locuteurs</string>
+    <string name="identify_speakers_started">Relance avec identification des locuteurs…</string>
     <string name="curated_section_title">Pour votre langue</string>
     <string name="curated_browse_all">Parcourir toutes les langues</string>
     <string name="curated_suggest_model">Proposer un modèle pour votre langue</string>

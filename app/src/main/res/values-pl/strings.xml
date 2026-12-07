@@ -1247,6 +1247,7 @@
     <string name="voices_dialog_title">Uruchom ponownie z liczbą głosów</string>
     <string name="voices_dialog_body">Dźwięk zostanie przetranskrybowany ponownie, zachowując co najwyżej tę liczbę głosów. Przydatne, gdy liczba wyszła błędnie.</string>
     <string name="identify_speakers">Identyfikuj mówców</string>
+    <string name="identify_speakers_started">Ponowne uruchomienie z identyfikacją mówców…</string>
     <string name="curated_section_title">Dla Twojego języka</string>
     <string name="curated_browse_all">Przeglądaj wszystkie języki</string>
     <string name="curated_suggest_model">Zaproponuj model dla swojego języka</string>

@@ -1037,6 +1037,7 @@
     <string name="voices_dialog_title">以说话者数量重新运行</string>
     <string name="voices_dialog_body">将重新转录音频，并最多保留这个数量的说话者。当计数出错时很有用。</string>
     <string name="identify_speakers">识别说话人</string>
+    <string name="identify_speakers_started">正在以说话人识别重新启动…</string>
     <string name="curated_section_title">适合你的语言</string>
     <string name="curated_browse_all">浏览所有语言</string>
     <string name="curated_suggest_model">为你的语言推荐模型</string>

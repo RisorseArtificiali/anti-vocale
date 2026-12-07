@@ -1213,6 +1213,7 @@
     <string name="voices_dialog_title">Opnieuw uitvoeren met een aantal stemmen</string>
     <string name="voices_dialog_body">De audio wordt opnieuw getranscribeerd met hoogstens dit aantal sprekers. Handig als het telling verkeerd was.</string>
     <string name="identify_speakers">Sprekers identificeren</string>
+    <string name="identify_speakers_started">Herstarten met sprekeridentificatie…</string>
     <!-- Curated Model-tab profiles (GH #70): per-language recommendation copy -->
     <string name="curated_section_title">Voor jouw taal</string>
     <string name="curated_browse_all">Alle talen bekijken</string>

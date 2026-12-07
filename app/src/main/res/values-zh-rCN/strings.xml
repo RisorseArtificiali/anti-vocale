@@ -1192,6 +1192,7 @@
     <string name="voices_dialog_title">以说话人数量重新运行</string>
     <string name="voices_dialog_body">重新转写音频，最多保留这么多说话人。检测到过多说话人时有用</string>
     <string name="identify_speakers">识别说话人</string>
+    <string name="identify_speakers_started">正在以说话人识别重新启动…</string>
     <string name="refinement_description_dynamic">使用 %1$s 流式传输即时预览，然后在后台用 %2$s 精炼</string>
     <string name="refinement_locked_reason">下载第二个模型以启用两遍转写</string>
     <string name="result_play_audio">播放音频</string>

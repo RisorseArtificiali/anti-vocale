@@ -1246,6 +1246,12 @@ class LogsViewModel @Inject constructor(
         context: android.content.Context
     ) {
         viewModelScope.launch {
+            // 1060.6 UX (maintainer, 2026-12-07): the tap gives immediate
+            // feedback. The re-run lands as a NEW row at the top of
+            // History, and without a cue the tap reads as a no-op.
+            Toast.makeText(context,
+                context.getString(R.string.identify_speakers_started),
+                Toast.LENGTH_SHORT).show()
             reTranscribe(
                 originalEntry,
                 null,

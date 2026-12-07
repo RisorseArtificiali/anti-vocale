@@ -1192,6 +1192,7 @@
     <string name="voices_dialog_title">話者数を指定して再実行</string>
     <string name="voices_dialog_body">音声を再び文字起こしします。話者数は最大この数まで保持されます。検出された数が間違っていた場合に有用です</string>
     <string name="identify_speakers">話者を識別</string>
+    <string name="identify_speakers_started">話者識別つきで再開しています…</string>
     <string name="refinement_description_dynamic">%1$s で即時プレビューをストリーミングし、その後 %2$s でバックグラウンド精緻化</string>
     <string name="refinement_locked_reason">2パス文字起こしを有効にするには2つ目のモデルをダウンロードしてください</string>
     <string name="result_play_audio">音声を再生</string>

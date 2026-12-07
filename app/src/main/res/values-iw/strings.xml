@@ -1232,6 +1232,7 @@
     <string name="voices_dialog_title">הפעלה מחדש עם מספר קולות</string>
     <string name="voices_dialog_body">האודיו יתומלל מחדש תוך שמירה על לכל היותר מספר הדוברים הזה. שימושי כשהספירה יצאה שגויה.</string>
     <string name="identify_speakers">זיהוי דוברים</string>
+    <string name="identify_speakers_started">מפעיל מחדש עם זיהוי דוברים…</string>
     <string name="curated_section_title">עבור השפה שלך</string>
     <string name="curated_browse_all">עיין בכל השפות</string>
     <string name="curated_suggest_model">הצע מודל עבור השפה שלך</string>

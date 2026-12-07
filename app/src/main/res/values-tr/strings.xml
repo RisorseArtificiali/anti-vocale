@@ -1221,6 +1221,7 @@
     <string name="voices_dialog_title">Ses sayısıyla yeniden çalıştır</string>
     <string name="voices_dialog_body">Ses, en fazla bu kadar konuşmacı korunarak yeniden yazıya dökülür. Sayı yanlış çıktığında yararlıdır.</string>
     <string name="identify_speakers">Konuşmacıları tanımla</string>
+    <string name="identify_speakers_started">Konuşmacı tanıma ile yeniden başlatılıyor…</string>
     <string name="curated_section_title">Diliniz için</string>
     <string name="curated_browse_all">Tüm dilleri görüntüle</string>
     <string name="curated_suggest_model">Diliniz için bir model önerin</string>

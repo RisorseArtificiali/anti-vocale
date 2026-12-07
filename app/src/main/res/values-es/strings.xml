@@ -1089,6 +1089,7 @@
     <string name="voices_dialog_title">Repetir con un número de voces</string>
     <string name="voices_dialog_body">El audio se transcribe de nuevo manteniendo como máximo este número de voces. Útil cuando el recuento salió mal.</string>
     <string name="identify_speakers">Identificar hablantes</string>
+    <string name="identify_speakers_started">Reiniciando con identificación de hablantes…</string>
     <string name="curated_section_title">Para tu idioma</string>
     <string name="curated_browse_all">Ver todos los idiomas</string>
     <string name="curated_suggest_model">Sugiere un modelo para tu idioma</string>
