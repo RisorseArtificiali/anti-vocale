@@ -10,14 +10,16 @@ Modes:
   default            HEAD every pinned URL: HTTP reachability + Content-Length
                      equals the pinned size (when the entry pins one).
   --full             stream every file and verify sha256 (slow, tens of GB).
-  --sample N         with --full, hash only every Nth pinned file in a stable
-                     rotation, so a nightly can verify a moving subset cheaply.
+  --sample N         with --full, hash only every Nth pinned file; with
+                     --rotate the ISO week advances the slice, so N weekly
+                     runs (a fixed cron day) cover every pinned file.
 
 Exit 0 = healthy, 1 = at least one finding, 2 = local catalog files unreadable.
 Findings print one line each: <catalog> <entry> <file> <problem>.
 """
 import argparse
 import concurrent.futures
+from datetime import date
 import glob
 import hashlib
 import json
@@ -87,6 +89,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--full", action="store_true", help="verify sha256, not just HEAD")
     ap.add_argument("--sample", type=int, default=1, help="with --full, hash every Nth file")
+    ap.add_argument("--rotate", action="store_true",
+                    help="with --sample, advance the slice by the ISO week "
+                         "so N weekly runs cover every pinned file")
     ap.add_argument("--jobs", type=int, default=8)
     args = ap.parse_args()
 
@@ -123,8 +128,15 @@ def main():
                 findings.append(res)
 
     if args.full:
+        step = max(1, args.sample)
+        # --rotate: the ISO week sets the slice's offset, so N weekly runs
+        # (a fixed cron day) walk all N residue classes and cover every
+        # pinned file; without it the slice is a fixed set (the CI wiring
+        # round caught the difference: a slice re-hashes the same 17 files
+        # forever and never touches the rest).
+        offset = (date.today().isocalendar()[1] % step) if args.rotate else 0
         subset = [t for t in tasks
-                  if t[4] % max(1, args.sample) == 0 and t[2].get("sha256")]
+                  if (t[4] - offset) % step == 0 and t[2].get("sha256")]
         unpinned = [t for t in tasks if not t[2].get("sha256")]
         for cat, entry, f, _, _ in unpinned:
             findings.append(f"{cat} {entry_name} {f.get('name')} NO-SHA256-PIN")

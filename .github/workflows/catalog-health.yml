@@ -1,0 +1,120 @@
+name: Catalog health
+
+# TASK-1139 (remaining leg): scripts/check-catalog-health.py wired into CI.
+# The script HEADs every pinned catalog file (reachability + Content-Length
+# vs the pinned size); --full additionally verifies sha256 over a sampled
+# slice. Exit 0 healthy, 1 at least one finding, 2 local catalog unreadable.
+#
+# WHY A SEPARATE WORKFLOW, not a step in nightly.yml: catalog rot is
+# SERVER-side. The nightly's new-commits gate (TASK-784) skips every day
+# main carries no new commits, and quiet codebase days are exactly when an
+# upstream model repo dies or a re-export shifts a size. A daily independent
+# schedule keeps watching the pins through those gaps, so the issue #207
+# class (a user discovering catalog rot first) is caught by this repo.
+#
+# KNOWN OPEN FINDING, deliberately NOT suppressed: both gemma-3n litertlm
+# variants are HF-gated and answer 401 to the anonymous fetch this check IS
+# BY DESIGN (no token, because it must test what a credential-less user
+# hits). The job is therefore expected RED until the maintainer resolves the
+# catalog itself (drop the gated entries or mirror the files). Do not
+# silence the check or hand it a token to get green; a permanently-red
+# nightly is the honest signal that a decision is pending (TASK-1139).
+#
+# Failure visibility: no notification plumbing. The failing exit code turns
+# the run red and GitHub notifies watchers of failed scheduled runs by
+# default; the FINDING lines in the step log are the report.
+#
+# NO SECRETS: this file references no secret at all. Workflow permissions
+# are read-only. The script runs tokenless on purpose.
+#
+# Nothing here publishes tags, releases or artifacts, so nothing can touch
+# the F-Droid update path (see nightly.yml's F-DROID SAFETY note for why
+# that matters in this repo).
+
+on:
+  # Manual dispatch runs BOTH jobs (both if gates pass on workflow_dispatch):
+  # the maintainer hand-triggering this wants the full picture.
+  workflow_dispatch:
+  schedule:
+    # Daily at 04:17 UTC: the HEAD sweep over all pins. Off the :00/:30 cron
+    # burst marks (house rule; nightly.yml uses 03:23).
+    - cron: '17 4 * * *'
+    # Sundays at 06:13 UTC: the weekly sha256 slice (see the weekly-sha job).
+    # A distinct string on purpose: on Sundays BOTH events fire, and the
+    # job-level if gates dispatch on the exact cron string via
+    # github.event.schedule, so the daily job does not double-run. The two
+    # cron strings and the two if gates are one contract; edit together.
+    - cron: '13 6 * * 0'
+
+permissions:
+  contents: read
+
+# Runs are minutes and cancelling one mid-check could hide a finding it had
+# already gathered; queue overlapping runs instead of superseding.
+concurrency:
+  group: catalog-health
+  cancel-in-progress: false
+
+jobs:
+  head-sweep:
+    name: Daily HEAD sweep (all pins, reachability + pinned size)
+    if: github.event_name == 'workflow_dispatch' ||
+        github.event.schedule == '17 4 * * *'
+    runs-on: ubuntu-24.04  # TASK-683.9: pinned before the 2026-10-19 ubuntu-latest -> Ubuntu 26 migration
+    # Job-level backstop for the step deadline below; the 360-minute default
+    # pinning a runner on a stalled socket is the TASK-960 incident class
+    # (store-listing.yml's install step carries the same medicine).
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      # Same action + Python as every other Python workflow in this repo
+      # (model-eval, store-listing, android-release). The script is
+      # stdlib-only today; the pin exists so a future dependency cannot
+      # arrive silently.
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      # Maintainer rule (background health checks, 2026-12-03): every long
+      # command carries a hard deadline. The sweep took about 1 minute
+      # locally with 8 jobs; 12 minutes is generous CI headroom.
+      - name: HEAD sweep
+        timeout-minutes: 12
+        run: python3 scripts/check-catalog-health.py --jobs 8
+
+  weekly-sha:
+    name: Weekly sha256 slice (--full --sample 10 --rotate)
+    if: github.event_name == 'workflow_dispatch' ||
+        github.event.schedule == '13 6 * * 0'
+    runs-on: ubuntu-24.04  # TASK-683.9: pinned before the 2026-10-19 ubuntu-latest -> Ubuntu 26 migration
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      # ROTATION MATH: --sample 10 --rotate selects the pinned files at
+      # catalog indices congruent to the ISO week mod 10 (16-17 files each
+      # week, every file carrying a sha256 pin per TASK-661), so ten
+      # consecutive Sundays hash the ENTIRE 166-pin catalog (each residue
+      # class exactly once; the walk re-syncs if a week is missed because
+      # the offset derives from the calendar, not a counter). The wiring
+      # round caught that the committed --sample was a FIXED slice (the
+      # same 17 files forever, 0.25 GB, skewed toward small auxiliary
+      # files); --rotate is the fix and this comment states the real
+      # coverage: full catalog per 10-week cycle.
+      # WHY --full OF EVERYTHING IS NOT SCHEDULED: tens of GB of runner
+      # download per run, and the daily HEAD pass already catches truncation
+      # and size-shifting re-exports (Content-Length vs pinned size); byte
+      # hashing adds value only against the silent same-size rewrite class,
+      # which the weekly slice checks. A bare --full stays a deliberate
+      # one-off local run, not a schedule.
+      # NOTE: --full still HEADs all 166 pins first (the script's HEAD phase
+      # is unconditional), so Sunday runs a daily-grade sweep plus the slice
+      # hashes in one job.
+      - name: Weekly sha256 slice
+        timeout-minutes: 40
+        run: python3 scripts/check-catalog-health.py --full --sample 10 --rotate --jobs 8
