@@ -1045,6 +1045,7 @@
     <string name="copy_first_pass">نسخ نص المرحلة الأولى</string>
     <string name="refining_status">جارٍ التحسين باستخدام %1$s…</string>
     <string name="speaker_labels_status">جارٍ تحديد المتحدثين…</string>
+    <string name="speaker_labels_window_progress">جارٍ تحديد المتحدثين، النافذة %1$s من %2$s…</string>
     <string name="speaker_labels_title">تحديد المتحدثين</string>
     <string name="speaker_labels_description">يضيف تسمية المتحدث إلى كل جملة. ينزّل نحو 47 ميغابايت من نماذج المتحدثين عند الاستخدام الأول؛ ويزيد وقت المعالجة.</string>
     <string name="speaker_id_title">هويات المتحدثين</string>

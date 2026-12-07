@@ -1232,6 +1232,7 @@
     <string name="copy_first_pass">Eerste ronde kopiëren</string>
     <string name="refining_status">Verfijnen met %1$s…</string>
     <string name="speaker_labels_status">Sprekers identificeren…</string>
+    <string name="speaker_labels_window_progress">Sprekers identificeren, venster %1$s van %2$s…</string>
     <string name="speaker_labels_title">Sprekers identificeren</string>
     <string name="speaker_labels_description">Voegt een sprekerlabel toe aan elke zin. Downloadt ~47 MB aan sprekermodellen bij eerste gebruik; kost extra verwerkingstijd.</string>
     <!-- TASK-670 (GH #83): speaker identities. Voiceprints are biometric-adjacent:

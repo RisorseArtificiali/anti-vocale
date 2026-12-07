@@ -2714,14 +2714,23 @@ class TranscriptionOrchestrator @Inject constructor(
         val startMs = System.currentTimeMillis()
         val durationSeconds = timeline.totalSamples?.let { (it / SESSION_SAMPLE_RATE).toInt() } ?: 0
         var lastPercent = -1
-        val diarization = windowedDiarization(context, timeline.filePath, timeline.totalSamples, threads, runSpeakerCountHint) { fraction ->
+        val diarization = windowedDiarization(context, timeline.filePath, timeline.totalSamples, threads, runSpeakerCountHint, { fraction ->
             // The native callback fires per embedded chunk: post only percent changes.
             val percent = (fraction * 100).toInt().coerceIn(0, 99)
             if (percent != lastPercent) {
                 lastPercent = percent
                 listener.onProgress(status, percent, "", durationSeconds, startMs, 0)
             }
-        }
+        }, { done, total ->
+            // TASK-1060.5: the pass runs 13-40 minutes on the device and the
+            // static status made it look hung. The per-window cadence is the
+            // bounded one (a window runs minutes, never seconds), so this
+            // fires once per window regardless of how many native chunks the
+            // segmentation reported inside it.
+            listener.onStatusUpdate(context.getString(
+                R.string.speaker_labels_window_progress,
+                done.toString(), total?.toString() ?: "?"))
+        })
         with(diarization.stats) {
             Log.i(TAG, "Speaker labels: windowed stats pieces=$piecesIn coarsened=$piecesAfterCoarsen " +
                 "rawClusters=$rawClusters absorbed=$absorbedClusters/${absorbedSec.toInt()}s " +
@@ -2889,10 +2898,11 @@ class TranscriptionOrchestrator @Inject constructor(
             }
         }
 
-    /** The last parameter receives the pass's overall progress, 0..1. */
+    /** The last two parameters receive the pass's overall progress, 0..1, and
+     *  the per-window progress (windows done, window total when known). */
     internal var windowedDiarization:
-        suspend (Context, String, Long?, Int, Int, (Float) -> Unit) -> WindowedDiarization =
-        { context, filePath, totalSamples, threads, speakerCountHint, onProgress ->
+        suspend (Context, String, Long?, Int, Int, (Float) -> Unit, (Int, Int?) -> Unit) -> WindowedDiarization =
+        { context, filePath, totalSamples, threads, speakerCountHint, onProgress, onWindowProgress ->
             var windowsDone = 0
             var windows: Int? = null
             fun report(inWindow: Float) {
@@ -2943,6 +2953,7 @@ class TranscriptionOrchestrator @Inject constructor(
                 windowStartMs = nowMs
                 windowsDone = done
                 windows = total
+                onWindowProgress(done, total)
                 report(0f)
             }
             // TASK-1084: carry the params out of the seam for the row's

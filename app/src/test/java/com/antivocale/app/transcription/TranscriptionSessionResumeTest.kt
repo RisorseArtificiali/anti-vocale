@@ -1632,7 +1632,7 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
         val totals = mutableListOf<Long?>()
         orchestrator.ensureDiarizationModels = { Result.success(Unit) }
         orchestrator.wholeFileDiarization = { _, _, _, _, _ -> error("a session run must not retain its decode") }
-        orchestrator.windowedDiarization = { _, filePath, totalSamples, _, hint, _ ->
+        orchestrator.windowedDiarization = { _, filePath, totalSamples, _, hint, _, _ ->
             assertEquals(sessionFile.absolutePath, filePath)
             windowedHints += hint
             totals += totalSamples

@@ -1288,6 +1288,7 @@
     <string name="copy_first_pass">Copy first pass</string>
     <string name="refining_status">Refining with %1$s…</string>
     <string name="speaker_labels_status">Identifying speakers…</string>
+    <string name="speaker_labels_window_progress">Identifying speakers, window %1$s of %2$s…</string>
     <string name="speaker_labels_title">Identify speakers</string>
     <string name="speaker_labels_description">Adds a speaker label to each sentence. Downloads ~47 MB of speaker models on first use; adds processing time.</string>
     <!-- TASK-670 (GH #83): speaker identities. Voiceprints are biometric-adjacent:

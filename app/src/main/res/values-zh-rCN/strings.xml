@@ -927,6 +927,7 @@
     <string name="copy_first_pass">复制第一遍</string>
     <string name="refining_status">正在用 %1$s 精修…</string>
     <string name="speaker_labels_status">正在识别说话人…</string>
+    <string name="speaker_labels_window_progress">正在识别说话人（窗口 %1$s/%2$s）…</string>
     <string name="speaker_labels_title">识别说话人</string>
     <string name="speaker_labels_description">为每个句子添加说话人标签。首次使用会下载约 47 MB 的说话人模型。</string>
     <string name="speaker_id_title">说话人身份</string>

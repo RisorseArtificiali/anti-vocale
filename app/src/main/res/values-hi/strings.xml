@@ -1232,6 +1232,7 @@
     <string name="copy_first_pass">पहला चरण कॉपी करें</string>
     <string name="refining_status">%1$s के साथ परिशोधन…</string>
     <string name="speaker_labels_status">वक्ताओं की पहचान हो रही है…</string>
+    <string name="speaker_labels_window_progress">वक्ताओं की पहचान, विंडो %1$s/%2$s…</string>
     <string name="speaker_labels_title">वक्ताओं की पहचान करें</string>
     <string name="speaker_labels_description">प्रत्येक वाक्य में वक्ता का लेबल जोड़ता है। पहले उपयोग पर लगभग~47 MB मॉडल डाउनलोड होते हैं; प्रोसेसिंग समय बढ़ता है।</string>
     <string name="speaker_id_title">वक्ता पहचान</string>

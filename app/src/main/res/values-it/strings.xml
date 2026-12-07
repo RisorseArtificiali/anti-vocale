@@ -1245,6 +1245,7 @@
     <string name="copy_first_pass">Copia prima passata</string>
     <string name="refining_status">Affinamento con %1$s…</string>
     <string name="speaker_labels_status">Identificazione degli interlocutori…</string>
+    <string name="speaker_labels_window_progress">Identificazione degli interlocutori, finestra %1$s di %2$s…</string>
     <string name="speaker_labels_title">Identifica gli interlocutori</string>
     <string name="speaker_labels_description">Aggiunge la label del parlante a ogni frase. Al primo uso scarica circa~47 MB di modelli; aumenta il tempo di elaborazione.</string>
     <string name="speaker_id_title">Identità dei parlanti</string>

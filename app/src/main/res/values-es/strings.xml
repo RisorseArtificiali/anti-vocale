@@ -1101,6 +1101,7 @@
     <string name="copy_first_pass">Copiar primera pasada</string>
     <string name="refining_status">Refinando con %1$s…</string>
     <string name="speaker_labels_status">Identificando hablantes…</string>
+    <string name="speaker_labels_window_progress">Identificando hablantes, ventana %1$s de %2$s…</string>
     <string name="speaker_labels_title">Identificar hablantes</string>
     <string name="speaker_labels_description">Añade una etiqueta de hablante a cada frase. Descarga unos~47 MB de modelos en el primer uso; añade tiempo de procesamiento.</string>
     <string name="speaker_id_title">Identidades de hablantes</string>

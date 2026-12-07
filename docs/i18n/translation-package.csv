@@ -1055,6 +1055,7 @@ logs_first_pass_label,First pass (%1$s),formatted,keep verbatim: ['%1$s']
 copy_first_pass,Copy first pass,plain,
 refining_status,Refining with %1$s…,formatted,keep verbatim: ['%1$s']
 speaker_labels_status,Identifying speakers…,plain,
+speaker_labels_window_progress,"Identifying speakers, window %1$s of %2$s…",formatted,"keep verbatim: ['%1$s', '%2$s']"
 speaker_labels_title,Identify speakers,plain,
 speaker_labels_description,Adds a speaker label to each sentence. Downloads ~47 MB of speaker models on first use; adds processing time.,plain,
 speaker_id_title,Speaker identities,plain,

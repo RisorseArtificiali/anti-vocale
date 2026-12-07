@@ -1233,6 +1233,7 @@
     <string name="copy_first_pass">Ersten Durchlauf kopieren</string>
     <string name="refining_status">Verfeinern mit %1$s…</string>
     <string name="speaker_labels_status">Sprecher werden identifiziert…</string>
+    <string name="speaker_labels_window_progress">Sprecher werden identifiziert, Fenster %1$s von %2$s…</string>
     <string name="speaker_labels_title">Sprecher erkennen</string>
     <string name="speaker_labels_description">Versieht jeden Satz mit einer Sprecherkennung. Lädt beim ersten Einsatz ca.~47 MB an Modellen herunter; erhöht die Verarbeitungszeit.</string>
     <string name="speaker_id_title">Sprecher-Identitäten</string>

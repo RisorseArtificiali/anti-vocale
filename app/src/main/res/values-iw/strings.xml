@@ -1244,6 +1244,7 @@
     <string name="copy_first_pass">העתק מעבר ראשון</string>
     <string name="refining_status">מחדד עם %1$s…</string>
     <string name="speaker_labels_status">מזהה דוברים…</string>
+    <string name="speaker_labels_window_progress">מזהה דוברים, חלון %1$s מתוך %2$s…</string>
     <string name="speaker_labels_title">זיהוי דוברים</string>
     <string name="speaker_labels_description">מוסיף תווית דובר לכל משפט. בשימוש הראשון מוריד כ-~47 מ״ב של מודלים; מוסיף זמן עיבוד.</string>
     <string name="speaker_id_title">זהויות דוברים</string>

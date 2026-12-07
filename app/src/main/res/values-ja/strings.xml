@@ -800,6 +800,7 @@
     <string name="speaker_id_title">話者 ID</string>
     <string name="speaker_labels_description">各文に話者ラベルを追加します。初回使用時に約 47 MB の話者モデルをダウンロードし、処理時間が増えます。</string>
     <string name="speaker_labels_status">話者を識別しています…</string>
+    <string name="speaker_labels_window_progress">話者を識別しています（ウィンドウ %1$s/%2$s）…</string>
     <string name="speaker_labels_title">話者を識別</string>
     <string name="speaker_settings_summary">話者ラベルと名前付き ID</string>
     <!-- TASK-1095: the sensitivity stepper (plain labels, no placeholders). -->

@@ -1105,6 +1105,7 @@
     <string name="copy_first_pass">Kopioi ensimmäisen vaiheen teksti</string>
     <string name="refining_status">Hienosäädetään mallilla %1$s…</string>
     <string name="speaker_labels_status">Tunnistetaan puhujia…</string>
+    <string name="speaker_labels_window_progress">Tunnistetaan puhujia, ikkuna %1$s/%2$s…</string>
     <string name="speaker_labels_title">Tunnista puhujat</string>
     <string name="speaker_labels_description">Lisää puhujaotsikon jokaiseen lauseeseen. Lataa n. 47 Mt puhujamalleja ensimmäisellä käyttökerralla; lisää käsittelyaikaa.</string>
     <string name="speaker_id_title">Puhujien henkilöllisyydet</string>
