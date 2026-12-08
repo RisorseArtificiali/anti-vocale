@@ -1,2 +1,4 @@
-• Corrigé : le nouveau modèle russe intégré (GigaAM v4) ne se téléchargeait pas ; le téléchargement aboutit désormais et passe la vérification d'intégrité
-• Corrigé : une empreinte d'intégrité erronée bloquait l'import du modèle allemand communautaire (Large v3) ; corrigée
+• Nouveau : les longues transcriptions se mettent en pause et reprennent, même après un redémarrage
+• Nouveau : GigaAM v4, notre meilleur moteur russe, remplace l'ancien (comprend aussi l'anglais ; un bug de téléchargement corrigé)
+• Nouveau : interface en japonais et chinois simplifié
+• Corrigés : les modèles importés ne disparaissent plus ; Whisper ne coupe plus les longs enregistrements ; le modèle allemand communautaire s'importe à nouveau

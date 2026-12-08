@@ -1,7 +1,10 @@
 <en-US>
 What's new in 1.18.1:
-• Fixed: the new built-in Russian model (GigaAM v4) failed to download; the download now completes and passes its integrity check
-• Fixed: a wrong integrity pin blocked the community German (Large v3) model import; corrected
+• New: long transcriptions pause and resume, even after a kill or reboot
+• New: GigaAM v4, our best Russian engine yet, replaces the old one (it understands English too; a download bug found at launch is fixed)
+• New: Japanese and Simplified Chinese interface
+• Fixed: imported models no longer disappear from the Models tab; Whisper no longer cuts long recordings short; the community German model imports again
+
 
 What's new in 1.18.0:
 • New: long transcriptions pause and resume: a pause from the notification parks the run, and a kill or reboot picks up where it left off
@@ -81,8 +84,11 @@ What's new in 1.12.0:
 
 <it-IT>
 Novità della versione 1.18.1:
-• Corretto: il nuovo motore russo integrato (GigaAM v4) non si scaricava; ora il download riesce e supera la verifica di integrità
-• Corretto: un pin di integrità sbagliato bloccava l'importazione del modello community tedesco (Large v3); corretto
+• Novità: le trascrizioni lunghe si mettono in pausa e riprendono, anche dopo un arresto o riavvio
+• Novità: GigaAM v4, il nostro miglior motore russo, sostituisce il vecchio (capisce anche l'inglese; corretto un bug di download del lancio)
+• Novità: interfaccia in giapponese e cinese semplificato
+• Corretti: i modelli importati non scompaiono più; Whisper non tronca più le registrazioni lunghe; il modello community tedesco si importa di nuovo
+
 
 Novità della versione 1.18.0:
 • Novità: le trascrizioni lunghe si mettono in pausa e riprendono: una pausa dalla notifica parcheggia il lavoro, e un arresto riprende da dove era rimasto
@@ -364,8 +370,11 @@ Novità dalla versione 1.0.3:
 
 <de-DE>
 Neuigkeiten in Version 1.18.1:
-• Behoben: das neue integrierte russische Modell (GigaAM v4) ließ sich nicht herunterladen; der Download läuft jetzt und besteht die Integritätsprüfung
-• Behoben: ein falscher Integritäts-Pin blockierte den Community-Import des deutschen Modells (Large v3); korrigiert
+• Neu: lange Transkriptionen pausieren und laufen danach weiter, auch nach Absturz oder Neustart
+• Neu: GigaAM v4, unsere beste russische Engine, ersetzt die alte (versteht auch Englisch; ein Download-Fehler vom Launch ist behoben)
+• Neu: Oberfläche auf Japanisch und vereinfachtem Chinesisch
+• Behoben: importierte Modelle verschwinden nicht mehr; Whisper schneidet lange Aufnahmen nicht mehr ab; das deutsche Community-Modell importiert wieder
+
 
 Neuigkeiten in Version 1.18.0:
 • Neu: lange Transkriptionen lassen sich pausieren und fortsetzen, auch nach Absturz oder Neustart
@@ -412,8 +421,11 @@ Neuigkeiten in Version 1.14.0:
 
 <es-ES>
 Novedades de la versión 1.18.1:
-• Corregido: el nuevo modelo ruso integrado (GigaAM v4) no se descargaba; la descarga ahora se completa y pasa la verificación de integridad
-• Corregido: un pin de integritad incorrecto bloqueaba la importación del modelo alemán de la comunidad (Large v3); corregido
+• Nuevo: las transcripciones largas se pausan y reanudan, incluso tras un cierre o reinicio
+• Nuevo: GigaAM v4, nuestro mejor motor ruso, sustituye al anterior (también entiende inglés; corregido un fallo de descarga del lanzamiento)
+• Nuevo: interfaz en japonés y chino simplificado
+• Corregidos: los modelos importados ya no desaparecen; Whisper ya no corta las grabaciones largas; el modelo alemán de la comunidad vuelve a importarse
+
 
 Novedades de la versión 1.18.0:
 • Nuevo: las transcripciones largas se pausan y se reanudan: una pausa desde la notificación deja el trabajo en espera, y tras un cierre o reinicio se retoma donde se quedó
@@ -460,8 +472,11 @@ Novedades de la versión 1.14.0:
 
 <fr-FR>
 Nouveautés de la version 1.18.1 :
-• Corrigé : le nouveau modèle russe intégré (GigaAM v4) ne se téléchargeait pas ; le téléchargement aboutit désormais et passe la vérification d'intégrité
-• Corrigé : une empreinte d'intégrité erronée bloquait l'import du modèle allemand communautaire (Large v3) ; corrigée
+• Nouveau : les longues transcriptions se mettent en pause et reprennent, même après un redémarrage
+• Nouveau : GigaAM v4, notre meilleur moteur russe, remplace l'ancien (comprend aussi l'anglais ; un bug de téléchargement corrigé)
+• Nouveau : interface en japonais et chinois simplifié
+• Corrigés : les modèles importés ne disparaissent plus ; Whisper ne coupe plus les longs enregistrements ; le modèle allemand communautaire s'importe à nouveau
+
 
 Nouveautés de la version 1.18.0 :
 • Nouveau : les longues transcriptions se mettent en pause et reprennent, même après un plantage
@@ -508,8 +523,11 @@ Nouveautés de la version 1.14.0 :
 
 <pt-BR>
 Novidades da versão 1.18.1:
-• Corrigido: o novo modelo russo integrado (GigaAM v4) não baixava; o download agora conclui e passa na verificação de integridade
-• Corrigido: um pin de integridade errado bloqueava a importação do modelo alemão da comunidade (Large v3); corrigido
+• Novo: transcrições longas pausam e retomam, mesmo após uma interrupção ou reinício
+• Novo: o GigaAM v4, nosso melhor motor russo, substitui o antigo (entende inglês também; corrigido um bug de download do lançamento)
+• Novo: interface em japonês e chinês simplificado
+• Corrigidos: modelos importados não desaparecem mais; o Whisper não corta mais gravações longas; o modelo alemão da comunidade importa de novo
+
 
 Novidades da versão 1.18.0:
 • Novo: transcrições longas pausam e retomam: uma pausa pela notificação deixa o trabalho em espera, e depois de uma interrupção ou reinício ela continua de onde parou
@@ -559,8 +577,11 @@ Novidades da versão 1.14.0:
 
 <ru-RU>
 Что нового в версии 1.18.1:
-• Исправлено: новая встроенная русская модель (GigaAM v4) не скачивалась; теперь загрузка завершается и проходит проверку целостности
-• Исправлено: неверный pin целостности блокировал импорт немецкой модели из каталога сообщества (Large v3); исправлено
+• Новое: длинные расшифровки ставятся на паузу и продолжаются, даже после закрытия или перезагрузки
+• Новое: GigaAM v4, наш лучший русский движок, заменяет прежний (понимает и английский; исправлена ошибка загрузки, найденная при выпуске)
+• Новое: интерфейс на японском и упрощённом китайском
+• Исправлено: импортированные модели больше не исчезают; Whisper больше не обрезает длинные записи; импорт немецкой модели сообщества снова работает
+
 
 Что нового в версии 1.18.0:
 • Новое: длинные расшифровки ставятся на паузу и возобновляются: пауза из уведомления паркует задачу, а после закрытия приложения или перезагрузки работа продолжается с того же места
@@ -607,8 +628,11 @@ Novidades da versão 1.14.0:
 
 <tr-TR>
 Sürüm 1.18.1 yenilikler:
-• Düzeltildi: yerleşik yeni Rusça modeli (GigaAM v4) indirilemiyordu; indirme artık tamamlanıyor ve bütünlük doğrulamasını geçiyor
-• Düzeltildi: hatalı bir bütünlük sabiti, topluluk Almanca modelinin (Large v3) içe aktarılmasını engelliyordu; düzeltildi
+• Yeni: uzun transkripsiyonlar duraklatılıp devam ettirilebiliyor, uygulama kapatıldıktan veya yeniden başlatıldıktan sonra bile
+• Yeni: en iyi Rusça motorumuz GigaAM v4 eskisinin yerini aldı (İngilizce de anlıyor; lansmanda bulunan bir indirme hatası düzeltildi)
+• Yeni: Japonca ve Basitleştirilmiş Çince arayüz
+• Düzeltildi: içe aktarılan modeller artık kaybolmuyor; Whisper uzun kayıtları kesmiyor; topluluk Almanca modeli yeniden içe aktarılabiliyor
+
 
 Sürüm 1.18.0 yenilikler:
 • Yeni: uzun deşifreler duraklatılır ve sürdürülür: bildirimden duraklatma işi beklemeye alır, kapatma veya yeniden başlatma sonrası kaldığı yerden devam edilir
@@ -655,8 +679,11 @@ Sürüm 1.14.0'daki yenilikler:
 
 <pl-PL>
 Nowości w wersji 1.18.1:
-• Naprawiono: wbudowany nowy model rosyjski (GigaAM v4) nie pobierał się; pobieranie teraz kończy się i przechodzi weryfikację integralności
-• Naprawiono: błędny pin integralności blokował import społecznościowego modelu niemieckiego (Large v3); poprawiono
+• Nowość: długie transkrypcje pauzują i wznawiają się, nawet po zamknięciu lub restarcie
+• Nowość: GigaAM v4, nasz najlepszy rosyjski silnik, zastępuje stary (rozumie też angielski; naprawiono błąd pobierania z premiery)
+• Nowość: interfejs po japońsku i chińsku uproszczonym
+• Naprawiono: zaimportowane modele nie znikają; Whisper nie ucina już długich nagrań; import niemieckiego modelu społeczności znów działa
+
 
 Nowości w wersji 1.18.0:
 • Nowość: długie transkrypcje można pauzować i wznawiać: pauza z powiadomienia parkuje zadanie, a po ubiciu aplikacji lub restarcie praca wraca tam, gdzie się zatrzymała
@@ -703,8 +730,11 @@ Nowości w wersji 1.14.0:
 
 <hi-IN>
 संस्करण 1.18.1 में नया क्या है:
-• ठीक किया गया: नया इनबिल्ट रूसी मॉडल (GigaAM v4) डाउनलोड नहीं हो रहा था; अब डाउनलोड पूरा होता है और अखंडता जांच पास करता है
-• ठीक किया गया: गलत अखंडता पिन समुदाय के जर्मन मॉडल (Large v3) के इंपोर्ट को रोक रहा था; सुधार दिया गया
+• नया: लंबी ट्रांसक्रिप्शन रुककर फिर जारी होती हैं, ऐप बंद होने या रीस्टार्ट के बाद भी
+• नया: GigaAM v4, हमारा सबसे अच्छा रूसी मॉडल, पुराने की जगह लेता है (अंग्रेज़ी भी समझता है; लॉन्च का डाउनलोड बग ठीक किया गया)
+• नया: जापानी और सरलीकृत चीनी इंटरफ़ेस
+• ठीक: इंपोर्ट किए मॉडल अब गायब नहीं होते; Whisper लंबी रिकॉर्डिंग काटता नहीं; समुदाय का जर्मन मॉडल फिर इंपोर्ट होता है
+
 
 संस्करण 1.18.0 में नया क्या है:
 • नया: लंबी ट्रांसक्रिप्शन रोकी और फिर चलाई जा सकती हैं: नोटिफ़िकेशन से पॉज़ काम को रोक कर रख देता है, और ऐप बंद या रीबूट होने पर वहीं से फिर चलती है जहाँ रुकी थी
@@ -794,8 +824,11 @@ Nowości w wersji 1.14.0:
 • Покращено: компактний розділ «Додатково», завантаження Gemma на окремій сторінці</uk>
 <he-IL>
 מה חדש בגרסה 1.18.1:
-• תוקן: המודל הרוסי המובנה החדש (GigaAM v4) לא הוריד; כעת ההורדה מסתיימת ועוברת את בדיקת התקינות
-• תוקן: ערך תקינות שגוי חסם את ייבוא מודל הגרמנית הקהילתי (Large v3); תוקן
+• חדש: תמלולים ארוכים נכנסים להשהיה וממשיכים, גם אחרי סגירה או הפעלה מחדש
+• חדש: GigaAM v4, המנוע הרוסי הטוב שלנו, מחליף את הישן (מבין גם אנגלית; תוקן באג ההורדה מההשקה)
+• חדש: ממשק ביפנית וסינית מפושטת
+• תוקנו: מודלים מיובאים כבר לא נעלמים; Whisper כבר לא חותך הקלטות ארוכות; מודל הגרמנית הקהילתי נכנס שוב
+
 
 מה חדש בגרסה 1.18.0:
 • חדש: תמלולים ארוכים נכנסים להשהיה וממשיכים מאוחר יותר: השהיה מההתראה מקפיאה את העבודה, ואחרי סגירת האפליקציה או הפעלה מחדש ממשיכים מאיפה שהפסקנו
@@ -844,8 +877,11 @@ Nowości w wersji 1.14.0:
 • שופר: מקטע מתקדם קומפקטי, הורדות Gemma בעמוד משלהן</he-IL>
 <fa-IR>
 چه چیز جدید‌های نسخه 1.18.1:
-• اصلاح شد: مدل جدید روسی داخلی (GigaAM v4) دانلود نمی‌شد؛ اکنون دانلود کامل می‌شود و بررسی یکپارچگی را می‌گذراند
-• اصلاح شد: یک پین یکپارچگی نادرست، وارد کردن مدل آلمانی انجمن (Large v3) را مسدود می‌کرد؛ اصلاح شد
+• جدید: رونوشت‌های طولانی متوقف و ادامه می‌یابند، حتی پس از بسته‌شدن یا راه‌اندازی دوباره
+• جدید: GigaAM v4، بهترین موتور روسی ما، جای قبلی را می‌گیرد (انگلیسی هم می‌فهمد؛ باگ دانلود روز انتشار اصلاح شد)
+• جدید: رابط ژاپنی و چینی ساده‌شده
+• اصلاح شد: مدل‌های واردشده دیگر گم نمی‌شوند؛ Whisper دیگر ضبط‌های طولانی را قطع نمی‌کند؛ مدل آلمانی انجمن دوباره وارد می‌شود
+
 
 چه چیز جدید‌های نسخه 1.18.0:
 • جدید: رونوشت‌های طولانی توقف و ادامه دارند: توقف از اعلان کار را کنار می‌گذارد، و پس از بسته‌شدن یا راه‌اندازی مجدد از همان‌جا ادامه می‌یابد
@@ -891,8 +927,11 @@ Nowości w wersji 1.14.0:
 • بهبود: بخش پیشرفته فشرده، دانلودهای Gemma در صفحه خودشان</fa-IR>
 <zh-CN>
 1.18.1 版本更新:
-• 修复：新的内置俄语模型（GigaAM v4）无法下载；现在下载可以完成并通过完整性校验
-• 修复：错误的完整性校验值导致社区德语模型（Large v3）无法导入；已修正
+• 新增：长语音转写可暂停并续转，应用被杀或重启后也能继续
+• 新增：GigaAM v4（我们最好的俄语引擎）取代旧版（也能听懂英语；修复了发布时的下载问题）
+• 新增：日语和简体中文界面
+• 修复：导入的模型不再消失；Whisper 不再截断长录音；社区德语模型可重新导入
+
 
 1.18.0 版本更新:
 • 新增：长转录支持暂停与续传：从通知暂停会保留任务，进程被杀或重启后从上次进度继续

@@ -1,2 +1,4 @@
-• Fixed: the new built-in Russian model (GigaAM v4) failed to download; the download now completes and passes its integrity check
-• Fixed: a wrong integrity pin blocked the community German (Large v3) model import; corrected
+• New: long transcriptions pause and resume, even after a kill or reboot
+• New: GigaAM v4, our best Russian engine yet, replaces the old one (it understands English too; a download bug found at launch is fixed)
+• New: Japanese and Simplified Chinese interface
+• Fixed: imported models no longer disappear from the Models tab; Whisper no longer cuts long recordings short; the community German model imports again

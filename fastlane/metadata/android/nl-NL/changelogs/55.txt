@@ -1,2 +1,4 @@
-• Opgelost: het nieuwe ingebouwde Russische model (GigaAM v4) kon niet worden gedownload; de download voltooit nu en doorstaat de integriteitscontrole
-• Opgelost: een verkeerde integriteitswaarde blokkeerde het importeren van het Duitse gemeenschapsmodel (Large v3); gecorrigeerd
+• Nieuw: lange transcripties kunnen worden gepauzeerd en hervat, ook na afsluiten of herstart
+• Nieuw: GigaAM v4, onze beste Russische engine, vervangt de oude (verstaat ook Engels; downloadfout van de lancering opgelost)
+• Nieuw: interface in het Japans en vereenvoudigd Chinees
+• Opgelost: geïmporteerde modellen verdwijnen niet meer; Whisper kapt lange opnames niet meer af; het Duitse gemeenschapsmodel importeert weer

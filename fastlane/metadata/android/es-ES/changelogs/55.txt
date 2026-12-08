@@ -1,2 +1,4 @@
-• Corregido: el nuevo modelo ruso integrado (GigaAM v4) no se descargaba; la descarga ahora se completa y pasa la verificación de integridad
-• Corregido: un pin de integritad incorrecto bloqueaba la importación del modelo alemán de la comunidad (Large v3); corregido
+• Nuevo: las transcripciones largas se pausan y reanudan, incluso tras un cierre o reinicio
+• Nuevo: GigaAM v4, nuestro mejor motor ruso, sustituye al anterior (también entiende inglés; corregido un fallo de descarga del lanzamiento)
+• Nuevo: interfaz en japonés y chino simplificado
+• Corregidos: los modelos importados ya no desaparecen; Whisper ya no corta las grabaciones largas; el modelo alemán de la comunidad vuelve a importarse

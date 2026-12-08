@@ -1,2 +1,4 @@
-• Behoben: das neue integrierte russische Modell (GigaAM v4) ließ sich nicht herunterladen; der Download läuft jetzt und besteht die Integritätsprüfung
-• Behoben: ein falscher Integritäts-Pin blockierte den Community-Import des deutschen Modells (Large v3); korrigiert
+• Neu: lange Transkriptionen pausieren und laufen danach weiter, auch nach Absturz oder Neustart
+• Neu: GigaAM v4, unsere beste russische Engine, ersetzt die alte (versteht auch Englisch; ein Download-Fehler vom Launch ist behoben)
+• Neu: Oberfläche auf Japanisch und vereinfachtem Chinesisch
+• Behoben: importierte Modelle verschwinden nicht mehr; Whisper schneidet lange Aufnahmen nicht mehr ab; das deutsche Community-Modell importiert wieder

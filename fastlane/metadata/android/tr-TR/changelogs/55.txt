@@ -1,2 +1,4 @@
-• Düzeltildi: yerleşik yeni Rusça modeli (GigaAM v4) indirilemiyordu; indirme artık tamamlanıyor ve bütünlük doğrulamasını geçiyor
-• Düzeltildi: hatalı bir bütünlük sabiti, topluluk Almanca modelinin (Large v3) içe aktarılmasını engelliyordu; düzeltildi
+• Yeni: uzun transkripsiyonlar duraklatılıp devam ettirilebiliyor, uygulama kapatıldıktan veya yeniden başlatıldıktan sonra bile
+• Yeni: en iyi Rusça motorumuz GigaAM v4 eskisinin yerini aldı (İngilizce de anlıyor; lansmanda bulunan bir indirme hatası düzeltildi)
+• Yeni: Japonca ve Basitleştirilmiş Çince arayüz
+• Düzeltildi: içe aktarılan modeller artık kaybolmuyor; Whisper uzun kayıtları kesmiyor; topluluk Almanca modeli yeniden içe aktarılabiliyor

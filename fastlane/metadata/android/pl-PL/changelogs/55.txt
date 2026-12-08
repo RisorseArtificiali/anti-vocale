@@ -1,2 +1,4 @@
-• Naprawiono: wbudowany nowy model rosyjski (GigaAM v4) nie pobierał się; pobieranie teraz kończy się i przechodzi weryfikację integralności
-• Naprawiono: błędny pin integralności blokował import społecznościowego modelu niemieckiego (Large v3); poprawiono
+• Nowość: długie transkrypcje pauzują i wznawiają się, nawet po zamknięciu lub restarcie
+• Nowość: GigaAM v4, nasz najlepszy rosyjski silnik, zastępuje stary (rozumie też angielski; naprawiono błąd pobierania z premiery)
+• Nowość: interfejs po japońsku i chińsku uproszczonym
+• Naprawiono: zaimportowane modele nie znikają; Whisper nie ucina już długich nagrań; import niemieckiego modelu społeczności znów działa
