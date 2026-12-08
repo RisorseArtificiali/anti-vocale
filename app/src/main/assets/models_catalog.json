@@ -874,7 +874,7 @@
             },
             {
               "name": "decoder.onnx",
-              "sha256": "556831dbabe2e889d1ec3cfa7e28a3e246ad675fca43639542bd2892a2e88ad2"
+              "sha256": "556831dbabe2e889d1ec3cfa7e28a3e246ad675fca43639542bd2816a2e88ad2"
             },
             {
               "name": "joiner.onnx",
@@ -882,7 +882,7 @@
             },
             {
               "name": "tokens.txt",
-              "sha256": "4af4f59269ff664ea6a55838b12fa0cb5e07bd5e019202b4d38f3fbc9275e923"
+              "sha256": "4af4f59269ff664ea6a55838b12fa0cb5e07bd5e019202b4d38b3fbc9275e923"
             }
           ],
           "supplements": [
