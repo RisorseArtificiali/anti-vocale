@@ -208,13 +208,17 @@ def format_language_state_human(state: dict) -> str:
 def _probe_media(aab_path: str) -> MediaFileUpload:
     """One upload source per probe call (a MediaFileUpload is single-use).
 
-    Resumable is REQUIRED for a ~220MB AAB: a single POST exceeds the
-    client's 60s socket timeout before the server can answer (measured on
-    the first diagnostic run); chunked transfer keeps every request short
-    and still surfaces the API error of a rejected upload.
+    Resumable with 16MB chunks: a single POST exceeds the client's 60s
+    socket timeout on a ~220MB AAB, and the DEFAULT 100MB chunk did too on
+    a slow runner (measured twice, 2026-12-08: both bundle probes timed out
+    while internal sharing of the same bytes finished in 24s). 16MB keeps
+    every request well under the timeout at runner throughput.
     """
     return MediaFileUpload(
-        aab_path, mimetype="application/octet-stream", resumable=True
+        aab_path,
+        mimetype="application/octet-stream",
+        resumable=True,
+        chunksize=16 * 1024 * 1024,
     )
 
 
@@ -238,7 +242,9 @@ def probe_bundle_upload(
             ).execute()
             print(f"PROBE bundle-upload: OK versionCode={bundle.get('versionCode')}")
             return True
-        except HttpError as exc:
+        except (HttpError, OSError) as exc:
+            # OSError catches the socket-timeout class so a flaky transport
+            # reads as a probe verdict instead of killing the step.
             print(f"PROBE bundle-upload: FAILED {exc}")
             return False
         finally:
@@ -265,7 +271,7 @@ def probe_internal_sharing(
         ).execute()
         print(f"PROBE internal-sharing: OK versionCode={shared.get('versionCode')}")
         return True
-    except HttpError as exc:
+    except (HttpError, OSError) as exc:
         print(f"PROBE internal-sharing: FAILED {exc}")
         return False
     finally:
