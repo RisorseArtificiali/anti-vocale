@@ -25,7 +25,7 @@
     {
       "name": "tokens.txt",
       "url": "https://huggingface.co/pantinor/sherpa-onnx-whisper-large-v3-german/resolve/main/tokens.txt",
-      "sha256": "b34b360dbb493e781e47e794586d661700670d65564001f23024971d1f2fa126",
+      "sha256": "b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126",
       "size": 816730
     }
   ]
