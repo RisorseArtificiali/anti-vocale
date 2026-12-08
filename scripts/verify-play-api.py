@@ -420,7 +420,7 @@ def upload_whatsnew(
                 packageName=package_name,
                 editId=edit_id,
                 track=track,
-                requestBody=track_resp,
+                body=track_resp,
             ).execute()
             service.edits().commit(
                 packageName=package_name, editId=edit_id

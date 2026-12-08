@@ -567,7 +567,13 @@ class TestUploadWhatsnewMode(unittest.TestCase):
 
         self.assertEqual(exit_code, 0)
         update_call = edits.tracks.return_value.update.call_args
-        body = update_call.kwargs.get("requestBody") or update_call[1]["requestBody"]
+        # Pin the exact kwargs: the real API rejects requestBody (the
+        # 2026-12-08 dispatch lesson; MagicMock would accept anything).
+        self.assertEqual(
+            update_call.kwargs.get("packageName"), "com.antivocale.app"
+        )
+        self.assertEqual(update_call.kwargs.get("track"), "internal")
+        body = update_call.kwargs.get("body")
         release = body["releases"][0]
         self.assertEqual(release["versionCodes"], ["55"])
         self.assertEqual(release["status"], "completed")
@@ -615,7 +621,7 @@ class TestUploadWhatsnewMode(unittest.TestCase):
             )
         self.assertEqual(exit_code, 0)
         update_call = service.edits.return_value.tracks.return_value.update.call_args
-        body = update_call.kwargs.get("requestBody") or update_call[1]["requestBody"]
+        body = update_call.kwargs.get("body")
         # Two originals plus the appended halted sibling: none dropped.
         self.assertEqual(len(body["releases"]), 3)
         self.assertIn(halted, body["releases"])
