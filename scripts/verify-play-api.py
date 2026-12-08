@@ -206,8 +206,16 @@ def format_language_state_human(state: dict) -> str:
 
 
 def _probe_media(aab_path: str) -> MediaFileUpload:
-    """One upload source per probe call (a MediaFileUpload is single-use)."""
-    return MediaFileUpload(aab_path, mimetype="application/octet-stream")
+    """One upload source per probe call (a MediaFileUpload is single-use).
+
+    Resumable is REQUIRED for a ~220MB AAB: a single POST exceeds the
+    client's 60s socket timeout before the server can answer (measured on
+    the first diagnostic run); chunked transfer keeps every request short
+    and still surfaces the API error of a rejected upload.
+    """
+    return MediaFileUpload(
+        aab_path, mimetype="application/octet-stream", resumable=True
+    )
 
 
 def probe_bundle_upload(
@@ -264,6 +272,61 @@ def probe_internal_sharing(
         service.close()
 
 
+def delete_listing_language(
+    package_name: str,
+    creds: service_account.Credentials,
+    language: str,
+    *,
+    write: bool = False,
+) -> int:
+    """Delete one listing language (committed: this is a live-store write).
+
+    Without --write, prints what would happen and changes nothing. Returns 0
+    when the language is gone (deleted, or already absent), 1 on API failure.
+    """
+    service = build(API_NAME, API_VERSION, credentials=creds)
+    try:
+        edit = service.edits().insert(packageName=package_name).execute()
+        edit_id = edit["id"]
+        committed = False
+        try:
+            listings = service.edits().listings().list(
+                packageName=package_name, editId=edit_id
+            ).execute()
+            present = language in [
+                l["language"] for l in listings.get("listings", [])
+            ]
+            if not present:
+                print(f"LISTING {language}: already absent; nothing to do")
+                return 0
+            if not write:
+                print(f"LISTING {language}: present; would delete "
+                      f"(pass --write to execute)")
+                return 0
+            service.edits().listings().delete(
+                packageName=package_name, editId=edit_id, language=language
+            ).execute()
+            service.edits().commit(
+                packageName=package_name, editId=edit_id
+            ).execute()
+            committed = True
+            print(f"LISTING {language}: DELETED and committed")
+            return 0
+        except HttpError as exc:
+            print(f"LISTING {language}: delete FAILED {exc}")
+            return 1
+        finally:
+            if not committed:
+                try:
+                    service.edits().delete(
+                        packageName=package_name, editId=edit_id
+                    ).execute()
+                except HttpError:
+                    pass
+    finally:
+        service.close()
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Verify Google Play Developer API v3 access."
@@ -314,6 +377,21 @@ def build_parser() -> argparse.ArgumentParser:
             "the printed PROBE line carries the verdict"
         ),
     )
+    parser.add_argument(
+        "--delete-listing",
+        dest="delete_listing",
+        metavar="LANG",
+        default=None,
+        help=(
+            "Delete one listing language (a committed live-store write); "
+            "dry-run unless --write is also passed"
+        ),
+    )
+    parser.add_argument(
+        "--write",
+        action="store_true",
+        help="Execute the --delete-listing write (default: dry-run)",
+    )
     return parser
 
 
@@ -339,11 +417,17 @@ def main(argv: list[str] | None = None) -> int:
     # A probe's exit code says the probe COMPLETED, not that the upload
     # succeeded: the verdict travels in the printed PROBE line so one CI run
     # can carry a reproduced failure and the follow-up probe together.
+    mode_requested = bool(
+        args.language_state
+        or args.probe_bundle
+        or args.probe_internal_sharing
+        or args.delete_listing
+    )
     try:
         if args.language_state:
             state = language_state(args.package_name, creds)
             print(format_language_state_human(state))
-        elif not (args.probe_bundle or args.probe_internal_sharing):
+        elif not mode_requested:
             tracks = list_tracks(args.package_name, creds)
             if args.output_json:
                 print(format_tracks_json(tracks, args.package_name))
@@ -355,6 +439,10 @@ def main(argv: list[str] | None = None) -> int:
         if args.probe_internal_sharing:
             probe_internal_sharing(
                 args.package_name, creds, args.probe_internal_sharing
+            )
+        if args.delete_listing:
+            return delete_listing_language(
+                args.package_name, creds, args.delete_listing, write=args.write
             )
     except HttpError as exc:
         print(f"API error: {exc}", file=sys.stderr)

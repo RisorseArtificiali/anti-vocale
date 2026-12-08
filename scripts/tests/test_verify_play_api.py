@@ -407,5 +407,100 @@ class TestProbeModes(unittest.TestCase):
         self.assertIn("Probe file not found", err)
 
 
+class TestDeleteListingMode(unittest.TestCase):
+    """Tests for --delete-listing (dry-run default, committed with --write)."""
+
+    def _service_with_listing(self, languages: list[str]) -> MagicMock:
+        service = _mock_language_service()
+        edits = service.edits.return_value
+        edits.listings.return_value.list.return_value.execute.return_value = {
+            "listings": [{"language": lang} for lang in languages]
+        }
+        return service
+
+    @patch("verify_play_api.build")
+    @patch("verify_play_api.service_account.Credentials.from_service_account_file")
+    @patch("verify_play_api.Path.is_file", return_value=True)
+    def test_dry_run_deletes_nothing(self, mock_is_file, mock_creds, mock_build):
+        mock_creds.return_value = _mock_creds()
+        mock_build.return_value = self._service_with_listing(["bn-BD"])
+
+        with patch("builtins.print") as mock_print:
+            exit_code = mod.main(["--delete-listing", "bn-BD", "key.json"])
+
+        self.assertEqual(exit_code, 0)
+        output = "\n".join(str(c.args[0]) for c in mock_print.call_args_list)
+        self.assertIn("would delete", output)
+        edits = mock_build.return_value.edits.return_value
+        edits.listings.return_value.delete.return_value.execute \
+            .assert_not_called()
+        edits.commit.return_value.execute.assert_not_called()
+
+    @patch("verify_play_api.build")
+    @patch("verify_play_api.service_account.Credentials.from_service_account_file")
+    @patch("verify_play_api.Path.is_file", return_value=True)
+    def test_write_deletes_and_commits(self, mock_is_file, mock_creds, mock_build):
+        mock_creds.return_value = _mock_creds()
+        mock_build.return_value = self._service_with_listing(["bn-BD"])
+
+        with patch("builtins.print") as mock_print:
+            exit_code = mod.main(
+                ["--delete-listing", "bn-BD", "--write", "key.json"]
+            )
+
+        self.assertEqual(exit_code, 0)
+        output = "\n".join(str(c.args[0]) for c in mock_print.call_args_list)
+        self.assertIn("DELETED and committed", output)
+        edits = mock_build.return_value.edits.return_value
+        edits.listings.return_value.delete.return_value.execute \
+            .assert_called_once()
+        edits.commit.return_value.execute.assert_called_once()
+
+    @patch("verify_play_api.build")
+    @patch("verify_play_api.service_account.Credentials.from_service_account_file")
+    @patch("verify_play_api.Path.is_file", return_value=True)
+    def test_absent_language_is_a_no_op(self, mock_is_file, mock_creds, mock_build):
+        mock_creds.return_value = _mock_creds()
+        mock_build.return_value = self._service_with_listing(["en-US"])
+
+        with patch("builtins.print") as mock_print:
+            exit_code = mod.main(
+                ["--delete-listing", "bn-BD", "--write", "key.json"]
+            )
+
+        self.assertEqual(exit_code, 0)
+        output = "\n".join(str(c.args[0]) for c in mock_print.call_args_list)
+        self.assertIn("already absent", output)
+        edits = mock_build.return_value.edits.return_value
+        edits.listings.return_value.delete.return_value.execute \
+            .assert_not_called()
+
+    @patch("verify_play_api.build")
+    @patch("verify_play_api.service_account.Credentials.from_service_account_file")
+    @patch("verify_play_api.Path.is_file", return_value=True)
+    def test_api_failure_aborts_edit_and_returns_1(
+        self, mock_is_file, mock_creds, mock_build
+    ):
+        from googleapiclient.errors import HttpError
+
+        mock_creds.return_value = _mock_creds()
+        mock_build.return_value = self._service_with_listing(["bn-BD"])
+        edits = mock_build.return_value.edits.return_value
+        edits.listings.return_value.delete.return_value.execute.side_effect = (
+            HttpError(resp=MagicMock(status=400), content=b"nope")
+        )
+
+        with patch("builtins.print") as mock_print:
+            exit_code = mod.main(
+                ["--delete-listing", "bn-BD", "--write", "key.json"]
+            )
+
+        self.assertEqual(exit_code, 1)
+        output = "\n".join(str(c.args[0]) for c in mock_print.call_args_list)
+        self.assertIn("delete FAILED", output)
+        edits.commit.return_value.execute.assert_not_called()
+        edits.delete.return_value.execute.assert_called_once()
+
+
 if __name__ == "__main__":
     unittest.main()

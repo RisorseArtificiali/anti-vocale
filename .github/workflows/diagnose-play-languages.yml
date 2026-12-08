@@ -11,6 +11,10 @@ on:
       aab_artifact_id:
         description: 'Artifact id of the app-release-aab to probe (gh api .../artifacts)'
         required: true
+      prune_language:
+        description: 'Listing language to delete between the two bundle probes (empty skips the prune)'
+        required: false
+        default: 'bn-BD'
 permissions:
   actions: read
   contents: read
@@ -56,3 +60,21 @@ jobs:
         env:
           PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
         run: python3 scripts/verify-play-api.py --probe-internal-sharing aab/app-playStore-release.aab
+
+      # The discriminating experiment: the first diagnostic found the listing
+      # carries 81 auto-translated languages including bn-BD, while the error
+      # names bare bn (not a Play code). Deleting the one suspect language
+      # between two identical bundle probes isolates whether edit-scoped
+      # listing state is the carrier. A committed live-store write of ONE
+      # machine-translated language; skip with an empty prune_language input.
+      - name: Prune the suspect listing language
+        if: ${{ !cancelled() && github.event.inputs.prune_language != '' }}
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: python3 scripts/verify-play-api.py --delete-listing "${{ github.event.inputs.prune_language }}" --write
+
+      - name: Re-probe bundle upload after the prune
+        if: ${{ !cancelled() && github.event.inputs.prune_language != '' }}
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: python3 scripts/verify-play-api.py --probe-bundle aab/app-playStore-release.aab
