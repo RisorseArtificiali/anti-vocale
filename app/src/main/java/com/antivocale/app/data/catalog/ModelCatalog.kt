@@ -1,5 +1,6 @@
 package com.antivocale.app.data.catalog
 
+import com.antivocale.app.data.HfUrls
 import com.antivocale.app.data.ModelFamily
 import com.antivocale.app.transcription.ModelFamilySupport
 import org.json.JSONArray
@@ -35,8 +36,6 @@ object ModelCatalogJson {
      * SAME set instead of a drifting mirror.
      */
     internal val KNOWN_RUNTIMES = setOf("offline", "online", "litertlm")
-
-    private const val HF_BASE_URL = "https://huggingface.co"
 
     /**
      * Flag keys the engine actually consumes, by field of [CatalogFlags]. A key not
@@ -404,7 +403,7 @@ sealed interface CatalogDisplay {
 
 /** Where a variant's files come from; [resolveUrl] derives per-file download urls. */
 data class CatalogSource(
-    /** "huggingface" (repo → `https://huggingface.co/<repo>/resolve/main/<file>`) or "url" (template with {file}). */
+    /** "huggingface" (repo grammar resolved by [resolveUrl] via [HfUrls]) or "url" (template with {file}). */
     val kind: String,
     val repo: String? = null,
     val template: String? = null,
@@ -417,17 +416,13 @@ data class CatalogSource(
     }
 
     fun resolveUrl(file: String): String = when (kind) {
-        "huggingface" -> "$HF_BASE_URL/${requireNotNull(repo)}/resolve/main/$file"
+        "huggingface" -> HfUrls.fileUrl(requireNotNull(repo), file)
         "url" -> {
             val t = requireNotNull(template) { "url source needs a template" }
             require(t.contains("{file}")) { "url template must contain {file}" }
             t.replace("{file}", file)
         }
         else -> throw IllegalArgumentException("unknown source kind: $kind")
-    }
-
-    private companion object {
-        const val HF_BASE_URL = "https://huggingface.co"
     }
 }
 

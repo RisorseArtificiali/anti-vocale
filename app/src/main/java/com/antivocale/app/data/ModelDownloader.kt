@@ -135,7 +135,7 @@ object ModelDownloader {
      * Resolves the HuggingFace download URL for a model variant.
      */
     private fun getDownloadUrl(variant: ModelVariant): String {
-        return "https://huggingface.co/${variant.huggingFaceRepo}/resolve/main/${variant.fileName}"
+        return HfUrls.fileUrl(variant.huggingFaceRepo, variant.fileName)
     }
 
     // ---- Artifact version stamp (sidecar marker) --------------------------------

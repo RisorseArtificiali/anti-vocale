@@ -127,12 +127,37 @@ catalog = json.loads(open(sys.argv[1], encoding="utf-8").read())
 for entry in catalog["models"]:
     storage = entry.get("storageDir") or entry["id"]
     default = entry.get("flags", {}).get("defaultVariant") or entry["variants"][0]["name"]
+
+    def hf_url(repo, name):
+        # Same grammar as the app's HfUrls.fileUrl and check-catalog-health's
+        # resolve_url: a repo may carry a subpath (owner/name/dir); the repo
+        # id is the first two segments and the subpath joins AFTER
+        # resolve/main (naive interpolation 404s; the v1.18.0 v4 lesson).
+        seg = [s for s in repo.strip("/").split("/") if s]
+        if len(seg) < 2:
+            raise ValueError(f"malformed huggingface repo: {repo!r}")
+        sub = "/".join(seg[2:])
+        path = f"{sub}/{name}" if sub else name
+        return f"https://huggingface.co/{seg[0]}/{seg[1]}/resolve/main/{path}"
+
+    def source_url(variant, f):
+        if variant["source"]["kind"] == "huggingface":
+            repo = f.get("repo") or variant["source"]["repo"]
+            return hf_url(repo, f["name"])
+        return (variant["source"]["template"] or "").replace("{file}", f["name"])
+
     for variant in entry["variants"]:
-        files = "|".join(f["name"] for f in variant["files"])
-        urls = "|".join(
-            f"{'https://huggingface.co/%s/resolve/main/%s' % (variant['source']['repo'], f['name']) if variant['source']['kind'] == 'huggingface' else (variant['source']['template'] or '').replace('{file}', f['name'])}"
-            for f in variant["files"])
-        shas = "|".join(f.get("sha256") or "" for f in variant["files"])
+        try:
+            files = "|".join(f["name"] for f in variant["files"])
+            # urls/shas also carry the pinned supplements: the app downloads
+            # them too, so a rotted supplement pin must fail --download the
+            # same way the catalog-health sweep would.
+            url_files = variant["files"] + variant.get("supplements", [])
+            urls = "|".join(source_url(variant, f) for f in url_files)
+            shas = "|".join(f.get("sha256") or "" for f in url_files)
+        except ValueError as exc:
+            print(f"WARNING: {entry['id']}/{variant['name']}: {exc}", file=sys.stderr)
+            continue
         print("\t".join([entry["id"], storage, variant["name"], variant["dirName"],
                          "1" if variant["name"] == default else "0", files, urls, shas]))
 PY

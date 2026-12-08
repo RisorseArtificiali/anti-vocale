@@ -160,8 +160,17 @@ class BiasingVocabSupplement @Inject constructor(
                     // transcription re-construct with the vocab in
                     // place. Built-in backend ids are the catalog entry
                     // ids, so the comparison is direct.
+                    // resolveUrl throws on a malformed repo (HfUrls'
+                    // owner/name require): one bad entry must not starve
+                    // the rest of this pass's supplements.
+                    val url = runCatching { source.resolveUrl(supplement.name) }
+                        .getOrElse {
+                            Log.w(TAG, "builtin-${entry.id}-${variant.dirName}: " +
+                                "skipping ${supplement.name}: ${it.message}")
+                            continue
+                        }
                     landIfMissing(
-                        context, target, source.resolveUrl(supplement.name),
+                        context, target, url,
                         supplement.sha256, "builtin-${entry.id}-${variant.dirName}", entry.id)
                 }
             }

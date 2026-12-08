@@ -55,7 +55,7 @@ def catalog_entries():
     for group in bundled.get("models", bundled if isinstance(bundled, list) else []):
         gid = group.get("id", "?") if isinstance(group, dict) else "?"
         for variant in group.get("variants", [group]) if isinstance(group, dict) else []:
-            for f in variant.get("files", []):
+            for f in variant.get("files", []) + variant.get("supplements", []):
                 yield "models_catalog", variant, f
     for path in sorted(glob.glob(os.path.join(ASSETS, "external-catalog", "*.json"))):
         base = os.path.basename(path)
@@ -68,12 +68,26 @@ def catalog_entries():
 
 def resolve_url(entry, f):
     """A file carries its own url, or the owning entry names the HF repo and
-    the file name joins under resolve/main (the built-in catalog layout)."""
+    the file name joins under resolve/main (the built-in catalog layout).
+
+    A repo may carry a SUBPATH (owner/name/dir, the GigaAM v4 layout): the
+    repo id is the first two segments and the subpath joins AFTER
+    resolve/main, mirroring the app's HfUrls.fileUrl (the v1.18.0 sweep
+    404s were the subpath landing before the branch segment)."""
     if f.get("url"):
         return f["url"]
+    name = f.get("name")
+    if not name:
+        return None
     repo = f.get("repo") or (entry.get("source") or {}).get("repo")
     if repo:
-        return f"https://huggingface.co/{repo}/resolve/main/{f['name']}"
+        segments = [s for s in repo.strip("/").split("/") if s]
+        if len(segments) < 2:
+            return None
+        repo_id = "/".join(segments[:2])
+        subpath = "/".join(segments[2:])
+        path = f"{subpath}/{name}" if subpath else name
+        return f"https://huggingface.co/{repo_id}/resolve/main/{path}"
     return None
 
 

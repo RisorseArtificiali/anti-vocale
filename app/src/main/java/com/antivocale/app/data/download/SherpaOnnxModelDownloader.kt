@@ -2,6 +2,7 @@ package com.antivocale.app.data.download
 
 import android.content.Context
 import android.util.Log
+import com.antivocale.app.data.HfUrls
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -173,7 +174,7 @@ class SherpaOnnxModelDownloader<V>(
                             Log.i(config.tag, "Downloading: $fileName")
 
                             val downloadConfig = DownloadConfig(
-                                url = hfFileUrl(config.hfRepoNames[variant] ?: "pantinor/$modelDirName", fileName),
+                                url = HfUrls.fileUrl(config.hfRepoNames[variant] ?: "pantinor/$modelDirName", fileName),
                                 tempFile = targetFile,
                                 targetFile = targetFile,
                                 estimatedSizeBytes = 0L,
@@ -355,13 +356,6 @@ class SherpaOnnxModelDownloader<V>(
             Log.e(config.tag, "Failed to delete model", e)
             false
         }
-    }
-
-    companion object {
-        private const val HF_BASE_URL = "https://huggingface.co"
-
-        private fun hfFileUrl(fullRepoPath: String, fileName: String): String =
-            "$HF_BASE_URL/$fullRepoPath/resolve/main/$fileName"
     }
 }
 
