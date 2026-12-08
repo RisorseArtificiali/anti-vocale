@@ -1,6 +1,4 @@
-• Nouveau : transcription de toute durée ; pause et reprise des longues tâches
-• Nouveau : étiquettes locuteurs sur longs enregistrements ; relance avec voix déclarées
-• Nouveau : sensibilité de diarisation ; streaming Open Transcribe
-• Nouveau : GigaAM v4 intégré (meilleur russe) ; japonais, chinois simplifié
-• Corrigé : imports plus supprimés en ouvrant Modèles ; Whisper plus tronqué ; import streaming persan rétabli
-• Note : imports streaming limités à ~17 min d'audio (correctif prévu)
+• Nouveau : les longues transcriptions se mettent en pause et reprennent, même après un plantage
+• Nouveau : GigaAM v4 remplace le moteur russe intégré (meilleure qualité russe, désormais aussi l'anglais)
+• Corrigé : les modèles importés ne sont plus supprimés à l'ouverture de l'onglet Modèles
+• Corrigé : les transcriptions Whisper ne sont plus tronquées sur les longs enregistrements

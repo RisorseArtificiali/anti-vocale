@@ -1,5 +1,4 @@
-• Novità: trascrizioni di qualsiasi durata; pause e ripresa delle esecuzioni lunghe
-• Novità: etichette parlante anche su registrazioni lunghissime; ri-esecuzione con voci dichiarate
-• Novità: sensibilità diarizzazione; Open Transcribe in streaming; GigaAM v4 integrato; JA e zh-CN
-• Corretto: modelli importati non più eliminati all'apertura di Modelli; Whisper non tronca; import streaming persiano ok
-• Nota: import streaming rifiutano audio oltre ~17 minuti (fix pianificato)
+• Novità: le trascrizioni lunghe si mettono in pausa e riprendono: una pausa dalla notifica parcheggia il lavoro, e un arresto riprende da dove era rimasto
+• Novità: GigaAM v4 sostituisce il motore russo integrato (migliore qualità russa, ora anche inglese)
+• Corretto: i modelli importati non vengono più eliminati all'apertura della scheda Modelli
+• Corretto: le trascrizioni Whisper non vengono più troncate sulle registrazioni lunghe

@@ -1,6 +1,4 @@
-• Yeni: her uzunlukta sesi deşifre et; uzun koşular duraklar ve devam eder
-• Yeni: konuşmacı etiketleri çok uzun kayıtlarda kalır; ses sayısıyla yeniden çalıştırın
-• Yeni: diarizasyon hassasiyeti; Open Transcribe akışı
-• Yeni: yerleşik GigaAM v4 (en iyi Rusça); Japonca, Basitleştirilmiş Çince
-• Düzeltildi: içe aktarılan modeller Modeller açılınca silinmiyor; Whisper yarıda kesilmiyor; Farsça akış içe aktarımı düzeldi
-• Not: akış içe aktarımları ~17 dakikayı aşan sesi reddediyor (düzeltilecek)
+• Yeni: uzun deşifreler duraklatılır ve sürdürülür: bildirimden duraklatma işi beklemeye alır, kapatma veya yeniden başlatma sonrası kaldığı yerden devam edilir
+• Yeni: GigaAM v4 yerleşik Rusça motorun yerini alıyor (en iyi Rusça kalitesi, artık İngilizce de)
+• Düzeltildi: içe aktarılan modeller Modeller sekmesi açıldığında artık silinmiyor
+• Düzeltildi: Whisper deşifreleri uzun kayıtlarda artık erken kesilmiyor
