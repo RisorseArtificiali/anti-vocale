@@ -23,6 +23,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import socket
 import sys
 from pathlib import Path
 
@@ -35,6 +36,19 @@ SCOPES = ["https://www.googleapis.com/auth/androidpublisher"]
 DEFAULT_PACKAGE = "com.antivocale.app"
 API_NAME = "androidpublisher"
 API_VERSION = "v3"
+
+# googleapiclient pins httplib2 to a 60s timeout (DEFAULT_HTTP_TIMEOUT_SEC in
+# its own http.py); a ~220MB bundle upload's server-side processing exceeds
+# it on GitHub runners (measured four times on 2026-12-08, all four probes
+# read-timed-out while the fast internal-sharing endpoint answered in ~22s).
+# The library's documented override is the process socket default, set
+# BEFORE build().
+UPLOAD_TIMEOUT_SEC = 300
+
+
+def _build_service(creds: service_account.Credentials):
+    socket.setdefaulttimeout(UPLOAD_TIMEOUT_SEC)
+    return build(API_NAME, API_VERSION, credentials=creds)
 
 
 def load_credentials(key_source: str, *, is_json_string: bool = False) -> service_account.Credentials:
@@ -65,7 +79,7 @@ def resolve_key_source(args: argparse.Namespace) -> tuple[str, bool]:
 
 def list_tracks(package_name: str, creds: service_account.Credentials) -> list[dict]:
     """Create an edit, list tracks, then delete the edit. Returns track list."""
-    service = build(API_NAME, API_VERSION, credentials=creds)
+    service = _build_service(creds)
     try:
         edit = service.edits().insert(packageName=package_name).execute()
         edit_id = edit["id"]
@@ -133,7 +147,7 @@ def language_state(package_name: str, creds: service_account.Credentials) -> dic
     string into the state (instead of unwinding the whole dump) so one bad
     endpoint cannot hide the other two inventories.
     """
-    service = build(API_NAME, API_VERSION, credentials=creds)
+    service = _build_service(creds)
     try:
         edit = service.edits().insert(packageName=package_name).execute()
         edit_id = edit["id"]
@@ -230,7 +244,7 @@ def probe_bundle_upload(
     Returns True when the upload succeeded. The API error of a failed upload
     is the diagnostic payload, so it is printed, not swallowed.
     """
-    service = build(API_NAME, API_VERSION, credentials=creds)
+    service = _build_service(creds)
     try:
         edit = service.edits().insert(packageName=package_name).execute()
         edit_id = edit["id"]
@@ -264,7 +278,7 @@ def probe_internal_sharing(
     Returns True when the upload succeeded. Success here means the AAB bytes
     are innocent and the failure lives in edit-scoped app state.
     """
-    service = build(API_NAME, API_VERSION, credentials=creds)
+    service = _build_service(creds)
     try:
         shared = service.internalappsharingartifacts().uploadbundle(
             packageName=package_name, media_body=_probe_media(aab_path)
@@ -290,7 +304,7 @@ def delete_listing_language(
     Without --write, prints what would happen and changes nothing. Returns 0
     when the language is gone (deleted, or already absent), 1 on API failure.
     """
-    service = build(API_NAME, API_VERSION, credentials=creds)
+    service = _build_service(creds)
     try:
         edit = service.edits().insert(packageName=package_name).execute()
         edit_id = edit["id"]
