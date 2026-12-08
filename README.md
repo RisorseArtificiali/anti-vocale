@@ -246,6 +246,39 @@ Or build from source:
 
 See [docs/BUILD.md](docs/BUILD.md) for detailed build instructions.
 
+### Testing on an emulator (Apple Silicon)
+
+You do not need a physical phone to try a change: on an Apple Silicon Mac the arm64 emulator runs the app natively, with no x86 translation. The debug build installs and transcribes on it exactly as on a device (verified on an M3 Pro, API 36 image; the Whistle model transcribed a 7s clip in under a second).
+
+Create the emulator once (the playstore image ships Google services; the google_apis one is the plain alternative already used by this repo's tests):
+
+```bash
+~/Library/Android/sdk/cmdline-tools/latest/bin/sdkmanager \
+  'system-images;android-36;google_apis_playstore;arm64-v8a'
+~/Library/Android/sdk/cmdline-tools/latest/bin/avdmanager create avd \
+  -n anti-vocale-test -k 'system-images;android-36;google_apis_playstore;arm64-v8a' \
+  -d pixel_9
+```
+
+Boot it headless and wait for the system to come up (about 90 seconds on an M3 Pro; the first boot ignores snapshots and cold-boots, which is expected):
+
+```bash
+nohup ~/Library/Android/sdk/emulator/emulator -avd anti-vocale-test \
+  -no-window -no-boot-anim -gpu swiftshader_indirect -memory 4096 \
+  > /tmp/emu.log 2>&1 &
+until [ "$(~/Library/Android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; do sleep 10; done
+```
+
+Then install the arm64 debug APK and grant the one permission a scripted run needs:
+
+```bash
+adb -s emulator-5554 install -r app/build/outputs/apk/playStore/debug/app-playStore-arm64-v8a-debug.apk
+adb -s emulator-5554 shell pm grant com.antivocale.app.debug android.permission.POST_NOTIFICATIONS
+adb -s emulator-5554 shell am start -n com.antivocale.app.debug/com.antivocale.app.MainActivity
+```
+
+From here the [test SPI](docs/testing-spi.md) drives everything without touching the UI: download a model (`model_download`), pick the backend (`set backend`), stage an audio file into the app sandbox (`adb push` plus a `run-as cp`), transcribe it (`transcribe_file`), and read the result row back (`search`, `log_read`). Useful adjuncts while debugging: `adb exec-out screencap -p > screen.png` for a screenshot, `adb exec-out uiautomator dump /dev/tty` for the view tree, and `adb -s emulator-5554 emu kill` to shut the emulator down cleanly. If you run several emulators at once, the port in the serial changes (5554, 5556, ...); list them with `adb devices`. A windowed variant for visual debugging is the same boot command without `-no-window` and with `-gpu host`.
+
 ### First Use
 
 1. Open Anti-Vocale and go to the **Model** tab
