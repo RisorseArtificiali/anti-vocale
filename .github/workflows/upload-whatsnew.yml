@@ -1,0 +1,56 @@
+name: Upload whatsnew
+# Notes-only upload to an EXISTING Play release. Re-running the publish
+# workflow creates a new release; this workflow swaps only the whatsnew of
+# a track's newest release, keeping versionCode and status untouched.
+# Reads the release notes from docs/play-store/release-notes.xml on the
+# dispatched ref (the same extractor output the publish job uploads).
+on:
+  workflow_dispatch:
+    inputs:
+      track:
+        description: 'Track whose newest release gets the notes'
+        required: true
+        default: 'internal'
+        type: choice
+        # production is deliberately absent: a committed write to the
+        # production track keeps the human gate of the release workflow.
+        options:
+          - internal
+          - alpha
+          - beta
+permissions:
+  contents: read
+jobs:
+  upload:
+    name: Dry-run then upload whatsnew
+    runs-on: ubuntu-24.04  # TASK-683.9: pinned before the ubuntu-latest migration
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        # Pinned, shared with the scripts-test suite (store-listing.yml note).
+        timeout-minutes: 15
+        run: pip install -r scripts/requirements-test.txt
+
+      - name: Extract whatsnew files from the release-notes XML
+        # The version pin derives from versionName with the -SNAPSHOT suffix
+        # stripped: main carries the next-version SNAPSHOT after every
+        # release, and a -SNAPSHOT never appears in a notes heading.
+        run: |
+          VER=$(grep -m1 'versionName = ' app/build.gradle.kts | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
+          python3 scripts/extract-release-notes.py --expect-version "$VER" --output-dir whats-new
+
+      - name: Dry run (nothing committed)
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: python3 scripts/verify-play-api.py --upload-whatsnew "${{ github.event.inputs.track }}" whats-new
+
+      - name: Upload and commit
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: python3 scripts/verify-play-api.py --upload-whatsnew "${{ github.event.inputs.track }}" whats-new --write

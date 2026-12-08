@@ -502,5 +502,171 @@ class TestDeleteListingMode(unittest.TestCase):
         edits.delete.return_value.execute.assert_called_once()
 
 
+class TestUploadWhatsnewMode(unittest.TestCase):
+    """Tests for --upload-whatsnew (dry-run default, committed with --write)."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        for lang, text in [("en-US", "merged notes"), ("it-IT", "note unite")]:
+            Path(self._tmp.name, f"whatsnew-{lang}").write_text(text, encoding="utf-8")
+        self.dir = self._tmp.name
+
+    def _service_with_track(self):
+        service = MagicMock()
+        edits = service.edits.return_value
+        edits.insert.return_value.execute.return_value = {"id": "e1"}
+        edits.tracks.return_value.get.return_value.execute.return_value = {
+            "track": "internal",
+            "releases": [
+                {
+                    "name": "55",
+                    "versionCodes": ["55"],
+                    "status": "completed",
+                    "releaseNotes": [{"language": "en-US", "text": "old"}],
+                },
+                {
+                    "name": "54",
+                    "versionCodes": ["54"],
+                    "status": "completed",
+                    "releaseNotes": [],
+                },
+            ],
+        }
+        edits.tracks.return_value.update.return_value.execute.return_value = {}
+        edits.commit.return_value.execute.return_value = {"id": "e1"}
+        edits.delete.return_value.execute.return_value = None
+        return service
+
+    def _run(self, *extra):
+        service = self._service_with_track()
+        with patch.object(mod, "build", return_value=service), patch(
+            "verify_play_api.service_account.Credentials.from_service_account_file",
+            return_value=_mock_creds(),
+        ), patch("verify_play_api.Path.is_file", return_value=True):
+            exit_code = mod.main(
+                ["--upload-whatsnew", "internal", self.dir, *extra, "key.json"]
+            )
+        return exit_code, service.edits.return_value
+
+    def test_dry_run_touches_nothing(self):
+        with patch("builtins.print") as mock_print:
+            exit_code, edits = self._run()
+
+        self.assertEqual(exit_code, 0)
+        output = "\n".join(str(c.args[0]) for c in mock_print.call_args_list)
+        self.assertIn("dry run", output)
+        self.assertIn("['en-US'] -> ['en-US', 'it-IT']", output)
+        self.assertIn("release=55", output)
+        edits.tracks.return_value.update.return_value.execute.assert_not_called()
+        edits.commit.return_value.execute.assert_not_called()
+
+    def test_write_updates_newest_release_notes_and_commits(self):
+        with patch("builtins.print"):
+            exit_code, edits = self._run("--write")
+
+        self.assertEqual(exit_code, 0)
+        update_call = edits.tracks.return_value.update.call_args
+        body = update_call.kwargs.get("requestBody") or update_call[1]["requestBody"]
+        release = body["releases"][0]
+        self.assertEqual(release["versionCodes"], ["55"])
+        self.assertEqual(release["status"], "completed")
+        self.assertEqual(
+            sorted(n["language"] for n in release["releaseNotes"]),
+            ["en-US", "it-IT"],
+        )
+        edits.commit.return_value.execute.assert_called_once()
+        edits.delete.return_value.execute.assert_not_called()
+
+    def test_empty_dir_returns_1(self):
+        empty = tempfile.TemporaryDirectory()
+        self.addCleanup(empty.cleanup)
+        service = self._service_with_track()
+        with patch.object(mod, "build", return_value=service), patch(
+            "verify_play_api.service_account.Credentials.from_service_account_file",
+            return_value=_mock_creds(),
+        ), patch("verify_play_api.Path.is_file", return_value=True), patch(
+            "builtins.print"
+        ):
+            exit_code = mod.main(
+                ["--upload-whatsnew", "internal", empty.name, "key.json"]
+            )
+        self.assertEqual(exit_code, 1)
+
+    def test_write_preserves_sibling_releases(self):
+        service = self._service_with_track()
+        # A halted rollout sibling must survive the committed write.
+        halted = {
+            "name": "54",
+            "versionCodes": ["54"],
+            "status": "halted",
+            "releaseNotes": [],
+        }
+        service.edits.return_value.tracks.return_value.get.return_value.execute \
+            .return_value["releases"].append(halted)
+        with patch.object(mod, "build", return_value=service), patch(
+            "verify_play_api.service_account.Credentials.from_service_account_file",
+            return_value=_mock_creds(),
+        ), patch("verify_play_api.Path.is_file", return_value=True), patch(
+            "builtins.print"
+        ):
+            exit_code = mod.main(
+                ["--upload-whatsnew", "internal", self.dir, "--write", "key.json"]
+            )
+        self.assertEqual(exit_code, 0)
+        update_call = service.edits.return_value.tracks.return_value.update.call_args
+        body = update_call.kwargs.get("requestBody") or update_call[1]["requestBody"]
+        # Two originals plus the appended halted sibling: none dropped.
+        self.assertEqual(len(body["releases"]), 3)
+        self.assertIn(halted, body["releases"])
+
+    @patch("verify_play_api.build")
+    @patch("verify_play_api.service_account.Credentials.from_service_account_file")
+    @patch("verify_play_api.Path.is_file", return_value=True)
+    def test_update_failure_prints_aborts_and_returns_1(
+        self, mock_is_file, mock_creds, mock_build
+    ):
+        from googleapiclient.errors import HttpError
+
+        mock_creds.return_value = _mock_creds()
+        mock_build.return_value = self._service_with_track()
+        edits = mock_build.return_value.edits.return_value
+        edits.tracks.return_value.update.return_value.execute.side_effect = (
+            HttpError(resp=MagicMock(status=400), content=b"nope")
+        )
+        with patch("builtins.print") as mock_print:
+            exit_code = mod.main(
+                ["--upload-whatsnew", "internal", self.dir, "--write", "key.json"]
+            )
+        self.assertEqual(exit_code, 1)
+        output = "\n".join(str(c.args[0]) for c in mock_print.call_args_list)
+        self.assertIn("WHATSNEW: FAILED", output)
+        edits.commit.return_value.execute.assert_not_called()
+        edits.delete.return_value.execute.assert_called_once()
+
+    @patch("verify_play_api.build")
+    @patch("verify_play_api.service_account.Credentials.from_service_account_file")
+    @patch("verify_play_api.Path.is_file", return_value=True)
+    def test_empty_track_returns_1_without_writing(
+        self, mock_is_file, mock_creds, mock_build
+    ):
+        mock_creds.return_value = _mock_creds()
+        mock_build.return_value = self._service_with_track()
+        edits = mock_build.return_value.edits.return_value
+        edits.tracks.return_value.get.return_value.execute.return_value = {
+            "track": "internal",
+            "releases": [],
+        }
+        with patch("builtins.print") as mock_print:
+            exit_code = mod.main(
+                ["--upload-whatsnew", "internal", self.dir, "key.json"]
+            )
+        self.assertEqual(exit_code, 1)
+        output = "\n".join(str(c.args[0]) for c in mock_print.call_args_list)
+        self.assertIn("no releases", output)
+        edits.tracks.return_value.update.return_value.execute.assert_not_called()
+        edits.delete.return_value.execute.assert_called_once()
+
+
 if __name__ == "__main__":
     unittest.main()

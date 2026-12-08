@@ -347,6 +347,102 @@ def delete_listing_language(
         service.close()
 
 
+def upload_whatsnew(
+    package_name: str,
+    creds: service_account.Credentials,
+    track: str,
+    whatsnew_dir: str,
+    *,
+    write: bool = False,
+) -> int:
+    """Replace the releaseNotes of a track's newest release (committed).
+
+    The documented gap this closes: a notes-only re-upload. Re-running the
+    publish workflow creates a NEW release; editing the existing one keeps
+    versionCode and status untouched and swaps only the whatsnew text.
+    Reads whatsnew-<locale> files exactly like the upload action does.
+    Without --write, prints the planned change and touches nothing.
+    Sibling releases on the track (drafts, halted rollouts) are preserved:
+    only the chosen release's notes change.
+    """
+    whatsnew_path = Path(whatsnew_dir)
+    if not whatsnew_path.is_dir():
+        print(f"WHATSNEW: not a directory: {whatsnew_dir}")
+        return 1
+    notes = []
+    for f in sorted(whatsnew_path.iterdir()):
+        if not f.name.startswith("whatsnew-") or not f.is_file():
+            continue
+        notes.append(
+            {"language": f.name.removeprefix("whatsnew-"), "text": f.read_text(encoding="utf-8")}
+        )
+    if not notes:
+        print(f"WHATSNEW: no whatsnew-* files under {whatsnew_dir}")
+        return 1
+
+    service = _build_service(creds)
+    try:
+        edit = service.edits().insert(packageName=package_name).execute()
+        edit_id = edit["id"]
+        committed = False
+        try:
+            track_resp = service.edits().tracks().get(
+                packageName=package_name, editId=edit_id, track=track
+            ).execute()
+            releases = track_resp.get("releases", [])
+            if not releases:
+                print(f"WHATSNEW: track '{track}' has no releases")
+                return 1
+            # Prefer completed releases: a draft or halted rollout can carry
+            # a higher versionCode than the release the operator means.
+            newest = max(
+                releases,
+                key=lambda r: (
+                    r.get("status") == "completed",
+                    max(int(v) for v in r.get("versionCodes", [0])),
+                ),
+            )
+            old_langs = sorted(n["language"] for n in newest.get("releaseNotes") or [])
+            new_langs = sorted(n["language"] for n in notes)
+            print(f"WHATSNEW track={track} release={newest.get('name')} "
+                  f"versions={newest.get('versionCodes')} status={newest.get('status')}")
+            print(f"WHATSNEW languages {old_langs} -> {new_langs}")
+            if not write:
+                print("WHATSNEW: dry run; pass --write to commit")
+                return 0
+            newest["releaseNotes"] = notes
+            # Rebuild in place: the releases field is the COMPLETE set for the
+            # track, so dropping siblings would retire them server-side.
+            track_resp["releases"] = [
+                newest if r is newest else r for r in releases
+            ]
+            service.edits().tracks().update(
+                packageName=package_name,
+                editId=edit_id,
+                track=track,
+                requestBody=track_resp,
+            ).execute()
+            service.edits().commit(
+                packageName=package_name, editId=edit_id
+            ).execute()
+            committed = True
+            print(f"WHATSNEW: UPDATED and committed on track '{track}'")
+            return 0
+        except HttpError as exc:
+            print(f"WHATSNEW: FAILED {exc}")
+            return 1
+        finally:
+            if not committed:
+                try:
+                    service.edits().delete(
+                        packageName=package_name, editId=edit_id
+                    ).execute()
+                except HttpError:
+                    pass
+    finally:
+        service.close()
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Verify Google Play Developer API v3 access."
@@ -410,7 +506,19 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--write",
         action="store_true",
-        help="Execute the --delete-listing write (default: dry-run)",
+        help="Execute the write modes' commit (default: dry-run)",
+    )
+    parser.add_argument(
+        "--upload-whatsnew",
+        dest="upload_whatsnew",
+        nargs=2,
+        metavar=("TRACK", "DIR"),
+        default=None,
+        help=(
+            "Replace the releaseNotes of TRACK's newest release with the "
+            "whatsnew-<locale> files under DIR (committed; dry-run without "
+            "--write)"
+        ),
     )
     return parser
 
@@ -442,6 +550,7 @@ def main(argv: list[str] | None = None) -> int:
         or args.probe_bundle
         or args.probe_internal_sharing
         or args.delete_listing
+        or args.upload_whatsnew
     )
     try:
         if args.language_state:
@@ -463,6 +572,11 @@ def main(argv: list[str] | None = None) -> int:
         if args.delete_listing:
             return delete_listing_language(
                 args.package_name, creds, args.delete_listing, write=args.write
+            )
+        if args.upload_whatsnew:
+            track, whatsnew_dir = args.upload_whatsnew
+            return upload_whatsnew(
+                args.package_name, creds, track, whatsnew_dir, write=args.write
             )
     except HttpError as exc:
         print(f"API error: {exc}", file=sys.stderr)
