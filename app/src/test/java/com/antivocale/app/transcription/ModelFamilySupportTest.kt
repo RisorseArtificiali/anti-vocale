@@ -686,6 +686,6 @@ class ModelFamilySupportTest {
         // TASK-1118: a streaming transducer mirrors the built-in online entry
         // (id "nemotron-streaming"), which carries NO chunkDurationSeconds
         // flag: null, not an invented offline number.
-        assertNull(ExternalSherpaBackend.familyChunkCapSeconds(ModelFamily.TRANSDUCER, streaming = true))
+        assertEquals(30, ExternalSherpaBackend.familyChunkCapSeconds(ModelFamily.TRANSDUCER, streaming = true))
     }
 }

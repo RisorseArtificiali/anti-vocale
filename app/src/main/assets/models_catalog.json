@@ -738,6 +738,7 @@
       "flags": {
         "languageOption": true,
         "tailPadSeconds": 1.5,
+        "chunkDurationSeconds": 30,
         "metaKeys": [
           "vocab_size"
         ]

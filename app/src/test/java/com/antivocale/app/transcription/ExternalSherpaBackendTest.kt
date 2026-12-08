@@ -50,7 +50,7 @@ class ExternalSherpaBackendTest {
         assertTrue(ExternalSherpaBackend.routesStreamingArm(ModelFamily.TRANSDUCER, streaming = true))
         assertFalse(ExternalSherpaBackend.routesStreamingArm(ModelFamily.WHISPER, streaming = true))
         assertFalse(ExternalSherpaBackend.routesStreamingArm(ModelFamily.TRANSDUCER, streaming = false))
-        assertNull(ExternalSherpaBackend.familyChunkCapSeconds(ModelFamily.TRANSDUCER, streaming = true))
+        assertEquals(30, ExternalSherpaBackend.familyChunkCapSeconds(ModelFamily.TRANSDUCER, streaming = true))
         assertEquals(60, ExternalSherpaBackend.familyChunkCapSeconds(ModelFamily.TRANSDUCER, streaming = false))
         // The guard site calls this same predicate before the native load
         // (its rejection cannot be driven on the JVM: the ONNX metadata
@@ -161,7 +161,7 @@ class ExternalSherpaBackendTest {
         backend.configureForTest(record(dir, ModelFamily.TRANSDUCER, "nemo_transducer"))
         assertEquals(60, backend.maxChunkDurationSeconds)
         backend.configureForTest(record(dir, ModelFamily.TRANSDUCER, "nemo_transducer").copy(streaming = true))
-        assertNull(backend.maxChunkDurationSeconds)
+        assertEquals(30, backend.maxChunkDurationSeconds) // TASK-1118 fix: the streaming pipeline IS chunked
 
         // ctc, sensevoice and dolphin -> 30 (TASK-1118 catalog mirror)
         backend.configureForTest(record(dir, ModelFamily.CTC, "nemo_ctc"))

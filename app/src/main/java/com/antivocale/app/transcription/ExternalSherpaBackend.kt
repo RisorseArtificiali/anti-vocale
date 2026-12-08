@@ -81,7 +81,17 @@ class ExternalSherpaBackend @Inject constructor(
          * inventing an offline-style number.
          */
         fun familyChunkCapSeconds(family: ModelFamily, streaming: Boolean): Int? {
-            if (routesStreamingArm(family, streaming)) return null
+            // TASK-1118 CORRECTION (2026-12-08 device proof, fable review):
+            // a streaming TRANSDUCER has no TOTAL-duration ceiling, but the
+            // streaming pipeline IS chunked. Returning null here made the
+            // orchestrator read "no chunk capability" and fall back to the
+            // whole-file path, whose heap ceiling refused audio past ~17
+            // minutes (the 40-minute streaming EN zipformer rejection on
+            // device). 30 is the conservative batching granularity (more
+            // chunks means more fixed-position seams; an online recognizer's
+            // memory does not grow with chunk length); the orchestrator's
+            // TranscriptionMemoryPolicy tightens it at request time.
+            if (routesStreamingArm(family, streaming)) return 30
             return when (family) {
                 ModelFamily.TRANSDUCER -> 60
                 // TASK-718: 29, under sherpa's whisper decode cap (2950 frames =

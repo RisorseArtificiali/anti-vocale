@@ -26,7 +26,7 @@ class ModelAudioLimitCatalogTest {
         "sherpa-onnx" to AudioLimit.ChunkedAnyLength, // 60s chunks (TASK-406)
         "whisper" to AudioLimit.ChunkedAnyLength, // 30s cap + 29s chunks (TASK-718: under sherpa's 29.5s decode cap)
         "qwen3-asr" to AudioLimit.ChunkedAnyLength, // 30s cap + 30s chunks (its own native cap)
-        "nemotron-streaming" to AudioLimit.NoKnownLimit, // streaming, no cap
+        "nemotron-streaming" to AudioLimit.ChunkedAnyLength, // streaming; TASK-1118 fix: the chunk cap routes it through the pipelined arm
         "gigaam" to AudioLimit.ChunkedAnyLength, // 30s chunks (TASK-448: quality degrades from ~60s, collapses by ~90s per pass)
         // TASK-853: whole-clip (the engine windows past 30s internally), no
         // declared cap: NoKnownLimit.

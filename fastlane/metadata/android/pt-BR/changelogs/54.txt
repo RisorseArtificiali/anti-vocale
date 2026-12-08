@@ -3,4 +3,3 @@
 • Novo: sensibilidade de diarização; streaming do Open Transcribe
 • Novo: GigaAM v4 integrado (o melhor em russo); japonês e chinês simplificado
 • Corrigido: importados não somem ao abrir Modelos; Whisper não é mais cortado; import streaming persa funciona
-• Nota: imports streaming recusam áudio acima de ~17 min (correção prevista)
