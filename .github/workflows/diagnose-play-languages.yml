@@ -1,0 +1,58 @@
+name: Diagnose Play language state
+# Diagnostic for Play upload failures of the "languages are not supported
+# for translation" class (first seen blocking v1.18.0 with bare `bn`).
+# Read-only against release state: the language dump and the bundle probe
+# ride aborted edits, and the internal-sharing probe is a separate namespace
+# that cannot reach production tracks. All logic lives in
+# scripts/verify-play-api.py so it is covered by scripts/tests.
+on:
+  workflow_dispatch:
+    inputs:
+      aab_artifact_id:
+        description: 'Artifact id of the app-release-aab to probe (gh api .../artifacts)'
+        required: true
+permissions:
+  actions: read
+  contents: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-24.04  # TASK-683.9: pinned before the ubuntu-latest migration
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        # Pinned, shared with the scripts-test suite (store-listing.yml note).
+        timeout-minutes: 15
+        run: pip install -r scripts/requirements-test.txt
+
+      - name: Fetch the AAB artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/${{ github.repository }}/actions/artifacts/${{ github.event.inputs.aab_artifact_id }}/zip > aab.zip
+          unzip -o aab.zip -d aab
+
+      - name: Dump language state
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: python3 scripts/verify-play-api.py --language-state
+
+      # Probe verdicts travel in the printed PROBE lines, so a reproduced
+      # failure does not stop the run before the other probes execute
+      # (!cancelled keeps later probes alive even when the dump step failed).
+      - name: Probe bundle upload (aborted edit)
+        if: ${{ !cancelled() }}
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: python3 scripts/verify-play-api.py --probe-bundle aab/app-playStore-release.aab
+
+      - name: Probe internal app sharing (same bytes)
+        if: ${{ !cancelled() }}
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: python3 scripts/verify-play-api.py --probe-internal-sharing aab/app-playStore-release.aab

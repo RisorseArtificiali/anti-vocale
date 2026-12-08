@@ -6,9 +6,12 @@ import importlib.util
 import json
 import os
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
+
+from googleapiclient.errors import HttpError
 
 # Load the hyphenated script as module "verify_play_api" so @patch targets resolve.
 _SCRIPT_PATH = str(Path(__file__).resolve().parent.parent / "verify-play-api.py")
@@ -52,6 +55,41 @@ def _mock_service(tracks: list[dict] | None = None) -> MagicMock:
     edits.tracks.return_value.list.return_value.execute.return_value = tracks_resp
     edits.delete.return_value.execute.return_value = None
     return service
+
+
+def _mock_language_service() -> MagicMock:
+    """Service mock for --language-state: details + listings + tracks."""
+    service = _mock_service()
+    edits = service.edits.return_value
+    edits.details.return_value.get.return_value.execute.return_value = {
+        "defaultLanguage": "en-US"
+    }
+    edits.listings.return_value.list.return_value.execute.return_value = {
+        "listings": [{"language": "en-US"}, {"language": "it-IT"}]
+    }
+    edits.tracks.return_value.list.return_value.execute.return_value = {
+        "tracks": [
+            {
+                "track": "internal",
+                "releases": [
+                    {
+                        "name": "54",
+                        "versionCodes": ["54"],
+                        "status": "completed",
+                        "releaseNotes": [{"language": "bn"}],
+                    }
+                ],
+            }
+        ]
+    }
+    return service
+
+
+def _write_aab(tmpdir: Path) -> str:
+    """Drop a fake AAB on disk for the probe modes."""
+    aab = tmpdir / "app.aab"
+    aab.write_bytes(b"fake bundle")
+    return str(aab)
 
 
 def _patch_file_creds():
@@ -231,6 +269,142 @@ class TestVerifyPlayAPI(unittest.TestCase):
 
         exit_code = mod.main(["key.json"])
         self.assertEqual(exit_code, 1)
+
+
+class TestLanguageStateMode(unittest.TestCase):
+    """Tests for --language-state."""
+
+    @patch("verify_play_api.build", return_value=_mock_language_service())
+    @patch("verify_play_api.service_account.Credentials.from_service_account_file")
+    @patch("verify_play_api.Path.is_file", return_value=True)
+    def test_dumps_all_language_fields(self, mock_is_file, mock_creds, mock_build):
+        mock_creds.return_value = _mock_creds()
+
+        with patch("builtins.print") as mock_print:
+            exit_code = mod.main(["--language-state", "key.json"])
+
+        self.assertEqual(exit_code, 0)
+        output = "\n".join(str(c.args[0]) for c in mock_print.call_args_list)
+        self.assertIn("DEFAULT LANGUAGE: en-US", output)
+        self.assertIn("LISTING LANGUAGES (2): ['en-US', 'it-IT']", output)
+        self.assertIn("TRACK internal: 54", output)
+        self.assertIn("noteLangs=['bn']", output)
+
+    @patch("verify_play_api.build", return_value=_mock_language_service())
+    @patch("verify_play_api.service_account.Credentials.from_service_account_file")
+    @patch("verify_play_api.Path.is_file", return_value=True)
+    def test_edit_always_aborted(self, mock_is_file, mock_creds, mock_build):
+        mock_creds.return_value = _mock_creds()
+
+        mod.main(["--language-state", "key.json"])
+
+        edits = mock_build.return_value.edits.return_value
+        edits.delete.return_value.execute.assert_called_once()
+
+
+class TestProbeModes(unittest.TestCase):
+    """Tests for --probe-bundle and --probe-internal-sharing."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.aab = _write_aab(Path(self._tmp.name))
+
+    @patch("verify_play_api.build", return_value=_mock_service())
+    @patch("verify_play_api.service_account.Credentials.from_service_account_file")
+    @patch("verify_play_api.Path.is_file", return_value=True)
+    def test_probe_bundle_success_prints_ok(
+        self, mock_is_file, mock_creds, mock_build
+    ):
+        mock_creds.return_value = _mock_creds()
+        service = mock_build.return_value
+        service.edits.return_value.bundles.return_value.upload.return_value.execute \
+            .return_value = {"versionCode": 54}
+
+        with patch("builtins.print") as mock_print:
+            exit_code = mod.main(["--probe-bundle", self.aab, "key.json"])
+
+        self.assertEqual(exit_code, 0)
+        output = "\n".join(str(c.args[0]) for c in mock_print.call_args_list)
+        self.assertIn("PROBE bundle-upload: OK versionCode=54", output)
+        # The edit is aborted even after a successful upload.
+        service.edits.return_value.delete.return_value.execute \
+            .assert_called_once()
+
+    @patch("verify_play_api.build", return_value=_mock_service())
+    @patch("verify_play_api.service_account.Credentials.from_service_account_file")
+    @patch("verify_play_api.Path.is_file", return_value=True)
+    def test_probe_bundle_failure_still_aborts_and_exits_0(
+        self, mock_is_file, mock_creds, mock_build
+    ):
+        mock_creds.return_value = _mock_creds()
+        service = mock_build.return_value
+        service.edits.return_value.bundles.return_value.upload.return_value.execute \
+            .side_effect = HttpError(
+                resp=MagicMock(status=400), content=b"language not supported"
+            )
+
+        with patch("builtins.print") as mock_print:
+            exit_code = mod.main(["--probe-bundle", self.aab, "key.json"])
+
+        # The verdict travels in the printed line, not the exit code.
+        self.assertEqual(exit_code, 0)
+        output = "\n".join(str(c.args[0]) for c in mock_print.call_args_list)
+        self.assertIn("PROBE bundle-upload: FAILED", output)
+        service.edits.return_value.delete.return_value.execute \
+            .assert_called_once()
+
+    @patch("verify_play_api.build", return_value=_mock_service())
+    @patch("verify_play_api.service_account.Credentials.from_service_account_file")
+    @patch("verify_play_api.Path.is_file", return_value=True)
+    def test_probe_internal_sharing_success(
+        self, mock_is_file, mock_creds, mock_build
+    ):
+        mock_creds.return_value = _mock_creds()
+        service = mock_build.return_value
+        service.internalappsharingartifacts.return_value.uploadbundle \
+            .return_value.execute.return_value = {"versionCode": 54}
+
+        with patch("builtins.print") as mock_print:
+            exit_code = mod.main(["--probe-internal-sharing", self.aab, "key.json"])
+
+        self.assertEqual(exit_code, 0)
+        output = "\n".join(str(c.args[0]) for c in mock_print.call_args_list)
+        self.assertIn("PROBE internal-sharing: OK versionCode=54", output)
+
+    @patch("verify_play_api.build", return_value=_mock_service())
+    @patch("verify_play_api.service_account.Credentials.from_service_account_file")
+    @patch("verify_play_api.Path.is_file", return_value=True)
+    def test_probe_internal_sharing_failure_prints_and_exits_0(
+        self, mock_is_file, mock_creds, mock_build
+    ):
+        mock_creds.return_value = _mock_creds()
+        service = mock_build.return_value
+        service.internalappsharingartifacts.return_value.uploadbundle \
+            .return_value.execute.side_effect = HttpError(
+                resp=MagicMock(status=400), content=b"language not supported"
+            )
+
+        with patch("builtins.print") as mock_print:
+            exit_code = mod.main(["--probe-internal-sharing", self.aab, "key.json"])
+
+        self.assertEqual(exit_code, 0)
+        output = "\n".join(str(c.args[0]) for c in mock_print.call_args_list)
+        self.assertIn("PROBE internal-sharing: FAILED", output)
+
+    def test_probe_missing_file_returns_1(self):
+        # Env-JSON credentials bypass Path.is_file entirely, so the probe's
+        # own file check runs against the real (missing) path.
+        env = {"PLAY_SERVICE_ACCOUNT_JSON": '{"type": "service_account"}'}
+        with patch.dict(os.environ, env, clear=True), patch(
+            "verify_play_api.service_account.Credentials.from_service_account_info",
+            return_value=_mock_creds(),
+        ), patch("sys.stderr") as mock_stderr:
+            exit_code = mod.main(["--probe-bundle", "/nonexistent.aab"])
+
+        self.assertEqual(exit_code, 1)
+        err = "\n".join(str(c.args[0]) for c in mock_stderr.write.call_args_list)
+        self.assertIn("Probe file not found", err)
 
 
 if __name__ == "__main__":

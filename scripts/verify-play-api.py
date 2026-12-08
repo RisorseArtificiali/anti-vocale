@@ -4,10 +4,18 @@
 Creates a temporary edit, lists all tracks with their releases, then
 deletes the edit. Exits 0 on success, 1 on any failure.
 
+The probe modes (--probe-bundle, --probe-internal-sharing) exit 0 whenever
+the probe COMPLETED, whether or not the upload succeeded: the verdict
+travels in the printed "PROBE ..." line, so one run can carry a reproduced
+failure and the follow-up probe together.
+
 Usage:
     python3 scripts/verify-play-api.py /path/to/service-account.json
     PLAY_SERVICE_ACCOUNT_JSON='<json>' python3 scripts/verify-play-api.py
     python3 scripts/verify-play-api.py --json --package-name com.example.app key.json
+    python3 scripts/verify-play-api.py --language-state
+    python3 scripts/verify-play-api.py --probe-bundle app-release.aab
+    python3 scripts/verify-play-api.py --probe-internal-sharing app-release.aab
 """
 
 from __future__ import annotations
@@ -21,6 +29,7 @@ from pathlib import Path
 from google.oauth2 import service_account
 from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
+from googleapiclient.http import MediaFileUpload
 
 SCOPES = ["https://www.googleapis.com/auth/androidpublisher"]
 DEFAULT_PACKAGE = "com.antivocale.app"
@@ -116,6 +125,145 @@ def format_tracks_json(tracks: list[dict], package_name: str) -> str:
     return json.dumps(payload, indent=2)
 
 
+def language_state(package_name: str, creds: service_account.Credentials) -> dict:
+    """Snapshot every language-bearing field in one aborted edit.
+
+    Returns {"default_language", "listing_languages", "tracks"}; the edit is
+    always deleted, so nothing is committed. Each read carries its own error
+    string into the state (instead of unwinding the whole dump) so one bad
+    endpoint cannot hide the other two inventories.
+    """
+    service = build(API_NAME, API_VERSION, credentials=creds)
+    try:
+        edit = service.edits().insert(packageName=package_name).execute()
+        edit_id = edit["id"]
+
+        def safe_read(call):
+            try:
+                return call().execute()
+            except HttpError as exc:
+                return {"_error": str(exc)}
+
+        try:
+            details = safe_read(
+                lambda: service.edits().details().get(
+                    packageName=package_name, editId=edit_id
+                )
+            )
+            listings = safe_read(
+                lambda: service.edits().listings().list(
+                    packageName=package_name, editId=edit_id
+                )
+            )
+            tracks_resp = safe_read(
+                lambda: service.edits().tracks().list(
+                    packageName=package_name, editId=edit_id
+                )
+            )
+            listing_languages: list = (
+                [listings["_error"]] if "_error" in listings else sorted(
+                    l["language"] for l in listings.get("listings", [])
+                )
+            )
+            tracks = [] if "_error" in tracks_resp else tracks_resp.get("tracks", [])
+            return {
+                "default_language": (
+                    details["_error"] if "_error" in details
+                    else details.get("defaultLanguage")
+                ),
+                "listing_languages": listing_languages,
+                "tracks": tracks,
+                "tracks_error": tracks_resp.get("_error"),
+            }
+        finally:
+            service.edits().delete(
+                packageName=package_name, editId=edit_id
+            ).execute()
+    finally:
+        service.close()
+
+
+def format_language_state_human(state: dict) -> str:
+    """Format the language snapshot for humans."""
+    lines = [
+        f"DEFAULT LANGUAGE: {state.get('default_language')}",
+        f"LISTING LANGUAGES ({len(state.get('listing_languages', []))}): "
+        f"{state.get('listing_languages')}",
+    ]
+    if state.get("tracks_error"):
+        lines.append(f"TRACKS: read failed: {state['tracks_error']}")
+    for track in state.get("tracks", []):
+        for release in track.get("releases", []):
+            note_langs = sorted(
+                n["language"] for n in release.get("releaseNotes") or []
+            )
+            lines.append(
+                f"TRACK {track.get('track', 'unknown')}: "
+                f"{release.get('name')} versions={release.get('versionCodes')} "
+                f"status={release.get('status')} noteLangs={note_langs}"
+            )
+    return "\n".join(lines)
+
+
+def _probe_media(aab_path: str) -> MediaFileUpload:
+    """One upload source per probe call (a MediaFileUpload is single-use)."""
+    return MediaFileUpload(aab_path, mimetype="application/octet-stream")
+
+
+def probe_bundle_upload(
+    package_name: str, creds: service_account.Credentials, aab_path: str
+) -> bool:
+    """Reproduce edits.bundles.upload inside an edit that is always aborted.
+
+    Returns True when the upload succeeded. The API error of a failed upload
+    is the diagnostic payload, so it is printed, not swallowed.
+    """
+    service = build(API_NAME, API_VERSION, credentials=creds)
+    try:
+        edit = service.edits().insert(packageName=package_name).execute()
+        edit_id = edit["id"]
+        try:
+            bundle = service.edits().bundles().upload(
+                packageName=package_name,
+                editId=edit_id,
+                media_body=_probe_media(aab_path),
+            ).execute()
+            print(f"PROBE bundle-upload: OK versionCode={bundle.get('versionCode')}")
+            return True
+        except HttpError as exc:
+            print(f"PROBE bundle-upload: FAILED {exc}")
+            return False
+        finally:
+            service.edits().delete(
+                packageName=package_name, editId=edit_id
+            ).execute()
+            print("Edit aborted (no release state changed).")
+    finally:
+        service.close()
+
+
+def probe_internal_sharing(
+    package_name: str, creds: service_account.Credentials, aab_path: str
+) -> bool:
+    """Upload the same bytes via internal app sharing (no edit, no listing).
+
+    Returns True when the upload succeeded. Success here means the AAB bytes
+    are innocent and the failure lives in edit-scoped app state.
+    """
+    service = build(API_NAME, API_VERSION, credentials=creds)
+    try:
+        shared = service.internalappsharingartifacts().uploadbundle(
+            packageName=package_name, media_body=_probe_media(aab_path)
+        ).execute()
+        print(f"PROBE internal-sharing: OK versionCode={shared.get('versionCode')}")
+        return True
+    except HttpError as exc:
+        print(f"PROBE internal-sharing: FAILED {exc}")
+        return False
+    finally:
+        service.close()
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Verify Google Play Developer API v3 access."
@@ -137,6 +285,35 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Output track data as JSON",
     )
+    parser.add_argument(
+        "--language-state",
+        dest="language_state",
+        action="store_true",
+        help=(
+            "Dump the default language, listing languages, and per-track "
+            "release-note languages instead of the plain track list"
+        ),
+    )
+    parser.add_argument(
+        "--probe-bundle",
+        dest="probe_bundle",
+        metavar="AAB",
+        default=None,
+        help=(
+            "Reproduce edits.bundles.upload for AAB inside an edit that is "
+            "always aborted; the printed PROBE line carries the verdict"
+        ),
+    )
+    parser.add_argument(
+        "--probe-internal-sharing",
+        dest="probe_internal_sharing",
+        metavar="AAB",
+        default=None,
+        help=(
+            "Upload AAB via internal app sharing (no edit, no listing state); "
+            "the printed PROBE line carries the verdict"
+        ),
+    )
     return parser
 
 
@@ -154,8 +331,31 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Unexpected credentials error: {exc}", file=sys.stderr)
         return 1
 
+    for probe_path in (args.probe_bundle, args.probe_internal_sharing):
+        if probe_path and not Path(probe_path).is_file():
+            print(f"Probe file not found: {probe_path}", file=sys.stderr)
+            return 1
+
+    # A probe's exit code says the probe COMPLETED, not that the upload
+    # succeeded: the verdict travels in the printed PROBE line so one CI run
+    # can carry a reproduced failure and the follow-up probe together.
     try:
-        tracks = list_tracks(args.package_name, creds)
+        if args.language_state:
+            state = language_state(args.package_name, creds)
+            print(format_language_state_human(state))
+        elif not (args.probe_bundle or args.probe_internal_sharing):
+            tracks = list_tracks(args.package_name, creds)
+            if args.output_json:
+                print(format_tracks_json(tracks, args.package_name))
+            else:
+                print(f"Tracks for {args.package_name}:")
+                print(format_tracks_human(tracks))
+        if args.probe_bundle:
+            probe_bundle_upload(args.package_name, creds, args.probe_bundle)
+        if args.probe_internal_sharing:
+            probe_internal_sharing(
+                args.package_name, creds, args.probe_internal_sharing
+            )
     except HttpError as exc:
         print(f"API error: {exc}", file=sys.stderr)
         return 1
@@ -165,12 +365,6 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as exc:
         print(f"Unexpected error: {exc}", file=sys.stderr)
         return 1
-
-    if args.output_json:
-        print(format_tracks_json(tracks, args.package_name))
-    else:
-        print(f"Tracks for {args.package_name}:")
-        print(format_tracks_human(tracks))
 
     return 0
 
