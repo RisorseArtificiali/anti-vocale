@@ -1,0 +1,2 @@
+• Opgelost: het nieuwe ingebouwde Russische model (GigaAM v4) kon niet worden gedownload; de download voltooit nu en doorstaat de integriteitscontrole
+• Opgelost: een verkeerde integriteitswaarde blokkeerde het importeren van het Duitse gemeenschapsmodel (Large v3); gecorrigeerd

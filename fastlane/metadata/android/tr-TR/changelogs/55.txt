@@ -1,0 +1,2 @@
+• Düzeltildi: yerleşik yeni Rusça modeli (GigaAM v4) indirilemiyordu; indirme artık tamamlanıyor ve bütünlük doğrulamasını geçiyor
+• Düzeltildi: hatalı bir bütünlük sabiti, topluluk Almanca modelinin (Large v3) içe aktarılmasını engelliyordu; düzeltildi

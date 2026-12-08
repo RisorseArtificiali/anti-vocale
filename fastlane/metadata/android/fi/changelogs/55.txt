@@ -1,0 +1,2 @@
+• Korjattu: uusi sisäänrakennettu venäjän malli (GigaAM v4) ei latautunut; lataus valmistuu nyt ja läpäisee eheyden tarkistuksen
+• Korjattu: väärä eheysarvo esti yhteisön saksan mallin (Large v3) tuonnin; korjattu

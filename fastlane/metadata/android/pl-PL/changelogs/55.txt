@@ -1,0 +1,2 @@
+• Naprawiono: wbudowany nowy model rosyjski (GigaAM v4) nie pobierał się; pobieranie teraz kończy się i przechodzi weryfikację integralności
+• Naprawiono: błędny pin integralności blokował import społecznościowego modelu niemieckiego (Large v3); poprawiono

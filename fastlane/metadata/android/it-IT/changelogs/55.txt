@@ -1,0 +1,2 @@
+• Corretto: il nuovo motore russo integrato (GigaAM v4) non si scaricava; ora il download riesce e supera la verifica di integrità
+• Corretto: un pin di integrità sbagliato bloccava l'importazione del modello community tedesco (Large v3); corretto

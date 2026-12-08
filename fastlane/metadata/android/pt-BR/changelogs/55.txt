@@ -1,0 +1,2 @@
+• Corrigido: o novo modelo russo integrado (GigaAM v4) não baixava; o download agora conclui e passa na verificação de integridade
+• Corrigido: um pin de integridade errado bloqueava a importação do modelo alemão da comunidade (Large v3); corrigido

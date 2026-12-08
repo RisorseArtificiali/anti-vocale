@@ -1,0 +1,2 @@
+• Fixed: the new built-in Russian model (GigaAM v4) failed to download; the download now completes and passes its integrity check
+• Fixed: a wrong integrity pin blocked the community German (Large v3) model import; corrected

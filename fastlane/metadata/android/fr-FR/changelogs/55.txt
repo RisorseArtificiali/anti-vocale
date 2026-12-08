@@ -1,0 +1,2 @@
+• Corrigé : le nouveau modèle russe intégré (GigaAM v4) ne se téléchargeait pas ; le téléchargement aboutit désormais et passe la vérification d'intégrité
+• Corrigé : une empreinte d'intégrité erronée bloquait l'import du modèle allemand communautaire (Large v3) ; corrigée
