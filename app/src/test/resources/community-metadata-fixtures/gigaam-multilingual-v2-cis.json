@@ -1,0 +1,24 @@
+{
+  "encoderSha256": "bc67832ad5d1a8ede9950e91227c6545bdea9d9f8fb3b1590280e8a674fdd912",
+  "entry": "gigaam-multilingual-v2-cis.json",
+  "family": "TRANSDUCER",
+  "generatedBy": "scripts/extract-metadata-fixtures.py --community",
+  "modelType": "nemo_transducer",
+  "roleFile": "encoder.int8.onnx",
+  "scanWindowBytes": 2097152,
+  "values": {
+    "comment": "GigaAM-Multilingual-v2 rnnt, full context, e2e head",
+    "head": "e2e",
+    "is_giga_am": "1",
+    "language": "ru,en,kk,ky,uz,be,fr,es,ba,ka,hy,ro,tk,az,tg,de,it,nl,pl,pt,tt",
+    "language_conditioning": "auto",
+    "license": "MIT",
+    "model_author": "https://huggingface.co/ai-sage/GigaAM-Multilingual-v2",
+    "model_type": "EncDecRNNTBPEModel",
+    "pred_hidden": "320",
+    "pred_rnn_layers": "1",
+    "subsampling_factor": "4",
+    "version": "multilingual-v2",
+    "vocab_size": "4026"
+  }
+}

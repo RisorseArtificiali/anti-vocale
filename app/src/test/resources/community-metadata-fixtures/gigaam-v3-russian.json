@@ -1,0 +1,24 @@
+{
+  "encoderSha256": "2cac62d0c270bd128f898f2be1a2d34780d524a6e9483888ebac7b00f97410f1",
+  "entry": "gigaam-v3-russian.json",
+  "family": "TRANSDUCER",
+  "generatedBy": "scripts/extract-metadata-fixtures.py --community",
+  "modelType": "nemo_transducer",
+  "roleFile": "gigaam_v3_e2e_rnnt_encoder_int8.onnx",
+  "scanWindowBytes": 2097152,
+  "values": {
+    "comment": "v3",
+    "encoder_dim": "768",
+    "is_giga_am": "1",
+    "joint_hidden": "320",
+    "language": "Russian",
+    "license": "https://github.com/salute-developers/GigaAM/blob/main/LICENSE",
+    "model_author": "https://github.com/salute-developers/GigaAM",
+    "model_type": "EncDecRNNTBPEModel",
+    "pred_hidden": "320",
+    "pred_rnn_layers": "1",
+    "subsampling_factor": "4",
+    "version": "3",
+    "vocab_size": "1024"
+  }
+}

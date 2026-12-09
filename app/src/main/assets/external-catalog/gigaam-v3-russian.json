@@ -1,0 +1,41 @@
+{
+ "name": "GigaAM v3 Russian int8 (previous generation, native punctuation)",
+ "family": "TRANSDUCER",
+ "modelType": "nemo_transducer",
+ "languages": [
+  "ru"
+ ],
+ "options": {},
+ "files": [
+  {
+   "name": "gigaam_v3_e2e_rnnt_encoder_int8.onnx",
+   "url": "https://huggingface.co/pantinor/gigaam-v3/resolve/main/gigaam_v3_e2e_rnnt_encoder_int8.onnx",
+   "sha256": "2cac62d0c270bd128f898f2be1a2d34780d524a6e9483888ebac7b00f97410f1",
+   "size": 318995997
+  },
+  {
+   "name": "gigaam_v3_e2e_rnnt_decoder.onnx",
+   "url": "https://huggingface.co/pantinor/gigaam-v3/resolve/main/gigaam_v3_e2e_rnnt_decoder.onnx",
+   "sha256": "781971998e6a355d6a714f6932a30eab295e7ba0d14fd7e0f78c83b87e811860",
+   "size": 4600058
+  },
+  {
+   "name": "gigaam_v3_e2e_rnnt_joint.onnx",
+   "url": "https://huggingface.co/pantinor/gigaam-v3/resolve/main/gigaam_v3_e2e_rnnt_joint.onnx",
+   "sha256": "602ff7017a93311aad34df1437c8d7f49911353c13d6eae7a6ee7b041339465c",
+   "size": 2712896
+  },
+  {
+   "name": "gigaam_v3_e2e_rnnt_tokens.txt",
+   "url": "https://huggingface.co/pantinor/gigaam-v3/resolve/main/gigaam_v3_e2e_rnnt_tokens.txt",
+   "sha256": "7ddf22514c42c531358182c81446a8159771e9921019f09ae743ea622d40221d",
+   "size": 13353
+  },
+  {
+   "name": "bpe.vocab",
+   "url": "https://huggingface.co/pantinor/gigaam-v3/resolve/main/bpe.vocab",
+   "sha256": "af72e53d851552fca7510fd1aa8ca7db340407ee1c57bd34c4bafaec1a79529c",
+   "size": 28693
+  }
+ ]
+}
