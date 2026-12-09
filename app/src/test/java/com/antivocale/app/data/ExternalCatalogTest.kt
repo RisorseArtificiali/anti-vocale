@@ -269,6 +269,10 @@ class ExternalCatalogTest {
             // ALONGSIDE turbo (domain pick: CV15 3.00 on its training
             // domain, FLEURS 7.48 vs turbo 6.01 on ours).
             Triple("german-large.json", "WHISPER" to "", 3),
+            // TASK-1155 closeout: both GigaAM entries (v3 carries bpe.vocab
+            // as its fifth file; the Multilingual exports ship none).
+            Triple("gigaam-v3-russian.json", "TRANSDUCER" to "nemo_transducer", 5),
+            Triple("gigaam-multilingual-v2-cis.json", "TRANSDUCER" to "nemo_transducer", 4),
         ).forEach { (file, pin, fileCount) ->
             val obj = org.json.JSONObject(
                 RepoFiles.readText("src/main/assets/external-catalog/$file"))
@@ -281,6 +285,13 @@ class ExternalCatalogTest {
                 // lowering option or its transcripts arrive shouting-case.
                 assertEquals("true",
                     obj.getJSONObject("options").getString("text.lowercase"))
+            }
+            if (file == "gigaam-multilingual-v2-cis.json") {
+                // TASK-1082 note iii: the 30s training-window constraint is
+                // load-bearing; a dropped or mistyped option ships the entry
+                // with the family's 60s cap and degraded long-chunk output.
+                assertEquals("30",
+                    obj.getJSONObject("options").getString("chunk.seconds"))
             }
             // sha/size pins: a flipped hex digit must fail HERE, not at
             // download verification on a user device (review round 2).
