@@ -217,6 +217,23 @@ class ExternalSherpaBackendTest {
         assertSame(raw, ExternalSherpaBackend.casedTokens(raw, false))
     }
 
+    /** TASK-1082 note iii: the entry tightener only lowers the family cap. */
+    @Test
+    fun `chunk seconds option tightens the family cap without ever raising it`() {
+        fun cap(options: Map<String, String>) =
+            record(java.io.File("/x"), ModelFamily.TRANSDUCER, "nemo_transducer")
+                .copy(options = options)
+                .let { ExternalSherpaBackend.familyChunkCapSeconds(it) }
+        // The GigaAM Multilingual e2e case: 30 under the family's 60.
+        assertEquals(30, cap(mapOf(ModelFamilySupport.OPTION_CHUNK_SECONDS to "30")))
+        // A raise beyond the family value is ignored: the family stays the ceiling.
+        assertEquals(60, cap(mapOf(ModelFamilySupport.OPTION_CHUNK_SECONDS to "120")))
+        // Garbage and non-positive values are ignored.
+        assertEquals(60, cap(mapOf(ModelFamilySupport.OPTION_CHUNK_SECONDS to "thirty")))
+        assertEquals(60, cap(mapOf(ModelFamilySupport.OPTION_CHUNK_SECONDS to "0")))
+        assertEquals(60, cap(emptyMap()))
+    }
+
     private fun record(dir: java.io.File, family: ModelFamily, modelType: String) = ExternalModelRecord(
         id = "abc123def456",
         displayName = "Test model",

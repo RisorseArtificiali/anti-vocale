@@ -21,7 +21,7 @@ The family selector above the import buttons picks the architecture; expected fi
 
 | Family | Expected files | Record `modelType` | Options |
 |---|---|---|---|
-| Transducer (NeMo/Zipformer) | `encoder` + `decoder` + `joiner`/`joint` + tokens `.onnx`/`.txt` | `nemo_transducer` (default), `""` (zipformer), `conformer_transducer` | none |
+| Transducer (NeMo/Zipformer) | `encoder` + `decoder` + `joiner`/`joint` + tokens `.onnx`/`.txt` | `nemo_transducer` (default), `""` (zipformer), `conformer_transducer` | `chunk.seconds` (optional; tightens the family chunk cap, never raises it; unparseable or non-positive values are ignored) |
 | Whisper | `encoder` + `decoder` + tokens | `""` | `whisper.language` (optional; blank = auto, falls back to the record's first language) |
 | CTC | `encoder` + tokens | `nemo_ctc`, `zipformer_ctc`, `omnilingual_ctc` or `paraformer` (explicit, no default) | none |
 | SenseVoice | `model` + tokens | `""` | `sensevoice.language` (optional), `sensevoice.itn` (`true`/`false`) |
@@ -109,7 +109,7 @@ A single-model manifest with integrity pins. This is how third parties share a m
 | `family` | no (default `TRANSDUCER`) | one of `TRANSDUCER`, `WHISPER`, `CTC`, `SENSE_VOICE`, `CANARY`, `MOONSHINE`, `DOLPHIN`; unknown values are rejected |
 | `modelType` | no (family-aware default) | `nemo_transducer` for TRANSDUCER without the field, `""` for WHISPER/SENSE_VOICE/CANARY/MOONSHINE/DOLPHIN; CTC requires `nemo_ctc`, `zipformer_ctc`, `omnilingual_ctc` or `paraformer` |
 | `languages` | yes for new entries (`family` present) | normalized ISO codes (`["ar"]`); doubles as the Whisper default language |
-| `options` | no | flat map of options (`{"whisper.language": "ar"}`). Family options condition the engine; one cross-family option transforms the result text: `text.lowercase` (`true`/`1`) lowercases the transcript (TASK-719; exports trained on uppercase labels, e.g. the Vietnamese zipformer) |
+| `options` | no | flat map of options (`{"whisper.language": "ar"}`). Family options condition the engine; two cross-family options exist: `text.lowercase` (`true`/`1`) lowercases the transcript (TASK-719; exports trained on uppercase labels, e.g. the Vietnamese zipformer) and `chunk.seconds` (integer) lowers the chunk length below the family cap for exports with a shorter training window (e.g. the GigaAM Multilingual e2e 30-second models) |
 | `streaming` | no (default `false`) | `true` for streaming zipformer transducers (decoded via the online recognizer, whole-clip batch); `TRANSDUCER` family only, rejected otherwise |
 | `files` | yes | Array, one entry per file |
 | `files[].name` | yes | Source file name (role-matched by keyword) |

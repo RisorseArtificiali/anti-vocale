@@ -683,9 +683,9 @@ class ModelFamilySupportTest {
         assertEquals(30, ExternalSherpaBackend.familyChunkCapSeconds(ModelFamily.CTC, streaming = false))
         assertEquals(30, ExternalSherpaBackend.familyChunkCapSeconds(ModelFamily.SENSE_VOICE, streaming = false))
         assertEquals(30, ExternalSherpaBackend.familyChunkCapSeconds(ModelFamily.DOLPHIN, streaming = false))
-        // TASK-1118: a streaming transducer mirrors the built-in online entry
-        // (id "nemotron-streaming"), which carries NO chunkDurationSeconds
-        // flag: null, not an invented offline number.
+        // TASK-1118: a streaming transducer batches at the 30s granularity
+        // (null once fell back to the whole-file path, whose heap ceiling
+        // refused long audio).
         assertEquals(30, ExternalSherpaBackend.familyChunkCapSeconds(ModelFamily.TRANSDUCER, streaming = true))
     }
 }

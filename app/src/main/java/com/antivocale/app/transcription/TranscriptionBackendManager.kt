@@ -189,7 +189,7 @@ class TranscriptionBackendManager @Inject constructor(
             val record = externalRecordsProvider.records.value.firstOrNull { it.backendId == backendId }
             return record?.let {
                 GateInputs(
-                    maxChunkDurationSeconds = ExternalSherpaBackend.familyChunkCapSeconds(it.family, it.streaming),
+                    maxChunkDurationSeconds = ExternalSherpaBackend.familyChunkCapSeconds(it),
                     forcesVadAlignedChunking = ExternalSherpaBackend.familyForcesVadAlignedChunking(it.family),
                 )
             }

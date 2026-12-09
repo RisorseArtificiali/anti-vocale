@@ -58,6 +58,23 @@ class ExternalSherpaBackend @Inject constructor(
             ModelFamilySupport.forFamily(family).featureDim
 
         /**
+         * TASK-1082 note iii (the M2 handoff, verified 2026-12-09): a catalog
+         * entry may TIGHTEN its family's chunk cap via the record option
+         * [ModelFamilySupport.OPTION_CHUNK_SECONDS] (the GigaAM Multilingual
+         * e2e exports carry a 30s training window; the offline TRANSDUCER
+         * family default is Parakeet's 60). The override can only lower or
+         * match the family value, never raise it, and an unparseable value is
+         * ignored: the entry states a constraint, the family stays the
+         * ceiling.
+         */
+        fun familyChunkCapSeconds(record: ExternalModelRecord): Int? {
+            val familyCap = familyChunkCapSeconds(record.family, record.streaming)
+            val declared = record.options[ModelFamilySupport.OPTION_CHUNK_SECONDS]
+                ?.trim()?.toIntOrNull()?.takeIf { it > 0 } ?: return familyCap
+            return minOf(familyCap ?: declared, declared)
+        }
+
+        /**
          * Family-declared chunk cap (TASK-402 whisper 30s, TASK-408 canary 10s).
          * TASK-1118: every family now carries a cap keyed on the record's
          * streaming flag (the importer's persisted boolean drives family
@@ -182,6 +199,7 @@ class ExternalSherpaBackend @Inject constructor(
     fun configureForTest(record: ExternalModelRecord) {
         configuredFamily = record.family
         configuredStreaming = record.streaming
+        configuredChunkCapSeconds = familyChunkCapSeconds(record)
         lowercaseOutput = isLowercaseOutput(record)
     }
 
@@ -205,8 +223,11 @@ class ExternalSherpaBackend @Inject constructor(
     // streaming transducer must not briefly answer with the offline cap).
     @Volatile private var configuredStreaming = false
 
+    /** The loaded record's effective cap (the family ceiling; an entry override may only lower it); see [familyChunkCapSeconds]. */
+    @Volatile private var configuredChunkCapSeconds: Int? = null
+
     override val maxChunkDurationSeconds: Int?
-        get() = configuredFamily?.let { familyChunkCapSeconds(it, configuredStreaming) }
+        get() = configuredChunkCapSeconds
 
     override val requiresVadAlignedChunking: Boolean
         get() = configuredFamily?.let(::familyForcesVadAlignedChunking) == true
@@ -415,6 +436,7 @@ class ExternalSherpaBackend @Inject constructor(
                     configuredId = record.backendId
                     configuredFamily = record.family
                     configuredStreaming = record.streaming
+                    configuredChunkCapSeconds = familyChunkCapSeconds(record)
                     // Streaming externals do not condition on language: the
                     // residency answer is "auto" (review: leaving the
                     // previous model's pin here reloaded the engine forever).
@@ -479,6 +501,7 @@ class ExternalSherpaBackend @Inject constructor(
                 configuredId = record.backendId
                 configuredFamily = record.family
                 configuredStreaming = record.streaming
+                configuredChunkCapSeconds = familyChunkCapSeconds(record)
                 lowercaseOutput = isLowercaseOutput(record)
                 isInitialized = true
                 keepAlive.start()
@@ -674,6 +697,7 @@ class ExternalSherpaBackend @Inject constructor(
         configuredId = PLACEHOLDER_ID
         configuredFamily = null
         configuredStreaming = false
+        configuredChunkCapSeconds = null
         lowercaseOutput = false
         streamingBiasingArmed = false
     }

@@ -283,6 +283,10 @@ sealed interface ModelFamilySupport {
 
         /** Record option keys, single definition for the supports and the import UI. */
         const val OPTION_WHISPER_LANGUAGE = "whisper.language"
+        /** TASK-1082 note iii: a catalog entry chunk-cap TIGHTENER (seconds,
+         *  lower than or equal to the family cap; e.g. the GigaAM Multilingual
+         *  e2e exports 30s training window under the TRANSDUCER family 60). */
+        const val OPTION_CHUNK_SECONDS = "chunk.seconds"
         const val OPTION_WHISPER_TASK = "whisper.task"
         const val OPTION_SENSEVOICE_LANGUAGE = "sensevoice.language"
         const val OPTION_SENSEVOICE_ITN = "sensevoice.itn"
