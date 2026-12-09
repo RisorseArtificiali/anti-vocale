@@ -1,4 +1,8 @@
 <en-US>
+What's new in 1.18.2:
+• Fixed: if you used the old GigaAM v3 Russian engine, updating no longer breaks it or forces a re-download: v3 keeps working and the new v4 stays an optional upgrade
+• Fixed: backups from older versions restore onto the built-in model slot again
+
 What's new in 1.18.1:
 • New: long transcriptions pause and resume, even after a kill or reboot
 • New: GigaAM v4, our best Russian engine yet, replaces the old one (it understands English too; a download bug found at launch is fixed)
@@ -83,6 +87,10 @@ What's new in 1.12.0:
 • Fixed: clearer low-memory and corrupt-model errors</en-US>
 
 <it-IT>
+Novità della versione 1.18.2:
+• Corretto: se usavi il vecchio motore russo GigaAM v3, l'aggiornamento non lo rompe più né impone un nuovo download: v3 continua a funzionare e il nuovo v4 resta un upgrade opzionale
+• Corretto: i backup di versioni precedenti si ripristinano di nuovo sullo slot del modello integrato
+
 Novità della versione 1.18.1:
 • Novità: le trascrizioni lunghe si mettono in pausa e riprendono, anche dopo un arresto o riavvio
 • Novità: GigaAM v4, il nostro miglior motore russo, sostituisce il vecchio (capisce anche l'inglese; corretto un bug di download del lancio)

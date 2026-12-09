@@ -1,0 +1,2 @@
+• Korjattu: jos käytit vanhaa venäjän GigaAM v3 -moottoria, päivitys ei enää riko sitä tai pakota lataamaan uudelleen: v3 jatkaa toimintaansa ja uusi v4 pysyy valinnaisena päivityksenä
+• Korjattu: vanhempien versioiden varmuuskopiot palautuvat taas sisäänrakennetun mallin paikkaan

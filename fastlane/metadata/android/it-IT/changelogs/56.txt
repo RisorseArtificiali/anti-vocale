@@ -1,0 +1,2 @@
+• Corretto: se usavi il vecchio motore russo GigaAM v3, l'aggiornamento non lo rompe più né impone un nuovo download: v3 continua a funzionare e il nuovo v4 resta un upgrade opzionale
+• Corretto: i backup di versioni precedenti si ripristinano di nuovo sullo slot del modello integrato

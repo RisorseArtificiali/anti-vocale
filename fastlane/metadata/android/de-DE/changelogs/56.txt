@@ -1,0 +1,2 @@
+• Behoben: Wenn du die alte GigaAM-v3-Engine für Russisch hattest, zerstört das Update sie nicht mehr und erzwingt keinen erneuten Download: v3 funktioniert weiter, v4 bleibt ein optionales Upgrade
+• Behoben: Backups älterer Versionen werden wieder in den integrierten Modell-Slot wiederhergestellt

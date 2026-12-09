@@ -1,0 +1,2 @@
+• Fixed: if you used the old GigaAM v3 Russian engine, updating no longer breaks it or forces a re-download: v3 keeps working and the new v4 stays an optional upgrade
+• Fixed: backups from older versions restore onto the built-in model slot again

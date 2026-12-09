@@ -1,0 +1,2 @@
+• Corrigido: se você usava o antigo motor russo GigaAM v3, a atualização não o quebra mais nem força um novo download: o v3 continua funcionando e o novo v4 continua sendo uma atualização opcional
+• Corrigido: backups de versões antigas são restaurados novamente no slot do modelo integrado

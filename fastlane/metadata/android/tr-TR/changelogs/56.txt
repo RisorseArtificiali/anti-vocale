@@ -1,0 +1,2 @@
+• Düzeltildi: eski Rus GigaAM v3 motorunu kullanıyorsanız, güncelleme artık onu bozmuyor ve yeniden indirmeye zorlamıyor: v3 çalışmaya devam ediyor ve yeni v4 isteğe bağlı bir yükseltme olarak kalıyor
+• Düzeltildi: eski sürümlerin yedekleri yeniden yerleşik model yuvasına geri yükleniyor

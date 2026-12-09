@@ -1,0 +1,2 @@
+• Corrigé : si vous utilisiez l'ancien moteur russe GigaAM v3, la mise à jour ne le casse plus et n'impose plus de retéléchargement : v3 continue de fonctionner et le nouveau v4 reste une mise à niveau facultative
+• Corrigé : les sauvegardes des anciennes versions se restaurent à nouveau sur l'emplacement du modèle intégré

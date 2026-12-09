@@ -1,0 +1,2 @@
+• Naprawiono: jeśli używałeś starego rosyjskiego silnika GigaAM v3, aktualizacja już go nie psuje i nie wymusza ponownego pobierania: v3 dalej działa, a nowy v4 pozostaje opcjonalną aktualizacją
+• Naprawiono: kopie zapasowe starszych wersji przywracają się z powrotem na wbudowane miejsce modelu

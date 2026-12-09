@@ -1,0 +1,2 @@
+• Opgelost: als je de oude Russische GigaAM v3-engine gebruikte, kapot de update hem niet meer en dwingt geen nieuwe download af: v3 blijft werken en de nieuwe v4 blijft een optionele upgrade
+• Opgelost: back-ups van oudere versies worden weer hersteld op de ingebouwde modelpositie
