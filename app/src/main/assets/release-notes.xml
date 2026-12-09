@@ -377,6 +377,10 @@ Novità dalla versione 1.0.3:
 • Backend LiteRT-LM per inferenza multimodale on-device (modelli Gemma con audio)</it-IT>
 
 <de-DE>
+Neuigkeiten in Version 1.18.2:
+• Behoben: Wenn du die alte GigaAM-v3-Engine für Russisch hattest, zerstört das Update sie nicht mehr und erzwingt keinen erneuten Download: v3 funktioniert weiter, v4 bleibt ein optionales Upgrade
+• Behoben: Backups älterer Versionen werden wieder in den integrierten Modell-Slot wiederhergestellt
+
 Neuigkeiten in Version 1.18.1:
 • Neu: lange Transkriptionen pausieren und laufen danach weiter, auch nach Absturz oder Neustart
 • Neu: GigaAM v4, unsere beste russische Engine, ersetzt die alte (versteht auch Englisch; ein Download-Fehler vom Launch ist behoben)
@@ -428,6 +432,10 @@ Neuigkeiten in Version 1.14.0:
 • Verbessert: kompakter Erweitert-Bereich, Gemma-Downloads auf eigener Seite</de-DE>
 
 <es-ES>
+Novedades de la versión 1.18.2:
+• Corregido: si usabas el antiguo motor ruso GigaAM v3, la actualización ya no lo rompe ni obliga a descargar de nuevo: v3 sigue funcionando y el nuevo v4 sigue siendo una mejora opcional
+• Corregido: las copias de seguridad de versiones anteriores se restauran de nuevo en la ranura del modelo integrado
+
 Novedades de la versión 1.18.1:
 • Nuevo: las transcripciones largas se pausan y reanudan, incluso tras un cierre o reinicio
 • Nuevo: GigaAM v4, nuestro mejor motor ruso, sustituye al anterior (también entiende inglés; corregido un fallo de descarga del lanzamiento)
@@ -479,6 +487,10 @@ Novedades de la versión 1.14.0:
 • Mejorado: sección Avanzado compacta, descargas de Gemma en su propia página</es-ES>
 
 <fr-FR>
+Nouveautés de la version 1.18.2 :
+• Corrigé : si vous utilisiez l'ancien moteur russe GigaAM v3, la mise à jour ne le casse plus et n'impose plus de retéléchargement : v3 continue de fonctionner et le nouveau v4 reste une mise à niveau facultative
+• Corrigé : les sauvegardes des anciennes versions se restaurent à nouveau sur l'emplacement du modèle intégré
+
 Nouveautés de la version 1.18.1 :
 • Nouveau : les longues transcriptions se mettent en pause et reprennent, même après un redémarrage
 • Nouveau : GigaAM v4, notre meilleur moteur russe, remplace l'ancien (comprend aussi l'anglais ; un bug de téléchargement corrigé)
@@ -530,6 +542,10 @@ Nouveautés de la version 1.14.0 :
 • Amélioré : section Avancé compacte, téléchargements Gemma sur leur propre page</fr-FR>
 
 <pt-BR>
+Novidades da versão 1.18.2:
+• Corrigido: se você usava o antigo motor russo GigaAM v3, a atualização não o quebra mais nem força um novo download: o v3 continua funcionando e o novo v4 continua sendo uma atualização opcional
+• Corrigido: backups de versões antigas são restaurados novamente no slot do modelo integrado
+
 Novidades da versão 1.18.1:
 • Novo: transcrições longas pausam e retomam, mesmo após uma interrupção ou reinício
 • Novo: o GigaAM v4, nosso melhor motor russo, substitui o antigo (entende inglês também; corrigido um bug de download do lançamento)
@@ -584,6 +600,10 @@ Novidades da versão 1.14.0:
 • Melhorado: seção Avançada compacta, downloads do Gemma em página própria</pt-BR>
 
 <ru-RU>
+Что нового в версии 1.18.2:
+• Исправлено: если вы пользовались старым русским движком GigaAM v3, обновление больше его не ломает и не заставляет скачивать заново: v3 продолжает работать, а новый v4 остаётся необязательным обновлением
+• Исправлено: резервные копии старых версий снова восстанавливаются во встроенный слот модели
+
 Что нового в версии 1.18.1:
 • Новое: длинные расшифровки ставятся на паузу и продолжаются, даже после закрытия или перезагрузки
 • Новое: GigaAM v4, наш лучший русский движок, заменяет прежний (понимает и английский; исправлена ошибка загрузки, найденная при выпуске)
@@ -635,6 +655,10 @@ Novidades da versão 1.14.0:
 • Улучшено: компактный раздел «Дополнительно», загрузки Gemma на отдельной странице</ru-RU>
 
 <tr-TR>
+Sürüm 1.18.2 yenilikler:
+• Düzeltildi: eski Rus GigaAM v3 motorunu kullanıyorsanız, güncelleme artık onu bozmuyor ve yeniden indirmeye zorlamıyor: v3 çalışmaya devam ediyor ve yeni v4 isteğe bağlı bir yükseltme olarak kalıyor
+• Düzeltildi: eski sürümlerin yedekleri yeniden yerleşik model yuvasına geri yükleniyor
+
 Sürüm 1.18.1 yenilikler:
 • Yeni: uzun transkripsiyonlar duraklatılıp devam ettirilebiliyor, uygulama kapatıldıktan veya yeniden başlatıldıktan sonra bile
 • Yeni: en iyi Rusça motorumuz GigaAM v4 eskisinin yerini aldı (İngilizce de anlıyor; lansmanda bulunan bir indirme hatası düzeltildi)
@@ -686,6 +710,10 @@ Sürüm 1.14.0'daki yenilikler:
 • İyileştirildi: kompakt Gelişmiş bölümü, Gemma indirmeleri kendi sayfasında</tr-TR>
 
 <pl-PL>
+Nowości w wersji 1.18.2:
+• Naprawiono: jeśli używałeś starego rosyjskiego silnika GigaAM v3, aktualizacja już go nie psuje i nie wymusza ponownego pobierania: v3 dalej działa, a nowy v4 pozostaje opcjonalną aktualizacją
+• Naprawiono: kopie zapasowe starszych wersji przywracają się z powrotem na wbudowane miejsce modelu
+
 Nowości w wersji 1.18.1:
 • Nowość: długie transkrypcje pauzują i wznawiają się, nawet po zamknięciu lub restarcie
 • Nowość: GigaAM v4, nasz najlepszy rosyjski silnik, zastępuje stary (rozumie też angielski; naprawiono błąd pobierania z premiery)
@@ -737,6 +765,10 @@ Nowości w wersji 1.14.0:
 • Ulepszone: kompaktowa sekcja Zaawansowane, pobieranie Gemma na osobnej stronie</pl-PL>
 
 <hi-IN>
+संस्करण 1.18.2 में नया क्या है:
+• ठीक किया: अगर आप पुराना रूसी GigaAM v3 इंजन इस्तेमाल करते थे, तो अपडेट अब उसे नहीं तोड़ता और दोबारा डाउनलोड नहीं करवाता: v3 काम करता रहता है और नया v4 वैकल्पिक अपग्रेड रहता है
+• ठीक किया: पुराने वर्शन के बैकअप फिर से बिल्ट-इन मॉडल स्लॉट पर रिस्टोर होते हैं
+
 संस्करण 1.18.1 में नया क्या है:
 • नया: लंबी ट्रांसक्रिप्शन रुककर फिर जारी होती हैं, ऐप बंद होने या रीस्टार्ट के बाद भी
 • नया: GigaAM v4, हमारा सबसे अच्छा रूसी मॉडल, पुराने की जगह लेता है (अंग्रेज़ी भी समझता है; लॉन्च का डाउनलोड बग ठीक किया गया)
@@ -788,6 +820,10 @@ Nowości w wersji 1.14.0:
 • बेहतर: कॉम्पैक्ट एडवांस्ड सेक्शन, Gemma डाउनलोड अलग पेज पर</hi-IN>
 
 <uk>
+Новинки версії 1.18.2:
+• Виправлено: якщо ви користувалися старим російським рушієм GigaAM v3, оновлення більше його не ламає і не змушує завантажувати наново: v3 продовжує працювати, а новий v4 лишається необов'язковим оновленням
+• Виправлено: резервні копії старих версій знову відновлюються у вбудований слот моделі
+
 Новинки версії 1.18.0:
 • Нове: довгі розшифровки стають на паузу і відновлюються: пауза зі сповіщення паркує роботу, а після завершення процесу чи перезавантаження все триває з того ж місця
 • Нове: GigaAM v4 замінює вбудований рушій для російської (найкраща якість російської, тепер і англійська)
@@ -831,6 +867,10 @@ Nowości w wersji 1.14.0:
 • Нове: інтерфейс китайською; каталог спільноти понад 30 моделей з фільтром мови
 • Покращено: компактний розділ «Додатково», завантаження Gemma на окремій сторінці</uk>
 <he-IL>
+מה חדש בגרסה 1.18.2:
+• תוקן: אם השתמשתם במנוע הרוסי הישן GigaAM v3, העדכון כבר לא שובר אותו ולא מכריח הורדה מחדש: v3 ממשיך לעבוד וה-v4 החדש נשאר שדרוג אופציונלי
+• תוקן: גיבויים מגרסאות ישנות משוחזרים שוב לחריץ הדגם המובנה
+
 מה חדש בגרסה 1.18.1:
 • חדש: תמלולים ארוכים נכנסים להשהיה וממשיכים, גם אחרי סגירה או הפעלה מחדש
 • חדש: GigaAM v4, המנוע הרוסי הטוב שלנו, מחליף את הישן (מבין גם אנגלית; תוקן באג ההורדה מההשקה)
@@ -884,6 +924,10 @@ Nowości w wersji 1.14.0:
 • חדש: ממשק בסינית; קטלוג הקהילה מעל 30 מודלים, מסונן לפי שפה
 • שופר: מקטע מתקדם קומפקטי, הורדות Gemma בעמוד משלהן</he-IL>
 <fa-IR>
+چه چیز جدید‌های نسخه 1.18.2:
+• اصلاح شد: اگر از موتور روسی قدیمی GigaAM v3 استفاده می‌کردید، به‌روزرسانی دیگر آن را خراب نمی‌کند و دانلود مجدد را الزامی نمی‌کند: v3 به کار خود ادامه می‌دهد و v4 جدید یک ارتقای اختیاری می‌ماند
+• اصلاح شد: پشتیبان‌گیری‌های نسخه‌های قدیمی دوباره روی جایگاه مدل داخلی بازگردانی می‌شوند
+
 چه چیز جدید‌های نسخه 1.18.1:
 • جدید: رونوشت‌های طولانی متوقف و ادامه می‌یابند، حتی پس از بسته‌شدن یا راه‌اندازی دوباره
 • جدید: GigaAM v4، بهترین موتور روسی ما، جای قبلی را می‌گیرد (انگلیسی هم می‌فهمد؛ باگ دانلود روز انتشار اصلاح شد)
@@ -934,6 +978,10 @@ Nowości w wersji 1.14.0:
 • جدید: رابط چینی؛ کاتالوگ جامعه بالای 30 مدل، فیلتر زبان
 • بهبود: بخش پیشرفته فشرده، دانلودهای Gemma در صفحه خودشان</fa-IR>
 <zh-CN>
+1.18.2 版本更新:
+• 修复: 如果你使用旧的 GigaAM v3 俄语引擎，更新不再破坏它或强制重新下载: v3 继续工作，新的 v4 仍是可选升级
+• 修复: 旧版本的备份再次恢复到内置模型槽位
+
 1.18.1 版本更新:
 • 新增：长语音转写可暂停并续转，应用被杀或重启后也能继续
 • 新增：GigaAM v4（我们最好的俄语引擎）取代旧版（也能听懂英语；修复了发布时的下载问题）
