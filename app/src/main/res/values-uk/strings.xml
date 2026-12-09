@@ -202,16 +202,16 @@
     <string name="nemotron_deleted">%1$s видалено</string>
 
     <!-- GigaAM v4 model -->
-    <string name="gigaam_title">GigaAM v4</string>
     <string name="gigaam_description">~%1$dМБ • Швидка • ASR російською та англійською з пунктуацією</string>
-    <string name="gigaam_name">GigaAM v4</string>
+    <string name="gigaam_name">GigaAM</string>
+    <string name="gigaam_v4_title">GigaAM v4</string>
+    <string name="gigaam_v3_title">GigaAM v3</string>
+    <string name="gigaam_v3_description">~%1$dМБ • Швидка • ASR російською з пунктуацією</string>
     <string name="whistle_name">Whistle (%1$d MB)</string>
     <string name="whistle_description">~%1$d МБ • Дуже швидко • %2$d мов, автовизначення</string>
     <string name="benchmark_unsupported_engine">Бенчмарк не підтримується для цього рушія</string>
     <string name="model_info_best_for_whistle">Найшвидший старт на пристрої: %1$d МБ, %2$d мов, миттєвий перший текст</string>
     <string name="model_info_notes_whistle">Точність нижча за Parakeet на італійській; музика може розпізнатися як текст (без музичного фільтра)</string>
-    <string name="gigaam_download_confirm_title">Завантажити GigaAM v4?</string>
-    <string name="gigaam_download_confirm_message">Буде завантажено ~%1$dМБ. GigaAM v4; російсько- та англомовна модель ASR від Sber з високою точністю в російській.</string>
     <string name="gigaam_download">Завантажити GigaAM</string>
     <string name="gigaam_downloaded">%1$s успішно завантажено</string>
     <string name="gigaam_deleted">%1$s видалено</string>
@@ -1025,7 +1025,7 @@
     <string name="model_info_best_for_parakeet">Найшвидша розшифровка (4.0%% WER для італійської)</string>
     <string name="model_info_notes_parakeet">Без обмеження тривалості аудіо. VAD не потрібен. Найкраща для користувачів, які цінують швидкість.</string>
 <string name="model_info_best_for_gigaam">Найкраща точність російської на пристрої</string>
-<string name="model_info_notes_gigaam">Російська та англійська. Нативна пунктуація та великі літери.</string>
+<string name="model_info_notes_gigaam">Нативна пунктуація та великі літери.</string>
 <string name="model_info_best_for_nemotron">Потокова розшифровка для довгого аудіо</string>
 <string name="model_info_notes_nemotron">Потоковий transducer з низькою затримкою. Багатомовне автовизначення з опцією мови для кожного потоку.</string>
     <string name="model_info_best_for_gemma">Мультимодальна LLM для завдань текст + аудіо</string>

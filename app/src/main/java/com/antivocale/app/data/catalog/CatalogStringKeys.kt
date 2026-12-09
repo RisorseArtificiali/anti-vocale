@@ -42,6 +42,9 @@ object CatalogStringKeys {
         "nemotron_description" to R.string.nemotron_description,
 
         "gigaam_name" to R.string.gigaam_name,
+        "gigaam_v4_title" to R.string.gigaam_v4_title,
+        "gigaam_v3_title" to R.string.gigaam_v3_title,
+        "gigaam_v3_description" to R.string.gigaam_v3_description,
         "whistle_name" to R.string.whistle_name,
         "llm_backend_name" to R.string.llm_backend_name,
         "gemma_advanced_features_description" to R.string.gemma_advanced_features_description,

@@ -859,7 +859,7 @@
         {
           "name": "v4",
           "title": {
-            "resourceKey": "gigaam_name"
+            "resourceKey": "gigaam_v4_title"
           },
           "dirName": "gigaam-v4",
           "estimatedSizeMB": 248,
@@ -887,6 +887,46 @@
           ],
           "supplements": [
             {"name": "bpe.vocab", "sha256": "c36a18d3e9553e0e0632b58b883c4021ee8afbdf43d55e79f11bc787f456e016"}
+          ]
+        },
+        {
+          "name": "v3",
+          "title": {
+            "resourceKey": "gigaam_v3_title"
+          },
+          "description": {
+            "resourceKey": "gigaam_v3_description",
+            "sizePlaceholder": true
+          },
+          "dirName": "gigaam-v3",
+          "estimatedSizeMB": 326,
+          "languages": [
+            "ru"
+          ],
+          "source": {
+            "kind": "huggingface",
+            "repo": "pantinor/gigaam-v3"
+          },
+          "files": [
+            {
+              "name": "gigaam_v3_e2e_rnnt_encoder_int8.onnx",
+              "sha256": "2cac62d0c270bd128f898f2be1a2d34780d524a6e9483888ebac7b00f97410f1"
+            },
+            {
+              "name": "gigaam_v3_e2e_rnnt_decoder.onnx",
+              "sha256": "781971998e6a355d6a714f6932a30eab295e7ba0d14fd7e0f78c83b87e811860"
+            },
+            {
+              "name": "gigaam_v3_e2e_rnnt_joint.onnx",
+              "sha256": "602ff7017a93311aad34df1437c8d7f49911353c13d6eae7a6ee7b041339465c"
+            },
+            {
+              "name": "gigaam_v3_e2e_rnnt_tokens.txt",
+              "sha256": "7ddf22514c42c531358182c81446a8159771e9921019f09ae743ea622d40221d"
+            }
+          ],
+          "supplements": [
+            {"name": "bpe.vocab", "sha256": "af72e53d851552fca7510fd1aa8ca7db340407ee1c57bd34c4bafaec1a79529c"}
           ]
         }
       ]

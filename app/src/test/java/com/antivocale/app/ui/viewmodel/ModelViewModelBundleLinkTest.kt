@@ -96,20 +96,7 @@ class ModelViewModelBundleLinkTest : ViewModelTeardownTest() {
                 .let { arr -> (0 until arr.length()).map { arr.getJSONObject(it) } }
                 .first { it.optString("id") == "gigaam" }
             val pins = gigaamSourceDir.listFiles().associate { it.name to hashFile(it) }
-            entry.getJSONArray("variants").let { variants ->
-                (0 until variants.length()).forEach { v ->
-                    val files = variants.getJSONObject(v).getJSONArray("files")
-                    (0 until files.length()).forEach { i ->
-                        val file = files.optJSONObject(i)
-                        val name = file?.optString("name") ?: files.optString(i)
-                        pins[name]?.let { pin ->
-                            if (file != null) file.put("sha256", pin)
-                            else files.put(i, org.json.JSONObject().put("name", name).put("sha256", pin))
-                        }
-                    }
-                }
-            }
-            catalog.toString()
+            patchCatalogPins(catalog.toString(), pins)
         }
         nextCatalogJson = catalogJson
         val assetManager = mockk<android.content.res.AssetManager>(relaxed = true)
@@ -194,6 +181,46 @@ class ModelViewModelBundleLinkTest : ViewModelTeardownTest() {
         File(dir, "joiner.onnx").writeBytes(ByteArray(2048) { if (it == 0) 8 else 3 })
         File(dir, "tokens.txt").writeText((0..99).joinToString("\n") { "tok$it $it" })
         return dir
+    }
+
+    /**
+     * TASK-1155: the v3-shaped fixture (pre-swap file names) so the pins arm
+     * can be exercised against the real two-variant gigaam entry.
+     */
+    private fun gigaamV3SourceDir(withSupplement: Boolean = false): File {
+        val dir = Files.createTempDirectory("bundle-src-v3").toFile()
+        File(dir, "gigaam_v3_e2e_rnnt_encoder_int8.onnx").writeBytes(
+            ByteArray(2048) { if (it == 0) 9 else 1 } + "vocab_size=1024 subsampling_factor=8 ".toByteArray() +
+                metadataProp("model_type", "nemo_transducer"))
+        File(dir, "gigaam_v3_e2e_rnnt_decoder.onnx").writeBytes(ByteArray(2048) { if (it == 0) 9 else 2 })
+        File(dir, "gigaam_v3_e2e_rnnt_joint.onnx").writeBytes(ByteArray(2048) { if (it == 0) 9 else 3 })
+        File(dir, "gigaam_v3_e2e_rnnt_tokens.txt").writeText((0..99).joinToString("\n") { "tok$it $it" })
+        if (withSupplement) File(dir, "bpe.vocab").writeText("а 0\nб 1\nв 2\n")
+        return dir
+    }
+
+    /** Re-pins every gigaam variant file or supplement whose name the source dir carries. */
+    private fun patchCatalogPins(catalogJson: String, pins: Map<String, String>): String {
+        val catalog = org.json.JSONObject(catalogJson)
+        val entry = catalog.getJSONArray("models")
+            .let { arr -> (0 until arr.length()).map { arr.getJSONObject(it) } }
+            .first { it.optString("id") == "gigaam" }
+        entry.getJSONArray("variants").let { variants ->
+            (0 until variants.length()).forEach { v ->
+                listOf("files", "supplements").forEach { key ->
+                    val files = variants.getJSONObject(v).optJSONArray(key) ?: return@forEach
+                    (0 until files.length()).forEach { i ->
+                        val file = files.optJSONObject(i)
+                        val name = file?.optString("name") ?: files.optString(i)
+                        pins[name]?.let { pin ->
+                            if (file != null) file.put("sha256", pin)
+                            else files.put(i, org.json.JSONObject().put("name", name).put("sha256", pin))
+                        }
+                    }
+                }
+            }
+        }
+        return catalog.toString()
     }
 
     /** A bundle zip of the transducer source, stamped with the given catalog identity. */
@@ -353,6 +380,40 @@ class ModelViewModelBundleLinkTest : ViewModelTeardownTest() {
             SherpaModelManager.of("gigaam").getModelStorageDir(mockContext), "gigaam-v4")
         await("restored dir present") { restored.isDirectory }
         await("no record written") { storedRecords().isEmpty() }
+    }
+
+    @Test
+    fun `unstamped v3-pinned bundle restores the v3 builtin slot`() = runTest {
+        // TASK-1155: the pins arm. A pre-swap v3 export carries no variantDir
+        // and v3-shaped pins; on the two-variant entry it must resolve to v3
+        // (not the v4 default) and restore as builtin, supplement included.
+        val v3Source = gigaamV3SourceDir(withSupplement = true)
+        nextCatalogJson = patchCatalogPins(
+            RepoFiles.readText("src/main/assets/models_catalog.json"),
+            v3Source.listFiles().associate { it.name to hashFile(it) })
+        com.antivocale.app.data.catalog.BundledCatalog.seed(
+            com.antivocale.app.data.catalog.ModelCatalogJson.parseCatalog(nextCatalogJson))
+        nextBundle = bundleFrom(v3Source, "gigaam", null)
+        viewModel.importExternalFromBundle(mockContext, Uri.parse("content://bundle/v3"))
+        val restored = File(
+            SherpaModelManager.of("gigaam").getModelStorageDir(mockContext), "gigaam-v3")
+        await("restored dir present") { restored.isDirectory }
+        await("no record written") { storedRecords().isEmpty() }
+    }
+
+    @Test
+    fun `unstamped bundle whose pins match no variant imports plain without a link`() = runTest {
+        // The ordering guard: bytes that are neither variant's pins must not
+        // fall back to the default variant, or the card would vouch for
+        // weights the catalog never named. The tokens file keeps a valid
+        // shape (the plain-import arm still has to accept the bundle); only
+        // the pin-relevant content differs.
+        val stranger = transducerSourceDir()
+        File(stranger, "tokens.txt").writeText((0..99).joinToString("\n") { "tok$it ${it + 1000}" })
+        nextBundle = bundleFrom(stranger, "gigaam", null)
+        viewModel.importExternalFromBundle(mockContext, Uri.parse("content://bundle/stranger"))
+        await("bundle import registered") { storedRecords().isNotEmpty() }
+        assertEquals(null, store.records().single().linkedCatalog)
     }
 
     @Test

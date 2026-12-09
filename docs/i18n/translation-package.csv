@@ -166,16 +166,16 @@ nemotron_download,Download Nemotron,plain,
 nemotron_delete_message,Delete Nemotron 3.5 model?,plain,
 nemotron_downloaded,%1$s downloaded successfully,formatted,keep verbatim: ['%1$s']
 nemotron_deleted,%1$s deleted,formatted,keep verbatim: ['%1$s']
-gigaam_title,GigaAM v4,plain,
 gigaam_description,~%1$dMB • Fast • Russian and English ASR with punctuation,formatted,keep verbatim: ['%1$d']
-gigaam_name,GigaAM v4,plain,
+gigaam_name,GigaAM,plain,
+gigaam_v4_title,GigaAM v4,plain,
+gigaam_v3_title,GigaAM v3,plain,
+gigaam_v3_description,~%1$dMB • Fast • Russian ASR with punctuation,formatted,keep verbatim: ['%1$d']
 whistle_name,Whistle (%1$d MB),formatted,keep verbatim: ['%1$d']
 whistle_description,"~%1$dMB • Very fast • %2$d languages, detected automatically",formatted,"keep verbatim: ['%1$d', '%2$d']"
 benchmark_unsupported_engine,Benchmarking is not supported for this engine,plain,
 model_info_best_for_whistle,"Fastest on-device start: %1$d MB, %2$d languages, instant first text",formatted,"keep verbatim: ['%1$d', '%2$d']"
 model_info_notes_whistle,Word accuracy trails Parakeet on Italian; music can transcribe as text (the engine has no music filter),plain,
-gigaam_download_confirm_title,Download GigaAM v4?,plain,
-gigaam_download_confirm_message,GigaAM v4 is a Russian and English ASR model from Sber with strong Russian accuracy.,plain,
 gigaam_download,Download GigaAM,plain,
 gigaam_downloaded,%1$s downloaded successfully,formatted,keep verbatim: ['%1$s']
 gigaam_deleted,%1$s deleted,formatted,keep verbatim: ['%1$s']
@@ -844,7 +844,7 @@ model_info_notes_qwen3,Broadest language coverage. Note: truncates audio longer 
 model_info_best_for_parakeet,Fastest transcription (4.0%% WER in Italian),formatted,keep verbatim: ['%%']
 model_info_notes_parakeet,No audio length limit. VAD not needed. Best for users who prioritize speed.,plain,
 model_info_best_for_gigaam,Best Russian accuracy on-device,plain,
-model_info_notes_gigaam,Russian and English. Native punctuation and capitalization.,plain,
+model_info_notes_gigaam,Native punctuation and capitalization.,plain,
 model_info_best_for_nemotron,Streaming transcription for long audio,plain,
 model_info_notes_nemotron,Low-latency streaming transducer. Multilingual auto-detect with a per-stream language option.,plain,
 model_info_best_for_gemma,Multimodal LLM for text + audio tasks,plain,

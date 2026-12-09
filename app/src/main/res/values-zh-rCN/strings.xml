@@ -165,11 +165,11 @@
     <string name="nemotron_delete_message">删除 Nemotron 3.5 模型？</string>
     <string name="nemotron_downloaded">%1$s 下载成功</string>
     <string name="nemotron_deleted">%1$s 已删除</string>
-    <string name="gigaam_title">GigaAM v4</string>
     <string name="gigaam_description">约%1$dMB • 快速 • 带标点的俄语和英语识别</string>
-    <string name="gigaam_name">GigaAM v4</string>
-    <string name="gigaam_download_confirm_title">下载 GigaAM v4？</string>
-    <string name="gigaam_download_confirm_message">将下载约 %1$dMB。GigaAM v4 是 Sber 出品的俄语和英语 ASR 模型，俄语表现很强。</string>
+    <string name="gigaam_name">GigaAM</string>
+    <string name="gigaam_v4_title">GigaAM v4</string>
+    <string name="gigaam_v3_title">GigaAM v3</string>
+    <string name="gigaam_v3_description">约%1$dMB • 快速 • 带标点的俄语识别</string>
     <string name="gigaam_download">下载 GigaAM</string>
     <string name="gigaam_downloaded">%1$s 下载成功</string>
     <string name="gigaam_deleted">%1$s 已删除</string>
@@ -770,7 +770,7 @@
     <string name="model_info_best_for_parakeet">最快的转写（意大利语 4.0%% 词错率）</string>
     <string name="model_info_notes_parakeet">音频长度无限制。不需要 VAD。适合优先速度的用户。</string>
     <string name="model_info_best_for_gigaam">设备端最佳俄语准确度</string>
-    <string name="model_info_notes_gigaam">俄语和英语。原生标点和大写。</string>
+    <string name="model_info_notes_gigaam">原生标点和大写。</string>
     <string name="model_info_best_for_nemotron">面向长音频的流式转写</string>
     <string name="model_info_notes_nemotron">低延迟流式转换器。多语言自动检测，按流指定语言。</string>
     <string name="model_info_best_for_gemma">面向文本 + 音频任务的多模态大语言模型</string>

@@ -138,7 +138,7 @@ data class BackendDescriptor(
  * path's directory is one of them, the localized variant title replaces the
  * family label if the title already contains it ("Whisper Small", "Parakeet
  * TDT (SmoothQuant)"); otherwise the two join with a space ("Whisper Distil
- * Italian"). Single-variant entries (Qwen3-ASR, Nemotron, GigaAM), the LLM
+ * Italian"). Single-variant entries (Qwen3-ASR, Nemotron), the LLM
  * backend (no catalog entry) and blank or unresolvable paths keep the plain
  * family label: a display name must never throw and break the metadata-only
  * log write.

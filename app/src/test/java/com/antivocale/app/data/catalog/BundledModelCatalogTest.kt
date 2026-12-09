@@ -143,6 +143,19 @@ class BundledModelCatalogTest {
             gigaam.flags.chunkDurationSeconds < gigaam.flags.maxAudioDurationSeconds)
         assertEquals(248L, gigaam.defaultVariant.estimatedSizeMB)
         assertTrue("gigaam files must keep their SHA-256 pins", gigaam.defaultVariant.files.all { it.sha256 != null })
+        // TASK-1155: the v3 compat variant stays SECOND (never the default) so
+        // the 1.18.1 slot swap cannot strand a v3 install: dirName-keyed
+        // validation resolves the stale saved path to this variant and no
+        // heal fires. Pins must stay byte-identical to the pre-swap catalog
+        // (9252b0ff^), or an existing v3 directory would fail validation.
+        val v3 = gigaam.variant("v3") ?: error("gigaam must keep the v3 compat variant")
+        assertEquals("gigaam-v3", v3.dirName)
+        assertEquals(326L, v3.estimatedSizeMB)
+        assertEquals("pantinor/gigaam-v3", v3.source.repo)
+        assertEquals(listOf("ru"), gigaam.languagesFor(v3))
+        assertTrue("gigaam v3 files must keep their SHA-256 pins", v3.files.all { it.sha256 != null })
+        assertEquals("v4 stays the default and v3 stays non-default",
+            listOf("v4", "v3"), gigaam.variants.map { it.name })
     }
 
     @Test

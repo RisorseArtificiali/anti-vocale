@@ -143,7 +143,10 @@ object ModelInfoProvider {
             // Nemotron single-variant: key is the catalog variant dir-name.
             put("nemotron-3.5-asr-streaming-0.6b-1120ms-int8", nemotronInfo)
 
-            put("gigaam-v4", ModelInfo(
+            // TASK-1155: both GigaAM variant dir-names share the per-model info
+            // (v3 stays as the non-default compat variant of the 1.18.1 slot
+            // swap so an existing v3 install keeps validating and loading).
+            val gigaamInfo = ModelInfo(
                 architectureType = ArchitectureType.TRANSDUCER,
                 recommendedThreads = 4..6,
                 quantizationLevel = "INT8",
@@ -154,7 +157,9 @@ object ModelInfoProvider {
                 relativeSpeed = null,
                 bestFor = R.string.model_info_best_for_gigaam,
                 performanceNotes = R.string.model_info_notes_gigaam
-            ))
+            )
+            put("gigaam-v4", gigaamInfo)
+            put("gigaam-v3", gigaamInfo)
 
             // TASK-853: the Cactus Whistle engine (single .cact file).
             put("whistle-v1", ModelInfo(

@@ -171,16 +171,16 @@
     <string name="nemotron_deleted">%1$s मिटाया गया</string>
 
     <!-- GigaAM v4 model -->
-    <string name="gigaam_title">GigaAM v4</string>
     <string name="gigaam_description">~%1$dMB • तेज़ • विराम चिह्न के साथ रूसी और अंग्रेजी ASR</string>
-    <string name="gigaam_name">GigaAM v4</string>
+    <string name="gigaam_name">GigaAM</string>
+    <string name="gigaam_v4_title">GigaAM v4</string>
+    <string name="gigaam_v3_title">GigaAM v3</string>
+    <string name="gigaam_v3_description">~%1$dMB • तेज़ • विराम चिह्न के साथ रूसी ASR</string>
     <string name="whistle_name">Whistle (%1$d MB)</string>
     <string name="whistle_description">~%1$dMB • बहुत तेज़ • %2$d भाषाएँ, अपने आप पहचानी जाती हैं</string>
     <string name="benchmark_unsupported_engine">इस इंजन के लिए बेंचमार्क समर्थित नहीं है</string>
     <string name="model_info_best_for_whistle">डिवाइस पर सबसे तेज़ शुरुआत: %1$dMB, %2$d भाषाएँ, तुरंत पहला टेक्स्ट</string>
     <string name="model_info_notes_whistle">इटालियन में Parakeet से कम सटीक; संगीत टेक्स्ट बन सकता है (कोई संगीत फ़िल्टर नहीं)</string>
-    <string name="gigaam_download_confirm_title">GigaAM v4 डाउनलोड करें?</string>
-    <string name="gigaam_download_confirm_message">इससे ~%1$dMB डाउनलोड होगा। GigaAM v4, Sber का रूसी और अंग्रेज़ी भाषा वाला ASR मॉडल है जिसमें रूसी सटीकता बहुत अच्छी है।</string>
     <string name="gigaam_download">GigaAM डाउनलोड करें</string>
     <string name="gigaam_downloaded">%1$s सफलतापूर्वक डाउनलोड हुआ</string>
     <string name="gigaam_deleted">%1$s मिटाया गया</string>

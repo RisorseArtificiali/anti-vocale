@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.antivocale.app.data.catalog.BundledCatalog
 import com.antivocale.app.data.catalog.CatalogEntry
+import com.antivocale.app.data.catalog.CatalogVariant
 import com.antivocale.app.data.download.CatalogModelValidator
 import com.antivocale.app.transcription.SherpaModelManager
 import java.io.File
@@ -174,23 +175,48 @@ object ModelBundleTransfer {
         val entryId = params.catalogEntryId ?: return null
         val entry = BundledCatalog.byId(entryId) ?: return null
         if (entry.modelType.ifBlank { null } != params.modelType) return null
-        val variantDir = params.catalogVariantDir
-            ?.takeIf { dir -> entry.variants.any { it.dirName == dir } }
-            ?: entry.variants.singleOrNull()?.dirName
-            ?: return null
-        val variant = entry.variants.first { it.dirName == variantDir }
-        // Key-set equality, not just coverage: an extra canonical-named file
-        // (encoder.int8.onnx) riding the bundle could win the importer's
-        // role matching over the verified catalog-named file, so the card
-        // would vouch for bytes the record never loads.
-        val pinsMatch = params.filePins.keys == variant.files.map { it.name }.toSet() &&
-            variant.files.all { catalogFile ->
+
+        // Key-set equality on the FILES, not just coverage: an extra
+        // canonical-named file (encoder.int8.onnx) riding the bundle could
+        // win the importer's role matching over the verified catalog-named
+        // file, so the card would vouch for bytes the record never loads.
+        // DECLARED supplements are optional members, pin-checked when
+        // present: the exporter pins every file in the dir, and the
+        // biasing-vocab pass (TASK-994.1) writes bpe.vocab only into an
+        // install that armed dictionary biasing, so bundles legitimately
+        // exist in both shapes.
+        fun pinsMatch(variant: CatalogVariant): Boolean {
+            val fileNames = variant.files.map { it.name }.toSet()
+            val supplementNames = variant.supplements.map { it.name }.toSet()
+            val keys = params.filePins.keys
+            // Every catalog file present, nothing outside files+supplements,
+            // no undeclared supplement slotting in where a file belongs.
+            if (keys - supplementNames != fileNames) return false
+            // Files are guaranteed present by the key-set rule; a supplement
+            // is pin-checked only when the bundle carries it (an install that
+            // never armed biasing legitimately exports without one).
+            return variant.files.all { catalogFile ->
                 // Unpinned catalog files (none today, TASK-661 pins all)
                 // ride unconstrained.
                 catalogFile.sha256 == null || params.filePins[catalogFile.name] == catalogFile.sha256
-            }
-        if (!pinsMatch) return null
-        return LinkedCatalogRef(entryId, variantDir)
+            } && variant.supplements
+                .filter { it.name in keys }
+                .all { it.sha256 == null || params.filePins[it.name] == it.sha256 }
+        }
+
+        // TASK-1155: an unstamped (pre-variant) manifest resolves by PINS on a
+        // multi-variant entry: exact pin equality is the same identity the
+        // named-variant arm verifies below, so a legacy GigaAM v3 bundle lands
+        // back on the v3 builtin slot instead of stranding as a plain import.
+        // A manifest whose pins match no variant (or several), including a
+        // single-variant entry whose bytes are not the card's, keeps the
+        // plain-import arm.
+        val variant = params.catalogVariantDir
+            ?.let { dir -> entry.variants.firstOrNull { it.dirName == dir } }
+            ?: entry.variants.singleOrNull(::pinsMatch)
+            ?: return null
+        if (!pinsMatch(variant)) return null
+        return LinkedCatalogRef(entryId, variant.dirName)
     }
 
     /**

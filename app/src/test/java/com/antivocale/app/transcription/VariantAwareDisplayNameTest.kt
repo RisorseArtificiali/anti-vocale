@@ -42,8 +42,24 @@ class VariantAwareDisplayNameTest {
         // overload; the stub answers with the default-locale formatted form.
         every { getString(R.string.qwen3_asr_title, 59) } returns "Qwen3-ASR (59 languages)"
         every { getString(R.string.nemotron_name) } returns "Nemotron 3.5"
-        every { getString(R.string.gigaam_name) } returns "GigaAM v3"
+        every { getString(R.string.gigaam_name) } returns "GigaAM"
+        every { getString(R.string.gigaam_v4_title) } returns "GigaAM v4"
+        every { getString(R.string.gigaam_v3_title) } returns "GigaAM v3"
         every { getString(R.string.llm_backend_name) } returns "Gemma (LiteRT-LM)"
+    }
+
+    @Test
+    fun `gigaam variants resolve their localized titles`() {
+        // TASK-1155: two variants now; each title carries the family name, so
+        // the contains rule renders the title alone (the whisper idiom).
+        val context = context()
+        val descriptor = registry.byBackendId(BuiltInBackendIds.GIGAAM)!!
+        assertEquals(
+            "GigaAM v4",
+            variantAwareDisplayName(context, descriptor, "/models/gigaam-v4"))
+        assertEquals(
+            "GigaAM v3",
+            variantAwareDisplayName(context, descriptor, "/models/gigaam-v3"))
     }
 
     @Test
@@ -95,10 +111,6 @@ class VariantAwareDisplayNameTest {
             "Nemotron 3.5",
             variantAwareDisplayName(context, registry.byBackendId(BuiltInBackendIds.NEMOTRON)!!,
                 "/models/nemotron-3.5-asr-streaming-0.6b-1120ms-int8"))
-        assertEquals(
-            "GigaAM v3",
-            variantAwareDisplayName(context, registry.byBackendId(BuiltInBackendIds.GIGAAM)!!,
-                "/models/gigaam-v3"))
     }
 
     @Test

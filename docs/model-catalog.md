@@ -60,6 +60,7 @@ Russian specialist transducer from SberDevices, RU WER ~6.0 (v3 measured 9.51 on
 - Size: 248 MB int8; audio limit 200 s per segment (the built-in flag, kept from v3: conservative for the same engine class), split automatically at 30 s; native end-to-end punctuation; hotwords/dictionary biasing armed via the bundled bpe.vocab
 - Original model: [ai-sage/GigaAM-v4](https://huggingface.co/ai-sage/GigaAM-v4)
 - Downloads from: [Altushkins/GigaAM-v4-onnx](https://huggingface.co/Altushkins/GigaAM-v4-onnx) (the gigaam-v4-rnnt subtree, sha-pinned; replaced the community-catalog entry at the 1.18.0 slot swap, TASK-1082)
+- The previous **GigaAM v3** (326 MB, RU-only) stays available as a non-default compat variant: an install that already has v3 keeps validating and transcribing on it after the update, and v4 is an opt-in upgrade rather than a forced re-download (TASK-1155)
 
 ### Whistle (Cactus)
 

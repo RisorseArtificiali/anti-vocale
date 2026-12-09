@@ -195,16 +195,16 @@
     <string name="nemotron_deleted">%1$s حذف شد</string>
 
     <!-- GigaAM v4 -->
-    <string name="gigaam_title">GigaAM v4</string>
     <string name="gigaam_description">~%1$dMB • سریع • ASR روسی و انگلیسی با نشانه‌گذاری</string>
-    <string name="gigaam_name">GigaAM v4</string>
+    <string name="gigaam_name">GigaAM</string>
+    <string name="gigaam_v4_title">GigaAM v4</string>
+    <string name="gigaam_v3_title">GigaAM v3</string>
+    <string name="gigaam_v3_description">~%1$dMB • سریع • ASR روسی با نشانه‌گذاری</string>
     <string name="whistle_name">Whistle (%1$d MB)</string>
     <string name="whistle_description">~%1$dMB • بسیار سریع • %2$d زبان، تشخیص خودکار</string>
     <string name="benchmark_unsupported_engine">محک برای این موتور پشتیبانی نمی‌شود</string>
     <string name="model_info_best_for_whistle">سریع‌ترین شروع روی دستگاه: %1$d مگابایت، %2$d زبان، متن اول فوری</string>
     <string name="model_info_notes_whistle">دقت کمتر از Parakeet در ایتالیایی؛ موسیقی می‌تواند به متن تبدیل شود (بدون فیلتر موسیقی)</string>
-    <string name="gigaam_download_confirm_title">GigaAM v4 دانلود شود؟</string>
-    <string name="gigaam_download_confirm_message">حدود %1$dMB دانلود خواهد شد. GigaAM v4 یک مدل ASR روسی و انگلیسی از Sber با دقت عالی در روسی است.</string>
     <string name="gigaam_download">دانلود GigaAM</string>
     <string name="gigaam_downloaded">%1$s دانلود شد</string>
     <string name="gigaam_deleted">%1$s حذف شد</string>
@@ -950,7 +950,7 @@
     <string name="model_info_best_for_parakeet">سریع‌ترین رونویسی (WER 4.0%% در ایتالیایی)</string>
     <string name="model_info_notes_parakeet">بدون محدودیت طول صدا. VAD لازم نیست. برای کسانی که سرعت برایشان اولویت است.</string>
     <string name="model_info_best_for_gigaam">بهترین دقت روسی روی دستگاه</string>
-    <string name="model_info_notes_gigaam">روسی و انگلیسی. نشانه‌گذاری و حروف بزرگ بومی.</string>
+    <string name="model_info_notes_gigaam">نشانه‌گذاری و حروف بزرگ بومی.</string>
     <string name="model_info_best_for_nemotron">رونویسی جریانی برای صداهای طولانی</string>
     <string name="model_info_notes_nemotron">ترنسدیوسر جریانی با تأخیر کم. تشخیص خودکار چندزبانه با گزینه زبان به ازای هر جریان.</string>
     <string name="model_info_best_for_gemma">LLM چندوجهی برای کارهای متن + صدا</string>

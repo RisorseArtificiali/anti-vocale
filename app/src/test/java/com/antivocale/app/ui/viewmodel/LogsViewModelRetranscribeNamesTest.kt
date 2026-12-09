@@ -72,7 +72,7 @@ class LogsViewModelRetranscribeNamesTest : ViewModelTeardownTest() {
         assertEquals("Nemotron 3.5", byId["nemotron-streaming"]?.displayName)
         assertEquals("Whisper", byId["whisper"]?.displayName)
         assertEquals("Qwen3-ASR (59 languages)", byId["qwen3-asr"]?.displayName)
-        assertEquals("GigaAM v4", byId["gigaam"]?.displayName)
+        assertEquals("GigaAM", byId["gigaam"]?.displayName)
     }
 
     @Test
