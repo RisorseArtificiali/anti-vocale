@@ -89,11 +89,19 @@ object MarkdownExport {
         if (!wantSummary) return transcript.trim()
         val summarySection = section(spec.summaryHeading, summary)
         if (spec.content == Content.SUMMARY) return summarySection
-        return section(spec.transcriptHeading, transcript) + "\n\n" + summarySection
+        // The transcript section follows the same emptiness rule as the
+        // summary's: BOTH with no transcript text writes the summary alone.
+        val transcriptSection = section(spec.transcriptHeading, transcript)
+        if (transcriptSection.isEmpty()) return summarySection
+        return transcriptSection + "\n\n" + summarySection
     }
 
     private fun section(heading: String?, text: String): String {
         val body = text.trim()
+        // A section exists only when its text does: a blank body yields no
+        // block at all, never a dangling heading (the summary and the
+        // transcript follow the same rule).
+        if (body.isEmpty()) return ""
         return if (heading.isNullOrBlank()) body else "## $heading\n\n$body"
     }
 }

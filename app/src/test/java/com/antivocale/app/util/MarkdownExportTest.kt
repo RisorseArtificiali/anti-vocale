@@ -57,6 +57,12 @@ class MarkdownExportTest {
     }
 
     @Test
+    fun `BOTH with a blank transcript writes the summary alone (review 2026-12-11)`() {
+        assertEquals("## Riassunto\n\n$summary",
+            MarkdownExport.body(spec(Content.BOTH, summary), "   "))
+    }
+
+    @Test
     fun `fromStored falls back to TRANSCRIPT on unknown values`() {
         assertEquals(Content.TRANSCRIPT, Content.fromStored(null))
         assertEquals(Content.TRANSCRIPT, Content.fromStored("nonsense"))
