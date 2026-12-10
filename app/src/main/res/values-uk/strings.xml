@@ -1225,6 +1225,13 @@
     <string name="transcript_export_format_srt">Субтитри SRT (експериментально)</string>
     <string name="transcript_export_format_srt_word">Субтитри SRT з послівним таймінгом (експериментально)</string>
     <string name="transcript_export_format_vtt">Субтитри WebVTT (експериментально)</string>
+    <string name="transcript_export_format_md">Markdown (.md)</string>
+    <string name="markdown_export_content_title">Вміст файлу Markdown</string>
+    <string name="markdown_export_content_transcript">Лише розшифровка</string>
+    <string name="markdown_export_content_summary">Лише резюме AI</string>
+    <string name="markdown_export_content_both">Розшифровка і резюме AI</string>
+    <string name="markdown_heading_transcript">Розшифровка</string>
+    <string name="markdown_heading_summary">Резюме AI</string>
     <string name="settings_search_hint">Пошук у налаштуваннях…</string>
     <plurals name="settings_search_matches">
         <item quantity="one">%1$d збіг</item>

@@ -268,6 +268,15 @@ class SettingsViewModel @Inject constructor(
             initialValue = PreferencesManager.DEFAULT_TRANSCRIPT_EXPORT_FORMAT
         )
 
+    // GH #211: what a Markdown auto-save carries (MarkdownExport.Content name).
+    // Read only when the format is MD; default TRANSCRIPT.
+    val markdownExportContent: StateFlow<String> = preferencesManager.markdownExportContent
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = PreferencesManager.DEFAULT_MARKDOWN_EXPORT_CONTENT
+        )
+
     // VAD silence stripping preference
     val vadEnabled: StateFlow<Boolean> = preferencesManager.vadEnabled
         .stateIn(
@@ -1286,6 +1295,15 @@ class SettingsViewModel @Inject constructor(
     fun saveTranscriptExportFormat(format: String) {
         viewModelScope.launch {
             preferencesManager.saveTranscriptExportFormat(format)
+        }
+    }
+
+    /**
+     * GH #211: saves the Markdown content choice (a MarkdownExport.Content name).
+     */
+    fun saveMarkdownExportContent(content: String) {
+        viewModelScope.launch {
+            preferencesManager.saveMarkdownExportContent(content)
         }
     }
 

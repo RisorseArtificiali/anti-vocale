@@ -1199,6 +1199,13 @@
     <string name="transcript_export_format_srt">SRT-Untertitel (experimentell)</string>
     <string name="transcript_export_format_srt_word">SRT-Untertitel mit Wortzeiten (experimentell)</string>
     <string name="transcript_export_format_vtt">WebVTT-Untertitel (experimentell)</string>
+    <string name="transcript_export_format_md">Markdown (.md)</string>
+    <string name="markdown_export_content_title">Inhalt der Markdown-Datei</string>
+    <string name="markdown_export_content_transcript">Nur Transkription</string>
+    <string name="markdown_export_content_summary">Nur KI-Zusammenfassung</string>
+    <string name="markdown_export_content_both">Transkription und KI-Zusammenfassung</string>
+    <string name="markdown_heading_transcript">Transkription</string>
+    <string name="markdown_heading_summary">KI-Zusammenfassung</string>
     <string name="settings_search_hint">Einstellungen durchsuchen…</string>
     <plurals name="settings_search_matches">
         <item quantity="one">%1$d Treffer</item>

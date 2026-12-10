@@ -46,14 +46,26 @@ object TranscriptFileSaver {
         /** TASK-647: the AI-disclaimer signature for the exported file; blank = off. */
         signature: String = "",
         signaturePosition: String = "append",
+        /** GH #211: the Markdown assembly spec; read only when the stored
+         *  format is MD (null there degrades to a transcript-only .md). */
+        markdown: MarkdownExport.Spec? = null,
     ): SaveResult {
         if (treeUriString.isNullOrBlank()) {
             android.util.Log.w(TAG, "Auto-save skipped: no output folder configured")
             return SaveResult.NotConfigured
         }
-        val decision = SubtitleFormatter.resolveExport(
-            SubtitleFormatter.Format.fromStored(storedFormat), transcript, segments, failedChunkCount,
-        )
+        val selectedFormat = SubtitleFormatter.Format.fromStored(storedFormat)
+        // MD is untimed like TXT: it has no cue data to be bogus about, so
+        // it never enters the resolveExport fail-safe (that gate owns the
+        // TIMED formats); MarkdownExport owns its body instead.
+        val decision = if (selectedFormat == SubtitleFormatter.Format.MD) {
+            SubtitleFormatter.ExportDecision(
+                SubtitleFormatter.Format.MD,
+                MarkdownExport.body(markdown, SubtitleFormatter.annotatedOrStored(transcript, segments)),
+            )
+        } else {
+            SubtitleFormatter.resolveExport(selectedFormat, transcript, segments, failedChunkCount)
+        }
         val content = signedExport(decision, signature, signaturePosition)
         // The "first words" preview must come from the transcript: the
         // formatted payload opens with timestamps ("WEBVTT", "00:00:01")
@@ -125,7 +137,8 @@ object TranscriptFileSaver {
         signature: String,
         signaturePosition: String,
     ): String = if (signature.isBlank()) decision.content else when (decision.format) {
-        SubtitleFormatter.Format.TXT, SubtitleFormatter.Format.TXT_TIMED ->
+        SubtitleFormatter.Format.TXT, SubtitleFormatter.Format.TXT_TIMED,
+        SubtitleFormatter.Format.MD ->
             TranscriptSignature.apply(decision.content, signature, signaturePosition)
         SubtitleFormatter.Format.SRT, SubtitleFormatter.Format.SRT_WORD, SubtitleFormatter.Format.VTT ->
             noteBlock(decision.format, signature, decision.content)

@@ -933,6 +933,13 @@
     <string name="transcript_export_format_txt">プレーンテキスト</string>
     <string name="transcript_export_format_txt_timed">タイムスタンプ付きテキスト(実験的)</string>
     <string name="transcript_export_format_vtt">WebVTT 字幕(実験的)</string>
+    <string name="transcript_export_format_md">Markdown (.md)</string>
+    <string name="markdown_export_content_title">Markdown ファイルの内容</string>
+    <string name="markdown_export_content_transcript">文字起こしのみ</string>
+    <string name="markdown_export_content_summary">AI 要約のみ</string>
+    <string name="markdown_export_content_both">文字起こしと AI 要約</string>
+    <string name="markdown_heading_transcript">文字起こし</string>
+    <string name="markdown_heading_summary">AI 要約</string>
     <string name="transcription_complete">文字起こし完了</string>
     <string name="transcription_eta_calibrating">速度を計測中…</string>
     <string name="transcription_eta_estimating">推定中… 残り約 %1$d分 %2$d秒</string>

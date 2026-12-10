@@ -107,6 +107,10 @@ interface PreferencesManager {
     val outputFolderUri: Flow<String?>
     /** GH #92: auto-save file format, a [SubtitleFormatter.Format] name. Default TXT. */
     val transcriptExportFormat: Flow<String>
+    /** GH #211: what a Markdown auto-save carries, a
+     *  [com.antivocale.app.util.MarkdownExport.Content] name. Default TRANSCRIPT.
+     *  Read only when the export format is MD. */
+    val markdownExportContent: Flow<String>
     val vadEnabled: Flow<Boolean>
 
     /**
@@ -358,6 +362,8 @@ interface PreferencesManager {
     suspend fun saveOutputFolderUri(uri: String?)
     /** GH #92: see [transcriptExportFormat]. */
     suspend fun saveTranscriptExportFormat(format: String)
+    /** GH #211: see [markdownExportContent]. */
+    suspend fun saveMarkdownExportContent(content: String)
     suspend fun saveVadEnabled(enabled: Boolean)
     suspend fun saveFreezeProtectionEnabled(enabled: Boolean)
     suspend fun saveVadAdvisoryDismissed(dismissed: Boolean)
@@ -571,6 +577,8 @@ interface PreferencesManager {
 
         /** GH #92: plain .txt is the default; timed formats are strictly opt-in. */
         const val DEFAULT_TRANSCRIPT_EXPORT_FORMAT = "TXT"
+        /** GH #211: the .md body keeps the .txt behavior until the user chooses otherwise. */
+        const val DEFAULT_MARKDOWN_EXPORT_CONTENT = "TRANSCRIPT"
         const val DEFAULT_VAD_ENABLED = false
         /** GH #67: opt-in; see [freezeProtectionEnabled]. */
         const val DEFAULT_FREEZE_PROTECTION_ENABLED = false

@@ -111,6 +111,7 @@ import com.antivocale.app.ui.theme.TextScale
 import com.antivocale.app.util.AutomationBroadcastSnippet
 import com.antivocale.app.util.ClipboardWriter
 import com.antivocale.app.util.FeedbackHelper
+import com.antivocale.app.util.MarkdownExport
 import com.antivocale.app.util.SubtitleFormatter
 import com.antivocale.app.util.ToastCompat
 import com.antivocale.app.util.launchDocumentPick
@@ -4762,6 +4763,7 @@ private fun transcriptExportFormatLabel(format: SubtitleFormatter.Format): Strin
     SubtitleFormatter.Format.SRT -> stringResource(R.string.transcript_export_format_srt)
     SubtitleFormatter.Format.SRT_WORD -> stringResource(R.string.transcript_export_format_srt_word)
     SubtitleFormatter.Format.VTT -> stringResource(R.string.transcript_export_format_vtt)
+    SubtitleFormatter.Format.MD -> stringResource(R.string.transcript_export_format_md)
 }
 
 /**
@@ -4852,12 +4854,14 @@ fun ExportSettingsScreen(
 
             Spacer(modifier = Modifier.height(12.dp))
 
+            val selectedFormat = SubtitleFormatter.Format.fromStored(transcriptExportFormat)
+            val markdownExportContent by viewModel.markdownExportContent.collectAsState()
+
             SectionCard(
                 icon = Icons.Default.Subtitles,
                 title = stringResource(R.string.transcript_export_format_title),
                 description = stringResource(R.string.transcript_export_format_description)
             ) {
-                val selectedFormat = SubtitleFormatter.Format.fromStored(transcriptExportFormat)
                 SettingsDropdown(
                     currentValue = selectedFormat,
                     options = SubtitleFormatter.Format.entries,
@@ -4868,7 +4872,35 @@ fun ExportSettingsScreen(
                     enabled = outputFolderUri != null
                 )
             }
+
+            if (selectedFormat == SubtitleFormatter.Format.MD) {
+                Spacer(modifier = Modifier.height(12.dp))
+
+                SectionCard(
+                    icon = Icons.Default.Description,
+                    title = stringResource(R.string.markdown_export_content_title),
+                ) {
+                    val selectedContent = MarkdownExport.Content.fromStored(markdownExportContent)
+                    SettingsDropdown(
+                        currentValue = selectedContent,
+                        options = MarkdownExport.Content.entries,
+                        currentValueDisplay = markdownExportContentLabel(selectedContent),
+                        optionDisplay = { content -> markdownExportContentLabel(content) },
+                        onOptionSelected = { viewModel.saveMarkdownExportContent(it.name) },
+                        label = stringResource(R.string.markdown_export_content_title),
+                        enabled = outputFolderUri != null
+                    )
+                }
+            }
     }
+}
+
+/** GH #211: the Markdown content choice -> localized label. */
+@Composable
+private fun markdownExportContentLabel(content: MarkdownExport.Content): String = when (content) {
+    MarkdownExport.Content.TRANSCRIPT -> stringResource(R.string.markdown_export_content_transcript)
+    MarkdownExport.Content.SUMMARY -> stringResource(R.string.markdown_export_content_summary)
+    MarkdownExport.Content.BOTH -> stringResource(R.string.markdown_export_content_both)
 }
 
 /**

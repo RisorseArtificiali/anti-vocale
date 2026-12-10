@@ -147,6 +147,8 @@ internal class FakePreferencesManager : PreferencesManager {
     override val outputFolderUri: Flow<String?> get() = _outputFolderUri
     private val _transcriptExportFormat = MutableStateFlow(PreferencesManager.DEFAULT_TRANSCRIPT_EXPORT_FORMAT)
     override val transcriptExportFormat: Flow<String> get() = _transcriptExportFormat
+    private val _markdownExportContent = MutableStateFlow(PreferencesManager.DEFAULT_MARKDOWN_EXPORT_CONTENT)
+    override val markdownExportContent: Flow<String> get() = _markdownExportContent
     override val vadEnabled: Flow<Boolean> get() = _vadEnabled
     override val vadAdvisoryDismissed: Flow<Boolean> get() = _vadAdvisoryDismissed
     private val _onboardingCompleted = MutableStateFlow(false)
@@ -243,6 +245,7 @@ internal class FakePreferencesManager : PreferencesManager {
     override suspend fun saveSignaturePosition(position: String) { _signaturePosition.value = position }
     override suspend fun saveOutputFolderUri(uri: String?) { _outputFolderUri.value = uri }
     override suspend fun saveTranscriptExportFormat(format: String) { _transcriptExportFormat.value = format }
+    override suspend fun saveMarkdownExportContent(content: String) { _markdownExportContent.value = content }
     override suspend fun saveVadEnabled(enabled: Boolean) { _vadEnabled.value = enabled }
     override suspend fun saveVadAdvisoryDismissed(dismissed: Boolean) { _vadAdvisoryDismissed.value = dismissed }
     override suspend fun saveOnboardingCompleted(completed: Boolean) { _onboardingCompleted.value = completed }

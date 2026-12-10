@@ -1204,6 +1204,13 @@
     <string name="transcript_export_format_srt">Sottotitoli SRT (sperimentale)</string>
     <string name="transcript_export_format_srt_word">Sottotitoli SRT con tempi a parola (sperimentale)</string>
     <string name="transcript_export_format_vtt">Sottotitoli WebVTT (sperimentale)</string>
+    <string name="transcript_export_format_md">Markdown (.md)</string>
+    <string name="markdown_export_content_title">Contenuto del file Markdown</string>
+    <string name="markdown_export_content_transcript">Solo trascrizione</string>
+    <string name="markdown_export_content_summary">Solo riepilogo IA</string>
+    <string name="markdown_export_content_both">Trascrizione e riepilogo IA</string>
+    <string name="markdown_heading_transcript">Trascrizione</string>
+    <string name="markdown_heading_summary">Riepilogo IA</string>
     <string name="settings_search_hint">Cerca nelle impostazioni…</string>
     <plurals name="settings_search_matches">
         <item quantity="one">%1$d risultato</item>

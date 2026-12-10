@@ -1199,6 +1199,13 @@
     <string name="transcript_export_format_srt">SRT altyazıları (deneysel)</string>
     <string name="transcript_export_format_srt_word">Kelime zamanlı SRT altyazıları (deneysel)</string>
     <string name="transcript_export_format_vtt">WebVTT altyazıları (deneysel)</string>
+    <string name="transcript_export_format_md">Markdown (.md)</string>
+    <string name="markdown_export_content_title">Markdown dosyasının içeriği</string>
+    <string name="markdown_export_content_transcript">Sadece transkripsiyon</string>
+    <string name="markdown_export_content_summary">Sadece AI özeti</string>
+    <string name="markdown_export_content_both">Transkripsiyon ve AI özeti</string>
+    <string name="markdown_heading_transcript">Transkripsiyon</string>
+    <string name="markdown_heading_summary">AI özeti</string>
     <string name="settings_search_hint">Ayarları ara…</string>
     <plurals name="settings_search_matches">
         <item quantity="one">%1$d eşleşme</item>

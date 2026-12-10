@@ -1073,6 +1073,13 @@
     <string name="transcript_export_format_srt">SRT-tekstitys (kokeellinen)</string>
     <string name="transcript_export_format_srt_word">SRT-tekstitys sanojen ajoituksella (kokeellinen)</string>
     <string name="transcript_export_format_vtt">WebVTT-tekstitys (kokeellinen)</string>
+    <string name="transcript_export_format_md">Markdown (.md)</string>
+    <string name="markdown_export_content_title">Markdown-tiedoston sisältö</string>
+    <string name="markdown_export_content_transcript">Vain transkriptio</string>
+    <string name="markdown_export_content_summary">Vain tekoälytiivistelmä</string>
+    <string name="markdown_export_content_both">Transkriptio ja tekoälytiivistelmä</string>
+    <string name="markdown_heading_transcript">Transkriptio</string>
+    <string name="markdown_heading_summary">Tekoälytiivistelmä</string>
     <string name="partial_transcript_label">Osittainen transkriptio</string>
     <string name="decoded_of_total">Dekoodattu %1$s / %2$s</string>
     <string name="decoded_so_far">Dekoodattu %1$s</string>

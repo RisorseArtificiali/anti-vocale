@@ -26,6 +26,7 @@ import com.antivocale.app.ui.theme.ThemeMode
 import com.antivocale.app.ui.theme.TextScale
 import com.antivocale.app.ui.theme.ThemeType
 import com.antivocale.app.util.DeviceCompatibility
+import com.antivocale.app.util.MarkdownExport
 import com.antivocale.app.util.SubtitleFormatter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -301,6 +302,7 @@ internal class TestSpiOps(
             .put("summaryPreset", preferences.summaryPreset.first())
             .put("outputFolderUri", preferences.outputFolderUri.first() ?: JSONObject.NULL)
             .put("transcriptExportFormat", preferences.transcriptExportFormat.first())
+            .put("markdownExportContent", preferences.markdownExportContent.first())
             .put("externalCatalogUrl", preferences.externalCatalogUrl.first())
             .toString()
     }
@@ -399,6 +401,12 @@ internal class TestSpiOps(
         "transcript_export_format" to Pair(
             SubtitleFormatter.Format.entries.map { it.name },
             preferences::saveTranscriptExportFormat,
+        ),
+        // GH #211: what a Markdown auto-save carries; read only when the
+        // format is MD, but always writable for device trials.
+        "markdown_content" to Pair(
+            MarkdownExport.Content.entries.map { it.name },
+            preferences::saveMarkdownExportContent,
         ),
     )
 

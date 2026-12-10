@@ -360,6 +360,12 @@ interface LogDao {
         "senderName, modelName, summary, summarySkipReason, speakerSkipReason, failureContext, processingContext, detectedLanguage, languagePin, savedFolderName, savedFileName, saveFailureReason, contentHash, switchedToSibling, originTimestampMs, resultInParts, segmentsInParts FROM logs WHERE taskId = :taskId LIMIT 1")
     suspend fun getByTaskId(taskId: String): LogEntity?
 
+    /** GH #211: the Markdown auto-save needs exactly one column of the row
+     *  the completion just wrote; the entity projection above would drag the
+     *  whole transcript along for it. */
+    @Query("SELECT summary FROM logs WHERE taskId = :taskId LIMIT 1")
+    suspend fun summaryByTaskId(taskId: String): String?
+
     /** TASK-912: the SPI log_read op reads one row without a run-as DB pull.
      *  Same lean projection as the list queries: the heavy segments,
      *  firstPassTranscript and rawTranscript blobs stay out of the row

@@ -1067,6 +1067,13 @@
     <string name="transcript_export_format_srt">Sous-titres SRT (expérimental)</string>
     <string name="transcript_export_format_srt_word">Sous-titres SRT minutés au mot (expérimental)</string>
     <string name="transcript_export_format_vtt">Sous-titres WebVTT (expérimental)</string>
+    <string name="transcript_export_format_md">Markdown (.md)</string>
+    <string name="markdown_export_content_title">Contenu du fichier Markdown</string>
+    <string name="markdown_export_content_transcript">Transcription uniquement</string>
+    <string name="markdown_export_content_summary">Résumé de l\'IA uniquement</string>
+    <string name="markdown_export_content_both">Transcription et résumé de l\'IA</string>
+    <string name="markdown_heading_transcript">Transcription</string>
+    <string name="markdown_heading_summary">Résumé de l\'IA</string>
     <string name="settings_search_hint">Rechercher dans les paramètres…</string>
     <plurals name="settings_search_matches">
         <item quantity="one">%1$d correspondance</item>

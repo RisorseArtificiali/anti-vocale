@@ -1208,6 +1208,13 @@
     <string name="transcript_export_format_srt">כתוביות SRT (ניסיוני)</string>
     <string name="transcript_export_format_srt_word">כתוביות SRT עם תזמון מילים (ניסיוני)</string>
     <string name="transcript_export_format_vtt">כתוביות WebVTT (ניסיוני)</string>
+    <string name="transcript_export_format_md">Markdown (.md)</string>
+    <string name="markdown_export_content_title">תוכן קובץ Markdown</string>
+    <string name="markdown_export_content_transcript">תמליל בלבד</string>
+    <string name="markdown_export_content_summary">סיכום AI בלבד</string>
+    <string name="markdown_export_content_both">תמליל וסיכום AI</string>
+    <string name="markdown_heading_transcript">תמליל</string>
+    <string name="markdown_heading_summary">סיכום AI</string>
     <string name="settings_search_hint">חיפוש בהגדרות…</string>
     <plurals name="settings_search_matches">
         <item quantity="one">%1$d התאמה</item>

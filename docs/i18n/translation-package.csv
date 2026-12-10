@@ -1023,6 +1023,13 @@ transcript_export_format_txt_timed,Timestamped text (experimental),plain,
 transcript_export_format_srt,SRT subtitles (experimental),plain,
 transcript_export_format_srt_word,SRT subtitles with word timing (experimental),plain,
 transcript_export_format_vtt,WebVTT subtitles (experimental),plain,
+transcript_export_format_md,Markdown (.md),plain,
+markdown_export_content_title,Markdown content,plain,
+markdown_export_content_transcript,Transcript only,plain,
+markdown_export_content_summary,AI summary only,plain,
+markdown_export_content_both,Transcript and AI summary,plain,
+markdown_heading_transcript,Transcript,plain,
+markdown_heading_summary,AI summary,plain,
 partial_transcript_label,Partial transcript,plain,
 decoded_of_total,Decoded %1$s of %2$s,formatted,"keep verbatim: ['%1$s', '%2$s']"
 decoded_so_far,Decoded %1$s,formatted,keep verbatim: ['%1$s']

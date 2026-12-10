@@ -30,6 +30,7 @@ import com.antivocale.app.util.CrashReporter
 import com.antivocale.app.util.ClipboardWriter
 import com.antivocale.app.util.ProgressThrottler
 import com.antivocale.app.util.SubtitleFormatter
+import com.antivocale.app.util.MarkdownExport
 import com.antivocale.app.util.TranscriptFileSaver
 import com.antivocale.app.util.formatProcessingTime
 import dagger.hilt.android.AndroidEntryPoint
@@ -1525,7 +1526,7 @@ class InferenceService : Service(), TranscriptionListener {
             // exactly as before.
             val saveResult =
                 if (isShareRequest || !isPartial) {
-                    saveTranscriptToFileIfEnabled(resultText, sourcePackage, segments, failedChunkCount, request?.originTimestampMs)
+                    saveTranscriptToFileIfEnabled(taskId, resultText, sourcePackage, segments, failedChunkCount, request?.originTimestampMs)
                 } else {
                     TranscriptFileSaver.SaveResult.NotConfigured
                 }
@@ -1687,6 +1688,7 @@ class InferenceService : Service(), TranscriptionListener {
      *  notification (TASK-722's failure reason and GH #128's destination
      *  folder ride it). */
     private suspend fun saveTranscriptToFileIfEnabled(
+        taskId: String,
         text: String,
         sourcePackage: String?,
         segments: List<TimedSegment>,
@@ -1700,6 +1702,12 @@ class InferenceService : Service(), TranscriptionListener {
             // with a stale position when a preference edit lands between them.
             val sig = TranscriptSignature.effectiveSpec(
                 preferencesManager, getString(R.string.signature_default_text))
+            // GH #211: the Markdown spec only materializes when the format
+            // is MD; specFor reads the summary column only when a summary
+            // can reach the file, so TXT saves cost no database read.
+            val markdown = MarkdownExport.specFor(this@InferenceService, preferencesManager) {
+                logDao.summaryByTaskId(taskId)
+            }
             TranscriptFileSaver.saveAuto(
                 this@InferenceService,
                 preferencesManager.outputFolderUri.first(),
@@ -1708,6 +1716,7 @@ class InferenceService : Service(), TranscriptionListener {
                 originTimestampMs = originTimestampMs,
                 signature = sig.text,
                 signaturePosition = sig.position,
+                markdown = markdown,
             )
         }
     }

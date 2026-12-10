@@ -1013,6 +1013,13 @@
     <string name="transcript_export_format_srt">نصوص ترجمة SRT (تجريبي)</string>
     <string name="transcript_export_format_srt_word">نصوص ترجمة SRT بتوقيت الكلمات (تجريبي)</string>
     <string name="transcript_export_format_vtt">نصوص ترجمة WebVTT (تجريبي)</string>
+    <string name="transcript_export_format_md">Markdown (.md)</string>
+    <string name="markdown_export_content_title">محتوى ملف Markdown</string>
+    <string name="markdown_export_content_transcript">النسخ فقط</string>
+    <string name="markdown_export_content_summary">ملخص الذكاء الاصطناعي فقط</string>
+    <string name="markdown_export_content_both">النسخ وملخص الذكاء الاصطناعي</string>
+    <string name="markdown_heading_transcript">النسخ</string>
+    <string name="markdown_heading_summary">ملخص الذكاء الاصطناعي</string>
     <string name="partial_transcript_label">نص جزئي</string>
     <string name="decoded_of_total">تم فك ترميز %1$s من %2$s</string>
     <string name="decoded_so_far">تم فك ترميز %1$s</string>

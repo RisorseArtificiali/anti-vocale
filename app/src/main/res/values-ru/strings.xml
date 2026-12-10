@@ -1224,6 +1224,13 @@
     <string name="transcript_export_format_srt">Субтитры SRT (экспериментально)</string>
     <string name="transcript_export_format_srt_word">Субтитры SRT с пословным таймингом (экспериментально)</string>
     <string name="transcript_export_format_vtt">Субтитры WebVTT (экспериментально)</string>
+    <string name="transcript_export_format_md">Markdown (.md)</string>
+    <string name="markdown_export_content_title">Содержимое файла Markdown</string>
+    <string name="markdown_export_content_transcript">Только транскрипция</string>
+    <string name="markdown_export_content_summary">Только резюме ИИ</string>
+    <string name="markdown_export_content_both">Транскрипция и резюме ИИ</string>
+    <string name="markdown_heading_transcript">Транскрипция</string>
+    <string name="markdown_heading_summary">Резюме ИИ</string>
     <string name="settings_search_hint">Поиск в настройках…</string>
     <plurals name="settings_search_matches">
         <item quantity="one">%1$d совпадение</item>

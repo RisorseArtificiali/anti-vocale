@@ -1198,6 +1198,13 @@
     <string name="transcript_export_format_srt">SRT सबटाइटल (प्रायोगिक)</string>
     <string name="transcript_export_format_srt_word">शब्द समय के साथ SRT सबटाइटल (प्रायोगिक)</string>
     <string name="transcript_export_format_vtt">WebVTT सबटाइटल (प्रायोगिक)</string>
+    <string name="transcript_export_format_md">Markdown (.md)</string>
+    <string name="markdown_export_content_title">Markdown फ़ाइल की सामग्री</string>
+    <string name="markdown_export_content_transcript">केवल ट्रांसक्रिप्शन</string>
+    <string name="markdown_export_content_summary">केवल AI सारांश</string>
+    <string name="markdown_export_content_both">ट्रांसक्रिप्शन और AI सारांश</string>
+    <string name="markdown_heading_transcript">ट्रांसक्रिप्शन</string>
+    <string name="markdown_heading_summary">AI सारांश</string>
     <string name="settings_search_hint">सेटिंग्स खोजें…</string>
     <plurals name="settings_search_matches">
         <item quantity="one">%1$d परिणाम</item>

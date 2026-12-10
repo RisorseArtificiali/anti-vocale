@@ -1203,6 +1203,13 @@
     <string name="transcript_export_format_srt">زیرنویس SRT (آزمایشی)</string>
     <string name="transcript_export_format_srt_word">زیرنویس SRT با زمان‌بندی کلمات (آزمایشی)</string>
     <string name="transcript_export_format_vtt">زیرنویس WebVTT (آزمایشی)</string>
+    <string name="transcript_export_format_md">Markdown (.md)</string>
+    <string name="markdown_export_content_title">محتوای فایل Markdown</string>
+    <string name="markdown_export_content_transcript">فقط رونویسی</string>
+    <string name="markdown_export_content_summary">فقط خلاصه هوش مصنوعی</string>
+    <string name="markdown_export_content_both">رونویسی و خلاصه هوش مصنوعی</string>
+    <string name="markdown_heading_transcript">رونویسی</string>
+    <string name="markdown_heading_summary">خلاصه هوش مصنوعی</string>
     <string name="settings_search_hint">جستجوی تنظیمات…</string>
     <plurals name="settings_search_matches">
         <item quantity="one">%1$d نتیجه</item>

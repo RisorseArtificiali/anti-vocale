@@ -173,6 +173,10 @@ Anti-Vocale only knows the app a voice message came from (WhatsApp, Telegram, Si
 
 Yes: expand the history entry and the playback controls sit under the transcript. Play and pause, change the speed, scrub with the position bar, and for recordings with long pauses toggle skip-silences to jump the gaps ([#157](https://github.com/RisorseArtificiali/anti-vocale/issues/157)).
 
+### Can "Save to folder" also write the AI summary, for example as Markdown for Obsidian?
+
+Not yet. "Save to folder" writes the transcript only, as plain text or subtitles (SRT/WebVTT); the AI-generated summary stays inside the app. Markdown export carrying the transcript, the summary, or both is tracked in [#211](https://github.com/RisorseArtificiali/anti-vocale/issues/211).
+
 ### What happens if I share the same audio twice?
 
 Nothing runs twice without asking: if the file's content was already transcribed successfully with the same model, a dialog offers to open the existing result or transcribe it again. Re-running is always one tap away, and anything that changed (a different model, a failed past run) just transcribes.

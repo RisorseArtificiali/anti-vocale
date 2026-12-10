@@ -24,6 +24,8 @@ object SubtitleFormatter {
      * The auto-save file format. [extension] and [mime] drive the SAF file name
      * and type; the four non-TXT entries need honest cue data, and the
      * resolveExport fail-safe degrades them to plain txt when it is missing.
+     * MD is untimed like TXT (GH #211): it never enters the fail-safe, its
+     * body is assembled by [MarkdownExport] instead of the cue renderers.
      */
     enum class Format(val extension: String, val mime: String) {
         TXT("txt", "text/plain"),
@@ -31,7 +33,8 @@ object SubtitleFormatter {
         SRT("srt", MIME_SUBRIP),
         /** TASK-928: the karaoke variant, sentence cues carrying per-word tags. */
         SRT_WORD("srt", MIME_SUBRIP),
-        VTT("vtt", MIME_VTT);
+        VTT("vtt", MIME_VTT),
+        MD("md", "text/markdown");
 
         companion object {
             /** Unknown stored values fall back to the TXT default. */
@@ -69,7 +72,13 @@ object SubtitleFormatter {
             Format.TXT_TIMED -> timedTxt(segments)
             Format.SRT -> srt(segments)
             Format.SRT_WORD -> srtWordTimed(segments)
-            else -> vtt(segments)
+            Format.VTT -> vtt(segments)
+            // MD never reaches here (saveAuto routes it to MarkdownExport
+            // before the fail-safe); the arm exists so the compiler, not a
+            // comment, enforces that a future caller cannot get a VTT body
+            // labeled .md.
+            Format.MD -> throw IllegalStateException(
+                "MD is assembled by MarkdownExport, never by resolveExport")
         })
     }
 

@@ -898,6 +898,13 @@
     <string name="transcript_export_format_txt_timed">带时间戳的文本（实验性）</string>
     <string name="transcript_export_format_srt">SRT 字幕（实验性）</string>
     <string name="transcript_export_format_vtt">WebVTT 字幕（实验性）</string>
+    <string name="transcript_export_format_md">Markdown (.md)</string>
+    <string name="markdown_export_content_title">Markdown 文件内容</string>
+    <string name="markdown_export_content_transcript">仅转写</string>
+    <string name="markdown_export_content_summary">仅 AI 摘要</string>
+    <string name="markdown_export_content_both">转写和 AI 摘要</string>
+    <string name="markdown_heading_transcript">转写</string>
+    <string name="markdown_heading_summary">AI 摘要</string>
     <string name="partial_transcript_label">部分转写</string>
     <string name="decoded_of_total">已解码 %1$s / %2$s</string>
     <string name="decoded_so_far">已解码 %1$s</string>

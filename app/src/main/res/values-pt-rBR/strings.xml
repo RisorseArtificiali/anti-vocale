@@ -1067,6 +1067,13 @@
     <string name="transcript_export_format_srt">Legendas SRT (experimental)</string>
     <string name="transcript_export_format_srt_word">Legendas SRT com tempo por palavra (experimental)</string>
     <string name="transcript_export_format_vtt">Legendas WebVTT (experimental)</string>
+    <string name="transcript_export_format_md">Markdown (.md)</string>
+    <string name="markdown_export_content_title">Conteúdo do arquivo Markdown</string>
+    <string name="markdown_export_content_transcript">Somente transcrição</string>
+    <string name="markdown_export_content_summary">Somente resumo da IA</string>
+    <string name="markdown_export_content_both">Transcrição e resumo da IA</string>
+    <string name="markdown_heading_transcript">Transcrição</string>
+    <string name="markdown_heading_summary">Resumo da IA</string>
     <string name="settings_search_hint">Pesquisar configurações…</string>
     <plurals name="settings_search_matches">
         <item quantity="one">%1$d correspondência</item>

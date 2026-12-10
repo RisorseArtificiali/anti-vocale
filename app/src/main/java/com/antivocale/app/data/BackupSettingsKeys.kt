@@ -84,6 +84,8 @@ object BackupSettingsKeys {
         "theme_mode",
         "theme_preference",
         "transcript_export_format",
+        /** GH #211: the Markdown content choice is a user preference: portable. */
+        "markdown_export_content",
         "transcription_backend",
         "transcription_language",
     )

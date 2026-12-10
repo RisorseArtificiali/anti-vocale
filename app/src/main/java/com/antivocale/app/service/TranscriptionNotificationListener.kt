@@ -15,6 +15,7 @@ import com.antivocale.app.util.AppNotificationChannel
 import com.antivocale.app.util.ClipboardWriter
 import com.antivocale.app.util.SubtitleFormatter
 import com.antivocale.app.util.TranscriptSignature
+import com.antivocale.app.util.MarkdownExport
 import com.antivocale.app.util.TranscriptFileSaver
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -124,7 +125,7 @@ class TranscriptionNotificationListener(
         coroutineScope.launch {
             val saveResult =
                 if (isShareRequest || !isPartial) {
-                    saveTranscriptToFileIfEnabled(resultText, sourcePackage, segments, failedChunkCount)
+                    saveTranscriptToFileIfEnabled(taskId, resultText, sourcePackage, segments, failedChunkCount)
                 } else {
                     TranscriptFileSaver.SaveResult.NotConfigured
                 }
@@ -223,6 +224,7 @@ class TranscriptionNotificationListener(
     /** @return the auto-save [TranscriptFileSaver.SaveResult] for the result
      *  notification (the InferenceService twin's contract). */
     private suspend fun saveTranscriptToFileIfEnabled(
+        taskId: String,
         text: String,
         sourcePackage: String?,
         segments: List<TimedSegment>,
@@ -232,6 +234,11 @@ class TranscriptionNotificationListener(
             // ONE resolution, same torn-read guard as the service twin.
             val sig = TranscriptSignature.effectiveSpec(
                 preferencesManager, appContext.getString(R.string.signature_default_text))
+            // GH #211: the Markdown spec twin of the service save site; the
+            // summary column rides the log row the orchestrator wrote first.
+            val markdown = MarkdownExport.specFor(appContext, preferencesManager) {
+                logDao.summaryByTaskId(taskId)
+            }
             TranscriptFileSaver.saveAuto(
                 appContext,
                 preferencesManager.outputFolderUri.first(),
@@ -239,6 +246,7 @@ class TranscriptionNotificationListener(
                 text, segments, failedChunkCount, sourcePackage,
                 signature = sig.text,
                 signaturePosition = sig.position,
+                markdown = markdown,
             )
         }
     }

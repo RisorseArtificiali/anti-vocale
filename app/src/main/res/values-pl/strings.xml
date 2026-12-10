@@ -1223,6 +1223,13 @@
     <string name="transcript_export_format_srt">Napisy SRT (eksperymentalne)</string>
     <string name="transcript_export_format_srt_word">Napisy SRT z czasami słów (eksperymentalne)</string>
     <string name="transcript_export_format_vtt">Napisy WebVTT (eksperymentalne)</string>
+    <string name="transcript_export_format_md">Markdown (.md)</string>
+    <string name="markdown_export_content_title">Zawartość pliku Markdown</string>
+    <string name="markdown_export_content_transcript">Tylko transkrypcja</string>
+    <string name="markdown_export_content_summary">Tylko podsumowanie AI</string>
+    <string name="markdown_export_content_both">Transkrypcja i podsumowanie AI</string>
+    <string name="markdown_heading_transcript">Transkrypcja</string>
+    <string name="markdown_heading_summary">Podsumowanie AI</string>
     <string name="settings_search_hint">Szukaj w ustawieniach…</string>
     <plurals name="settings_search_matches">
         <item quantity="one">%1$d dopasowanie</item>

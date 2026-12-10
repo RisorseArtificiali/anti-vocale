@@ -34,6 +34,14 @@ class TranscriptFileSaverSignatureTest {
     }
 
     @Test
+    fun `markdown rides the signature inline like plain text (GH #211)`() {
+        assertEquals(
+            "## Trascrizione\n\nciao\n-- AI --",
+            TranscriptFileSaver.signedExport(
+                decision(SubtitleFormatter.Format.MD, "## Trascrizione\n\nciao"), "-- AI --", "append"))
+    }
+
+    @Test
     fun `vtt takes a NOTE inserted after the mandatory header, never before`() {
         val out = TranscriptFileSaver.signedExport(
             decision(SubtitleFormatter.Format.VTT, "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nciao"),

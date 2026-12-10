@@ -1196,6 +1196,13 @@
     <string name="transcript_export_format_srt">SRT-ondertitels (experimenteel)</string>
     <string name="transcript_export_format_srt_word">SRT-ondertitels met wordtijden (experimenteel)</string>
     <string name="transcript_export_format_vtt">WebVTT-ondertitels (experimenteel)</string>
+    <string name="transcript_export_format_md">Markdown (.md)</string>
+    <string name="markdown_export_content_title">Inhoud van het Markdown-bestand</string>
+    <string name="markdown_export_content_transcript">Alleen transcriptie</string>
+    <string name="markdown_export_content_summary">Alleen AI-samenvatting</string>
+    <string name="markdown_export_content_both">Transcriptie en AI-samenvatting</string>
+    <string name="markdown_heading_transcript">Transcriptie</string>
+    <string name="markdown_heading_summary">AI-samenvatting</string>
 
     <string name="partial_transcript_label">Gedeeltelijke transcriptie</string>
 
