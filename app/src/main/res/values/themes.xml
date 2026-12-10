@@ -11,16 +11,4 @@
              level the theme items used to cover. -->
         <item name="android:windowBackground">@color/background</item>
     </style>
-
-    <!-- TASK-1123/1124: the in-place transcript sheet. Translucent so the
-         source chat stays visible behind it; no dim (the sheet's own
-         scrim owns the contrast); no title bar. The bubble's expanded
-         activity reuses this theme: bubbles render the activity over the
-         chat the same way the sheet does. -->
-    <style name="Theme.AntiVocale.Sheet" parent="Theme.AntiVocale">
-        <item name="android:windowIsTranslucent">true</item>
-        <item name="android:windowBackground">@android:color/transparent</item>
-        <item name="android:windowNoTitle">true</item>
-        <item name="android:backgroundDimEnabled">false</item>
-    </style>
 </resources>

@@ -1750,9 +1750,13 @@ internal class TestSpiOps(
         // launch extras to this PendingIntent and rejects an immutable one
         // with "Not posted. PendingIntents attached to bubbles must be
         // mutable" (device evidence, RMX3853, 2026-12-10).
+        // The activity lives in the DEBUG source set (a release APK ships
+        // no spike), so it is addressed by class name, not a compile-time
+        // reference: release builds never run this op (no receiver there)
+        // and debug builds resolve the name through the merged manifest.
         val bubbleIntent = android.app.PendingIntent.getActivity(
             context, 0,
-            android.content.Intent(context, com.antivocale.app.ui.BubbleSpikeActivity::class.java),
+            android.content.Intent().setClassName(context, "com.antivocale.app.ui.BubbleSpikeActivity"),
             android.app.PendingIntent.FLAG_MUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val bubbleData = androidx.core.app.NotificationCompat.BubbleMetadata

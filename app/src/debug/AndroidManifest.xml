@@ -13,6 +13,25 @@
 
     <application android:usesCleartextTraffic="true">
 
+        <!-- TASK-1123/1124: the in-place transcript sheet (bubble expanded
+             view during the spike). The two Bubbles flags are load-bearing:
+             missing resizeableActivity or allowEmbedded the system posts a
+             plain notification instead (developer.android.com/develop/ui/
+             views/notifications/bubbles). Not exported: reached only through
+             the app's own PendingIntents (notification tap / bubble).
+             taskAffinity="" + excludeFromRecents so it never stacks with the
+             main task nor appears in recents: dismissing it must return to
+             whatever app was behind it (the whole point of in-place). -->
+        <activity
+            android:name=".ui.BubbleSpikeActivity"
+            android:exported="false"
+            android:theme="@style/Theme.AntiVocale.Sheet"
+            android:resizeableActivity="true"
+            android:allowEmbedded="true"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:showWhenLocked="false" />
+
         <!-- TASK-550 device pass: the SPI import op and the catalog override
              point at a local http server (adb reverse); debug builds only. -->
 

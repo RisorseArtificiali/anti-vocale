@@ -129,7 +129,10 @@ private fun SpikeSheet() {
 private fun copyText(context: Context) {
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     cm.setPrimaryClip(ClipData.newPlainText("trascrizione", SAMPLE_TEXT))
-    Toast.makeText(context, "Trascrizione copiata", Toast.LENGTH_SHORT).show()
+    // Android 13+ overlays its own copy confirmation: a second toast stacks.
+    if (android.os.Build.VERSION.SDK_INT < 33) {
+        Toast.makeText(context, "Trascrizione copiata", Toast.LENGTH_SHORT).show()
+    }
 }
 
 private fun shareText(context: Context) {

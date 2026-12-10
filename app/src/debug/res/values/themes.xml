@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- TASK-1123/1124: the in-place transcript sheet theme, DEBUG BUILDS ONLY
+     while the spike activity lives in the debug source set (2026-12-11
+     code-review finding: a release APK must not ship the spike's hardcoded
+     sample content; the TestSpiReceiver precedent). Translucent so the
+     source chat stays visible behind it; no dim (the sheet's own scrim owns
+     the contrast); no title bar. The bubble's expanded activity renders
+     over the chat the same way the sheet does. -->
+<resources>
+    <style name="Theme.AntiVocale.Sheet" parent="Theme.AntiVocale">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:backgroundDimEnabled">false</item>
+    </style>
+</resources>
