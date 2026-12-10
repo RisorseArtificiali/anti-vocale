@@ -468,7 +468,7 @@ class TestSpiOpsTest {
             "whats_new_version" to "0",
             "backend" to "llm", "refinement_model" to "llm", "language" to "auto", "model_path" to "/m",
             "model_filter_language" to "it",
-            "sherpa_path" to "/m", "transcript_export_format" to "SRT",
+            "sherpa_path" to "/m", "transcript_export_format" to "SRT", "markdown_content" to "BOTH",
             "signature_position" to "append", "signature_text" to "sig",
             "biasing_score" to "2.5",
         )
@@ -563,7 +563,7 @@ class TestSpiOpsTest {
         // help is a known op: it must NOT carry the unknown-op error (device
         // verification 2026-09-03 caught the dispatch bug this pins).
         assertFalse(json.has("error"))
-        assertEquals(listOf("get", "set", "records", "record_delete", "identity_cache", "import", "import_state", "import_cancel", "import_retry", "notify_memory_error", "clipboard", "notifications", "ram_tier", "unload", "voice_note_state", "model_download", "clear_orphaned", "bundle_export", "bundle_import", "model_present", "search", "log", "log_read", "log_delete", "voice_note_watermark_reset", "voice_note_simulate", "notify_text", "decode_probe", "decode_probe2", "decode_probe2_state", "session_state", "session_resume", "session_pause", "session_cancel", "transcribe_file", "embed_file", "word_tap", "playback_state", "playback_stop", "help"), json.getJSONArray("ops").optStringList())
+        assertEquals(listOf("get", "set", "records", "record_delete", "identity_cache", "import", "import_state", "import_cancel", "import_retry", "notify_memory_error", "clipboard", "notifications", "ram_tier", "unload", "voice_note_state", "model_download", "clear_orphaned", "bundle_export", "bundle_import", "model_present", "search", "log", "log_read", "log_delete", "voice_note_watermark_reset", "voice_note_simulate", "notify_text", "bubble_spike", "decode_probe", "decode_probe2", "decode_probe2_state", "session_state", "session_resume", "session_pause", "session_cancel", "transcribe_file", "embed_file", "word_tap", "playback_state", "playback_stop", "help"), json.getJSONArray("ops").optStringList())
         assertEquals(ops.SET_KEYS, json.getJSONArray("setKeys").optStringList())
         assertTrue(json.getString("usage").contains("com.antivocale.app.TEST_SPI"))
         assertTrue(json.getString("transcription").contains("com.antivocale.app.PROCESS_REQUEST"))

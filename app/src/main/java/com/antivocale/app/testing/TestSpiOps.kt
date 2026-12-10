@@ -167,6 +167,7 @@ internal class TestSpiOps(
             OP_VOICE_NOTE_WATERMARK_RESET -> resetWatermark(value)
             OP_VOICE_NOTE_SIMULATE -> simulateVoiceNote(value, entry)
             OP_NOTIFY_TEXT -> notifyText(value, entry)
+            OP_BUBBLE_SPIKE -> bubbleSpike(value)
             OP_DECODE_PROBE -> decodeProbe(value, entry)
             OP_DECODE_PROBE2 -> decodeProbeAsync(value, entry)
             OP_DECODE_PROBE2_STATE -> decodeProbeStateOp()
@@ -1694,6 +1695,98 @@ internal class TestSpiOps(
     }
 
     /**
+     * TASK-1124 spike: post a minimal but production-shaped bubble
+     * notification. The three API requirements the docs name are all here:
+     * MessagingStyle with a Person, a published long-lived conversation
+     * shortcut the metadata references, and BubbleMetadata whose expanded
+     * activity is the manifest entry carrying resizeableActivity +
+     * allowEmbedded. desiredHeight is the maintainer pick: 62% of the
+     * screen's short edge in dp. autoExpandBubble is set although the
+     * system ignores it for background posts (the docs restrict it to
+     * user-action contexts): when the bubble IS honored expanded, it opens
+     * at the pick's height, which is what the maintainer chose to see.
+     */
+    private fun bubbleSpike(text: String?): String {
+        val context = requireContext(OP_BUBBLE_SPIKE)
+        val message = text?.takeIf { it.isNotBlank() }
+            ?: "Allora: partiamo sabato mattina verso le nove, passo io a prenderti."
+        val sender = "Marco"
+        val shortcutId = "spike-bubble-chat"
+
+        val person = androidx.core.app.Person.Builder()
+            .setName(sender)
+            .setImportant(true)
+            .build()
+
+        // The conversation shortcut must be published BEFORE the notification
+        // references it, or the metadata silently does not apply. Person +
+        // long-lived + setIsConversation are what make it a CONVERSATION
+        // shortcut on API 31+: without the conversation flag the ranking never
+        // creates a conversation channel (dumpsys notification showed
+        // mConversationId=null) and the bubble metadata stays inert: the record
+        // carries flag BUBBLE but no head ever materializes (phone + emulator,
+        // 2026-12-10).
+        val shortcut = androidx.core.content.pm.ShortcutInfoCompat.Builder(context, shortcutId)
+            .setShortLabel(sender)
+            .setLongLived(true)
+            .setPerson(person)
+            .setIsConversation()
+            .setIntent(android.content.Intent(android.content.Intent.ACTION_DEFAULT))
+            .build()
+        androidx.core.content.pm.ShortcutManagerCompat.pushDynamicShortcut(context, shortcut)
+
+        val metrics = context.resources.displayMetrics
+        val desiredHeightDp = ((metrics.heightPixels / metrics.density) * 0.62f).toInt()
+
+        // FLAG_MUTABLE is not optional here: the system attaches bubble
+        // launch extras to this PendingIntent and rejects an immutable one
+        // with "Not posted. PendingIntents attached to bubbles must be
+        // mutable" (device evidence, RMX3853, 2026-12-10).
+        val bubbleIntent = android.app.PendingIntent.getActivity(
+            context, 0,
+            android.content.Intent(context, com.antivocale.app.ui.BubbleSpikeActivity::class.java),
+            android.app.PendingIntent.FLAG_MUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val bubbleData = androidx.core.app.NotificationCompat.BubbleMetadata
+            .Builder(
+                bubbleIntent,
+                androidx.core.graphics.drawable.IconCompat.createWithAdaptiveBitmap(
+                    (android.graphics.Bitmap.createBitmap(96, 96, android.graphics.Bitmap.Config.ARGB_8888)).also { b ->
+                        android.graphics.Canvas(b).drawColor(android.graphics.Color.rgb(0x2F, 0x6F, 0x4F))
+                    }),
+            )
+            .setDesiredHeight(desiredHeightDp)
+            .setAutoExpandBubble(true)
+            .build()
+
+        val style = androidx.core.app.NotificationCompat.MessagingStyle(person)
+            .addMessage(message, System.currentTimeMillis(), person)
+
+        val id = com.antivocale.app.service.ResultNotificationFactory.nextNotificationId()
+        val notification = androidx.core.app.NotificationCompat.Builder(
+            context,
+            com.antivocale.app.util.AppNotificationChannel.TRANSCRIPTION_RESULT.id,
+        )
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle(sender)
+            .setContentText(message)
+            .setStyle(style)
+            .setShortcutId(shortcutId)
+            .addPerson(person)
+            .setBubbleMetadata(bubbleData)
+            .setCategory(androidx.core.app.NotificationCompat.CATEGORY_MESSAGE)
+            .setAutoCancel(true)
+            .build()
+
+        val factory = com.antivocale.app.service.ResultNotificationFactory(context)
+        factory.postIfPermitted(id, notification)
+        return JSONObject().put("op", OP_BUBBLE_SPIKE)
+            .put("id", id)
+            .put("desiredHeightDp", desiredHeightDp)
+            .toString()
+    }
+
+    /**
      * The catalog entry/variant validation trio model_download and
      * clear_orphaned share (TASK-668's gate round: the two copies had
      * already drifted - one trimmed, one raw; raw wins, preserving
@@ -2183,6 +2276,12 @@ internal class TestSpiOps(
         /** TASK-912: value=<text>, entry=<sourcePackage optional>; a result
          *  notification through the production factory. */
         const val OP_NOTIFY_TEXT = "notify_text"
+        /** TASK-1124: value=<text optional, defaults to a sample>; posts the
+         *  bubble spike notification (MessagingStyle + long-lived shortcut +
+         *  BubbleMetadata, expanded activity = BubbleSpikeActivity, desired
+         *  height 62% of the screen per the maintainer pick). The device
+         *  verdict (does ColorOS render the bubble?) lands in the task. */
+        const val OP_BUBBLE_SPIKE = "bubble_spike"
         /** TASK-1079: value=<row id>, entry=<token index or "mid">; the
          * History word-tap flow without the click, driving the real seek. */
         const val OP_WORD_TAP = "word_tap"
@@ -2235,7 +2334,7 @@ internal class TestSpiOps(
          * both are intercepted receiver-side before handle() runs, so they
          * live in the receiver's own table.
          */
-        val OPS = listOf(OP_GET, OP_SET, OP_RECORDS, OP_RECORD_DELETE, OP_IDENTITY_CACHE, OP_IMPORT, OP_IMPORT_STATE, OP_IMPORT_CANCEL, OP_IMPORT_RETRY, OP_NOTIFY_MEMORY_ERROR, OP_CLIPBOARD, OP_NOTIFICATIONS, OP_RAM_TIER, OP_UNLOAD, OP_VOICE_NOTE_STATE, OP_MODEL_DOWNLOAD, OP_CLEAR_ORPHANED, OP_BUNDLE_EXPORT, OP_BUNDLE_IMPORT, OP_MODEL_PRESENT, OP_SEARCH, OP_LOG, OP_LOG_READ, OP_LOG_DELETE, OP_VOICE_NOTE_WATERMARK_RESET, OP_VOICE_NOTE_SIMULATE, OP_NOTIFY_TEXT, OP_DECODE_PROBE, OP_DECODE_PROBE2, OP_DECODE_PROBE2_STATE, OP_SESSION_STATE, OP_SESSION_RESUME, OP_SESSION_PAUSE, OP_SESSION_CANCEL, OP_TRANSCRIBE_FILE, OP_EMBED_FILE, OP_WORD_TAP, OP_PLAYBACK_STATE, OP_PLAYBACK_STOP, OP_HELP)
+        val OPS = listOf(OP_GET, OP_SET, OP_RECORDS, OP_RECORD_DELETE, OP_IDENTITY_CACHE, OP_IMPORT, OP_IMPORT_STATE, OP_IMPORT_CANCEL, OP_IMPORT_RETRY, OP_NOTIFY_MEMORY_ERROR, OP_CLIPBOARD, OP_NOTIFICATIONS, OP_RAM_TIER, OP_UNLOAD, OP_VOICE_NOTE_STATE, OP_MODEL_DOWNLOAD, OP_CLEAR_ORPHANED, OP_BUNDLE_EXPORT, OP_BUNDLE_IMPORT, OP_MODEL_PRESENT, OP_SEARCH, OP_LOG, OP_LOG_READ, OP_LOG_DELETE, OP_VOICE_NOTE_WATERMARK_RESET, OP_VOICE_NOTE_SIMULATE, OP_NOTIFY_TEXT, OP_BUBBLE_SPIKE, OP_DECODE_PROBE, OP_DECODE_PROBE2, OP_DECODE_PROBE2_STATE, OP_SESSION_STATE, OP_SESSION_RESUME, OP_SESSION_PAUSE, OP_SESSION_CANCEL, OP_TRANSCRIBE_FILE, OP_EMBED_FILE, OP_WORD_TAP, OP_PLAYBACK_STATE, OP_PLAYBACK_STOP, OP_HELP)
         /** clipboard op cap: keeps the result string far under the binder limit (TASK-506 class). */
         const val CLIPBOARD_TEXT_CAP = 64 * 1024
 
