@@ -742,6 +742,7 @@
     <string name="interrupted_runs_title">被中断的转写</string>
     <string name="interrupted_run_notifications_title">被中断任务通知</string>
     <string name="interrupted_run_notifications_description">因应用重启被中断的任务在下次启动时关闭时显示通知。</string>
+    <string name="notifications_permission_grant_hint">通知已关闭。点按可打开应用设置并启用；完成的转写会以通知形式送达。</string>
     <string name="action_dismiss">关闭</string>
     <string name="model_info_title">模型信息</string>
     <string name="model_info_section_languages">支持的语言</string>

@@ -860,6 +860,7 @@
     </plurals>
     <string name="interrupted_run_notifications_title">Ilmoitukset keskeytyneistä suorituksista</string>
     <string name="interrupted_run_notifications_description">Näytä ilmoitus, kun sovelluksen uudelleenkäynnistyksen keskeyttämät suoritukset suljetaan seuraavalla käynnistyskerralla.</string>
+    <string name="notifications_permission_grant_hint">Ilmoitukset ovat pois päältä. Napauta avataksesi sovelluksen asetukset ja ottaaksesi ne käyttöön; valmiit transkriptiot saapuvat ilmoituksina.</string>
     <string name="action_dismiss">Hylkää</string>
     <string name="model_info_title">Mallin tiedot</string>
     <string name="model_info_section_languages">Tuetut kielet</string>

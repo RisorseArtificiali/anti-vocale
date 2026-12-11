@@ -1024,6 +1024,7 @@
     </plurals>
     <string name="interrupted_run_notifications_title">Interrupted run notifications</string>
     <string name="interrupted_run_notifications_description">Show a notification when runs interrupted by an app restart are closed at the next start.</string>
+    <string name="notifications_permission_grant_hint">Notifications are off. Tap to open the app settings and enable them; finished transcriptions arrive as notifications.</string>
     <string name="action_dismiss">Dismiss</string>
 
     <!-- Model Info Overlay -->

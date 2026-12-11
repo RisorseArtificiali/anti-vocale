@@ -1154,6 +1154,7 @@
     </plurals>
     <string name="interrupted_run_notifications_title">اعلان‌های رونویسی متوقف‌شده</string>
     <string name="interrupted_run_notifications_description">وقتی رونویسی‌های متوقف‌شده به دلیل بازراه‌اندازی برنامه در اجرای بعدی بسته می‌شوند، اعلان نشان بده.</string>
+    <string name="notifications_permission_grant_hint">اعلان‌ها خاموش است. برای باز کردن تنظیمات برنامه و فعال‌سازی آنها بزنید؛ رونویسی‌های تمام‌شده به‌صورت اعلان می‌رسند.</string>
 
     <!-- Language filter -->
     <string name="lang_filter_label">پالایش بر پایه زبان</string>

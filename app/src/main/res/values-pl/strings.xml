@@ -983,6 +983,7 @@
     </plurals>
     <string name="interrupted_run_notifications_title">Powiadomienia o przerwanych transkrypcjach</string>
     <string name="interrupted_run_notifications_description">Pokazuje powiadomienie, gdy przerwane przez ponowne uruchomienie aplikacji transkrypcje są zamykane przy następnym uruchomieniu.</string>
+    <string name="notifications_permission_grant_hint">Powiadomienia są wyłączone. Dotknij, aby otworzyć ustawienia aplikacji i je włączyć; ukończone transkrypcje przychodzą jako powiadomienia.</string>
     <string name="action_dismiss">Odrzuć</string>
 
     <!-- Model Info Overlay -->

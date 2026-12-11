@@ -987,6 +987,7 @@
     </plurals>
     <string name="interrupted_run_notifications_title">Meldingen over onderbroken runs</string>
     <string name="interrupted_run_notifications_description">Toon een melding wanneer runs die door een app-herstart onderbroken werden, bij de volgende start worden afgerond.</string>
+    <string name="notifications_permission_grant_hint">Meldingen staan uit. Tik om de app-instellingen te openen en ze in te schakelen; afgeronde transcripties komen als melding binnen.</string>
     <string name="action_dismiss">Sluiten</string>
 
     <!-- Model Info Overlay -->

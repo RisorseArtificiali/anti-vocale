@@ -1155,6 +1155,7 @@
     </plurals>
     <string name="interrupted_run_notifications_title">Notifiche per trascrizioni interrotte</string>
     <string name="interrupted_run_notifications_description">Mostra una notifica quando trascrizioni interrotte da un riavvio dell\'app vengono chiuse al prossimo avvio.</string>
+    <string name="notifications_permission_grant_hint">Le notifiche sono spente. Tocca per aprire le impostazioni dell\'app e attivarle; le trascrizioni completate arrivano come notifiche.</string>
 
     <!-- Filtro lingua -->
     <string name="lang_filter_label">Filtra per lingua</string>

@@ -919,6 +919,7 @@
     </plurals>
     <string name="interrupted_run_notifications_title">बाधित ट्रांसक्रिप्शन की सूचनाएँ</string>
     <string name="interrupted_run_notifications_description">जब ऐप के रीस्टार्ट से बाधित ट्रांसक्रिप्शन अगली बार शुरू होने पर बंद किए जाते हैं तो सूचना दिखाएँ।</string>
+    <string name="notifications_permission_grant_hint">सूचनाएँ बंद हैं। ऐप सेटिंग्स खोलकर सक्षम करने के लिए टैप करें; पूरी हुई ट्रांसक्रिप्शन सूचना के रूप में आती हैं।</string>
     <string name="action_dismiss">खारिज करें</string>
 
     <!-- Model Info Overlay -->

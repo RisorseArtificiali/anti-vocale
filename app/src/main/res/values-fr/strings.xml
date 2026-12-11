@@ -818,6 +818,7 @@
     </plurals>
     <string name="interrupted_run_notifications_title">Notifications des transcriptions interrompues</string>
     <string name="interrupted_run_notifications_description">Affiche une notification quand des transcriptions interrompues par un redémarrage de l\'application sont fermées au démarrage suivant.</string>
+    <string name="notifications_permission_grant_hint">Les notifications sont désactivées. Touchez pour ouvrir les paramètres de l\'application et les activer; les transcriptions terminées arrivent en notification.</string>
     <string name="action_dismiss">Fermer</string>
     <string name="model_info_title">Informations du modèle</string>
     <string name="model_info_section_languages">Langues prises en charge</string>

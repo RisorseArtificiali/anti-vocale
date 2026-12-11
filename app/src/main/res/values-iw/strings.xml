@@ -971,6 +971,7 @@
     </plurals>
     <string name="interrupted_run_notifications_title">התראות על תמלולים שהופסקו</string>
     <string name="interrupted_run_notifications_description">מציג התראה כשתמלולים שהופסקו בעקבות הפעלה מחדש של האפליקציה נסגרים בהפעלה הבאה.</string>
+    <string name="notifications_permission_grant_hint">ההתראות כבויות. הקישו כדי לפתוח את הגדרות האפליקציה ולהפעיל אותן; תמלולים שהושלמו מגיעים כהתראות.</string>
     <string name="action_dismiss">סגירה</string>
 
     <!-- Model Info Overlay -->

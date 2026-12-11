@@ -812,6 +812,7 @@
     <string name="interrupted_runs_title">عمليات النسخ المقاطعة</string>
     <string name="interrupted_run_notifications_title">إشعارات العمليات المقاطعة</string>
     <string name="interrupted_run_notifications_description">إظهار إشعار في بدء التشغيل التالي عند إغلاق العمليات التي تمت مقاطعتها بسبب إعادة تشغيل التطبيق.</string>
+    <string name="notifications_permission_grant_hint">الإشعارات معطّلة. انقر لفتح إعدادات التطبيق وتمكينها؛ تصل النسخ المكتملة كإشعارات.</string>
     <string name="action_dismiss">تجاهل</string>
     <string name="model_info_title">معلومات النموذج</string>
     <string name="model_info_section_languages">اللغات المدعومة</string>

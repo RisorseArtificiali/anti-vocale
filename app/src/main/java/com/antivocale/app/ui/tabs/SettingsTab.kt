@@ -1290,6 +1290,13 @@ fun SettingsTab(
                             viewModel.saveInterruptedRunNotifications(enabled)
                         },
                     )
+                    // TASK-882: the POST_NOTIFICATIONS MANUAL recovery
+                    // path (the voice-note grant-hint shape); the
+                    // launch-verdict banner is the path that finds the
+                    // user. Deliberately NOT gated on the toggle above:
+                    // the permission carries every notification this app
+                    // posts, not just this summary.
+                    NotificationGrantHintRow()
                 }
 
                 // Keep-Alive Timeout Setting
@@ -3205,6 +3212,69 @@ private fun RecheckOnResume(probe: () -> Unit) {
         probe()
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+}
+
+/**
+ * TASK-882's pure gate, pinned by [NotificationGrantHintGateTest]: the hint
+ * exists only where POST_NOTIFICATIONS can be missing at all (API 33+;
+ * below it the permission does not exist and notifications are implicitly
+ * granted) and it actually is missing.
+ */
+internal fun showNotificationGrantHint(sdkInt: Int, postNotificationsGranted: Boolean): Boolean =
+    sdkInt >= android.os.Build.VERSION_CODES.TIRAMISU && !postNotificationsGranted
+
+/**
+ * TASK-882: the permanently-denied POST_NOTIFICATIONS recovery hint, under
+ * the interrupted-run notifications card (the voice-note grant hint's
+ * shape, the audio-permission precedent at VoiceNoteDetectionSection).
+ * A MANUAL path: MainActivity re-asks on every onCreate and drops the
+ * verdict; after the system's second denial the dialog never comes back
+ * and every notification dies quietly while History keeps working. The
+ * launch-verdict banner at the History surface (the WipedImportsBanner
+ * precedent) is the recovery path that reaches every affected user; this
+ * row serves the user already digging through Settings. An error-colored
+ * tap through to the app-details settings page is the grant path left.
+ * [RecheckOnResume] covers the round trip: the hint disappears the moment
+ * the user grants from the system page and returns.
+ */
+@Composable
+private fun NotificationGrantHintRow() {
+    val context = LocalContext.current
+    // Below API 33 the permission cannot be missing: no state, no
+    // lifecycle observer, nothing at all (the platform probe would
+    // answer DENIED for an unknown permission forever).
+    if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) return
+    // Probe-initialized (correct on frame one both ways: the granted
+    // majority never invalidates, a denied user sees the hint immediately).
+    var postNotificationsGranted by remember {
+        mutableStateOf(
+            androidx.core.content.ContextCompat.checkSelfPermission(
+                context, android.Manifest.permission.POST_NOTIFICATIONS) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED)
+    }
+    RecheckOnResume {
+        postNotificationsGranted =
+            androidx.core.content.ContextCompat.checkSelfPermission(
+                context, android.Manifest.permission.POST_NOTIFICATIONS) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+    }
+    if (!showNotificationGrantHint(android.os.Build.VERSION.SDK_INT, postNotificationsGranted)) {
+        return
+    }
+    TextButton(onClick = {
+        runCatching {
+            context.startActivity(
+                Intent(
+                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.fromParts("package", context.packageName, null)))
+        }
+    }) {
+        Text(
+            text = stringResource(R.string.notifications_permission_grant_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+        )
     }
 }
 

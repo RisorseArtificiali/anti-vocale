@@ -920,6 +920,7 @@
     </plurals>
     <string name="interrupted_run_notifications_title">Benachrichtigungen für unterbrochene Transkriptionen</string>
     <string name="interrupted_run_notifications_description">Zeigt eine Benachrichtigung, wenn durch einen App-Neustart unterbrochene Transkriptionen beim nächsten Start geschlossen werden.</string>
+    <string name="notifications_permission_grant_hint">Benachrichtigungen sind aus. Tippe, um die App-Einstellungen zu öffnen und sie zu aktivieren; fertige Transkriptionen kommen als Benachrichtigung.</string>
     <string name="action_dismiss">Ausblenden</string>
 
     <!-- Model Info Overlay -->

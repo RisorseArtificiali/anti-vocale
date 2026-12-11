@@ -332,6 +332,7 @@
     <string name="inference_provider_nnapi">NNAPI（ハードウェアアクセラレーション）</string>
     <string name="inference_provider_title">推論プロバイダ</string>
     <string name="interrupted_run_notifications_description">アプリの再起動で中断された処理を、次回起動時に終了したときに通知を表示します。</string>
+    <string name="notifications_permission_grant_hint">通知がオフです。タップしてアプリの設定を開き、有効にしてください。完了した文字起こしは通知で届きます。</string>
     <string name="interrupted_run_notifications_title">中断された処理の通知</string>
     <string name="interrupted_runs_title">中断された文字起こし</string>
     <string name="label_ai_gallery_name">AI Gallery名</string>

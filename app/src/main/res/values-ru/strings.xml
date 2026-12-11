@@ -955,6 +955,7 @@
     </plurals>
     <string name="interrupted_run_notifications_title">Уведомления о прерванных распознаваниях</string>
     <string name="interrupted_run_notifications_description">Показывать уведомление, когда прерванные перезапуском приложения распознавания закрываются при следующем запуске.</string>
+    <string name="notifications_permission_grant_hint">Уведомления выключены. Нажмите, чтобы открыть настройки приложения и включить их; готовые транскрипции приходят в виде уведомлений.</string>
     <string name="action_dismiss">Отклонить</string>
 
     <!-- Model Info Overlay -->

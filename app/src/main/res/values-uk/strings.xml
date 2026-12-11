@@ -985,6 +985,7 @@
     </plurals>
     <string name="interrupted_run_notifications_title">Сповіщення про перервані розшифровки</string>
     <string name="interrupted_run_notifications_description">Показувати сповіщення, коли перервані перезапуском додатка розшифровки закриваються під час наступного запуску.</string>
+    <string name="notifications_permission_grant_hint">Сповіщення вимкнено. Торкніться, щоб відкрити настройки застосунку й увімкнути їх; завершені транскрипції надходять як сповіщення.</string>
     <string name="action_dismiss">Відхилити</string>
 
     <!-- Model Info Overlay -->

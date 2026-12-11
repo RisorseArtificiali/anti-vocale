@@ -818,6 +818,7 @@
     </plurals>
     <string name="interrupted_run_notifications_title">Notificaciones de transcripciones interrumpidas</string>
     <string name="interrupted_run_notifications_description">Muestra una notificación cuando al siguiente inicio se cierran transcripciones interrumpidas por un reinicio de la app.</string>
+    <string name="notifications_permission_grant_hint">Las notificaciones están desactivadas. Toca para abrir los ajustes de la app y activarlas; las transcripciones terminadas llegan como notificaciones.</string>
     <string name="action_dismiss">Descartar</string>
     <string name="model_info_title">Información del modelo</string>
     <string name="model_info_section_languages">Idiomas admitidos</string>

@@ -965,6 +965,7 @@
     </plurals>
     <string name="interrupted_run_notifications_title">Kesilen metin çıkarma bildirimleri</string>
     <string name="interrupted_run_notifications_description">Uygulamanın yeniden başlatılmasıyla kesilen metin çıkarmalarının sonraki açılışta kapatılması durumunda bildirim göster.</string>
+    <string name="notifications_permission_grant_hint">Bildirimler kapalı. Uygulama ayarlarını açıp etkinleştirmek için dokunun; tamamlanan transkripsiyonlar bildirim olarak gelir.</string>
     <string name="action_dismiss">Kapat</string>
 
     <!-- Model Info Overlay -->
