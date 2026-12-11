@@ -66,8 +66,10 @@ class ModelActivator @Inject constructor(
         // Range review: the user's SAVED variant path wins when it still
         // exists - the ladder otherwise resolves the FIRST variant (turbo
         // over the user's small), silently reverting their Models-tab pick.
-        // Only the headless switch passes one; useModel's explicit
-        // variantName picks take the same first slot via the downloader.
+        // The headless switch rides the stale-path slot with its saved path;
+        // useModel (TASK-1156) passes preferredPath when the saved path
+        // validates as the tapped variant, and its explicit variantName
+        // otherwise leads through the downloader slot.
         preferredPath?.takeIf { File(it).exists() }
             ?: SherpaModelDownloader.of(entryId).getModelPath(context, variantName)
             ?: SherpaModelManager.of(entryId).resolveActiveModelPath(context)
