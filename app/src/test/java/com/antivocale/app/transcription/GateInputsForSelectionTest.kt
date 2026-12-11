@@ -37,6 +37,9 @@ class GateInputsForSelectionTest {
     private fun realLlmBackend(loadedPath: String?): LlmTranscriptionBackend {
         val llmManager = mockk<LlmManager> {
             every { getModelPath() } returns loadedPath
+            // TASK-1161: the new lane-aware getters call this; a non-OMNI
+            // answer keeps these tests pinning the LITERT_LM path.
+            every { getCurrentBackend() } returns LlmManager.Backend.LITERT_LM
         }
         return LlmTranscriptionBackend(llmManager)
     }

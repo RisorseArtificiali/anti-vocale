@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.annotation.VisibleForTesting
 import com.antivocale.app.data.PreferencesManager
 import com.antivocale.app.di.ApplicationScope
+import com.antivocale.app.transcription.OmniRunnerExecutor
 import com.antivocale.app.transcription.TranscriptionException
 import com.antivocale.app.util.NativeKeepAlive
 import com.google.ai.edge.litertlm.*
@@ -148,7 +149,10 @@ open class LlmManager @Inject constructor(
     // Backend enum
     enum class Backend {
         LITERT_LM,      // LiteRT-LM (multimodal: text + audio)
-        MEDIAPIPE_GENAI // MediaPipe Tasks GenAI (text only)
+        MEDIAPIPE_GENAI, // MediaPipe Tasks GenAI (text only)
+        // TASK-1161: the Speech2Text-bundle exec lane; no in-process engine,
+        // transcription runs through the omni_runner subprocess.
+        OMNI_RUNNER
     }
 
     // Current backend being used
@@ -167,6 +171,11 @@ open class LlmManager @Inject constructor(
     private var modelPath: String? = null
     private var isInitialized = false
     private var appContext: Context? = null
+
+    // TASK-1161: the exec-lane subprocess runner, created lazily on the
+    // first Speech2Text-bundle transcription (the lane is a debug-only
+    // build artifact, so no eager instance).
+    private var omniRunnerExecutor: OmniRunnerExecutor? = null
 
     // Keep-alive timeout management
 
@@ -410,6 +419,27 @@ open class LlmManager @Inject constructor(
             }
             litertEngine = null
             isInitialized = false
+            // TASK-1161: a Speech2Text bundle (.litertlm carrying a whisper-
+            // type model, not LlmMetadata) cannot ride the LiteRT-LM
+            // engine, but the omni_runner subprocess can transcribe it.
+            // Route to the exec lane BEFORE the failure return when the
+            // runner binary ships in nativeLibraryDir (the debug jniLibs
+            // build from the TASK-1160 spike); without the binary the
+            // ModelLoadError below still applies.
+            if (e.message?.contains("LlmMetadata not found") == true &&
+                OmniRunnerExecutor.runnerBinary(context).exists()
+            ) {
+                Log.i(TAG, "Speech2Text bundle detected; routing to omni_runner exec lane")
+                currentBackend = Backend.OMNI_RUNNER
+                modelPath = path
+                engineWedged = false
+                isInitialized = true
+                _isReady.value = true
+                // TASK-1161 review: mirror the other backends (the idle
+                // timer must see the lane as busy during a runner stint).
+                keepAlive.start()
+                return Result.success(Unit)
+            }
             return Result.failure(TranscriptionException.ModelLoadError(
                 "LiteRT-LM could not load this model: ${e.message}", e))
         } catch (e: Error) {
@@ -480,6 +510,10 @@ open class LlmManager @Inject constructor(
             when (currentBackend) {
                 Backend.LITERT_LM -> generateTextLiteRT(prompt)
                 Backend.MEDIAPIPE_GENAI -> generateTextMediaPipe(prompt)
+                // TASK-1161: the exec lane is transcription-only; a Speech2Text
+                // bundle hosts no text generation.
+                Backend.OMNI_RUNNER -> Result.failure(IllegalStateException(
+                    "Text generation is not supported on the omni_runner exec lane"))
                 null -> Result.failure(IllegalStateException("No backend initialized"))
             }
         }
@@ -812,8 +846,51 @@ open class LlmManager @Inject constructor(
                             "Current backend (MediaPipe) only supports text inference."
                         ))
                     }
+                    // TASK-1161: the exec lane transcribes from an audio FILE
+                    // ([transcribeViaRunner]); this in-memory entry point does
+                    // not apply.
+                    Backend.OMNI_RUNNER -> Result.failure(IllegalStateException(
+                        "The omni_runner exec lane requires a file; use transcribeViaRunner"))
                     null -> Result.failure(IllegalStateException("No backend initialized"))
                 }
+            }
+        }
+    }
+
+    /**
+     * TASK-1161: transcribes an audio FILE through the omni_runner exec
+     * lane. [initialize] routes a Speech2Text bundle (.litertlm without
+     * LlmMetadata) to [Backend.OMNI_RUNNER] when the runner binary ships
+     * in nativeLibraryDir; the transcription flow calls THIS method on
+     * that backend (the runner does its own 30s window segmentation).
+     *
+     * Cancelling the caller does not stop the subprocess: the flow-side
+     * wiring must call [OmniRunnerExecutor.cancel] on its cancellation
+     * path (the accepted no-partial-text cost lives there).
+     *
+     * @param audioDurationMs the source duration when the caller knows it;
+     *   scales the subprocess watchdog for long files.
+     */
+    suspend fun transcribeViaRunner(
+        context: Context,
+        audioPath: String,
+        audioDurationMs: Long = 0L,
+    ): Result<String> {
+        if (currentBackend != Backend.OMNI_RUNNER) {
+            return Result.failure(IllegalStateException(
+                "transcribeViaRunner requires the omni_runner exec lane (current: $currentBackend)"))
+        }
+        val model = modelPath
+            ?: return Result.failure(IllegalStateException("No model path on the omni_runner exec lane"))
+        // TASK-1161 review: audioMutex serializes against every other audio
+        // generation path (two runner subprocesses would contend for CPU and
+        // the executor's single process handle would be corrupted);
+        // keepAlive.withWork keeps the idle timer seeing the lane as busy.
+        return audioMutex.withLock {
+            keepAlive.withWork {
+                val executor = omniRunnerExecutor
+                    ?: OmniRunnerExecutor().also { omniRunnerExecutor = it }
+                executor.execute(context, model, audioPath, audioDurationMs)
             }
         }
     }
@@ -948,12 +1025,19 @@ open class LlmManager @Inject constructor(
         // readiness-gated reload paths (ensureBackendLoaded, the preload
         // receiver) then run initialize(), whose wedged branch tears down
         // and re-initializes: the recovery the wedge message promises.
-        !engineWedged && isInitialized && (litertEngine != null || mediapipeInference != null)
+        // TASK-1161: the exec lane holds no in-process engine, so readiness
+        // keys on its backend flag instead of an engine field.
+        !engineWedged && isInitialized &&
+            (litertEngine != null || mediapipeInference != null || currentBackend == Backend.OMNI_RUNNER)
 
     /**
      * Checks if audio processing is available.
      */
-    fun isAudioSupported(): Boolean = isInitialized && currentBackend == Backend.LITERT_LM
+    // TASK-1161: OMNI_RUNNER supports audio (it IS audio: the runner is a
+    // speech2text CLI); the orchestrator's isAudioSupported gate must let it
+    // through or the whole-file arm is unreachable.
+    fun isAudioSupported(): Boolean = isInitialized &&
+        (currentBackend == Backend.LITERT_LM || currentBackend == Backend.OMNI_RUNNER)
 
     /**
      * Gets the current model path.
@@ -999,8 +1083,24 @@ open class LlmManager @Inject constructor(
         if (!isInitialized && litertEngine == null && mediapipeInference == null) return
         Log.i(TAG, "Unloading model")
 
+        // TASK-1161 review: an in-flight runner subprocess must not survive
+        // a backend switch or model unload; kill it before the teardown.
+        cancelRunner()
         keepAlive.stop()
         teardownWithDrain()
+    }
+
+    /**
+     * TASK-1161 review: kills the in-flight omni_runner subprocess (if any).
+     * Called from the service's cancellation path (via the backend's
+     * CancellationException handler) and from unload(). The accepted cost:
+     * no partial text (the runner writes only at completion).
+     */
+    fun cancelRunner() {
+        omniRunnerExecutor?.let { executor ->
+            Log.i(TAG, "Cancelling omni_runner subprocess")
+            executor.cancel()
+        }
     }
 
     /**

@@ -125,6 +125,7 @@ class LlmManagerLiteRTUpgradeTest {
     fun `getModelPath delegates to llmManager`() {
         val llmManager = mockk<LlmManager>()
         every { llmManager.getModelPath() } returns "/data/models/gemma.litertlm"
+        every { llmManager.getCurrentBackend() } returns LlmManager.Backend.LITERT_LM
 
         val backend = LlmTranscriptionBackend(llmManager)
         assertEquals("/data/models/gemma.litertlm", backend.getModelPath())
@@ -135,6 +136,9 @@ class LlmManagerLiteRTUpgradeTest {
     fun `transcribeAudio delegates to llmManager generateFromAudio and maps result`() = runTest {
         val llmManager = mockk<LlmManager>()
         every { llmManager.getModelPath() } returns "gemma-4-E2B-it.litertlm"
+        // TASK-1161: the OMNI_RUNNER check calls getCurrentBackend; a non-OMNI
+        // answer routes to the standard conversation path these tests pin.
+        every { llmManager.getCurrentBackend() } returns LlmManager.Backend.LITERT_LM
         coEvery { llmManager.generateFromAudio(any(), any()) } returns Result.success("Ciao mondo")
 
         val backend = LlmTranscriptionBackend(llmManager)
@@ -147,6 +151,7 @@ class LlmManagerLiteRTUpgradeTest {
     fun `transcribeAudio maps failure from generateFromAudio`() = runTest {
         val llmManager = mockk<LlmManager>()
         every { llmManager.getModelPath() } returns "gemma-4-E2B-it.litertlm"
+        every { llmManager.getCurrentBackend() } returns LlmManager.Backend.LITERT_LM
         coEvery { llmManager.generateFromAudio(any(), any()) } returns
             Result.failure(IllegalStateException("Model not initialized"))
 
@@ -159,6 +164,7 @@ class LlmManagerLiteRTUpgradeTest {
     fun `transcribeAudio routes a vibevoice model to the window path`() = runTest {
         val llmManager = mockk<LlmManager>()
         every { llmManager.getModelPath() } returns "vibevoice-streaming-int8.litertlm"
+        every { llmManager.getCurrentBackend() } returns LlmManager.Backend.LITERT_LM
         coEvery { llmManager.generateFromAudioWindows(any(), any()) } returns Result.success("Speaker 1: Ciao")
 
         val backend = LlmTranscriptionBackend(llmManager)
@@ -179,11 +185,13 @@ class LlmManagerLiteRTUpgradeTest {
     fun `a vibevoice model emits native speaker labels, gemma does not`() {
         val llmManager = mockk<LlmManager>()
         every { llmManager.getModelPath() } returns "vibevoice-streaming-int8.litertlm"
+        every { llmManager.getCurrentBackend() } returns LlmManager.Backend.LITERT_LM
         val vibeBackend = LlmTranscriptionBackend(llmManager)
         assertTrue(vibeBackend.emitsNativeSpeakerLabels)
         assertTrue(!vibeBackend.requiresVadAlignedChunking)
 
         every { llmManager.getModelPath() } returns "gemma-4-E2B-it.litertlm"
+        every { llmManager.getCurrentBackend() } returns LlmManager.Backend.LITERT_LM
         val gemmaBackend = LlmTranscriptionBackend(llmManager)
         assertTrue(!gemmaBackend.emitsNativeSpeakerLabels)
         assertTrue(gemmaBackend.requiresVadAlignedChunking)

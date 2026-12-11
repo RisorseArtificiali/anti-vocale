@@ -1,0 +1,188 @@
+package com.antivocale.app.transcription
+
+import android.content.Context
+import android.util.Log
+import androidx.annotation.VisibleForTesting
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.concurrent.TimeUnit
+import javax.inject.Inject
+
+/**
+ * TASK-1161: runs the CI-built omni_runner binary (the TASK-1160 spike
+ * artifact in the debug jniLibs, landing in nativeLibraryDir as
+ * libomni_runner.so) as a single-shot subprocess for in-app Cohere
+ * Transcribe 2.0 Nano (.litertlm Speech2Text bundle) transcription.
+ *
+ * Contract: [execute] starts the runner with --backend=cpu
+ * --model_name=whisper plus the model, audio, output, and cache paths,
+ * waits under a deadline, and returns the transcript read from the output
+ * FILE (never from the process stream: the file is the runner's own
+ * success artifact). Non-zero exit, timeout, or an absent or empty output
+ * file is a failure with a diagnostic message.
+ *
+ * Accepted cost: cancellation yields NO partial text. The runner
+ * accumulates its 30s windows internally and flushes only at the end, so
+ * [cancel] (and the deadline watchdog) destroys the process and the whole
+ * transcript is lost; a later retry restarts from zero.
+ *
+ * Fable conditions honored from the spike review:
+ * - stdout/stderr are redirected to files, so a chatty runner cannot fill
+ *   the pipe buffer and deadlock the parent (the classic 64K hang);
+ * - the transcript is taken ONLY from the output file after a zero exit;
+ * - the waitFor(timeout) watchdog bounds every run;
+ * - both the watchdog and [cancel] kill via destroyForcibly on the OWNED
+ *   [Process] handle, never a name scan (the spike proved pgrep -f
+ *   self-matches the app process).
+ */
+class OmniRunnerExecutor @Inject constructor() {
+
+    private val tag = "OmniRunnerExecutor"
+
+    /**
+     * The one live subprocess handle. Volatile: [cancel] arrives from the
+     * service's cancellation thread while [execute] runs on Dispatchers.IO.
+     */
+    @Volatile
+    private var process: Process? = null
+
+    /**
+     * Test seam: produces the [ProcessBuilder] for a command line (the
+     * NativeKeepAlive idleUnloadWindowHook settable-seam precedent). Tests
+     * substitute a mock builder so no real process is spawned.
+     */
+    @VisibleForTesting
+    internal var builderFactory: (List<String>) -> ProcessBuilder =
+        { command -> ProcessBuilder(command) }
+
+    /**
+     * Transcribes [audioPath] with the runner binary found in the app's
+     * nativeLibraryDir, using the model at [modelPath].
+     *
+     * @param audioDurationMs the source duration when the caller knows it;
+     *   when 5x it exceeds the default deadline ([DEFAULT_DEADLINE_MS]) the
+     *   deadline scales with the audio, so a long file is not cut off at the
+     *   fixed floor.
+     * @return the full transcript, or a failure naming the runner's exit,
+     *   the timeout, or the missing artifact.
+     */
+    suspend fun execute(
+        context: Context,
+        modelPath: String,
+        audioPath: String,
+        audioDurationMs: Long = 0L,
+    ): Result<String> = withContext(Dispatchers.IO) {
+        val appContext = context.applicationContext
+        val nativeDir = File(appContext.applicationInfo.nativeLibraryDir)
+        val runner = File(nativeDir, RUNNER_LIBRARY_NAME)
+        if (!runner.exists()) {
+            return@withContext Result.failure(IllegalStateException(
+                "omni_runner binary not found at ${runner.absolutePath}; " +
+                    "this lane requires the debug jniLibs build (TASK-1160)"))
+        }
+
+        val outputFile = File.createTempFile("omni_out_", ".txt", appContext.cacheDir)
+        val stderrFile = File.createTempFile("omni_stderr_", ".log", appContext.cacheDir)
+        val stdoutFile = File.createTempFile("omni_stdout_", ".log", appContext.cacheDir)
+        val cacheDir = File.createTempFile("omni_cache_", ".dir", appContext.cacheDir)
+        cacheDir.delete()
+        cacheDir.mkdirs()
+
+        try {
+            Log.i(tag, "executing omni_runner for $audioPath (model $modelPath)")
+            val command = listOf(
+                runner.absolutePath,
+                "--backend=cpu",
+                "--model_name=whisper",
+                "--model_path=$modelPath",
+                "--audio_path=$audioPath",
+                "--output_path=${outputFile.absolutePath}",
+                "--cache_dir=${cacheDir.absolutePath}",
+            )
+            val builder = builderFactory(command)
+            // Fable guard: redirect BOTH streams to files; reading them from
+            // pipe buffers would deadlock once the runner logs past 64K.
+            builder.redirectOutput(stdoutFile)
+            builder.redirectError(stderrFile)
+            builder.environment()[ENV_LD_LIBRARY_PATH] = nativeDir.absolutePath
+
+            val started: Process = try {
+                builder.start()
+            } catch (e: Exception) {
+                return@withContext Result.failure(IllegalStateException(
+                    "omni_runner failed to start: ${e.message}", e))
+            }
+            process = started
+
+            val deadlineMs = maxOf(DEFAULT_DEADLINE_MS, audioDurationMs * DURATION_HEADROOM_FACTOR)
+            val exited = started.waitFor(deadlineMs, TimeUnit.MILLISECONDS)
+            if (!exited) {
+                started.destroyForcibly()
+                return@withContext Result.failure(IllegalStateException(
+                    "omni_runner did not finish in ${deadlineMs / 1000}s " +
+                        "(audio ${audioDurationMs}ms); process destroyed"))
+            }
+
+            val exitCode = started.exitValue()
+            if (exitCode != 0) {
+                val stderrTail = readTail(stderrFile, STDERR_TAIL_CHARS)
+                return@withContext Result.failure(IllegalStateException(
+                    "omni_runner exited with code $exitCode" +
+                        if (stderrTail.isBlank()) "" else "; stderr: $stderrTail"))
+            }
+
+            // Output-only-from-file: a zero exit with no artifact is a
+            // failure, not an empty transcript.
+            if (!outputFile.exists() || outputFile.readText().isBlank()) {
+                // TASK-1161 review: silent audio produces exactly this case
+                // (exit 0, empty output); map it to the pipeline's typed
+                // no-transcription exception so blank diagnostics work.
+                Log.w(tag, "omni_runner exited 0 with empty output; " +
+                    "stdout: ${readTail(stdoutFile, STDERR_TAIL_CHARS)}")
+                return@withContext Result.failure(
+                    TranscriptionException.NoTranscriptionProduced())
+            }
+            Result.success(outputFile.readText())
+        } finally {
+            process = null
+            outputFile.delete()
+            stderrFile.delete()
+            stdoutFile.delete()
+            cacheDir.deleteRecursively()
+        }
+    }
+
+    /**
+     * Kills the in-flight runner subprocess. Reaches ONLY the owned
+     * [Process] handle: a pgrep-style name scan would self-match the app
+     * process (proven in the spike). The transcript of a cancelled run is
+     * lost by design; see the class KDoc's accepted cost.
+     */
+    fun cancel() {
+        process?.destroyForcibly()
+    }
+
+    private fun readTail(file: File, maxChars: Int): String {
+        val text = runCatching { file.readText() }.getOrDefault("")
+        return if (text.length <= maxChars) text else text.takeLast(maxChars)
+    }
+
+    companion object {
+        private const val RUNNER_LIBRARY_NAME = "libomni_runner.so"
+        private const val ENV_LD_LIBRARY_PATH = "LD_LIBRARY_PATH"
+
+        /** Deadline floor: generous against first-load model compilation. */
+        private const val DEFAULT_DEADLINE_MS = 10 * 60_000L
+
+        /** Deadline scaling for long audio: the runner works at better than
+         *  5x real time on the spike device, so 5x is a safe ceiling. */
+        private const val DURATION_HEADROOM_FACTOR = 5L
+
+        private const val STDERR_TAIL_CHARS = 2000
+
+        /** The binary this executor requires, resolved against a context. */
+        fun runnerBinary(context: Context): File =
+            File(context.applicationInfo.nativeLibraryDir, RUNNER_LIBRARY_NAME)
+    }
+}

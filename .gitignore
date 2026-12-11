@@ -178,3 +178,4 @@ eval/.claude/
 # TASK-1060.1: diarization spike staging (multi-hour audio + model weights, never committed)
 eval/diarization-spike/
 .playwright-mcp/
+app/src/debug/jniLibs/
