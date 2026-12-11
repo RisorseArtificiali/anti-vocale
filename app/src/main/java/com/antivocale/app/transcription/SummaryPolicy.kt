@@ -40,8 +40,8 @@ object SummaryPolicy {
      * custom or preset generation degrades to a real recap instead of a
      * caption). A blank custom field is the "use the built-in" state (the
      * contract effectivePrompt used to own, folded here). Pure over
-     * strings: [builtIn], [actionItems], [meetingMinutes] are the caller's
-     * locale-resolved instruction texts.
+     * strings: [builtIn], [actionItems], [meetingMinutes], [cleanText] are
+     * the caller's locale-resolved instruction texts.
      */
     fun instructionLadder(
         presetKey: String?,
@@ -49,12 +49,14 @@ object SummaryPolicy {
         builtIn: String,
         actionItems: String,
         meetingMinutes: String,
+        cleanText: String,
     ): List<String> {
         val custom = customPrompt.trim()
         val primary = when (SummaryPreset.fromKey(presetKey)) {
             SummaryPreset.SUMMARY -> builtIn
             SummaryPreset.ACTION_ITEMS -> actionItems
             SummaryPreset.MEETING_MINUTES -> meetingMinutes
+            SummaryPreset.CLEAN_TEXT -> cleanText
             SummaryPreset.CUSTOM -> custom.ifEmpty { builtIn }
         }
         return if (primary != builtIn) listOf(primary, builtIn) else listOf(builtIn)
@@ -78,6 +80,24 @@ object SummaryPolicy {
     fun acceptableSummary(summary: String, transcript: String): Boolean {
         if (summary.length < MIN_SUMMARY_CHARS) return false
         return summary.length <= transcript.length * MAX_SUMMARY_FRACTION
+    }
+
+    /**
+     * TASK-1165: the preset-aware guard. Every recap preset keeps the
+     * recap contract above; CLEAN_TEXT adds a LOWER coverage bound: a
+     * cleanup is a near-copy by design, so a 30%-length paraphrase is a
+     * model that summarized instead of cleaning, and shipping it as the
+     * cleaned transcript would silently break the preset's promise (the
+     * raw transcript stays intact either way, but the History block would
+     * present a lossy rewrite as the near-verbatim copy).
+     */
+    fun acceptableForPreset(presetKey: String?, summary: String, transcript: String): Boolean {
+        if (SummaryPreset.fromKey(presetKey) != SummaryPreset.CLEAN_TEXT) {
+            return acceptableSummary(summary, transcript)
+        }
+        return summary.length >= MIN_SUMMARY_CHARS &&
+            summary.length >= transcript.length * MIN_CLEAN_COVERAGE_FRACTION &&
+            summary.length <= transcript.length * MAX_SUMMARY_FRACTION
     }
 
     /**
@@ -136,6 +156,14 @@ object SummaryPolicy {
 
     /** Floor for a plausible summary; see [acceptableSummary]. */
     const val MIN_SUMMARY_CHARS = 20
+
+    /**
+     * TASK-1165: the CLEAN_TEXT lower coverage bound (see
+     * [acceptableForPreset]); aggressive filler removal can shrink a
+     * rambling transcript, but anything under half the length is a
+     * paraphrase, not a cleanup.
+     */
+    const val MIN_CLEAN_COVERAGE_FRACTION = 0.5
 
     /** TASK-607 F6: the lone-partial coverage floor fraction. */
     const val MIN_LONE_PARTIAL_COVERAGE_FRACTION = 0.25

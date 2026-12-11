@@ -1158,9 +1158,11 @@
     <string name="summary_preset_summary">要約</string>
     <string name="summary_preset_action_items">アクションアイテム</string>
     <string name="summary_preset_meeting_minutes">議事録</string>
+    <string name="summary_preset_clean_text">きれいなテキスト</string>
     <string name="summary_preset_custom">カスタム</string>
     <string name="summary_preset_action_items_prompt">この文字起こしからアクションアイテムを、1行に1項目の短い箇条書きで列出してください</string>
     <string name="summary_preset_meeting_minutes_prompt">この文字起こしから議事録を作成してください: 話題、決定事項、参加者からのフォローアップ</string>
+    <string name="summary_preset_clean_text_prompt">読みやすいよう清書した文字起こしを返してください：意味を加えない言い淀みや繋ぎ言葉（えーと、みたいな、つまり純粋な埋め草）を取り除いて文を滑らかにつなぎ、婉曲表現や意見（たぶん、もしかしたら、と思う）と話者の発言をすべて残し、話者の自己訂正は修正後の値だけを適用し、内容の追加、削除、翻訳はせず、文字起こしの言語のままにします。清書したテキストだけを出力してください。</string>
     <string name="share_format_srt_word">単語タイミング字幕（.srt）</string>
     <string name="share_format_txt_file_audio_name">音声の名前のテキストファイル（%1$s）</string>
     <string name="share_format_txt_file_audio_name_date">音声の名前と日付のテキストファイル（%1$s）</string>

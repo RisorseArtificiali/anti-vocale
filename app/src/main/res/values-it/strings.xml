@@ -584,9 +584,11 @@
     <string name="summary_preset_summary">Riepilogo</string>
     <string name="summary_preset_action_items">Punti azione</string>
     <string name="summary_preset_meeting_minutes">Verbale della riunione</string>
+    <string name="summary_preset_clean_text">Testo pulito</string>
     <string name="summary_preset_custom">Personalizzato</string>
     <string name="summary_preset_action_items_prompt">Elenca i punti azione di questa trascrizione in un elenco breve, una riga per punto, nella lingua della trascrizione. Includi responsabili e scadenze quando indicati. Restituisci solo l\'elenco.</string>
     <string name="summary_preset_meeting_minutes_prompt">Redigi il verbale di questa trascrizione: argomenti trattati, decisioni prese e punti azione con i responsabili, nella lingua della trascrizione. Mantieni nomi e numeri. Restituisci solo il verbale.</string>
+    <string name="summary_preset_clean_text_prompt">Restituisci la trascrizione ripulita per la lettura: elimina esitazioni e riempitivi che non aggiungono nulla (ehm, tipo, cioè quando sono puri riempitivi) saldando le frasi, mantieni i puntualizzatori e le opinioni (probabilmente, forse, credo) e ogni affermazione del parlante, applica le autocorrezioni del parlante tenendo solo il valore corretto. Non aggiungere, rimuovere o tradurre contenuto; resta nella lingua della trascrizione. Restituisci solo il testo pulito.</string>
 
     <string name="punctuation_default_prompt">Aggiungi punteggiatura e maiuscole a questa trascrizione. Mantieni ogni parola esattamente come scritta; non correggere, tradurre, aggiungere o rimuovere nulla. Restituisci solo la trascrizione corretta.</string>
     <!-- Settings Tab - Smart Summary (TASK-121.4) -->

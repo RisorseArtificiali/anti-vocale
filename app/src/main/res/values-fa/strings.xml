@@ -583,9 +583,11 @@
     <string name="summary_preset_summary">خلاصه</string>
     <string name="summary_preset_action_items">اقدام‌ها</string>
     <string name="summary_preset_meeting_minutes">صورت‌جلسه</string>
+    <string name="summary_preset_clean_text">متن پاکسازی‌شده</string>
     <string name="summary_preset_custom">سفارشی</string>
     <string name="summary_preset_action_items_prompt">اقدام‌های این تفریغ را به صورت فهرست کوتاه، هر مورد در یک سطر، به زبان تفریغ فهرست کن. در صورت ذکر، مسئول و مهلت را بیاور. فقط فهرست را بنویس.</string>
     <string name="summary_preset_meeting_minutes_prompt">از این تفریغ صورت‌جلسه بنویس: موضوع‌های بحث، تصمیم‌های گرفته‌شده و اقدام‌ها با مسئولشان، به زبان تفریغ. نام‌ها و عددها را نگه دار. فقط صورت‌جلسه را بنویس.</string>
+    <string name="summary_preset_clean_text_prompt">رونویسی را پاکسازی‌شده و آماده خواندن برگردان: تردیدها و کلمات پُری که چیزی نمی‌افزایند (اِم، یعنی، منظورم اینه وقتی صرفا پرکننده‌اند) را حذف کن و جمله‌ها را روان به هم بپیوند، محتاط‌سازها و نظرها (احتمالا، شاید، فکر می‌کنم) و هر گفته سخنران را نگه دار، خوداصلاحی‌های سخنران را با نگه‌داشتن تنها مقدار اصلاح‌شده اعمال کن. محتوا را اضافه، حذف یا ترجمه نکن؛ به زبان رونویسی بمان. فقط متن پاکسازی‌شده را برگردان.</string>
 
     <string name="punctuation_default_prompt">به این رونویسی نشانه‌گذاری و بزرگ‌نویسی حروف اضافه کنید. هر کلمه را دقیقاً همان‌طور که نوشته شده نگه دارید؛ چیزی را تصحیح، ترجمه، اضافه یا حذف نکنید. فقط رونویسی اصلاح‌شده را برگردانید.</string>
     <!-- Settings Tab - Smart Summary (TASK-121.4) -->

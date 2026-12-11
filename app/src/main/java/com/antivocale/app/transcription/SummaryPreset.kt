@@ -18,6 +18,13 @@ enum class SummaryPreset(val key: String) {
     SUMMARY("summary"),
     ACTION_ITEMS("action_items"),
     MEETING_MINUTES("meeting_minutes"),
+    /**
+     * TASK-1165: the anti-rambling cleanup. The pass returns the
+     * de-ramified transcript (fillers stripped, self-corrections applied)
+     * into the summary column, BESIDE the raw transcript, never in place
+     * of it: the cleanup is lossy and the raw stays the source of truth.
+     */
+    CLEAN_TEXT("clean_text"),
     /** The free-text prompt field; blank falls back to the built-in. */
     CUSTOM("custom");
 

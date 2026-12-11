@@ -1158,9 +1158,11 @@
     <string name="summary_preset_summary">摘要</string>
     <string name="summary_preset_action_items">行动项</string>
     <string name="summary_preset_meeting_minutes">会议纪要</string>
+    <string name="summary_preset_clean_text">净化文本</string>
     <string name="summary_preset_custom">自定义</string>
     <string name="summary_preset_action_items_prompt">将此转写中的行动项列为简短的项目列表，每行一项</string>
     <string name="summary_preset_meeting_minutes_prompt">根据此转写编写会议纪要：讨论的话题、做出的决定、与会者的后续事项</string>
+    <string name="summary_preset_clean_text_prompt">返回经过清理、适合阅读的转写文本：删去不增加信息的犹豫和口头语（嗯、就是说之类纯填充词）并流畅衔接句子，保留缓和词和观点（可能、也许、我觉得）以及说话人的每一条陈述，应用说话人的自我纠正并只保留修正后的值。不要增加、删减或翻译内容；保持转写的原语言。只输出清理后的文本。</string>
     <string name="share_format_srt_word">词级时间轴字幕（.srt）</string>
     <string name="share_format_txt_file_audio_name">以音频命名的文本文件（%1$s）</string>
     <string name="share_format_txt_file_audio_name_date">以音频和日期命名的文本文件（%1$s）</string>

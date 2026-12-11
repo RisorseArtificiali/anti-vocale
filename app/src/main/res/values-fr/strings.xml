@@ -505,9 +505,11 @@
     <string name="summary_preset_summary">Récapitulatif</string>
     <string name="summary_preset_action_items">Points d\'action</string>
     <string name="summary_preset_meeting_minutes">Compte-rendu de réunion</string>
+    <string name="summary_preset_clean_text">Texte nettoyé</string>
     <string name="summary_preset_custom">Personnalisée</string>
     <string name="summary_preset_action_items_prompt">Liste les points d\'action de cette transcription sous forme de liste courte, une ligne par point, dans la langue de la transcription. Inclue les responsables et les échéances lorsqu\'ils sont indiqués. Ne retourne que la liste.</string>
     <string name="summary_preset_meeting_minutes_prompt">Rédige le compte-rendu de cette transcription : sujets abordés, décisions prises et points d\'action avec responsables, dans la langue de la transcription. Conserve les noms et les chiffres. Ne retourne que le compte-rendu.</string>
+    <string name="summary_preset_clean_text_prompt">Renvoie la transcription nettoyée pour la lecture : supprime les hésitations et les tics de langage qui n\'apportent rien (euh, genre, je veux dire quand c\'est un pur remplissage) en raccordant les phrases, garde les atténuations et les opinions (probablement, peut-être, je crois) et chaque affirmation du locuteur, applique les autocorrections du locuteur en ne gardant que la valeur corrigée. N\'ajoute, ne retire ni ne traduis rien ; reste dans la langue de la transcription. Renvoie uniquement le texte nettoyé.</string>
 
     <string name="punctuation_default_prompt">Ajoute la ponctuation et les majuscules à cette transcription. Garde chaque mot exactement comme écrit ; ne corrige, traduis, ajoute ni retire rien. Renvoie uniquement la transcription corrigée.</string>
     <!-- Settings Tab - Smart Summary (TASK-121.4) -->

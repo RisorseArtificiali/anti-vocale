@@ -545,9 +545,11 @@
     <string name="summary_preset_summary">Tiivistelmä</string>
     <string name="summary_preset_action_items">Toimenpiteet</string>
     <string name="summary_preset_meeting_minutes">Kokouksen muistio</string>
+    <string name="summary_preset_clean_text">Siistitty teksti</string>
     <string name="summary_preset_custom">Mukautettu</string>
     <string name="summary_preset_action_items_prompt">Listaa tämän tekstin toimenpiteet lyhyenä luettelona, yksi rivi per kohta, tekstin kielellä. Sisällytä vastuuhenkilöt ja määräajat, kun ne mainitaan. Palauta vain luettelo.</string>
     <string name="summary_preset_meeting_minutes_prompt">Kirjoita tästä tekstistä kokouksen muistio: käsitellyt aiheet, tehdyt päätökset ja toimenpiteet vastuuhenkilöineen, tekstin kielellä. Säilytä nimet ja numerot. Palauta vain muistio.</string>
+    <string name="summary_preset_clean_text_prompt">Palauta transkriptio siistityssä luettavassa muodossa: poista epäröinnit ja täytesanat, jotka eivät lisää mitään (öö, niinku, tarkotan kun pelkkää täytettä), ja yhdistä lauseet sujuvasti; säilytä varovaisuusilmaukset ja mielipiteet (ehkä, kai, luulisin) ja jokainen puhujan väite; soveltaa puhujan itsensä korjauksia ja pidä vain korjattu arvo. Älä lisää, poista tai käännä sisältöä; pysy transkription kielessä. Palauta vain siistitty teksti.</string>
 
     <string name="punctuation_default_prompt">Lisää tähän transkriptioon välimerkit ja suuraakkostuksen. Säilytä jokainen sana täsmälleen sellaisenaan; älä korjaa, käännä, lisää tai poista mitään. Tulosta vain korjattu transkriptio.</string>
     <string name="punctuation_default_prompt_conservative">Lisää tähän transkriptioon välimerkit, suuraakkostuksen ja kappalejaot. Älä käännä, älä tee yhteenvetoa äläkä lisää, poista, järjestele uudelleen tai korjaa yhtään sanaa: sanajärjestyksen on pysyttävä täsmälleen kirjoitetussa muodossa. Tulosta vain muotoiltu transkriptio.</string>

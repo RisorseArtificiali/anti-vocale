@@ -603,9 +603,11 @@
     <string name="summary_preset_summary">Streszczenie</string>
     <string name="summary_preset_action_items">Punkty działania</string>
     <string name="summary_preset_meeting_minutes">Notatka ze spotkania</string>
+    <string name="summary_preset_clean_text">Czysty tekst</string>
     <string name="summary_preset_custom">Własne</string>
     <string name="summary_preset_action_items_prompt">Wymień punkty działania z tej transkrypcji jako krótką listę, po jednej linii na punkt, w języku transkrypcji. Uwzględnij wykonawców i terminy, gdy są podane. Zwróć tylko listę.</string>
     <string name="summary_preset_meeting_minutes_prompt">Sporządź notatkę ze spotkania na podstawie tej transkrypcji: omówione tematy, podjęte decyzje i punkty działania z wykonawcami, w języku transkrypcji. Zachowaj imiona i liczby. Zwróć tylko notatkę.</string>
+    <string name="summary_preset_clean_text_prompt">Zwróć transkrypcję oczyszczoną do czytania: usuń wahania i słowa-wypełniacze, które nic nie wnoszą (yyy, no, znaczy jako czyste wypełniacze), łącząc zdania płynnie, zachowaj ograniczniki i opinie (prawdopodobnie, może, myślę) i każdą wypowiedź mówiącego, zastosuj autocorrections mówiącego, zachowując tylko poprawioną wartość. Nie dodawaj, nie usuwaj ani nie tłumacz treści; pozostań w języku transkrypcji. Zwróć tylko oczyszczony tekst.</string>
 
     <string name="punctuation_default_prompt">Dodaj interpunkcję i wielkie litery do tej transkrypcji. Zachowaj każde słowo dokładnie jak napisane; niczego nie poprawiaj, nie tłumacz, nie dodawaj ani nie usuwaj. Zwróć tylko poprawioną transkrypcję.</string>
     <!-- Settings Tab - Smart Summary (TASK-121.4) -->

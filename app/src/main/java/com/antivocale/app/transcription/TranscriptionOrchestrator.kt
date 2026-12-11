@@ -1757,6 +1757,7 @@ class TranscriptionOrchestrator @Inject constructor(
     private suspend fun summarizeLongTranscript(
         llm: TranscriptionBackend,
         instructions: List<String>,
+        presetKey: String?,
         result: TranscriptionResult,
         clock: LlmBudget.PassClock,
         partialNote: String,
@@ -1773,13 +1774,19 @@ class TranscriptionOrchestrator @Inject constructor(
                 }
                 Log.i(TAG, "Primary summary instruction (preset or custom) did not produce an acceptable map-reduce summary; retrying with the built-in prompt")
             }
-            val generation = summarizeWithMapReduce(llm, instruction, result.text, MAX_SUMMARY_LEVELS, clock)
+            val generation = summarizeWithMapReduce(llm, instruction, presetKey.takeIf { attempt == 0 }, result.text, MAX_SUMMARY_LEVELS, clock)
             // TASK-607 F7: the LATEST attempt's outcome wins, matching the
             // single-shot ladder (which overwrites): timeout-then-guards
             // must record GUARDS, not stick to the stale timeout failure.
             lastFailure = generation.failure
             val summary = generation.summary
-            if (summary != null && SummaryPolicy.acceptableSummary(summary, result.text)) {
+            // TASK-1165: the guard keys on the INSTRUCTION that produced the
+            // output, not the stored preset: attempt 0 is the preset's
+            // primary (the CLEAN_TEXT coverage floor applies), every retry
+            // is the built-in recap (the TASK-498 degrade contract, whose
+            // recap-shaped output could never pass the clean floor).
+            if (summary != null && SummaryPolicy.acceptableForPreset(
+                    presetKey.takeIf { attempt == 0 }, summary, result.text)) {
                 // TASK-538: the guards above judged the MODEL output; the note
                 // is app-added disclosure and never a guard input. It rides the
                 // summary text itself so every surface that renders the
@@ -1814,6 +1821,11 @@ class TranscriptionOrchestrator @Inject constructor(
     private suspend fun summarizeWithMapReduce(
         llm: TranscriptionBackend,
         instruction: String,
+        // TASK-1165: the ATTEMPT-scoped guard key (the true presetKey on the
+        // primary attempt, null when the ladder is already on the built-in
+        // recap retry, so the recap's own guards apply). Drives both the
+        // per-chunk/coverage guards and the CLEAN_TEXT reduce mode.
+        guardPresetKey: String?,
         text: String,
         levelsLeft: Int,
         clock: LlmBudget.PassClock,
@@ -1828,7 +1840,7 @@ class TranscriptionOrchestrator @Inject constructor(
             val generated = clock.generate(llm, ChunkPromptPolicy.finalPrompt(instruction, text))
                 .map { it.trim() }
             val candidate = generated.getOrNull()
-            if (candidate != null && SummaryPolicy.acceptableSummary(candidate, text)) {
+            if (candidate != null && SummaryPolicy.acceptableForPreset(guardPresetKey, candidate, text)) {
                 return SummaryGeneration(candidate)
             }
             val singleFailure = generated.exceptionOrNull()
@@ -1862,7 +1874,7 @@ class TranscriptionOrchestrator @Inject constructor(
                 val generated = LlmBudget.guardedGenerate(
                     clock, llm, ChunkPromptPolicy.finalPrompt(instruction, unit.text))
                 val candidate = generated.getOrNull()
-                if (candidate != null && SummaryPolicy.acceptableSummary(candidate, unit.text)) {
+                if (candidate != null && SummaryPolicy.acceptableForPreset(guardPresetKey, candidate, unit.text)) {
                     partials += candidate
                     continue
                 }
@@ -1929,7 +1941,16 @@ class TranscriptionOrchestrator @Inject constructor(
                 SummaryGeneration(null, failure = lastFailure)
             }
         }
-        val reduced = summarizeWithMapReduce(llm, instruction, partials.joinToString("\n\n"), levelsLeft - 1, clock)
+        // TASK-1165: the CLEAN_TEXT reduce CONCATENATES instead of
+        // regenerating: a cleanup instruction is a near-copier, so
+        // re-cleaning the joined partials cannot shrink them below the
+        // context guard and the recursion would burn every level (the
+        // level-budget hazard) and then fall back to a recap. The cleaned
+        // partials ARE the deliverable.
+        if (SummaryPreset.fromKey(guardPresetKey) == SummaryPreset.CLEAN_TEXT) {
+            return SummaryGeneration(partials.joinToString("\n\n"), droppedChunks = droppedChunks)
+        }
+        val reduced = summarizeWithMapReduce(llm, instruction, guardPresetKey, partials.joinToString("\n\n"), levelsLeft - 1, clock)
         return reduced.copy(droppedChunks = droppedChunks + reduced.droppedChunks)
     }
 
@@ -2002,7 +2023,8 @@ class TranscriptionOrchestrator @Inject constructor(
             // is deliberately not resolved into the prompt). TASK-483: a
             // saved prompt overrides the built-in, same contract as the
             // punctuation pass (blank = built-in). TASK-993: the preset key
-            // selects a named instruction (action items, minutes); the
+            // selects a named instruction (action items, minutes, clean
+            // text); the
             // ladder keeps the TASK-498 retry contract (a failed primary
             // attempt degrades to the built-in recap) and applies to the
             // map-reduce path too.
@@ -2015,12 +2037,16 @@ class TranscriptionOrchestrator @Inject constructor(
             // the race is closed at the consumer.
             preferencesManager.reconcileLegacySummaryPrompt()
             val customInstruction = preferencesManager.summaryPrompt.first()
+            // TASK-1165: read once; the preset-aware guards and the
+            // CLEAN_TEXT reduce mode key on the SAME key the ladder used.
+            val presetKey = preferencesManager.summaryPreset.first()
             val instructions = SummaryPolicy.instructionLadder(
-                presetKey = preferencesManager.summaryPreset.first(),
+                presetKey = presetKey,
                 customPrompt = customInstruction,
                 builtIn = builtInInstruction,
                 actionItems = context.getString(R.string.summary_preset_action_items_prompt),
                 meetingMinutes = context.getString(R.string.summary_preset_meeting_minutes_prompt),
+                cleanText = context.getString(R.string.summary_preset_clean_text_prompt),
                 // TASK-994: the personal dictionary rides EVERY ladder
                 // attempt (mapped AFTER the ladder so its custom-vs-built-in
                 // equality stays pure and the dedup keeps working).
@@ -2037,7 +2063,7 @@ class TranscriptionOrchestrator @Inject constructor(
                 // map stage dies entirely (see summarizeLongTranscript).
                 Log.i(TAG, "Summary pass: ${result.text.length} chars exceeds the context guard; map-reduce over chunks")
                 return@runCatching summarizeLongTranscript(
-                    llm = llm, instructions = instructions, result = result,
+                    llm = llm, instructions = instructions, presetKey = presetKey, result = result,
                     clock = clock,
                     partialNote = context.getString(R.string.summary_partial_note))
             }
@@ -2064,7 +2090,11 @@ class TranscriptionOrchestrator @Inject constructor(
                 }
                 val candidate = generated.getOrNull()
                 if (candidate != null) lastCandidateChars = candidate.length
-                if (candidate != null && SummaryPolicy.acceptableSummary(candidate, result.text)) {
+                // Same TASK-1165 rule as the map-reduce delivery guard: the
+                // guard follows the producing instruction (preset primary on
+                // attempt 0, the recap on the ladder retry).
+                if (candidate != null && SummaryPolicy.acceptableForPreset(
+                        presetKey.takeIf { attempt == 0 }, candidate, result.text)) {
                     summary = candidate
                     break
                 }

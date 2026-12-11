@@ -615,9 +615,11 @@
     <string name="summary_preset_summary">Samenvatting</string>
     <string name="summary_preset_action_items">Actiepunten</string>
     <string name="summary_preset_meeting_minutes">Notulen</string>
+    <string name="summary_preset_clean_text">Schone tekst</string>
     <string name="summary_preset_custom">Aangepast</string>
     <string name="summary_preset_action_items_prompt">Som de actiepunten uit deze transcriptie op als een korte lijst, één regel per punt, in de taal van de transcriptie. Noem verantwoordelijken en deadlines waar genoemd. Geef alleen de lijst terug.</string>
     <string name="summary_preset_meeting_minutes_prompt">Schrijf de notulen van deze transcriptie: besproken onderwerpen, genomen besluiten en actiepunten met verantwoordelijken, in de taal van de transcriptie. Behoud namen en getallen. Geef alleen de notulen terug.</string>
+    <string name="summary_preset_clean_text_prompt">Geef de transcriptie leesbaar opgeschoond terug: verwijder aarzelingen en stopwoordjes die niets toevoegen (ehm, zeg maar, ik bedoel als pure vulling) en verbind de zinnen vloeiend, behoud voorzichtigheden en meningen (waarschijnlijk, misschien, ik denk) en elke uitspraak van de spreker, pas de zelfcorrecties van de spreker toe en houd alleen de gecorrigeerde waarde. Voeg niets toe, verwijder of vertaal niets; blijf in de taal van de transcriptie. Geef alleen de schone tekst terug.</string>
 
     <string name="punctuation_default_prompt">Voeg interpunctie en hoofdletters toe aan deze transcriptie. Houd elk woord precies zoals geschreven; corrigeer niets, vertaal niet, voeg niets toe en verwijder niets. Geef alleen de gecorrigeerde transcriptie als uitvoer.</string>
     <!-- TASK-666: the fenced conservative prompt; the strict token validation backs the fences. -->

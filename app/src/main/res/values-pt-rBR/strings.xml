@@ -505,9 +505,11 @@
     <string name="summary_preset_summary">Resumo</string>
     <string name="summary_preset_action_items">Itens de ação</string>
     <string name="summary_preset_meeting_minutes">Ata da reunião</string>
+    <string name="summary_preset_clean_text">Texto limpo</string>
     <string name="summary_preset_custom">Personalizado</string>
     <string name="summary_preset_action_items_prompt">Liste os itens de ação desta transcrição como uma lista curta, uma linha por item, no idioma da transcrição. Inclua responsáveis e prazos quando mencionados. Retorne apenas a lista.</string>
     <string name="summary_preset_meeting_minutes_prompt">Escreva a ata desta transcrição: temas discutidos, decisões tomadas e itens de ação com responsáveis, no idioma da transcrição. Mantenha nomes e números. Retorne apenas a ata.</string>
+    <string name="summary_preset_clean_text_prompt">Devolva a transcrição limpa para leitura: remova hesitações e vícios de linguagem que não acrescentam nada (é, tipo, digo como puro preenchimento) unindo as frases com fluidez, mantenha as ressalvas e as opiniões (provavelmente, talvez, acho) e cada afirmação do falante, aplique as autocorreções do falante mantendo apenas o valor corrigido. Não adicione, remova ou traduza conteúdo; permaneça no idioma da transcrição. Devolva apenas o texto limpo.</string>
 
     <string name="punctuation_default_prompt">Adicione pontuação e maiúsculas a esta transcrição. Mantenha cada palavra exatamente como escrita; não corrija, traduza, adicione nem remova nada. Retorne apenas a transcrição corrigida.</string>
     <!-- Settings Tab - Smart Summary (TASK-121.4) -->

@@ -40,7 +40,9 @@ data class LogEntity(
      *  no change; null on pre-v5 rows). */
     val rawTranscript: String? = null,
     /** TASK-121.4: the AI summary of a long transcript, attached as metadata
-     *  (null when the pass never fired or degraded; null on pre-v6 rows). */
+     *  (null when the pass never fired or degraded; null on pre-v6 rows).
+     *  TASK-1165: under the CLEAN_TEXT preset this column legitimately
+     *  carries a transcript-length cleaned copy, not only a short recap. */
     val summary: String? = null,
     /** TASK-494: stable token for why an attended summary attempt produced
      *  none: guards, context limit, no model, or generation failure. Null on

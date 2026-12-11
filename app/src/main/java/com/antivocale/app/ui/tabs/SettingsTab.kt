@@ -3913,6 +3913,7 @@ private fun summaryPresetLabel(preset: SummaryPreset): String = when (preset) {
     SummaryPreset.SUMMARY -> stringResource(R.string.summary_preset_summary)
     SummaryPreset.ACTION_ITEMS -> stringResource(R.string.summary_preset_action_items)
     SummaryPreset.MEETING_MINUTES -> stringResource(R.string.summary_preset_meeting_minutes)
+    SummaryPreset.CLEAN_TEXT -> stringResource(R.string.summary_preset_clean_text)
     SummaryPreset.CUSTOM -> stringResource(R.string.summary_preset_custom)
 }
 
@@ -4201,11 +4202,12 @@ internal val SETTINGS_SEARCH_CARDS: List<SettingsSearchCard> = listOf(
         SettingsSearchId.SUMMARY_PROMPT, SettingsSearchSection.TRANSCRIPTION,
         // TASK-993: the preset names join the union so a query like
         // "action items" lands on the picker card (the vocabulary is the
-        // static union of the card's strings).
+        // static union of the card's strings); TASK-1165: clean_text joins.
         listOf(
             R.string.summary_prompt_title, R.string.summary_prompt_description,
             R.string.summary_preset_summary, R.string.summary_preset_action_items,
-            R.string.summary_preset_meeting_minutes, R.string.summary_preset_custom),
+            R.string.summary_preset_meeting_minutes, R.string.summary_preset_clean_text,
+            R.string.summary_preset_custom),
         visible = { s -> s.gemmaConfigured && s.summarizeOn },
         group = SettingsSearchGroup.GEMMA_TEXT,
         advanced = true,

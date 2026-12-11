@@ -596,9 +596,11 @@
     <string name="summary_preset_summary">תקציר</string>
     <string name="summary_preset_action_items">סעיפי פעולה</string>
     <string name="summary_preset_meeting_minutes">פרוטוקול ישיבה</string>
+    <string name="summary_preset_clean_text">טקסט נקי</string>
     <string name="summary_preset_custom">מותאם אישית</string>
     <string name="summary_preset_action_items_prompt">רשום את סעיפי הפעולה מהתמליל הזה כרשימה קצרה, סעיף אחד בכל שורה, בשפת התמליל. כלול אחראים ומועדים כשמוזכרים. החזר רק את הרשימה.</string>
     <string name="summary_preset_meeting_minutes_prompt">כתוב פרוטוקול ישיבה מהתמליל הזה: נושאים שנדונו, החלטות שהתקבלו וסעיפי פעולה עם אחראים, בשפת התמליל. שמור שמות ומספרים. החזר רק את הפרוטוקול.</string>
+    <string name="summary_preset_clean_text_prompt">החזר את התמליל מנוקה לקריאה: הסר היסוסים ומילות מילוי שאינן מוסיפות דבר (אממ, כאילו, הכוונה שלי כשזה מילוי גרידא) וחבר את המשפטים בצורה חלקה, שמר על מקטינים ודעות (כנראה, אולי, אני חושב) ועל כל דברי הדובר, החל את התיקונים העצמיים של הדובר תוך שמירת הערך המתוקן בלבד. אל תוסיף, תסיר או תתרגם תוכן; הישאר בשפת התמליל. החזר רק את הטקסט הנקי.</string>
 
     <string name="punctuation_default_prompt">הוסף פיסוק ואותיות רישיות לתמליל הזה. שמור על כל מילה בדיוק כפי שנכתבה; אל תתקן, תתרגם, תוסיף או תסיר דבר. החזר רק את התמליל המתוקן.</string>
     <!-- Settings Tab - Smart Summary (TASK-121.4) -->

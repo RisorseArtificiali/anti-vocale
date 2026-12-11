@@ -716,4 +716,72 @@ class TranscriptionOrchestratorSummaryPassTest : TranscriptionOrchestratorTestBa
             it.summary == null && it.summarySkipReason == SummaryPolicy.SKIP_REASON_FAILED
         }) }
     }
+
+    // ---- TASK-1165: the CLEAN_TEXT map-reduce contract ----
+
+    /** The clean preset over the huge fixture: partials must clear the
+     *  0.5x per-chunk coverage floor (a cleanup is a near-copy). */
+    private fun stubCleanTextPass(): Int {
+        every { preferencesManager.summarizeEnabled } returns flowOf(true)
+        every { preferencesManager.summaryPrompt } returns flowOf("")
+        every { preferencesManager.summaryPreset } returns flowOf("clean_text")
+        stubSwapToLlm()
+        stubHugeTranscriptRequest()
+        return ContextChunker.split(hugeTranscript).size
+    }
+
+    /** A cleaned partial of one chunk: ~0.7x the chunk's length, trimmed
+     *  the way production trims every generation (the map loop's .map {
+     *  it.trim() }), so the joined expectation matches exactly. */
+    private fun cleanedPartial(index: Int, chunkChars: Int): String =
+        ("Pulito ${index + 1}: " + "contenuto della riunione ripulito ".repeat(
+            (chunkChars * 0.7 / 34).toInt())).trim()
+
+    @Test
+    fun `clean text map-reduce concatenates partials with no reduce generation`() = runTest {
+        val expectedChunks = stubCleanTextPass()
+        assertEquals(3, expectedChunks)
+        val chunkBudget = PunctuationPolicy.MAX_TRANSCRIPT_CHARS
+        val partials = (0 until expectedChunks).map { cleanedPartial(it, chunkBudget) }
+        val responses = ArrayDeque<Result<String>>()
+        partials.forEach { responses.addLast(Result.success(it)) }
+        coEvery { llmBackend.generateText(any()) } coAnswers { responses.removeFirst() }
+
+        val delivered = runAudioRequest("summ-clean")
+
+        assertEquals(hugeTranscript, delivered.getOrNull())
+        // The cleaned partials ARE the deliverable: joined directly, the
+        // exact count of generations (no reduce attempt, no recap retry).
+        coVerify(atLeast = 1) { logDao.updateRunTerminal(any(), match { e ->
+            e.summary == partials.joinToString("\n\n") && e.summarySkipReason == null
+        }) }
+        coVerify(exactly = expectedChunks) { llmBackend.generateText(any()) }
+    }
+
+    @Test
+    fun `clean text rejects paraphrase partials and degrades to the recap ladder`() = runTest {
+        val expectedChunks = stubCleanTextPass()
+        // Every clean-text attempt answers a recap-length paraphrase (far
+        // under the 0.5x floor): the map stage refuses them all, the
+        // TASK-498 ladder retries with the built-in recap prompt, whose
+        // own map-reduce then needs chunks + reduce again.
+        val responses = ArrayDeque<Result<String>>()
+        // The rejected clean-text map stage.
+        repeat(expectedChunks) { responses.addLast(Result.success("Parte ${it + 1}: budget e scadenze.")) }
+        // The recap ladder's map chunks and its reduce.
+        repeat(expectedChunks) { responses.addLast(Result.success("Parte ${it + 1}: budget e scadenze.")) }
+        responses.addLast(Result.success("Riunione su budget e scadenze del progetto vocale."))
+        coEvery { llmBackend.generateText(any()) } coAnswers { responses.removeFirst() }
+
+        val delivered = runAudioRequest("summ-clean-paraphrase")
+
+        assertEquals(hugeTranscript, delivered.getOrNull())
+        coVerify(atLeast = 1) { logDao.updateRunTerminal(any(), match { e ->
+            e.summary == "Riunione su budget e scadenze del progetto vocale." &&
+                e.summarySkipReason == null
+        }) }
+        // The clean attempts (rejected by the floor) plus the recap
+        // map-reduce (chunks + reduce) all ran on the same engine.
+        coVerify(exactly = expectedChunks * 2 + 1) { llmBackend.generateText(any()) }
+    }
 }

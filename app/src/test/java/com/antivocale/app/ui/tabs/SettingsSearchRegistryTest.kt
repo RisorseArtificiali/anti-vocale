@@ -228,12 +228,14 @@ class SettingsSearchRegistryTest {
             visibleIds(SettingsSearchSection.TRANSCRIPTION, state()),
         )
         // TASK-993: the preset names joined the summary-prompt card's
-        // vocabulary (an "action items" query must land on the picker).
+        // vocabulary (an "action items" query must land on the picker);
+        // TASK-1165: clean_text joins the set.
         assertEquals(
             listOf(
                 R.string.summary_prompt_title, R.string.summary_prompt_description,
                 R.string.summary_preset_summary, R.string.summary_preset_action_items,
-                R.string.summary_preset_meeting_minutes, R.string.summary_preset_custom),
+                R.string.summary_preset_meeting_minutes, R.string.summary_preset_clean_text,
+                R.string.summary_preset_custom),
             res(SettingsSearchId.SUMMARY_PROMPT, state(gemmaConfigured = true, summarizeOn = true)),
         )
     }

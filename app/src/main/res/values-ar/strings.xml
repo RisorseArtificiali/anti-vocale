@@ -525,9 +525,11 @@
     <string name="summary_preset_summary">ملخص</string>
     <string name="summary_preset_action_items">بنود المهام</string>
     <string name="summary_preset_meeting_minutes">محضر الاجتماع</string>
+    <string name="summary_preset_clean_text">نص منقّح</string>
     <string name="summary_preset_custom">مخصص</string>
     <string name="summary_preset_action_items_prompt">اسرد بنود المهام من هذا التفريغ في قائمة قصيرة، بند واحد في كل سطر، بلغة التفريغ. اذكر المسؤولين والمواعيد النهائية عند ذكرها. أخرج القائمة فقط.</string>
     <string name="summary_preset_meeting_minutes_prompt">اكتب محضر اجتماع من هذا التفريغ: المواضيع المطروحة والقرارات المتخذة وبنود المهام مع مسؤوليها، بلغة التفريغ. حافظ على الأسماء والأرقام. أخرج المحضر فقط.</string>
+    <string name="summary_preset_clean_text_prompt">أعد النص المنقّح للقراءة: احذف الترددات وحشو الكلام الذي لا يضيف شيئا (إم، يعني، أقصد كحشو خالص) ووصّل الجمل بسلاسة، واحتفظ بمرخّمات الجزم والآراء (ربما، قد يكون، أعتقد) وبكل ما قاله المتحدث، وطبّق تصحيحات المتحدث لنفسه مع الاحتفاظ بالقيمة المصححة فقط. لا تضف أو تحذف أو تترجم محتوى؛ ابق بلغة النص. أعد النص المنقّح فقط.</string>
 
     <string name="punctuation_default_prompt">أضف علامات الترقيم والأحرف الكبيرة إلى هذا النص المنسوخ. احتفظ بكل كلمة كما كُتبت تمامًا؛ ولا تصلح أو تترجم أو تضيف أو تحذف أي شيء. أخرِج النص المصحّح فقط.</string>
     <string name="punctuation_default_prompt_conservative">أضف علامات الترقيم والأحرف الكبيرة وفواصل الفقرات إلى هذا النص المنسوخ. لا تترجم ولا تلخّص، ولا تضف أو تحذف أو تعيد ترتيب أو تصحّح أي كلمة: يجب أن يبقى تسلسل الكلمات كما كُتب تمامًا. أخرِج النص المنسّق فقط.</string>
