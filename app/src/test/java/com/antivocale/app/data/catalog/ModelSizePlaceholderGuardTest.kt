@@ -121,7 +121,7 @@ class ModelSizePlaceholderGuardTest {
         "whisper_medium_description", "whisper_distil_large_v3_description",
         "qwen3_asr_0_6b_description", "qwen3_asr_description",
         "nemotron_description", "gigaam_description", "gigaam_v3_description",
-        "whistle_description",
+        "whistle_description", "cohere_transcribe_description",
         "qwen3_asr_title", "whistle_name",
     )
 

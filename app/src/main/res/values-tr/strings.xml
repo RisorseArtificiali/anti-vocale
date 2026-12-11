@@ -161,6 +161,8 @@
     <!-- Whisper model -->
     <string name="whisper_title">Whisper</string>
     <string name="whisper_description">Çok dilli konuşma tanıma</string>
+    <string name="cohere_transcribe_name">Cohere Transcribe 2 Nano</string>
+    <string name="cohere_transcribe_description">~%1$dMB • Çok dilli ASR • cihazda en iyi kalite</string>
     <string name="whisper_small_title">Whisper Small</string>
     <string name="whisper_small_description">~%1$dMB • Daha düşük doğruluk, özellikle gürültülü seste • Dil otomatik algılaması güvenilmez (varsayılan: uygulama dili) • Yalnızca düşük özellikli cihazlar için</string>
     <string name="whisper_turbo_title">Whisper Turbo</string>
@@ -1005,6 +1007,8 @@
 <string name="model_info_best_for_nemotron">Uzun sesler için akışlı metin çıkarma</string>
 <string name="model_info_notes_nemotron">Düşük gecikmeli akış transdüseri. Akış başına dil seçeneğiyle çok dilli otomatik algılama.</string>
     <string name="model_info_best_for_gemma">Metin + ses görevleri için çok kipli LLM</string>
+    <string name="model_info_best_for_cohere_transcribe">Bu dil için cihazda ölçülen en iyi kalite (~%1$d MB)</string>
+    <string name="model_info_notes_cohere">Yalnızca kendi dilinde kod çözür; yerleşik çalıştırıcı tüm klibi 30 saniyelik pencerelerle işler; uygulamanın iş parçacığı ayarı burada geçerli değil</string>
     <string name="model_info_notes_gemma">Saf ASR için optimize değil. Metin üretimiyle birleşik ses anlama gibi gelişmiş özellikler için kullanın.</string>
     <string name="model_info_benchmark_wer">Sözcük Hata Oranı (İtalyanca): %.1f%%</string>
     <string name="benchmark_busy">%1$s üzerinde bir transkripsiyon çalışıyor; model boşta olduğunda kıyaslamayı tekrar çalıştır</string>
@@ -1025,6 +1029,7 @@
     <string name="share_target_gemma">Anti-Vocale (Gemma)</string>
     <string name="share_target_nemotron">Anti-Vocale (Nemotron)</string>
     <string name="share_target_gigaam">Anti-Vocale (GigaAM)</string>
+    <string name="share_target_cohere">Anti-Vocale (Cohere Transcribe)</string>
     <string name="share_target_external">Anti-Vocale (External)</string>
     <string name="share_shortcut_transcribe_with">%1$s ile metne çıkar</string>
     <string name="external_none_imported">İçe aktarılan harici model yok</string>

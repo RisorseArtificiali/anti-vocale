@@ -135,6 +135,8 @@ parakeet_stock_title,Parakeet TDT (Stock int8),plain,
 parakeet_stock_description,~%1$dMB • %2$d languages • The default: fastest multilingual,formatted,"keep verbatim: ['%1$d', '%2$d']"
 whisper_title,Whisper,plain,
 whisper_description,Multilingual speech recognition,plain,
+cohere_transcribe_name,Cohere Transcribe 2 Nano,plain,
+cohere_transcribe_description,~%1$dMB • Multilingual ASR • best-in-class on-device quality,formatted,keep verbatim: ['%1$d']
 whisper_small_title,Whisper Small,plain,
 whisper_small_description,"~%1$dMB • Lower accuracy, especially on noisy audio • Unreliable language auto-detection (defaults to your app language) • Only for low-spec devices",formatted,keep verbatim: ['%1$d']
 whisper_turbo_title,Whisper Turbo,plain,
@@ -848,6 +850,8 @@ model_info_notes_gigaam,Native punctuation and capitalization.,plain,
 model_info_best_for_nemotron,Streaming transcription for long audio,plain,
 model_info_notes_nemotron,Low-latency streaming transducer. Multilingual auto-detect with a per-stream language option.,plain,
 model_info_best_for_gemma,Multimodal LLM for text + audio tasks,plain,
+model_info_best_for_cohere_transcribe,Best measured on-device quality for this language (~%1$d MB),formatted,keep verbatim: ['%1$d']
+model_info_notes_cohere,Decodes only in its own language; the bundled runner processes the whole clip in 30-second windows; the app thread setting does not apply,plain,
 model_info_notes_gemma,Not optimized for pure ASR. Use for advanced features like audio understanding combined with text generation.,plain,
 model_info_benchmark_wer,Word Error Rate (Italian): %.1f%%,formatted,"keep verbatim: ['%%', '%.1f']"
 model_info_relative_speed,Speed: %s,formatted,keep verbatim: ['%s']
@@ -859,6 +863,7 @@ share_target_qwen3,Anti-Vocale (Qwen3),plain,
 share_target_gemma,Anti-Vocale (Gemma),plain,
 share_target_nemotron,Anti-Vocale (Nemotron),plain,
 share_target_gigaam,Anti-Vocale (GigaAM),plain,
+share_target_cohere,Anti-Vocale (Cohere Transcribe),plain,
 share_target_external,Anti-Vocale (External),plain,
 share_shortcut_transcribe_with,Transcribe with %1$s,formatted,keep verbatim: ['%1$s']
 external_none_imported,No external models imported,plain,

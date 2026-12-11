@@ -660,6 +660,12 @@ fun ModelTab(
         // quality axis reads ModelAccuracy internally and NEVER renders
         // inline (TASK-658).
         val fitContext = LocalContext.current
+        // TASK-1161: the Cohere entry hides when the runner binary is not
+        // packaged in this build (release/nightly until the distribution
+        // decision); static for the process lifetime, so remembered bare.
+        val cohereRunnerPresent = remember(fitContext) {
+            com.antivocale.app.transcription.OmniRunnerExecutor.runnerPresent(fitContext)
+        }
         val fitTier = remember(fitContext) {
             DeviceCompatibility.ramTier(fitContext)
         }
@@ -702,18 +708,18 @@ fun ModelTab(
         // card absent from a stub build must not inflate the summary; the
         // rare orphan-cleanup card that still renders stays uncounted).
         val fitVisibleTotal = if (!fitActive) 0
-            else remember(viewModel.catalogEntries, filterLanguageCode) {
+            else remember(viewModel.catalogEntries, filterLanguageCode, cohereRunnerPresent) {
                 viewModel.catalogEntries.count { entry ->
-                    !BuiltInBackendIds.hiddenOnStubBuild(entry.id) &&
+                    !BuiltInBackendIds.hiddenOnThisBuild(entry.id, cohereRunnerPresent) &&
                         filterVariants(
                             CatalogVariantUi.forEntry(entry.id), filterLanguageCode
                         ) { it.supportedLanguageCodes }.isNotEmpty()
                 }
             }
-        val fitEligibleCount = remember(viewModel.catalogEntries, fitEligible) {
+        val fitEligibleCount = remember(viewModel.catalogEntries, fitEligible, cohereRunnerPresent) {
             if (fitEligible == null) 0
             else viewModel.catalogEntries.count {
-                !BuiltInBackendIds.hiddenOnStubBuild(it.id) && fitEligible(it).isNotEmpty()
+                !BuiltInBackendIds.hiddenOnThisBuild(it.id, cohereRunnerPresent) && fitEligible(it).isNotEmpty()
             }
         }
 
@@ -806,7 +812,7 @@ fun ModelTab(
             // orphaned dir offers Clear, never a fresh download of an
             // unloadable engine. (A corrupted dir on a FULL build still
             // hits Idle; there the re-download is loadable, so benign.)
-            if (BuiltInBackendIds.hiddenOnStubBuild(entry.id)
+            if (BuiltInBackendIds.hiddenOnThisBuild(entry.id, cohereRunnerPresent)
                 && !catalogStates[entry.id].hasCleanupWork()) return@forEach
             val visibleVariants = remember(entry.id, filterLanguageCode, fitFilterOn, fitBudgetMb) {
                 val afterLanguage = filterVariants(CatalogVariantUi.forEntry(entry.id), filterLanguageCode) { it.supportedLanguageCodes }
@@ -1248,8 +1254,15 @@ private fun CuratedLanguageSection(
                     // No profile recommends whistle today; a future one
                     // inherits the hide (a curated card would offer the
                     // download, which the present-state exception above
-                    // deliberately does not extend here).
-                    if (BuiltInBackendIds.hiddenOnStubBuild(recommendation.entryId)) return@forEach
+                    // deliberately does not extend here). TASK-1161: the
+                    // same hide covers a Cohere recommendation on builds
+                    // without the runner binary.
+                    if (BuiltInBackendIds.hiddenOnThisBuild(
+                            recommendation.entryId,
+                            com.antivocale.app.transcription.OmniRunnerExecutor
+                                .runnerPresent(context),
+                        )
+                    ) return@forEach
                     val entry = BundledCatalog.byId(recommendation.entryId)
                     val variants = entry?.let {
                         CatalogVariantUi.forEntry(it.id).filter { variant ->
@@ -1742,9 +1755,15 @@ private fun CatalogModelSection(
                             // TASK-870: on stub builds an orphaned dir
                             // must offer the clear affordance, never a
                             // fresh download of an unloadable engine (the
-                            // 866 hide-exception's residual corner).
+                            // 866 hide-exception's residual corner);
+                            // TASK-1161 extends the same corner to builds
+                            // without the Cohere runner binary.
                             isOrphaned && (needsExtraction
-                                || BuiltInBackendIds.hiddenOnStubBuild(entry.id)) -> DownloadButtonState.Orphaned
+                                || BuiltInBackendIds.hiddenOnThisBuild(
+                                    entry.id,
+                                    com.antivocale.app.transcription.OmniRunnerExecutor
+                                        .runnerPresent(context),
+                                )) -> DownloadButtonState.Orphaned
                             needsExtraction -> DownloadButtonState.NeedsExtraction
                             variantState?.partialDownload != null -> DownloadButtonState.PartiallyDownloaded
                             else -> DownloadButtonState.Idle

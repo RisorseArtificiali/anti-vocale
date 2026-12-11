@@ -176,6 +176,27 @@ object ModelInfoProvider {
                 performanceNotes = R.string.model_info_notes_whistle
             ))
 
+            // TASK-1161: the Cohere speech2text exec lane. All fourteen
+            // per-language variants share one info row: the bundles differ
+            // only in the pinned decoder prompt. arm64-only because the
+            // omni_runner binary ships as an arm64-v8a native library.
+            val cohereInfo = ModelInfo(
+                architectureType = ArchitectureType.ENCODER_DECODER,
+                recommendedThreads = 4..6,
+                quantizationLevel = "INT8",
+                isArm64Only = true,
+                supportsProgressiveTranscription = false,
+                vadRecommended = false,
+                benchmarkWer = null,
+                relativeSpeed = null,
+                bestFor = R.string.model_info_best_for_cohere_transcribe,
+                bestForPlaceholders = listOf(PlaceholderSlot.SIZE),
+                performanceNotes = R.string.model_info_notes_cohere
+            )
+            for (lang in listOf("en", "it", "de", "es", "fr", "nl", "pl", "pt", "el", "ar", "zh", "ja", "ko", "vi")) {
+                put("cohere-transcribe-nano-$lang", cohereInfo)
+            }
+
             // Shared base for every Gemma variant. TASK-365: the audio cap
             // moved to the catalog flag (chunkDurationSeconds 30: the LLM
             // chunks and concatenates, the label says any-length-split);

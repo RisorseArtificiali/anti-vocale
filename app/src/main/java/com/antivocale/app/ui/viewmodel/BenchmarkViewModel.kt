@@ -70,8 +70,13 @@ class BenchmarkViewModel @Inject constructor(
         }
         // TASK-853: the harness builds a SHERPA config; whistle (its own
         // engine) is rejected HERE, at the root, so any future entry
-        // point cannot re-open the unload-then-fail trap.
-        if (BuiltInBackendIds.isWhistle(backendId)) {
+        // point cannot re-open the unload-then-fail trap. TASK-1161: the
+        // same rejection covers the Cohere exec lane (the runner has no
+        // benchmark harness; the catalog id would assemble a sherpa
+        // config over a litertlm file).
+        if (BuiltInBackendIds.isWhistle(backendId) ||
+            BuiltInBackendIds.isCohereTranscribe(backendId)
+        ) {
             _benchmarkState.value = BenchmarkState.Error(
                 appContext.getString(R.string.benchmark_unsupported_engine))
             return

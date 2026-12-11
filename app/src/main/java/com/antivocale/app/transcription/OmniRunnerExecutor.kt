@@ -184,5 +184,25 @@ class OmniRunnerExecutor @Inject constructor() {
         /** The binary this executor requires, resolved against a context. */
         fun runnerBinary(context: Context): File =
             File(context.applicationInfo.nativeLibraryDir, RUNNER_LIBRARY_NAME)
+
+        /**
+         * TASK-1161: the ONE presence probe, the derivation every hide
+         * site ([BuiltInBackendIds.hiddenOnThisBuild]) feeds. The binary
+         * ships in the debug jniLibs only for now, so release builds
+         * answer false and their surfaces hide the Cohere entry. The
+         * answer is install-stable (nativeLibraryDir is fixed at install
+         * time), so it is computed once per install path and memoized:
+         * render loops call this per item and per recomposition.
+         */
+        private val presenceCache = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+        fun runnerPresent(context: Context): Boolean {
+            // Null-safe: a JVM-test double (or any context without native
+            // library info) answers "absent", and computeIfAbsent refuses
+            // null keys (the 17-test shortcut/alias battery collapse).
+            val dir = context.applicationInfo?.nativeLibraryDir ?: return false
+            return presenceCache.computeIfAbsent(dir) {
+                File(dir, RUNNER_LIBRARY_NAME).exists()
+            }
+        }
     }
 }

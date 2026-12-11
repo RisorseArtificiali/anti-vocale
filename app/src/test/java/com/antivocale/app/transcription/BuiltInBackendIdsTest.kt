@@ -72,4 +72,37 @@ class BuiltInBackendIdsTest {
             .forEach { assertFalse(BuiltInBackendIds.hiddenOnStubBuild(it)) }
         assertEquals(stub, BuiltInBackendIds.hiddenOnStubBuild(BuiltInBackendIds.WHISTLE))
     }
+
+    // TASK-1161: the runner axis of the hide predicate gets the same
+    // single-owner pin. On the JVM suite the whistle flag may be either
+    // value, so the stub axis is folded in symbolically below.
+    @Test
+    fun `hiddenOnThisBuild hides cohere only when the runner is absent`() {
+        val stub = com.antivocale.app.BuildConfig.WHISTLE_ENGINE_DISABLED
+        // With the runner present: cohere visible, whistle keeps its stub axis.
+        BuiltInBackendIds.ALL
+            .filter { it != BuiltInBackendIds.WHISTLE }
+            .forEach { assertFalse(BuiltInBackendIds.hiddenOnThisBuild(it, runnerPresent = true)) }
+        assertEquals(stub, BuiltInBackendIds.hiddenOnThisBuild(BuiltInBackendIds.WHISTLE, runnerPresent = true))
+        // With the runner absent: cohere hides, everything else is untouched.
+        assertTrue(BuiltInBackendIds.hiddenOnThisBuild(BuiltInBackendIds.COHERE_TRANSCRIBE, runnerPresent = false))
+        BuiltInBackendIds.ALL
+            .filter { it != BuiltInBackendIds.COHERE_TRANSCRIBE }
+            .forEach {
+                assertEquals(
+                    BuiltInBackendIds.hiddenOnStubBuild(it),
+                    BuiltInBackendIds.hiddenOnThisBuild(it, runnerPresent = false),
+                )
+            }
+    }
+
+    @Test
+    fun `isCohereTranscribe is true only for the cohere backend id`() {
+        assertTrue(BuiltInBackendIds.isCohereTranscribe(BuiltInBackendIds.COHERE_TRANSCRIBE))
+        BuiltInBackendIds.ALL
+            .filter { it != BuiltInBackendIds.COHERE_TRANSCRIBE }
+            .forEach { assertFalse(BuiltInBackendIds.isCohereTranscribe(it)) }
+        assertFalse(BuiltInBackendIds.isCohereTranscribe("external:abc-123"))
+        assertFalse(BuiltInBackendIds.isCohereTranscribe(""))
+    }
 }

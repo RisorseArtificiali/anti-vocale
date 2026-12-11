@@ -165,6 +165,8 @@
     <!-- Whisper model -->
     <string name="whisper_title">Whisper</string>
     <string name="whisper_description">Багатомовне розпізнавання мовлення</string>
+    <string name="cohere_transcribe_name">Cohere Transcribe 2 Nano</string>
+    <string name="cohere_transcribe_description">~%1$dMB • Багатомовне ASR • найкраща якість на пристрої</string>
     <string name="whisper_small_title">Whisper Small</string>
     <string name="whisper_small_description">~%1$dМБ • Нижча точність, особливо на шумному аудіо • Ненадійне автовизначення мови (типово мова застосунку) • Лише для слабких пристроїв</string>
     <string name="whisper_turbo_title">Whisper Turbo</string>
@@ -1029,6 +1031,8 @@
 <string name="model_info_best_for_nemotron">Потокова розшифровка для довгого аудіо</string>
 <string name="model_info_notes_nemotron">Потоковий transducer з низькою затримкою. Багатомовне автовизначення з опцією мови для кожного потоку.</string>
     <string name="model_info_best_for_gemma">Мультимодальна LLM для завдань текст + аудіо</string>
+    <string name="model_info_best_for_cohere_transcribe">Найкраща виміряна якість на пристрої для цієї мови (~%1$d MB)</string>
+    <string name="model_info_notes_cohere">Розпізнає лише своєю мовою; вбудований ранер обробляє весь кліп 30-секундними вікнами; налаштування потоків застосунку тут не діє</string>
     <string name="model_info_notes_gemma">Не оптимізована для чистого ASR. Використовуйте для розширених функцій на кшталт розуміння аудіо разом з генеруванням тексту.</string>
     <string name="model_info_benchmark_wer">Частота помилок у словах (італійська): %.1f%%</string>
     <string name="benchmark_busy">На %1$s триває розшифрування; запустіть тест знову, коли модель буде вільна</string>
@@ -1049,6 +1053,7 @@
     <string name="share_target_gemma">Anti-Vocale (Gemma)</string>
     <string name="share_target_nemotron">Anti-Vocale (Nemotron)</string>
     <string name="share_target_gigaam">Anti-Vocale (GigaAM)</string>
+    <string name="share_target_cohere">Anti-Vocale (Cohere Transcribe)</string>
     <string name="share_target_external">Anti-Vocale (External)</string>
     <string name="share_shortcut_transcribe_with">Розшифрувати за допомогою %1$s</string>
     <string name="external_none_imported">Зовнішніх моделей не імпортовано</string>

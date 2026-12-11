@@ -61,9 +61,13 @@ class SherpaModelManager private constructor(val entryId: String) {
                 installedStreamingEntryId(context)
                     ?.takeIf { it != excludeBackendId }
                     ?: com.antivocale.app.data.catalog.BundledCatalog.entries()
-                        .filterNot { it.isStreaming }
-                        .filterNot { BuiltInBackendIds.isLlm(it.id) }
-                        .filterNot { BuiltInBackendIds.hiddenOnStubBuild(it.id) }
+                        .let { entries ->
+                            // Loop-invariant probe, hoisted out of the chain.
+                            val runnerPresent = OmniRunnerExecutor.runnerPresent(context)
+                            entries.filterNot { it.isStreaming }
+                                .filterNot { BuiltInBackendIds.isLlm(it.id) }
+                                .filterNot { BuiltInBackendIds.hiddenOnThisBuild(it.id, runnerPresent) }
+                        }
                         .filter { entry -> entry.id != excludeBackendId }
                         .filter { entry ->
                             SherpaModelManager.of(entry.id)

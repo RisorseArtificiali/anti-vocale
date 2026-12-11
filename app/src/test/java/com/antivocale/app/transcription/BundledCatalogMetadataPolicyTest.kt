@@ -53,6 +53,9 @@ class BundledCatalogMetadataPolicyTest {
         "whistle" to "not an ONNX model: the .cact container carries no encoder metadata",
         // TASK-365: the litertlm container is not ONNX either (the LiteRT-LM
         // lane owns the file; no sherpa encoder exists to scan).
+        // TASK-1161: the Cohere speech2text lane is a litertlm container
+        // executed via omni_runner; same non-ONNX reasoning as llm.
+        "cohere-transcribe" to "litertlm speech2text container: not ONNX, no sherpa encoder (TASK-1161)",
         "llm" to "not an ONNX model: the .litertlm container has no sherpa encoder",
     )
 
@@ -102,9 +105,11 @@ class BundledCatalogMetadataPolicyTest {
             // carries none; the explicit empty arm is the decision.
             "qwen3-asr" to Policy.EXPLICIT_MODEL_TYPE,
             // The scan skips: Whisper exports never carry vocab_size;
-            // whistle is a non-ONNX engine (.cact container).
+            // whistle is a non-ONNX engine (.cact container), llm and the
+            // Cohere speech2text lane are litertlm containers (TASK-1161).
             "whisper" to Policy.SKIPPED,
             "whistle" to Policy.SKIPPED,
+            "cohere-transcribe" to Policy.SKIPPED,
             "llm" to Policy.SKIPPED,
         )
         val classified = classifyCatalog().entries.associate { (entry, policy) -> entry.id to policy }

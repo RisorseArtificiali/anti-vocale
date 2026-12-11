@@ -82,7 +82,16 @@ class LlmTranscriptionBackend @Inject constructor(
     override val emitsNativeSpeakerLabels: Boolean
         get() = isVibeVoiceModel(llmManager.getModelPath())
 
-    override val displayName: String = "Gemma (LiteRT-LM)"
+    // TASK-1161: lane-aware, so the active-model row names the engine that
+    // is actually serving: a Cohere speech2text bundle routes to the
+    // omni_runner exec lane and would otherwise advertise "Gemma" while
+    // running Cohere.
+    override val displayName: String
+        get() = if (llmManager.getCurrentBackend() == LlmManager.Backend.OMNI_RUNNER) {
+            "Cohere Transcribe 2 (omni_runner)"
+        } else {
+            "Gemma (LiteRT-LM)"
+        }
     override val supportsAudio: Boolean = true
     // TASK-1161 review: on the OMNI_RUNNER lane text generation always
     // fails; supportsText must read the lane so the clean refusal path

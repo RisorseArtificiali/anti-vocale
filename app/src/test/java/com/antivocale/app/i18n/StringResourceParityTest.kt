@@ -67,6 +67,10 @@ class StringResourceParityTest {
      * speed_comparison_size_format (TASK-942): the speed table's size column
      * is catalog data rendered through "~%1$dMB"; no translatable copy
      * exists (the locale files carry no per-row size strings anymore).
+     * cohere_transcribe_nano_*_title (TASK-1161): language endonyms, the
+     * self-name convention for language pickers (Deutsch, 中文); they are
+     * locale-invariant by nature and 14 x 18 per-locale copies would be
+     * 252 identical strings.
      */
     @Test
     fun `untranslatable keys match the reviewed allowlist`() {
@@ -75,7 +79,12 @@ class StringResourceParityTest {
             "speed_comparison_size_format",
             // TASK-934/942 review: the dialog's missing-catalog dash, a
             // punctuation placeholder with no words to translate.
-            "speed_comparison_size_missing")
+            "speed_comparison_size_missing") +
+            // TASK-1161: the fourteen per-language Cohere variant titles,
+            // derived from the single catalog mapping (a 15th language edits
+            // CatalogStringKeys only).
+            com.antivocale.app.data.catalog.CatalogStringKeys.resourceKeys
+                .filter { it.startsWith("cohere_transcribe_nano_") }
         val actual = rawKeys(stringsFile("src/main/res/values/strings.xml"))
             .filterValues { it == "false" }.keys
         assertEquals(

@@ -31,6 +31,9 @@ class ModelAudioLimitCatalogTest {
         // TASK-853: whole-clip (the engine windows past 30s internally), no
         // declared cap: NoKnownLimit.
         "whistle" to AudioLimit.NoKnownLimit,
+        // TASK-1161: the Cohere speech2text lane takes the whole clip (the
+        // runner windows 30s internally, the whistle shape): NoKnownLimit.
+        "cohere-transcribe" to AudioLimit.NoKnownLimit,
         // TASK-1059 (GH #190): the LLM chunks at 30s, but Gemma's FORCED
         // VAD-aligned segmentation pins every run to the whole-file PCM path
         // (memory ceiling); the 4h streaming valve the old ChunkedAnyLength

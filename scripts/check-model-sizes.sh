@@ -88,6 +88,9 @@ for m in catalog['models']:
 # count through ModelInfo.bestForPlaceholders at the overlay (TASK-947).
 PREFIXED['model_info_best_for_whistle'] = ['size', 'count']
 PREFIXED['model_info_best_for_qwen3'] = ['count']
+# TASK-1161: the Cohere best-for claim carries only the variant size (its
+# language count would render 1 for every per-language variant).
+PREFIXED['model_info_best_for_cohere_transcribe'] = ['size']
 # claim-text digits that are NOT catalog data (model names, layer counts)
 DIGIT_ALLOWLIST = {
     'whisper_turbo_description': ['3'],        # "large-v3"

@@ -312,6 +312,8 @@
     <string name="get_token">トークンを取得</string>
     <string name="gigaam_deleted">%1$sを削除しました</string>
     <string name="gigaam_description">約%1$dMB • 高速 • 句読点付きロシア語・英語認識</string>
+    <string name="cohere_transcribe_name">Cohere Transcribe 2 Nano</string>
+    <string name="cohere_transcribe_description">~%1$dMB • 多言語 ASR • デバイス上最高品質</string>
     <string name="gigaam_download">GigaAMをダウンロード</string>
     <string name="gigaam_downloaded">%1$sのダウンロードが完了しました</string>
     <string name="gigaam_name">GigaAM</string>
@@ -748,6 +750,7 @@
     <string name="share_target_external">Anti-Vocale（外部）</string>
     <string name="share_target_gemma">Anti-Vocale（Gemma）</string>
     <string name="share_target_gigaam">Anti-Vocale（GigaAM）</string>
+    <string name="share_target_cohere">Anti-Vocale (Cohere Transcribe)</string>
     <string name="share_target_nemotron">Anti-Vocale（Nemotron）</string>
     <string name="share_target_parakeet">Anti-Vocale（Parakeet）</string>
     <string name="share_target_qwen3">Anti-Vocale（Qwen3）</string>
@@ -1122,6 +1125,8 @@
     <string name="whistle_description">約%1$dMB • 非常に高速 • %2$d 言語、自動検出</string>
     <string name="benchmark_unsupported_engine">このエンジンはベンチマークに対応していません</string>
     <string name="model_info_best_for_whistle">最速のオンボード開始: %1$d MB、%2$d 言語、即時の最初のテキスト</string>
+    <string name="model_info_best_for_cohere_transcribe">この言語でデバイス上で測定した最高品質（約%1$d MB）</string>
+    <string name="model_info_notes_cohere">自言語のみでデコードし、内蔵ランナーはクリップ全体を30秒ウィンドウで処理します；アプリのスレッド設定は適用されません</string>
     <string name="model_info_notes_whistle">イタリア語ではWhistleの単語精度はParakeetに及びません。音楽がテキストとして文字起こされる場合があります（エンジンが音を単語として扱うため）</string>
     <string name="device_tier_line">端末RAM: %1$d GB、%2$s</string>
     <string name="device_tier_constrained">エントリークラス</string>

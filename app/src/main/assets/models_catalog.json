@@ -88,7 +88,10 @@
             }
           ],
           "supplements": [
-            {"name": "bpe.vocab", "sha256": "41130ff456706304a1adec782ccc9e003c4d417e8e324353d281be958cac4e17"}
+            {
+              "name": "bpe.vocab",
+              "sha256": "41130ff456706304a1adec782ccc9e003c4d417e8e324353d281be958cac4e17"
+            }
           ]
         },
         {
@@ -126,7 +129,10 @@
             }
           ],
           "supplements": [
-            {"name": "bpe.vocab", "sha256": "41130ff456706304a1adec782ccc9e003c4d417e8e324353d281be958cac4e17"}
+            {
+              "name": "bpe.vocab",
+              "sha256": "41130ff456706304a1adec782ccc9e003c4d417e8e324353d281be958cac4e17"
+            }
           ]
         }
       ]
@@ -821,7 +827,11 @@
             }
           ],
           "supplements": [
-            {"name": "bpe.vocab", "sha256": "013996075936cc418b707afa244d5426f71746373c620529ac15b7cdffaf1447", "repo": "pantinor/nemotron-3.5-asr-streaming-vocab"}
+            {
+              "name": "bpe.vocab",
+              "sha256": "013996075936cc418b707afa244d5426f71746373c620529ac15b7cdffaf1447",
+              "repo": "pantinor/nemotron-3.5-asr-streaming-vocab"
+            }
           ]
         }
       ]
@@ -886,7 +896,10 @@
             }
           ],
           "supplements": [
-            {"name": "bpe.vocab", "sha256": "c36a18d3e9553e0e0632b58b883c4021ee8afbdf43d55e79f11bc787f456e016"}
+            {
+              "name": "bpe.vocab",
+              "sha256": "c36a18d3e9553e0e0632b58b883c4021ee8afbdf43d55e79f11bc787f456e016"
+            }
           ]
         },
         {
@@ -926,7 +939,10 @@
             }
           ],
           "supplements": [
-            {"name": "bpe.vocab", "sha256": "af72e53d851552fca7510fd1aa8ca7db340407ee1c57bd34c4bafaec1a79529c"}
+            {
+              "name": "bpe.vocab",
+              "sha256": "af72e53d851552fca7510fd1aa8ca7db340407ee1c57bd34c4bafaec1a79529c"
+            }
           ]
         }
       ]
@@ -1106,80 +1122,411 @@
         "zu"
       ],
       "variants": [
-    {
-      "name": "gemma-4-e2b",
-      "title": {
-        "resourceKey": "model_title_gemma_4_e2b"
-      },
-      "dirName": "gemma-4-e2b",
-      "estimatedSizeMB": 2468,
-      "source": {
-        "kind": "huggingface",
-        "repo": "litert-community/gemma-4-E2B-it-litert-lm"
-      },
-      "files": [
         {
-          "name": "gemma-4-E2B-it.litertlm",
-          "sha256": "181938105e0eefd105961417e8da75903eacda102c4fce9ce90f50b97139a63c"
-        }
-      ]
-    },
-    {
-      "name": "gemma-4-e4b",
-      "title": {
-        "resourceKey": "model_title_gemma_4_e4b"
-      },
-      "dirName": "gemma-4-e4b",
-      "estimatedSizeMB": 3490,
-      "source": {
-        "kind": "huggingface",
-        "repo": "litert-community/gemma-4-E4B-it-litert-lm"
-      },
-      "files": [
+          "name": "gemma-4-e2b",
+          "title": {
+            "resourceKey": "model_title_gemma_4_e2b"
+          },
+          "dirName": "gemma-4-e2b",
+          "estimatedSizeMB": 2468,
+          "source": {
+            "kind": "huggingface",
+            "repo": "litert-community/gemma-4-E2B-it-litert-lm"
+          },
+          "files": [
+            {
+              "name": "gemma-4-E2B-it.litertlm",
+              "sha256": "181938105e0eefd105961417e8da75903eacda102c4fce9ce90f50b97139a63c"
+            }
+          ]
+        },
         {
-          "name": "gemma-4-E4B-it.litertlm",
-          "sha256": "0b2a8980ce155fd97673d8e820b4d29d9c7d99b8fa6806f425d969b145bd52e0"
-        }
-      ]
-    },
-    {
-      "name": "gemma-3n-e2b",
-      "title": {
-        "resourceKey": "model_title_gemma_3n_e2b"
-      },
-      "dirName": "gemma-3n-e2b",
-      "estimatedSizeMB": 3486,
+          "name": "gemma-4-e4b",
+          "title": {
+            "resourceKey": "model_title_gemma_4_e4b"
+          },
+          "dirName": "gemma-4-e4b",
+          "estimatedSizeMB": 3490,
+          "source": {
+            "kind": "huggingface",
+            "repo": "litert-community/gemma-4-E4B-it-litert-lm"
+          },
+          "files": [
+            {
+              "name": "gemma-4-E4B-it.litertlm",
+              "sha256": "0b2a8980ce155fd97673d8e820b4d29d9c7d99b8fa6806f425d969b145bd52e0"
+            }
+          ]
+        },
+        {
+          "name": "gemma-3n-e2b",
+          "title": {
+            "resourceKey": "model_title_gemma_3n_e2b"
+          },
+          "dirName": "gemma-3n-e2b",
+          "estimatedSizeMB": 3486,
           "requiresAuth": true,
-      "source": {
-        "kind": "huggingface",
-        "repo": "google/gemma-3n-E2B-it-litert-lm"
-      },
-      "files": [
+          "source": {
+            "kind": "huggingface",
+            "repo": "google/gemma-3n-E2B-it-litert-lm"
+          },
+          "files": [
+            {
+              "name": "gemma-3n-E2B-it-int4.litertlm",
+              "sha256": "2ed7bc3a0026c93d5b8a4544b352d9d00cd66ff0bac3ef6a20ac3d2cba4010d6"
+            }
+          ]
+        },
         {
-          "name": "gemma-3n-E2B-it-int4.litertlm",
-          "sha256": "2ed7bc3a0026c93d5b8a4544b352d9d00cd66ff0bac3ef6a20ac3d2cba4010d6"
+          "name": "gemma-3n-e4b",
+          "title": {
+            "resourceKey": "model_title_gemma_3n_e4b"
+          },
+          "dirName": "gemma-3n-e4b",
+          "estimatedSizeMB": 4691,
+          "requiresAuth": true,
+          "source": {
+            "kind": "huggingface",
+            "repo": "google/gemma-3n-E4B-it-litert-lm"
+          },
+          "files": [
+            {
+              "name": "gemma-3n-E4B-it-int4.litertlm",
+              "sha256": "2e67a6cd51dfe0f793431e6bd4ed8d029c88e10f52ca0469ad38445e3cd3c1f4"
+            }
+          ]
         }
       ]
     },
     {
-      "name": "gemma-3n-e4b",
-      "title": {
-        "resourceKey": "model_title_gemma_3n_e4b"
+      "id": "cohere-transcribe",
+      "runtime": "litertlm",
+      "modelType": "",
+      "family": "",
+      "display": {
+        "resourceKey": "cohere_transcribe_name"
       },
-      "dirName": "gemma-3n-e4b",
-      "estimatedSizeMB": 4691,
-          "requiresAuth": true,
-      "source": {
-        "kind": "huggingface",
-        "repo": "google/gemma-3n-E4B-it-litert-lm"
+      "description": {
+        "resourceKey": "cohere_transcribe_description",
+        "sizePlaceholder": true
       },
-      "files": [
+      "noteKey": "model_info_best_for_cohere_transcribe",
+      "shareAlias": "com.antivocale.app.ShareCohereTranscribe",
+      "storageDir": "cohere-transcribe",
+      "flags": {
+        "skipMetadataCheck": true
+      },
+      "languages": [
+        "ar",
+        "de",
+        "el",
+        "en",
+        "es",
+        "fr",
+        "it",
+        "ja",
+        "ko",
+        "nl",
+        "pl",
+        "pt",
+        "vi",
+        "zh"
+      ],
+      "variants": [
         {
-          "name": "gemma-3n-E4B-it-int4.litertlm",
-          "sha256": "2e67a6cd51dfe0f793431e6bd4ed8d029c88e10f52ca0469ad38445e3cd3c1f4"
+          "name": "nano-en",
+          "title": {
+            "resourceKey": "cohere_transcribe_nano_en_title"
+          },
+          "dirName": "cohere-transcribe-nano-en",
+          "estimatedSizeMB": 431,
+          "languages": [
+            "en"
+          ],
+          "source": {
+            "kind": "huggingface",
+            "repo": "pantinor/cohere-transcribe-2.0-nano"
+          },
+          "files": [
+            {
+              "name": "cohere-transcribe-2.0-nano_en_int8.litertlm",
+              "sha256": "8bee4d471c74d3fa98992300658293e4c1aa385d6859a76b0266aaeef9e7c68b"
+            }
+          ]
+        },
+        {
+          "name": "nano-it",
+          "title": {
+            "resourceKey": "cohere_transcribe_nano_it_title"
+          },
+          "dirName": "cohere-transcribe-nano-it",
+          "estimatedSizeMB": 431,
+          "languages": [
+            "it"
+          ],
+          "source": {
+            "kind": "huggingface",
+            "repo": "pantinor/cohere-transcribe-2.0-nano"
+          },
+          "files": [
+            {
+              "name": "cohere-transcribe-2.0-nano_it_int8.litertlm",
+              "sha256": "2e3a0c77d70c9225cc2c6f14032b457d071f85302b244b4333c67d2fdefc4774"
+            }
+          ]
+        },
+        {
+          "name": "nano-de",
+          "title": {
+            "resourceKey": "cohere_transcribe_nano_de_title"
+          },
+          "dirName": "cohere-transcribe-nano-de",
+          "estimatedSizeMB": 431,
+          "languages": [
+            "de"
+          ],
+          "source": {
+            "kind": "huggingface",
+            "repo": "pantinor/cohere-transcribe-2.0-nano"
+          },
+          "files": [
+            {
+              "name": "cohere-transcribe-2.0-nano_de_int8.litertlm",
+              "sha256": "81f3370234225f70078a02cabd4aebbe6cacd320dd18a641011f149993ff0147"
+            }
+          ]
+        },
+        {
+          "name": "nano-es",
+          "title": {
+            "resourceKey": "cohere_transcribe_nano_es_title"
+          },
+          "dirName": "cohere-transcribe-nano-es",
+          "estimatedSizeMB": 431,
+          "languages": [
+            "es"
+          ],
+          "source": {
+            "kind": "huggingface",
+            "repo": "pantinor/cohere-transcribe-2.0-nano"
+          },
+          "files": [
+            {
+              "name": "cohere-transcribe-2.0-nano_es_int8.litertlm",
+              "sha256": "8767d9436cfb1b6c3837ebe19003f17b8ff658d33aecec1464934078c508e4fe"
+            }
+          ]
+        },
+        {
+          "name": "nano-fr",
+          "title": {
+            "resourceKey": "cohere_transcribe_nano_fr_title"
+          },
+          "dirName": "cohere-transcribe-nano-fr",
+          "estimatedSizeMB": 431,
+          "languages": [
+            "fr"
+          ],
+          "source": {
+            "kind": "huggingface",
+            "repo": "pantinor/cohere-transcribe-2.0-nano"
+          },
+          "files": [
+            {
+              "name": "cohere-transcribe-2.0-nano_fr_int8.litertlm",
+              "sha256": "b178203ffdcab1813f877c3846f7cc7a1e422bc58d38a4e809243755e9ea3b8b"
+            }
+          ]
+        },
+        {
+          "name": "nano-nl",
+          "title": {
+            "resourceKey": "cohere_transcribe_nano_nl_title"
+          },
+          "dirName": "cohere-transcribe-nano-nl",
+          "estimatedSizeMB": 431,
+          "languages": [
+            "nl"
+          ],
+          "source": {
+            "kind": "huggingface",
+            "repo": "pantinor/cohere-transcribe-2.0-nano"
+          },
+          "files": [
+            {
+              "name": "cohere-transcribe-2.0-nano_nl_int8.litertlm",
+              "sha256": "c9e71938e3151876b509dd2070c5509b0ad8a9146994501886c838fbb2298344"
+            }
+          ]
+        },
+        {
+          "name": "nano-pl",
+          "title": {
+            "resourceKey": "cohere_transcribe_nano_pl_title"
+          },
+          "dirName": "cohere-transcribe-nano-pl",
+          "estimatedSizeMB": 431,
+          "languages": [
+            "pl"
+          ],
+          "source": {
+            "kind": "huggingface",
+            "repo": "pantinor/cohere-transcribe-2.0-nano"
+          },
+          "files": [
+            {
+              "name": "cohere-transcribe-2.0-nano_pl_int8.litertlm",
+              "sha256": "7617d227b4c34e542bc4b268e26c29ea46659dffa96a00c2094390f5842c9773"
+            }
+          ]
+        },
+        {
+          "name": "nano-pt",
+          "title": {
+            "resourceKey": "cohere_transcribe_nano_pt_title"
+          },
+          "dirName": "cohere-transcribe-nano-pt",
+          "estimatedSizeMB": 431,
+          "languages": [
+            "pt"
+          ],
+          "source": {
+            "kind": "huggingface",
+            "repo": "pantinor/cohere-transcribe-2.0-nano"
+          },
+          "files": [
+            {
+              "name": "cohere-transcribe-2.0-nano_pt_int8.litertlm",
+              "sha256": "cabad4d741ca1dd5a8fd3bcdf0ad31ab79298e5e76cc41014cc15090a040fffd"
+            }
+          ]
+        },
+        {
+          "name": "nano-el",
+          "title": {
+            "resourceKey": "cohere_transcribe_nano_el_title"
+          },
+          "dirName": "cohere-transcribe-nano-el",
+          "estimatedSizeMB": 431,
+          "languages": [
+            "el"
+          ],
+          "source": {
+            "kind": "huggingface",
+            "repo": "pantinor/cohere-transcribe-2.0-nano"
+          },
+          "files": [
+            {
+              "name": "cohere-transcribe-2.0-nano_el_int8.litertlm",
+              "sha256": "262d97c68a91c73866064e673e2b201a86dfd16cb07580982d4b8b4889aebb09"
+            }
+          ]
+        },
+        {
+          "name": "nano-ar",
+          "title": {
+            "resourceKey": "cohere_transcribe_nano_ar_title"
+          },
+          "dirName": "cohere-transcribe-nano-ar",
+          "estimatedSizeMB": 431,
+          "languages": [
+            "ar"
+          ],
+          "source": {
+            "kind": "huggingface",
+            "repo": "pantinor/cohere-transcribe-2.0-nano"
+          },
+          "files": [
+            {
+              "name": "cohere-transcribe-2.0-nano_ar_int8.litertlm",
+              "sha256": "1db98c307b979306bcd8492abe2704bf6f5bd8920237e5cd8bb621d69cb8dc81"
+            }
+          ]
+        },
+        {
+          "name": "nano-zh",
+          "title": {
+            "resourceKey": "cohere_transcribe_nano_zh_title"
+          },
+          "dirName": "cohere-transcribe-nano-zh",
+          "estimatedSizeMB": 431,
+          "languages": [
+            "zh"
+          ],
+          "source": {
+            "kind": "huggingface",
+            "repo": "pantinor/cohere-transcribe-2.0-nano"
+          },
+          "files": [
+            {
+              "name": "cohere-transcribe-2.0-nano_zh_int8.litertlm",
+              "sha256": "dbfcf39736f91ff07c9f8c425de2220a9b542d3238613f999e996f70ff0063ec"
+            }
+          ]
+        },
+        {
+          "name": "nano-ja",
+          "title": {
+            "resourceKey": "cohere_transcribe_nano_ja_title"
+          },
+          "dirName": "cohere-transcribe-nano-ja",
+          "estimatedSizeMB": 431,
+          "languages": [
+            "ja"
+          ],
+          "source": {
+            "kind": "huggingface",
+            "repo": "pantinor/cohere-transcribe-2.0-nano"
+          },
+          "files": [
+            {
+              "name": "cohere-transcribe-2.0-nano_ja_int8.litertlm",
+              "sha256": "95397690a3d7c6bbdf63baf1edd9ce5fafd3aa688bd3f0074b0c11022c7c2bb8"
+            }
+          ]
+        },
+        {
+          "name": "nano-ko",
+          "title": {
+            "resourceKey": "cohere_transcribe_nano_ko_title"
+          },
+          "dirName": "cohere-transcribe-nano-ko",
+          "estimatedSizeMB": 431,
+          "languages": [
+            "ko"
+          ],
+          "source": {
+            "kind": "huggingface",
+            "repo": "pantinor/cohere-transcribe-2.0-nano"
+          },
+          "files": [
+            {
+              "name": "cohere-transcribe-2.0-nano_ko_int8.litertlm",
+              "sha256": "810b8620c4ac0ede1306dd665918928a171c775648cb0ff5050fd463896909fd"
+            }
+          ]
+        },
+        {
+          "name": "nano-vi",
+          "title": {
+            "resourceKey": "cohere_transcribe_nano_vi_title"
+          },
+          "dirName": "cohere-transcribe-nano-vi",
+          "estimatedSizeMB": 431,
+          "languages": [
+            "vi"
+          ],
+          "source": {
+            "kind": "huggingface",
+            "repo": "pantinor/cohere-transcribe-2.0-nano"
+          },
+          "files": [
+            {
+              "name": "cohere-transcribe-2.0-nano_vi_int8.litertlm",
+              "sha256": "5e7f04dada72e0fb6f6ddf37688959705369568b11518d5524a9121ae45c01cd"
+            }
+          ]
         }
-      ]
-    }
       ]
     }
   ]

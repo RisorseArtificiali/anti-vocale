@@ -618,6 +618,42 @@
             </intent-filter>
         </activity-alias>
 
+        <activity-alias
+            android:name=".ShareCohereTranscribe"
+            android:targetActivity=".receiver.ShareReceiverActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:label="@string/share_target_cohere"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="audio/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/ogg" />
+            </intent-filter>
+            <!-- Video files: audio container only (audio track extracted, no visual analysis). -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="video/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/mp4" />
+            </intent-filter>
+        </activity-alias>
+
         <!-- External-models family share target: opens a chooser of imported models.
              Enabled/disabled as a family by ShareTargetManager (never per model). -->
         <activity-alias

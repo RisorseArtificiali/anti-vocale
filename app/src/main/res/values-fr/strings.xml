@@ -118,6 +118,8 @@
     <string name="parakeet_stock_description">~%1$d Mo • %2$d langues • Par défaut : l\'option multilingue la plus rapide</string>
     <string name="whisper_title">Whisper</string>
     <string name="whisper_description">Reconnaissance vocale multilingue</string>
+    <string name="cohere_transcribe_name">Cohere Transcribe 2 Nano</string>
+    <string name="cohere_transcribe_description">~%1$dMB • ASR multilingue • la meilleure qualité sur appareil</string>
     <string name="whisper_small_title">Whisper Small</string>
     <string name="whisper_small_description">~%1$d Mo • Précision inférieure, surtout sur audio bruité • Détection automatique de langue peu fiable (votre langue d\'application par défaut) • Appareils modestes uniquement</string>
     <string name="whisper_turbo_title">Whisper Turbo</string>
@@ -860,6 +862,8 @@
     <string name="model_info_best_for_nemotron">Transcription en streaming pour l\'audio long</string>
     <string name="model_info_notes_nemotron">Transducteur en streaming à faible latence. Détection multilingue avec option de langue par flux.</string>
     <string name="model_info_best_for_gemma">LLM multimodal pour tâches texte + audio</string>
+    <string name="model_info_best_for_cohere_transcribe">Meilleure qualité mesurée sur l\'appareil pour cette langue (~%1$d MB)</string>
+    <string name="model_info_notes_cohere">Décode uniquement dans sa propre langue ; le runner intégré traite tout le clip par fenêtres de 30 secondes; le réglage de threads de l\'app ne s\'applique pas</string>
     <string name="model_info_notes_gemma">Non optimisé pour l\'ASR pur. Pour les fonctions avancées : compréhension audio combinée à la génération de texte.</string>
     <string name="model_info_benchmark_wer">Taux d\'erreur de mots (italien) : %.1f%%</string>
     <string name="benchmark_busy">Une transcription est en cours sur %1$s ; relancez le benchmark quand il est inactif</string>
@@ -876,6 +880,7 @@
     <string name="share_target_gemma">Anti-Vocale (Gemma)</string>
     <string name="share_target_nemotron">Anti-Vocale (Nemotron)</string>
     <string name="share_target_gigaam">Anti-Vocale (GigaAM)</string>
+    <string name="share_target_cohere">Anti-Vocale (Cohere Transcribe)</string>
     <string name="share_target_external">Anti-Vocale (External)</string>
     <string name="share_shortcut_transcribe_with">Transcrire avec %1$s</string>
     <string name="external_none_imported">Aucun modèle externe importé</string>

@@ -134,6 +134,8 @@
     <string name="parakeet_stock_description">约%1$dMB • %2$d 种语言 • 默认：最快的多语言</string>
     <string name="whisper_title">Whisper</string>
     <string name="whisper_description">多语言语音识别</string>
+    <string name="cohere_transcribe_name">Cohere Transcribe 2 Nano</string>
+    <string name="cohere_transcribe_description">~%1$dMB • 多语言 ASR • 设备上最佳质量</string>
     <string name="whisper_small_title">Whisper Small</string>
     <string name="whisper_small_description">约%1$dMB • 准确度较低（嘈杂音频尤甚） • 语言自动检测不可靠（默认为应用语言）</string>
     <string name="whisper_turbo_title">Whisper Turbo</string>
@@ -785,6 +787,7 @@
     <string name="share_target_gemma">Anti-Vocale（Gemma）</string>
     <string name="share_target_nemotron">Anti-Vocale（Nemotron）</string>
     <string name="share_target_gigaam">Anti-Vocale（GigaAM）</string>
+    <string name="share_target_cohere">Anti-Vocale (Cohere Transcribe)</string>
     <string name="share_target_external">Anti-Vocale（外部）</string>
     <string name="share_shortcut_transcribe_with">用 %1$s 转写</string>
     <string name="external_none_imported">尚未导入外部模型</string>
@@ -1122,6 +1125,8 @@
     <string name="whistle_description">约%1$dMB • 非常快 • %2$d 种语言，自动检测</string>
     <string name="benchmark_unsupported_engine">此引擎不支持基准测试</string>
     <string name="model_info_best_for_whistle">最快的本地启动：%1$d MB，%2$d 种语言，即时出字</string>
+    <string name="model_info_best_for_cohere_transcribe">此语言在设备上测得的最佳质量（约%1$d MB）</string>
+    <string name="model_info_notes_cohere">仅以自身语言解码；内置运行器以30秒窗口处理整段音频；应用的线程设置不适用</string>
     <string name="model_info_notes_whistle">意大利语上 Whistle 的单词准确度落后于 Parakeet；音乐可能被转写为文本（引擎将音调视为单词）</string>
     <string name="device_tier_line">设备内存：%1$d GB，%2$s</string>
     <string name="device_tier_constrained">入门级</string>

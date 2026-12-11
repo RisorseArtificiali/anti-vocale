@@ -182,6 +182,9 @@ class ShareShortcutManager(
                     emptyList()
                 }
                 val shareIds = shareCandidates.map { it.descriptor.backendId }.toSet()
+                // Loop-invariant probe (TASK-1161), hoisted out of the filter chain.
+                val runnerPresent =
+                    com.antivocale.app.transcription.OmniRunnerExecutor.runnerPresent(context)
                 // The remaining budget scans the WHOLE ranked list minus the
                 // published share ids: a backend dropped from share candidacy
                 // (its dir vanished) is still offered as a switch entry,
@@ -195,7 +198,7 @@ class ShareShortcutManager(
                 // loud trampoline failure class is for models a user
                 // deliberately picked, not for a stale carry-over.
                 val modelCandidates = ranked
-                    .filter { it !in shareIds && !BuiltInBackendIds.hiddenOnStubBuild(it) }
+                    .filter { it !in shareIds && !BuiltInBackendIds.hiddenOnThisBuild(it, runnerPresent) }
                     .take(minOf(MAX_MODEL_SHORTCUTS, (dynamicBudget - shareCandidates.size).coerceAtLeast(0)))
                     .mapIndexedNotNull { i, backendId ->
                         resolveCandidate(backendId, shareCandidates.size + i, switchOnly = true)

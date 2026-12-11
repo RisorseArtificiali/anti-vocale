@@ -134,6 +134,8 @@
     <!-- Whisper model -->
     <string name="whisper_title">Whisper</string>
     <string name="whisper_description">बहुभाषी स्पीच रिकग्निशन</string>
+    <string name="cohere_transcribe_name">Cohere Transcribe 2 Nano</string>
+    <string name="cohere_transcribe_description">~%1$dMB • बहुभाषी ASR • डिवाइस पर सर्वश्रेष्ठ गुणवत्ता</string>
     <string name="whisper_small_title">Whisper Small</string>
     <string name="whisper_small_description">~%1$dMB • कम सटीकता, ख़ासकर शोर वाले ऑडियो पर • भाषा की अपने आप पहचान अविश्वसनीय (डिफ़ॉल्ट रूप से ऐप भाषा) • सिर्फ़ कम शक्ति वाले डिवाइस के लिए</string>
     <string name="whisper_turbo_title">Whisper Turbo</string>
@@ -955,6 +957,8 @@
     <string name="model_info_best_for_nemotron">लंबे ऑडियो के लिए स्ट्रीमिंग ट्रांसक्रिप्शन</string>
     <string name="model_info_notes_nemotron">कम-विलंबता वाला स्ट्रीमिंग Transducer। बहुभाषी ऑटो-डिटेक्शन, हर स्ट्रीम की भाषा विकल्प के साथ।</string>
     <string name="model_info_best_for_gemma">टेक्स्ट + ऑडियो कार्यों के लिए मल्टीमॉडल LLM</string>
+    <string name="model_info_best_for_cohere_transcribe">इस भाषा के लिए डिवाइस पर मापी गई सर्वश्रेष्ठ गुणवत्ता (~%1$d MB)</string>
+    <string name="model_info_notes_cohere">केवल अपनी भाषा में डिकोड करता है; बंडल किया गया रनर पूरे क्लिप को 30-सेकंड की विंडो में प्रोसेस करता है; ऐप की थ्रेड सेटिंग यहाँ लागू नहीं होती</string>
     <string name="model_info_notes_gemma">सिर्फ़ ASR के लिए ऑप्टिमाइज़्ड नहीं। टेक्स्ट जनरेशन के साथ ऑडियो समझ जैसी बेहतर सुविधाओं के लिए इस्तेमाल करें।</string>
     <string name="model_info_benchmark_wer">वर्ड एरर रेट (इतालवी): %.1f%%</string>
     <string name="benchmark_busy">%1$s पर एक ट्रांसक्रिप्शन चल रहा है; निष्क्रिय होने पर बेंचमार्क फिर से चलाएँ</string>
@@ -975,6 +979,7 @@
     <string name="share_target_gemma">Anti-Vocale (Gemma)</string>
     <string name="share_target_nemotron">Anti-Vocale (Nemotron)</string>
     <string name="share_target_gigaam">Anti-Vocale (GigaAM)</string>
+    <string name="share_target_cohere">Anti-Vocale (Cohere Transcribe)</string>
     <string name="share_target_external">Anti-Vocale (External)</string>
     <string name="share_shortcut_transcribe_with">%1$s से ट्रांसक्राइब करें</string>
     <string name="external_none_imported">कोई बाहरी मॉडल इंपोर्ट नहीं हुआ</string>

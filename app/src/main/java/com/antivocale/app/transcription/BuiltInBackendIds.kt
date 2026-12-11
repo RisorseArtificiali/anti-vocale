@@ -15,6 +15,8 @@ object BuiltInBackendIds {
     const val GIGAAM = "gigaam"
     /** TASK-853: the Cactus Whistle engine (own Needle runtime, 17MB). */
     const val WHISTLE = "whistle"
+    /** TASK-1161: the Cohere Transcribe 2 Nano speech2text exec lane. */
+    const val COHERE_TRANSCRIBE = "cohere-transcribe"
 
     /**
      * TASK-681: the opt-in LAN-offload backend (the user's own OmniVoice
@@ -26,19 +28,19 @@ object BuiltInBackendIds {
      */
 
     /**
-     * All seven built-in catalog entry ids, in canonical UI order (default
+     * All built-in catalog entry ids, in canonical UI order (default
      * backend first). TASK-365: the LLM id joins via the backend's own
      * constant (the Gemma catalog fold); its descriptor is hand-written
      * (the registry routes it), not sherpa-derived.
      */
     val ALL: List<String> = listOf(
-        PARAKEET, WHISPER, QWEN3_ASR, NEMOTRON, GIGAAM, WHISTLE,
+        PARAKEET, WHISPER, QWEN3_ASR, NEMOTRON, GIGAAM, WHISTLE, COHERE_TRANSCRIBE,
         com.antivocale.app.transcription.LlmTranscriptionBackend.BACKEND_ID)
 
     /**
      * The ONE backend-id predicate for external callers (Tasker override,
      * debug SPI): the static backends (llm, the OmniVoice LAN-offload id and
-     * the six catalog ids) plus any external record id. Keyed on [ALL], not
+     * the bundled catalog ids) plus any external record id. Keyed on [ALL], not
      * the catalog asset, so callers without BundledCatalog attached work
      * too; BundledModelCatalogTest pins [ALL] == the catalog's id set, so
      * the two views cannot drift. A second copy of this predicate is how
@@ -93,4 +95,24 @@ object BuiltInBackendIds {
      */
     fun hiddenOnStubBuild(id: String): Boolean =
         com.antivocale.app.BuildConfig.WHISTLE_ENGINE_DISABLED && isWhistle(id)
+
+    /**
+     * TASK-1161: the ONE is-Cohere predicate, the [isLlm] pattern.
+     */
+    fun isCohereTranscribe(id: String): Boolean =
+        id == COHERE_TRANSCRIBE
+
+    /**
+     * TASK-1161: the combined build-availability hide. The Cohere exec
+     * lane's runner binary ships in the debug jniLibs only for now (57MB
+     * of native libraries in every APK is the open distribution decision),
+     * so on a build without the binary the entry hides exactly like a
+     * whistle stub build: a card offering a download the engine cannot
+     * load is the TASK-660 crash-class UX. [runnerPresent] is
+     * [OmniRunnerExecutor.runnerBinary]'s existence on disk; every surface
+     * derives it once from its context and asks here, so the hide axis
+     * keeps this one owner.
+     */
+    fun hiddenOnThisBuild(id: String, runnerPresent: Boolean): Boolean =
+        hiddenOnStubBuild(id) || (isCohereTranscribe(id) && !runnerPresent)
 }

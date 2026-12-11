@@ -165,6 +165,24 @@
     <!-- Whisper model -->
     <string name="whisper_title">Whisper</string>
     <string name="whisper_description">Multilingual speech recognition</string>
+    <string name="cohere_transcribe_name">Cohere Transcribe 2 Nano</string>
+    <string name="cohere_transcribe_description">~%1$dMB • Multilingual ASR • best-in-class on-device quality</string>
+    <!-- Language endonyms: identical in every UI locale, so they stay
+         untranslated (the WhatsApp-name pattern). -->
+    <string name="cohere_transcribe_nano_en_title" translatable="false">English</string>
+    <string name="cohere_transcribe_nano_it_title" translatable="false">Italiano</string>
+    <string name="cohere_transcribe_nano_de_title" translatable="false">Deutsch</string>
+    <string name="cohere_transcribe_nano_es_title" translatable="false">Español</string>
+    <string name="cohere_transcribe_nano_fr_title" translatable="false">Français</string>
+    <string name="cohere_transcribe_nano_nl_title" translatable="false">Nederlands</string>
+    <string name="cohere_transcribe_nano_pl_title" translatable="false">Polski</string>
+    <string name="cohere_transcribe_nano_pt_title" translatable="false">Português</string>
+    <string name="cohere_transcribe_nano_el_title" translatable="false">Ελληνικά</string>
+    <string name="cohere_transcribe_nano_ar_title" translatable="false">العربية</string>
+    <string name="cohere_transcribe_nano_zh_title" translatable="false">中文</string>
+    <string name="cohere_transcribe_nano_ja_title" translatable="false">日本語</string>
+    <string name="cohere_transcribe_nano_ko_title" translatable="false">한국어</string>
+    <string name="cohere_transcribe_nano_vi_title" translatable="false">Tiếng Việt</string>
     <string name="whisper_small_title">Whisper Small</string>
     <string name="whisper_small_description">~%1$dMB • Lower accuracy, especially on noisy audio • Unreliable language auto-detection (defaults to your app language) • Only for low-spec devices</string>
     <string name="whisper_turbo_title">Whisper Turbo</string>
@@ -1048,6 +1066,8 @@
 <string name="model_info_best_for_nemotron">Streaming transcription for long audio</string>
 <string name="model_info_notes_nemotron">Low-latency streaming transducer. Multilingual auto-detect with a per-stream language option.</string>
     <string name="model_info_best_for_gemma">Multimodal LLM for text + audio tasks</string>
+    <string name="model_info_best_for_cohere_transcribe">Best measured on-device quality for this language (~%1$d MB)</string>
+    <string name="model_info_notes_cohere">Decodes only in its own language; the bundled runner processes the whole clip in 30-second windows; the app thread setting does not apply</string>
     <string name="model_info_notes_gemma">Not optimized for pure ASR. Use for advanced features like audio understanding combined with text generation.</string>
     <string name="model_info_benchmark_wer">Word Error Rate (Italian): %.1f%%</string>
     <string name="model_info_relative_speed">Speed: %s</string>
@@ -1063,6 +1083,7 @@
     <string name="share_target_gemma">Anti-Vocale (Gemma)</string>
     <string name="share_target_nemotron">Anti-Vocale (Nemotron)</string>
     <string name="share_target_gigaam">Anti-Vocale (GigaAM)</string>
+    <string name="share_target_cohere">Anti-Vocale (Cohere Transcribe)</string>
     <string name="share_target_external">Anti-Vocale (External)</string>
     <string name="share_shortcut_transcribe_with">Transcribe with %1$s</string>
     <string name="external_none_imported">No external models imported</string>

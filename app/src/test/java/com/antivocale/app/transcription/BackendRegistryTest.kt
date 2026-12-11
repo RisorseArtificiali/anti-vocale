@@ -67,6 +67,7 @@ class BackendRegistryTest {
         BuiltInBackendIds.NEMOTRON,
         BuiltInBackendIds.GIGAAM,
         BuiltInBackendIds.WHISTLE,
+        BuiltInBackendIds.COHERE_TRANSCRIBE,
         LlmTranscriptionBackend.BACKEND_ID,
         RemoteOmnivoiceBackend.BACKEND_ID,
     )
@@ -92,7 +93,7 @@ class BackendRegistryTest {
     fun seedCatalog() = seedCatalogForTest()
 
     @Test
-    fun `static eight backend ids, dynamic externals counted separately`() {
+    fun `static nine backend ids, dynamic externals counted separately`() {
         val ids = registry.backends.map { it.backendId }
         assertEquals(expectedIds.size, ids.size)
         assertEquals(expectedIds, ids)
@@ -354,7 +355,7 @@ class BackendRegistryTest {
     }
 
     @Test
-    fun `static eight plus N external backends coexist and stay unique`() = runTest {
+    fun `static nine plus N external backends coexist and stay unique`() = runTest {
         val fake = FakePreferencesManager()
         val store = com.antivocale.app.data.ExternalModelStore(fake, dirExists = { true })
         store.add(externalRecord("111111111111")); store.add(externalRecord("222222222222"))

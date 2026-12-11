@@ -4,6 +4,8 @@ import android.content.Context
 import com.antivocale.app.di.ApplicationScope
 import com.antivocale.app.transcription.BackendDescriptor
 import com.antivocale.app.transcription.BackendRegistry
+import com.antivocale.app.transcription.BuiltInBackendIds
+import com.antivocale.app.transcription.OmniRunnerExecutor
 import com.antivocale.app.util.ComponentAliasSync
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -73,6 +75,15 @@ class ShareTargetManager constructor(
 
     private suspend fun hasModel(backendId: String): Boolean {
         val descriptor = backendRegistry.byBackendId(backendId) ?: return false
+        // TASK-1161: a Cohere model file can sit on disk (a debug install's
+        // carry-over) while THIS build has no runner binary: the target
+        // would share into an engine that cannot load. Deliberately the
+        // cohere axis only (NOT hiddenOnThisBuild): routing the whistle id
+        // through the stub axis here would newly disable whistle share
+        // targets on stub builds, a behavior change beyond this wave.
+        if (BuiltInBackendIds.isCohereTranscribe(backendId) &&
+            !com.antivocale.app.transcription.OmniRunnerExecutor.runnerPresent(context)
+        ) return false
         val path = descriptor.modelPathFlow(preferencesManager).first() ?: return false
         // TASK-743: the SAVED PATH is a preference and can outlive the model
         // dir it named (a delete, a test session's cleanup, a re-install):

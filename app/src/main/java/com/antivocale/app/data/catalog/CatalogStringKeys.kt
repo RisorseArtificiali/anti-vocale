@@ -57,6 +57,26 @@ object CatalogStringKeys {
 
         "model_info_best_for_parakeet" to R.string.model_info_best_for_parakeet,
         "model_info_best_for_gigaam" to R.string.model_info_best_for_gigaam,
+        "model_info_best_for_cohere_transcribe" to R.string.model_info_best_for_cohere_transcribe,
+
+        "cohere_transcribe_name" to R.string.cohere_transcribe_name,
+        "cohere_transcribe_description" to R.string.cohere_transcribe_description,
+        // The fourteen per-language variant titles are untranslated endonyms
+        // (translatable=false in values/): one R.string id per language.
+        "cohere_transcribe_nano_en_title" to R.string.cohere_transcribe_nano_en_title,
+        "cohere_transcribe_nano_it_title" to R.string.cohere_transcribe_nano_it_title,
+        "cohere_transcribe_nano_de_title" to R.string.cohere_transcribe_nano_de_title,
+        "cohere_transcribe_nano_es_title" to R.string.cohere_transcribe_nano_es_title,
+        "cohere_transcribe_nano_fr_title" to R.string.cohere_transcribe_nano_fr_title,
+        "cohere_transcribe_nano_nl_title" to R.string.cohere_transcribe_nano_nl_title,
+        "cohere_transcribe_nano_pl_title" to R.string.cohere_transcribe_nano_pl_title,
+        "cohere_transcribe_nano_pt_title" to R.string.cohere_transcribe_nano_pt_title,
+        "cohere_transcribe_nano_el_title" to R.string.cohere_transcribe_nano_el_title,
+        "cohere_transcribe_nano_ar_title" to R.string.cohere_transcribe_nano_ar_title,
+        "cohere_transcribe_nano_zh_title" to R.string.cohere_transcribe_nano_zh_title,
+        "cohere_transcribe_nano_ja_title" to R.string.cohere_transcribe_nano_ja_title,
+        "cohere_transcribe_nano_ko_title" to R.string.cohere_transcribe_nano_ko_title,
+        "cohere_transcribe_nano_vi_title" to R.string.cohere_transcribe_nano_vi_title,
     )
 
     /** The resource ids a catalog references (for iteration in fail-fast tests). */

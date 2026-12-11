@@ -532,7 +532,16 @@ class ModelViewModel @Inject constructor(
                     // model-path preference (a file path), not the keyed
                     // sherpa family.
                     viewModelScope.launch {
-                        if (com.antivocale.app.transcription.BuiltInBackendIds.isLlm(entryId)) {
+                        if (com.antivocale.app.transcription.BuiltInBackendIds.isLlm(entryId) ||
+                            com.antivocale.app.transcription.BuiltInBackendIds.isCohereTranscribe(entryId)
+                        ) {
+                            // TASK-1161: the llm family owns the GENERIC
+                            // model-path preference. The Cohere entry joins
+                            // the llm arm (NOT the keyed sherpa family): a
+                            // keyed write would arm the share alias while
+                            // the engine can only load the bundle through
+                            // the llm lane, and sharing into a sherpa load
+                            // of a litertlm file fails (the review class).
                             preferencesManager.saveModelPath(file.absolutePath)
                         } else {
                             preferencesManager.saveSherpaModelPath(entryId, file.absolutePath)
@@ -1291,7 +1300,15 @@ class ModelViewModel @Inject constructor(
             // shortcut trampoline shares it); resolution ladder, the
             // backend+path writes, and the demotion clear are ONE
             // implementation.
-            if (com.antivocale.app.transcription.BuiltInBackendIds.isLlm(entryId)) {
+            if (com.antivocale.app.transcription.BuiltInBackendIds.isLlm(entryId) ||
+                com.antivocale.app.transcription.BuiltInBackendIds.isCohereTranscribe(entryId)
+            ) {
+                // TASK-1161: the Cohere entry rides the llm activation lane
+                // (the generic model-path preference + the llm backend id):
+                // the engine's LiteRT init fails on the speech2text bundle
+                // and routes to the omni_runner exec lane. A sherpa catalog
+                // activation would build a directory config for a single
+                // file (the review's TASK-660 heal-wipes-download class).
                 useGemmaVariant(context, entryId, variantName)
                 return@launch
             }

@@ -64,6 +64,24 @@ class ModelInfoProviderCatalogTest {
         assertEquals(listOf("size", "count"), declared)
     }
 
+    @Test
+    fun `the cohere best-for claim declares its size slot only`() {        // TASK-1161: the overlay feeds the VARIANT's language count into a
+        // count slot, and every Cohere variant is single-language, so the
+        // claim carries only the size (a count slot would render "1
+        // languages available"). Same bash-guard pair pin as whistle's.
+        val info = ModelInfoProvider.getInfoByDirName("cohere-transcribe-nano-it")
+            ?: error("cohere model info missing")
+        assertEquals(
+            "the cohere best-for string carries %1\$d size only",
+            listOf(PlaceholderSlot.SIZE),
+            info.bestForPlaceholders,
+        )
+        val declared = Regex("PREFIXED\\['model_info_best_for_cohere_transcribe'\\] = \\[(.*?)\\]")
+            .find(RepoFiles.readText("scripts/check-model-sizes.sh"))
+            ?.groupValues?.get(1)?.split(',')?.map { it.trim().trim('\'') }
+        assertEquals(listOf("size"), declared)
+    }
+
     private fun parseRealCatalog() =
         runCatching { ModelCatalogJson.parseCatalog(catalogAsset().readText()) }.getOrThrow()
 

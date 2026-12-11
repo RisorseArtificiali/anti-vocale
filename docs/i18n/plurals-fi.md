@@ -1,6 +1,6 @@
 # Plural rules for values-fi
 
-Extracted from values/strings.xml (1212 strings, 17 plural keys).
+Extracted from values/strings.xml (1217 strings, 17 plural keys).
 
 CLDR cardinal categories for fi: **one, other**
 
