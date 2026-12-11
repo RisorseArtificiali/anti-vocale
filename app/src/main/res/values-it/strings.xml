@@ -98,6 +98,10 @@
     <string name="speaker_skipped_native_labels">Etichette parlanti saltate: la trascrizione contiene già le etichette dei parlanti.</string>
     <string name="speaker_skipped_memory_budget">Etichette parlanti saltate: la registrazione è troppo lunga per essere analizzata su questo dispositivo.</string>
     <string name="speaker_skipped_resumed_stint">Etichette parlanti saltate: la ripresa di una sessione non ricostruisce la timeline vocale.</string>
+    <string name="refinement_skipped_load_failed">Rifinitura saltata: il modello selezionato non si è caricato; è stato consegnato il testo del modello veloce.</string>
+    <string name="refinement_skipped_inference_failed">Rifinitura non riuscita: il modello selezionato non ha prodotto testo; è stato consegnato il testo del modello veloce.</string>
+    <string name="refinement_skipped_loop">Rifinitura saltata: il modello selezionato è andato in loop; è stato consegnato il testo del modello veloce.</string>
+    <string name="refinement_skipped_collapse">Rifinitura saltata: l\'output del modello selezionato è collassato; è stato consegnato il testo del modello veloce.</string>
     <string name="summary_partial_note">(alcune parti della trascrizione non sono state riassunte)</string>
     <string name="copy_summary">Copia riepilogo</string>
     <string name="copy_original">Copia originale</string>

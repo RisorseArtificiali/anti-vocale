@@ -1027,6 +1027,10 @@
     <string name="speaker_skipped_native_labels">Rótulos de falantes ignorados: a transcrição já contém rótulos de falantes.</string>
     <string name="speaker_skipped_memory_budget">Rótulos de falantes ignorados: esta gravação é longa demais para ser analisada neste dispositivo.</string>
     <string name="speaker_skipped_resumed_stint">Rótulos de falantes ignorados: uma retomada não reconstrói a linha de tempo de voz.</string>
+    <string name="refinement_skipped_load_failed">Refinamento ignorado: o modelo selecionado não carregou; o texto do modelo rápido foi entregue.</string>
+    <string name="refinement_skipped_inference_failed">O refinamento falhou: o modelo selecionado não produziu texto; o texto do modelo rápido foi entregue.</string>
+    <string name="refinement_skipped_loop">Refinamento ignorado: o modelo selecionado entrou em loop; o texto do modelo rápido foi entregue.</string>
+    <string name="refinement_skipped_collapse">Refinamento ignorado: a saída do modelo selecionado colapsou; o texto do modelo rápido foi entregue.</string>
     <string name="summary_partial_note">(algumas partes da transcrição não puderam ser resumidas)</string>
     <string name="copy_summary">Copiar resumo</string>
     <string name="copy_original">Copiar original</string>

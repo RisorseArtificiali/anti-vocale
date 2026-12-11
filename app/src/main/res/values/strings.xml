@@ -99,6 +99,10 @@
     <string name="speaker_skipped_native_labels">Speaker labels skipped: the transcription already carries speaker labels.</string>
     <string name="speaker_skipped_memory_budget">Speaker labels skipped: this recording is too long to analyze on this device.</string>
     <string name="speaker_skipped_resumed_stint">Speaker labels skipped: a resumed run does not rebuild the voice timeline.</string>
+    <string name="refinement_skipped_load_failed">Refinement skipped: the selected model failed to load; the fast model\'s transcript was delivered.</string>
+    <string name="refinement_skipped_inference_failed">Refinement failed: the selected model produced no text; the fast model\'s transcript was delivered.</string>
+    <string name="refinement_skipped_loop">Refinement skipped: the selected model looped; the fast model\'s transcript was delivered.</string>
+    <string name="refinement_skipped_collapse">Refinement skipped: the selected model\'s output collapsed; the fast model\'s transcript was delivered.</string>
     <string name="summary_partial_note">(some parts of the transcript could not be summarized)</string>
     <string name="copy_summary">Copy summary</string>
     <string name="copy_original">Copy original</string>

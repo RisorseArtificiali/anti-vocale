@@ -85,6 +85,10 @@
     <string name="speaker_skipped_native_labels">Puhujien tunnisteet ohitettiin: transkriptio sisältää jo puhujien tunnisteet.</string>
     <string name="speaker_skipped_memory_budget">Puhujien tunnisteet ohitettiin: tallenne on liian pitkä analysoitavaksi tällä laitteella.</string>
     <string name="speaker_skipped_resumed_stint">Puhujien tunnisteet ohitettiin: jatkettu ajo ei rakenna ääniaikajanaa uudelleen.</string>
+    <string name="refinement_skipped_load_failed">Viimeistely ohitettiin: valittu malli ei latautunut; toimitettiin nopean mallin teksti.</string>
+    <string name="refinement_skipped_inference_failed">Viimeistely epäonnistui: valittu malli ei tuottanut tekstiä; toimitettiin nopean mallin teksti.</string>
+    <string name="refinement_skipped_loop">Viimeistely ohitettiin: valittu malli jäi silmukkaan; toimitettiin nopean mallin teksti.</string>
+    <string name="refinement_skipped_collapse">Viimeistely ohitettiin: valitun mallin tuloste romahti; toimitettiin nopean mallin teksti.</string>
     <string name="summary_partial_note">(osaa transkriptiosta ei voitu tiivistää)</string>
     <string name="copy_summary">Kopioi tiivistelmä</string>
     <string name="copy_original">Kopioi alkuperäinen</string>

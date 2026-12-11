@@ -70,9 +70,10 @@ data class ProcessingContext(
      *  row's (phase 2) context; null on single-model runs. */
     val refinementPhase: ProcessingContext? = null,
     /** GH #43: stable token when the first pass was skipped or refinement
-     *  failed with text delivered anyway (fast_load_failed, fast_blank,
-     *  fast_loop_detected, refine_load_failed, refine_inference_failed,
-     *  refine_loop_detected). */
+     *  failed with text delivered anyway. The vocabulary lives in
+     *  [com.antivocale.app.transcription.DualRefinementPolicy]'s SKIP_
+     *  constants (REFINE_SKIP_TOKENS is the canonical refine-phase list);
+     *  no consumer should enumerate tokens here. */
     val refinementSkipReason: String? = null,
     /** TASK-582: measured loop-detector values at the skip ("compression=
      *  2.61 ngram=0.42"); null unless refinementSkipReason is a loop token. */

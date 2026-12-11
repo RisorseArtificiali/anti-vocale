@@ -1184,6 +1184,10 @@
     <string name="speaker_skipped_native_labels">Метки говорящих пропущены: транскрипция уже содержит метки говорящих.</string>
     <string name="speaker_skipped_memory_budget">Метки говорящих пропущены: запись слишком длинная для анализа на этом устройстве.</string>
     <string name="speaker_skipped_resumed_stint">Метки говорящих пропущены: возобновлённый запуск не восстанавливает звуковую шкалу.</string>
+    <string name="refinement_skipped_load_failed">Уточнение пропущено: выбранная модель не загрузилась; доставлен текст быстрой модели.</string>
+    <string name="refinement_skipped_inference_failed">Уточнение не удалось: выбранная модель не выдала текст; доставлен текст быстрой модели.</string>
+    <string name="refinement_skipped_loop">Уточнение пропущено: выбранная модель зациклилась; доставлен текст быстрой модели.</string>
+    <string name="refinement_skipped_collapse">Уточнение пропущено: вывод выбранной модели схлопнулся; доставлен текст быстрой модели.</string>
     <string name="summary_partial_note">(некоторые части транскрипции не удалось резюмировать)</string>
     <string name="copy_summary">Копировать резюме</string>
     <string name="copy_original">Копировать оригинал</string>

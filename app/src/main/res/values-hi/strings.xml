@@ -1158,6 +1158,10 @@
     <string name="speaker_skipped_native_labels">वक्ता लेबल छोड़े गए: ट्रांसक्रिप्शन में पहले से वक्ता लेबल मौजूद हैं।</string>
     <string name="speaker_skipped_memory_budget">वक्ता लेबल छोड़े गए: यह रिकॉर्डिंग इस डिवाइस पर विश्लेषण के लिए बहुत लंबी है।</string>
     <string name="speaker_skipped_resumed_stint">वक्ता लेबल छोड़े गए: फिर से शुरू हुआ रन वॉइस टाइमलाइन फिर से नहीं बनाता।</string>
+    <string name="refinement_skipped_load_failed">परिशोधन छोड़ा गया: चुना गया मॉडल लोड नहीं हुआ; तेज़ मॉडल का पाठ वितरित किया गया।</string>
+    <string name="refinement_skipped_inference_failed">परिशोधन विफल: चुना गया मॉडल कोई पाठ नहीं बना पाया; तेज़ मॉडल का पाठ वितरित किया गया।</string>
+    <string name="refinement_skipped_loop">परिशोधन छोड़ा गया: चुना गया मॉडल लूप में फंस गया; तेज़ मॉडल का पाठ वितरित किया गया।</string>
+    <string name="refinement_skipped_collapse">परिशोधन छोड़ा गया: चुने गए मॉडल का आउटपुट ध्रष्ट हुआ; तेज़ मॉडल का पाठ वितरित किया गया।</string>
     <string name="summary_partial_note">(ट्रांसक्रिप्ट के कुछ हिस्सों को सारांशित नहीं किया जा सका)</string>
     <string name="copy_summary">सारांश कॉपी करें</string>
     <string name="copy_original">मूल कॉपी करें</string>

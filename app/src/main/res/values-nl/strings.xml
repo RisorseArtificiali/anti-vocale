@@ -98,6 +98,10 @@
     <string name="speaker_skipped_native_labels">Sprekerlabels overgeslagen: de transcriptie bevat al sprekerlabels.</string>
     <string name="speaker_skipped_memory_budget">Sprekerlabels overgeslagen: deze opname is te lang om op dit apparaat te analyseren.</string>
     <string name="speaker_skipped_resumed_stint">Sprekerlabels overgeslagen: een hervatte sessie bouwt de spraaktijdlijn niet opnieuw op.</string>
+    <string name="refinement_skipped_load_failed">Verfijning overgeslagen: het gekozen model kon niet laden; de tekst van het snelle model is geleverd.</string>
+    <string name="refinement_skipped_inference_failed">Verfijning mislukt: het gekozen model produceerde geen tekst; de tekst van het snelle model is geleverd.</string>
+    <string name="refinement_skipped_loop">Verfijning overgeslagen: het gekozen model raakte in een lus; de tekst van het snelle model is geleverd.</string>
+    <string name="refinement_skipped_collapse">Verfijning overgeslagen: de uitvoer van het gekozen model stortte in; de tekst van het snelle model is geleverd.</string>
     <string name="summary_partial_note">(sommige delen van de transcriptie konden niet worden samengevat)</string>
     <string name="copy_summary">Samenvatting kopiëren</string>
     <string name="copy_original">Origineel kopiëren</string>

@@ -36,6 +36,20 @@ object DualRefinementPolicy {
     const val SKIP_REFINE_COLLAPSED = "refine_short_collapse"
 
     /**
+     * TASK-1148: every REFINE-phase skip token, the canonical set the
+     * History caption mapping must cover exhaustively (the FAST tokens are
+     * deliberately absent: they describe a degradation to single-model
+     * where the delivered text IS the credited model's, so no honesty gap
+     * exists to caption). The caption-contract test asserts equality with
+     * this set, so a new REFINE token fails the test mechanically instead
+     * of rendering silently.
+     */
+    val REFINE_SKIP_TOKENS = setOf(
+        SKIP_REFINE_LOAD_FAILED, SKIP_REFINE_INFERENCE_FAILED,
+        SKIP_REFINE_LOOP, SKIP_REFINE_COLLAPSED,
+    )
+
+    /**
      * TASK-584: the paired skip verdict (token + its loop metrics when the
      * token IS a loop token). Loop-exclusivity is structural here: the
      * metrics ride ONLY the loop constructors, so no consumer-side whitelist

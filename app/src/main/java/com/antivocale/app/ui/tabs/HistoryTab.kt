@@ -60,6 +60,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import com.antivocale.app.MainActivity
 import com.antivocale.app.R
 import com.antivocale.app.ui.onboarding.tourRevealable
+import com.antivocale.app.transcription.DualRefinementPolicy
 import com.antivocale.app.transcription.SummaryPolicy
 import com.antivocale.app.transcription.TranscriptionLanguagePolicy
 import com.antivocale.app.transcription.diarization.SpeakerTimeline
@@ -2238,6 +2239,21 @@ fun LogEntryItem(
                             SkipCaption(captionRes)
                         }
 
+                        // TASK-1148 (1102 residue): a two-pass run whose
+                        // refinement FAILED and delivered the fast pass's
+                        // text. F8 already renames these rows to the FAST
+                        // model's display name; the caption explains WHY
+                        // the refinement was not applied. Row-only by
+                        // precedent: the speaker and summary captions never
+                        // reached the result notification.
+                        val refinementSkipReason = remember(log.processingContext) {
+                            ProcessingContextConverter
+                                .fromJson(log.processingContext)?.refinementSkipReason
+                        }
+                        refinementSkipCaptionRes(refinementSkipReason)?.let { captionRes ->
+                            SkipCaption(captionRes)
+                        }
+
                         // TASK-276 AC3: the pre-punctuation original, when the pass
                         // changed the text. Always visible in the expanded card
                         // (the raw ASR output is what the model actually heard).
@@ -3344,6 +3360,18 @@ private fun speakerSkipCaptionRes(reason: String?): Int? = when (reason) {
     SpeakerTimeline.SKIP_MEMORY_BUDGET -> R.string.speaker_skipped_memory_budget
     SpeakerTimeline.SKIP_RESUMED_STINT -> R.string.speaker_skipped_resumed_stint
     SpeakerTimeline.SKIP_PASS_FAILED -> R.string.speaker_skipped_pass_failed
+    else -> null
+}
+
+/** TASK-1148: the refinement-skip twin of the 1058 rule. The dual-refinement
+ *  lane persists one stable token per failure shape; every token maps to a
+ *  caption, so a new token cannot render silently as nothing (and the
+ *  fast-pass delivery is never presented as the selected model's work). */
+internal fun refinementSkipCaptionRes(reason: String?): Int? = when (reason) {
+    DualRefinementPolicy.SKIP_REFINE_LOAD_FAILED -> R.string.refinement_skipped_load_failed
+    DualRefinementPolicy.SKIP_REFINE_INFERENCE_FAILED -> R.string.refinement_skipped_inference_failed
+    DualRefinementPolicy.SKIP_REFINE_LOOP -> R.string.refinement_skipped_loop
+    DualRefinementPolicy.SKIP_REFINE_COLLAPSED -> R.string.refinement_skipped_collapse
     else -> null
 }
 

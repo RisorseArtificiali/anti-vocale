@@ -1027,6 +1027,10 @@
     <string name="speaker_skipped_native_labels">Etiquetas de hablantes omitidas: la transcripción ya incluye etiquetas de hablantes.</string>
     <string name="speaker_skipped_memory_budget">Etiquetas de hablantes omitidas: esta grabación es demasiado larga para analizarla en este dispositivo.</string>
     <string name="speaker_skipped_resumed_stint">Etiquetas de hablantes omitidas: una reanudación no reconstruye la línea de tiempo de voz.</string>
+    <string name="refinement_skipped_load_failed">Refinado omitido: el modelo seleccionado no cargó; se entregó el texto del modelo rápido.</string>
+    <string name="refinement_skipped_inference_failed">El refinado falló: el modelo seleccionado no produjo texto; se entregó el texto del modelo rápido.</string>
+    <string name="refinement_skipped_loop">Refinado omitido: el modelo seleccionado entró en bucle; se entregó el texto del modelo rápido.</string>
+    <string name="refinement_skipped_collapse">Refinado omitido: la salida del modelo seleccionado colapsó; se entregó el texto del modelo rápido.</string>
     <string name="summary_partial_note">(algunas partes de la transcripción no se pudieron resumir)</string>
     <string name="copy_summary">Copiar resumen</string>
     <string name="copy_original">Copiar original</string>

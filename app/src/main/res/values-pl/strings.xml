@@ -103,6 +103,10 @@
     <string name="speaker_skipped_native_labels">Pominięto etykiety mówców: transkrypcja zawiera już etykiety mówców.</string>
     <string name="speaker_skipped_memory_budget">Pominięto etykiety mówców: to nagranie jest zbyt długie, by przeanalizować je na tym urządzeniu.</string>
     <string name="speaker_skipped_resumed_stint">Pominięto etykiety mówców: wznowienie nie odbudowuje osi czasu mowy.</string>
+    <string name="refinement_skipped_load_failed">Pominięto dopracowanie: wybrany model nie załadował się; dostarczono tekst szybkiego modelu.</string>
+    <string name="refinement_skipped_inference_failed">Dopracowanie nie powiodło się: wybrany model nie wygenerował tekstu; dostarczono tekst szybkiego modelu.</string>
+    <string name="refinement_skipped_loop">Pominięto dopracowanie: wybrany model wpadł w pętlę; dostarczono tekst szybkiego modelu.</string>
+    <string name="refinement_skipped_collapse">Pominięto dopracowanie: wynik wybranego modelu się zawalił; dostarczono tekst szybkiego modelu.</string>
     <string name="summary_partial_note">(niektórych części transkrypcji nie udało się podsumować)</string>
     <string name="copy_summary">Kopiuj podsumowanie</string>
     <string name="copy_original">Kopiuj oryginał</string>

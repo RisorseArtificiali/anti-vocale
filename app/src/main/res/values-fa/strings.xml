@@ -98,6 +98,10 @@
     <string name="speaker_skipped_native_labels">برچسب‌های گوینده رد شد: پیاده‌شدن از قبل برچسب گوینده دارد.</string>
     <string name="speaker_skipped_memory_budget">برچسب‌های گوینده رد شد: این ضبط برای تحلیل روی این دستگاه بیش از حد طولانی است.</string>
     <string name="speaker_skipped_resumed_stint">برچسب‌های گوینده رد شد: ادامه‌ی اجرا خط زمانی صدا را بازسازی نمی‌کند.</string>
+    <string name="refinement_skipped_load_failed">پیرایش نادیده گرفته شد: مدل انتخاب‌شده بارگذاری نشد؛ متن مدل سریع تحویل داده شد.</string>
+    <string name="refinement_skipped_inference_failed">پیرایش شکست خورد: مدل انتخاب‌شده متنی تولید نکرد؛ متن مدل سریع تحویل داده شد.</string>
+    <string name="refinement_skipped_loop">پیرایش نادیده گرفته شد: مدل انتخاب‌شده در حلقه افتاد؛ متن مدل سریع تحویل داده شد.</string>
+    <string name="refinement_skipped_collapse">پیرایش نادیده گرفته شد: خروجی مدل انتخاب‌شده فروپاشید؛ متن مدل سریع تحویل داده شد.</string>
     <string name="summary_partial_note">(برخی بخش‌های متن رونویسی قابل خلاصه‌سازی نبود)</string>
     <string name="copy_summary">کپی خلاصه</string>
     <string name="copy_original">کپی اصل</string>

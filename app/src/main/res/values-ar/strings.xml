@@ -81,6 +81,10 @@
     <string name="speaker_skipped_native_labels">تم تخطي تسميات المتحدثين: النص المفرّغ يتضمن تسميات متحدثين بالفعل.</string>
     <string name="speaker_skipped_memory_budget">تم تخطي تسميات المتحدثين: هذا التسجيل طويل جداً لتحليله على هذا الجهاز.</string>
     <string name="speaker_skipped_resumed_stint">تم تخطي تسميات المتحدثين: الاستئناف لا يعيد بناء الخط الزمني الصوتي.</string>
+    <string name="refinement_skipped_load_failed">تم تخطي التنقيح: فشل تحميل النموذج المحدد؛ تم تسليم نص النموذج السريع.</string>
+    <string name="refinement_skipped_inference_failed">فشل التنقيح: لم ينتج النموذج المحدد نصا؛ تم تسليم نص النموذج السريع.</string>
+    <string name="refinement_skipped_loop">تم تخطي التنقيح: وقع النموذج المحدد في حلقة؛ تم تسليم نص النموذج السريع.</string>
+    <string name="refinement_skipped_collapse">تم تخطي التنقيح: انهار ناتج النموذج المحدد؛ تم تسليم نص النموذج السريع.</string>
     <string name="summary_partial_note">(تعذّر تلخيص بعض أجزاء النص)</string>
     <string name="copy_summary">نسخ الملخص</string>
     <string name="copy_original">نسخ الأصل</string>

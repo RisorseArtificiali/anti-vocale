@@ -1027,6 +1027,10 @@
     <string name="speaker_skipped_native_labels">Étiquettes de locuteurs ignorées : la transcription contient déjà des étiquettes de locuteurs.</string>
     <string name="speaker_skipped_memory_budget">Étiquettes de locuteurs ignorées : cet enregistrement est trop long pour être analysé sur cet appareil.</string>
     <string name="speaker_skipped_resumed_stint">Étiquettes de locuteurs ignorées : une session reprise ne reconstruit pas la chronologie vocale.</string>
+    <string name="refinement_skipped_load_failed">Raffinage ignoré : le modèle sélectionné n\'a pas chargé ; le texte du modèle rapide a été livré.</string>
+    <string name="refinement_skipped_inference_failed">Raffinage échoué : le modèle sélectionné n\'a produit aucun texte ; le texte du modèle rapide a été livré.</string>
+    <string name="refinement_skipped_loop">Raffinage ignoré : le modèle sélectionné est entré en boucle ; le texte du modèle rapide a été livré.</string>
+    <string name="refinement_skipped_collapse">Raffinage ignoré : la sortie du modèle sélectionné s\'est effondrée ; le texte du modèle rapide a été livré.</string>
     <string name="summary_partial_note">(certaines parties de la transcription n\'ont pas pu être résumées)</string>
     <string name="copy_summary">Copier le résumé</string>
     <string name="copy_original">Copier l\'original</string>

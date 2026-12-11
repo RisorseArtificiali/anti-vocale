@@ -101,6 +101,10 @@
     <string name="speaker_skipped_native_labels">Konuşmacı etiketleri atlandı: transkripsiyon zaten konuşmacı etiketleri içeriyor.</string>
     <string name="speaker_skipped_memory_budget">Konuşmacı etiketleri atlandı: bu kayıt bu cihazda çözümlemek için çok uzun.</string>
     <string name="speaker_skipped_resumed_stint">Konuşmacı etiketleri atlandı: sürdürülen bir çalışma konuşma zaman çizelgesini yeniden oluşturmaz.</string>
+    <string name="refinement_skipped_load_failed">İnceltme atlandı: seçilen model yüklenemedi; hızlı modelin metni teslim edildi.</string>
+    <string name="refinement_skipped_inference_failed">İnceltme başarısız: seçilen model metin üretmedi; hızlı modelin metni teslim edildi.</string>
+    <string name="refinement_skipped_loop">İnceltme atlandı: seçilen model döngüye girdi; hızlı modelin metni teslim edildi.</string>
+    <string name="refinement_skipped_collapse">İnceltme atlandı: seçilen modelin çıktısı çöktü; hızlı modelin metni teslim edildi.</string>
     <string name="summary_partial_note">(transkriptin bazı bölümleri özetlenemedi)</string>
     <string name="copy_summary">Özeti kopyala</string>
     <string name="copy_original">Orijinali kopyala</string>

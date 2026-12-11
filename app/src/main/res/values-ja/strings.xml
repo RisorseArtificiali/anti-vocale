@@ -874,6 +874,10 @@
     <string name="speaker_skipped_native_labels">話者ラベルをスキップしました:文字起こしに既に話者ラベルが含まれています。</string>
     <string name="speaker_skipped_memory_budget">話者ラベルをスキップしました:この録音はこの端末で解析するには長すぎます。</string>
     <string name="speaker_skipped_resumed_stint">話者ラベルをスキップしました:再開されたセッションは音声タイムラインを再構築しません。</string>
+    <string name="refinement_skipped_load_failed">精密化をスキップ：選択したモデルの読み込みに失敗したため、高速モデルのテキストを配信しました。</string>
+    <string name="refinement_skipped_inference_failed">精密化に失敗：選択したモデルがテキストを生成しなかったため、高速モデルのテキストを配信しました。</string>
+    <string name="refinement_skipped_loop">精密化をスキップ：選択したモデルがループに陥ったため、高速モデルのテキストを配信しました。</string>
+    <string name="refinement_skipped_collapse">精密化をスキップ：選択したモデルの出力が崩れたため、高速モデルのテキストを配信しました。</string>
     <string name="summary_skipped_no_model">要約をスキップしました。Gemma モデルが設定されていません。モデルタブからダウンロードすると要約を有効にできます。</string>
     <string name="summary_skipped_timeout">要約の時間が切れました。文字起こしは保持されています。</string>
     <string name="suspension_notification_text">文字起こし中にシステムがアプリを %1$s 停止したため、完了しませんでした。</string>

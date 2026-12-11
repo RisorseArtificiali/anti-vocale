@@ -99,6 +99,10 @@
     <string name="speaker_skipped_native_labels">תוויות הדוברים דולגו: התמלול כולל כבר תוויות דוברים.</string>
     <string name="speaker_skipped_memory_budget">תוויות הדוברים דולגו: ההקלטה ארוכה מדי לניתוח במכשיר זה.</string>
     <string name="speaker_skipped_resumed_stint">תוויות הדוברים דולגו: המשך הרצה אינו בונה מחדש את ציר הזמן הקולי.</string>
+    <string name="refinement_skipped_load_failed">הליטוש דילוג: המודל הנבחר לא נטען; נמסר הטקסט של המודל המהיר.</string>
+    <string name="refinement_skipped_inference_failed">הליטוש נכשל: המודל הנבחר לא הפיק טקסט; נמסר הטקסט של המודל המהיר.</string>
+    <string name="refinement_skipped_loop">הליטוש דילוג: המודל הנבחר נכנס ללולאה; נמסר הטקסט של המודל המהיר.</string>
+    <string name="refinement_skipped_collapse">הליטוש דילוג: הפלט של המודל הנבחר קרס; נמסר הטקסט של המודל המהיר.</string>
     <string name="summary_partial_note">(לא ניתן היה לסכם חלקים מהתמליל)</string>
     <string name="copy_summary">העתקת הסיכום</string>
     <string name="copy_original">העתקת המקור</string>

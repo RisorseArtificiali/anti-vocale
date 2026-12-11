@@ -81,6 +81,10 @@
     <string name="speaker_skipped_native_labels">已跳过说话人标签:转写文本已带有说话人标签。</string>
     <string name="speaker_skipped_memory_budget">已跳过说话人标签:此录音太长,无法在此设备上分析。</string>
     <string name="speaker_skipped_resumed_stint">已跳过说话人标签:续跑不会重建语音时间线。</string>
+    <string name="refinement_skipped_load_failed">已跳过精修：所选模型加载失败；已交付快速模型的文本。</string>
+    <string name="refinement_skipped_inference_failed">精修失败：所选模型未产出文本；已交付快速模型的文本。</string>
+    <string name="refinement_skipped_loop">已跳过精修：所选模型陷入循环；已交付快速模型的文本。</string>
+    <string name="refinement_skipped_collapse">已跳过精修：所选模型输出崩塌；已交付快速模型的文本。</string>
     <string name="summary_partial_note">（转写文本的某些部分无法被摘要）</string>
     <string name="copy_summary">复制摘要</string>
     <string name="copy_original">复制原文</string>

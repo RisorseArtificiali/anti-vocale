@@ -105,6 +105,10 @@
     <string name="speaker_skipped_native_labels">Мітки промовців пропущено: транскрипція вже містить мітки промовців.</string>
     <string name="speaker_skipped_memory_budget">Мітки промовців пропущено: запис завтовщий для аналізу на цьому пристрої.</string>
     <string name="speaker_skipped_resumed_stint">Мітки промовців пропущено: відновлений запуск не відбудовує звукову шкалу.</string>
+    <string name="refinement_skipped_load_failed">Доопрацювання пропущено: обрана модель не завантажилася; доставлено текст швидкої моделі.</string>
+    <string name="refinement_skipped_inference_failed">Доопрацювання не вдалося: обрана модель не видала тексту; доставлено текст швидкої моделі.</string>
+    <string name="refinement_skipped_loop">Доопрацювання пропущено: обрана модель зациклилася; доставлено текст швидкої моделі.</string>
+    <string name="refinement_skipped_collapse">Доопрацювання пропущено: результат обраної моделі згорнувся; доставлено текст швидкої моделі.</string>
     <string name="summary_partial_note">(деякі частини транскрипції не вдалося резюмувати)</string>
     <string name="copy_summary">Копіювати резюме</string>
     <string name="copy_original">Копіювати оригінал</string>
