@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
-# Fetch the omni_runner exec binaries into app/src/debug/jniLibs/arm64-v8a/.
+# Fetch the omni_runner exec binaries into app/src/main/jniLibs/arm64-v8a/.
 #
 # The runner executes the Cohere speech2text .litertlm bundles (TASK-1161,
 # the LiteRT-LM v0.19.0 lane; the Kotlin Speech2TextSession API is not in a
 # release yet). Packaging a binary as lib*.so inside the APK is what makes
 # it executable: app data dirs are noexec, nativeLibraryDir is not. The two
-# files are NOT committed (57MB); every environment that needs the debug
-# lane runs this script once. The entry HIDES itself on builds without the
-# binary (BuiltInBackendIds.hiddenOnThisBuild), so a fresh clone without
-# this fetch still builds and runs everything else.
+# files are NOT committed (~26MB compressed in the APK); every build
+# environment runs this script once (main jniLibs packages into every
+# build type and flavor, TASK-1163 decision (a)). The entry HIDES itself
+# on builds without the binary (BuiltInBackendIds.hiddenOnThisBuild), so
+# a fresh clone without this fetch still builds and runs everything
+# else.
 #
 # Sources (both pinned by SHA-256):
 #   libomni_runner.so    the Build omni_runner workflow on our LiteRT-LM
@@ -25,7 +27,7 @@ BASE_URL="https://github.com/RisorseArtificiali/LiteRT-LM/releases/download/${RU
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-TARGET_DIR="$PROJECT_DIR/app/src/debug/jniLibs/arm64-v8a"
+TARGET_DIR="$PROJECT_DIR/app/src/main/jniLibs/arm64-v8a"
 
 fetch() {
     local name="$1"
