@@ -42,6 +42,7 @@ import org.robolectric.annotation.Config
  * and the first file's dialog (and its enqueue) was lost silently.
  */
 @RunWith(RobolectricTestRunner::class)
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class LogsViewModelBatchIntakeTest : ViewModelTeardownTest() {
 
     private lateinit var viewModel: LogsViewModel
