@@ -24,7 +24,14 @@ okhttp = "4.12.0"
 securityCrypto = "1.1.0-alpha06"
 appauth = "0.11.1"
 reveal = "3.2.2"
-litertlm = "0.17.1"
+# TASK-783 bump 2026-12-11: >=0.19.0 knows the Speech2Text (whisper) model
+# type the Cohere lane needs; 0.17.1 aborted the process on it. 0.19.0 is
+# the version litert-community validated the on-phone run with. 0.20.0's
+# AAR ships Java 25 bytecode (class 69), which the JDK 21 unit-test JVMs
+# (local and CI) cannot read, so the pin sits on 0.19.0 unless the test
+# toolchain moves to 25 first. The Kotlin Speech2TextSession API is
+# main-only as of 2026-12-07 either way.
+litertlm = "0.19.0"
 mediapipeGenai = "0.10.33"
 commonsCompress = "1.26.1"
 work = "2.10.0"

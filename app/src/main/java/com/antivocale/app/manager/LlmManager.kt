@@ -395,17 +395,35 @@ open class LlmManager @Inject constructor(
 
         } catch (e: Exception) {
             Log.e(TAG, "LiteRT-LM initialization failed", e)
-            Log.e(TAG, "Exception type: ${e.javaClass.name}")
-            Log.e(TAG, "Exception message: ${e.message}")
-            e.printStackTrace()
-            // Try MediaPipe as fallback
-            initializeMediaPipe(context, path)
+            // TASK-783: a .litertlm file NEVER falls back to MediaPipe here.
+            // MediaPipe LlmInference cannot load one (different metadata:
+            // e.g. a Speech2Text bundle fails LlmMetadata lookup) and its
+            // loader ABORTS the process natively on the unknown type instead
+            // of failing (the 2026-12-11 crash: odml BuildModelResources ->
+            // SIGABRT on a whisper-type bundle). initializeLiteRT is only
+            // reached for .litertlm paths, so a lane failure surfaces as a
+            // clean ModelLoadError; release the half-built engine before
+            // returning (the field holds native resources even when
+            // initialize() threw).
+            litertEngine?.let { engine ->
+                runCatching { engine.close() }
+            }
+            litertEngine = null
+            isInitialized = false
+            return Result.failure(TranscriptionException.ModelLoadError(
+                "LiteRT-LM could not load this model: ${e.message}", e))
         } catch (e: Error) {
-            // Catch UnsatisfiedLinkError and other Errors
+            // UnsatisfiedLinkError and other Errors: same cleanup, the
+            // half-built engine must not survive as a dangling native
+            // handle.
             Log.e(TAG, "LiteRT-LM native error", e)
-            Log.e(TAG, "Error type: ${e.javaClass.name}")
-            Log.e(TAG, "Error message: ${e.message}")
-            initializeMediaPipe(context, path)
+            litertEngine?.let { engine ->
+                runCatching { engine.close() }
+            }
+            litertEngine = null
+            isInitialized = false
+            return Result.failure(TranscriptionException.ModelLoadError(
+                "LiteRT-LM native error: ${e.message}", e))
         }
     }
 
