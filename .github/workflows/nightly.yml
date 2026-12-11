@@ -115,6 +115,13 @@ jobs:
     if: github.event_name == 'workflow_dispatch' ||
         (needs.gate.result == 'success' && needs.gate.outputs.skip != 'true')
     runs-on: ubuntu-24.04  # TASK-683.9: pinned before the 2026-10-19 ubuntu-latest -> Ubuntu 26 migration
+    env:
+      # See android-release.yml's workflow-level GRADLE_OPTS entry for the
+      # full rationale (the 2026-12-09 nightly died on a Maven Central fetch
+      # blip, run 48356382522; values double Gradle 9.8.0's 3/1000ms
+      # defaults); workflows cannot share env, so this file carries its own
+      # copy.
+      GRADLE_OPTS: -Dorg.gradle.internal.repository.max.tentatives=6 -Dorg.gradle.internal.repository.initial.backoff=1000
 
     steps:
       # Always main: the nightly is "whatever main looks like right now".

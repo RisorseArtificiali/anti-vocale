@@ -171,6 +171,18 @@ def build_parser() -> argparse.ArgumentParser:
             "the regex and the slice started at the 1.11.3 heading)"
         ),
     )
+    parser.add_argument(
+        "--skip-pin-if-snapshot",
+        action="store_true",
+        help=(
+            "Skip only the version pin when the expected version ends in "
+            "-SNAPSHOT (between releases the next version's notes do not "
+            "exist yet). For callers that run on every push (the pre-push "
+            "invariant gate): the heading-recognition and length checks "
+            "still run, the pin fires exactly when a release is being "
+            "prepared"
+        ),
+    )
     return parser
 
 
@@ -198,6 +210,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Error: cannot read release-notes XML {args.xml_path}: {exc}", file=sys.stderr)
         return 1
     sections = parse_locale_sections(xml)
+    skip_pin = args.skip_pin_if_snapshot and expected.endswith("-SNAPSHOT")
     for locale, content in sorted(sections.items()):
         latest = extract_latest_version(content)
         if not latest:
@@ -208,6 +221,8 @@ def main(argv: list[str] | None = None) -> int:
                 file=sys.stderr,
             )
             return 1
+        if skip_pin:
+            continue
         first_line = latest.splitlines()[0]
         if expected not in first_line:
             print(

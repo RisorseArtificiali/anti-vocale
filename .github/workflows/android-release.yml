@@ -45,6 +45,19 @@ env:
   # instead of repeating the event matrix inline, the TAG_ANCHORED
   # convention.
   PLAY_RELEASE_BUILD: ${{ (github.event_name == 'release' && github.event.action == 'published') || (github.event_name == 'workflow_dispatch' && github.event.inputs.play-store-track != '') }}
+  # 2026-12-09: two runs died on Maven Central fetch blips during dependency
+  # resolution ("Could not GET ...pom", runs 48356382522 and 48318392684).
+  # These properties widen ONLY the retry count/backoff for errors Gradle
+  # already deems temporary (which errors qualify is decided elsewhere, not
+  # here); they are internal flags (gradle#4629), not a contract. Gradle
+  # 9.8.0 defaults are already 3 tentatives / 1000ms backoff (~7s window;
+  # ErrorHandlingModuleComponentRepository.java at v9.8.0), so this doubles
+  # the attempts to 6 (~31s window). The guaranteed cure stays the ci-triage
+  # watcher's bounded rerun; Robolectric's own runtime fetches (TASK-354)
+  # do not ride Gradle's resolver and are not covered. Keyed once here, the
+  # TAG_ANCHORED convention (nightly.yml carries its own copy: workflows
+  # cannot share).
+  GRADLE_OPTS: -Dorg.gradle.internal.repository.max.tentatives=6 -Dorg.gradle.internal.repository.initial.backoff=1000
 
 jobs:
   # TASK-683.9: every runs-on in this file is pinned to ubuntu-24.04 because
@@ -614,6 +627,10 @@ jobs:
       options: --user root
     env:
       ANDROID_HOME: /opt/android-sdk
+      # GRADLE_OPTS (repository fetch retries) is keyed once at the
+      # workflow-level env block. UNVERIFIED whether fdroidserver forwards
+      # it into its vagrant-user gradle call (sudo may strip it): harmless
+      # if dropped, high value if it lands on this 3h source build.
 
     steps:
       - name: Clone fdroiddata into /home/vagrant (match F-Droid's build path)

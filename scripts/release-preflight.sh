@@ -34,6 +34,9 @@
 #     this release flow uses (current branch + main); the v1.13.2 incident
 #     burned a full runner cycle before the policy rejected release/* at the
 #     gate (TASK-683.4). Online only.
+#  9. The commit being tagged has a green Android CI/CD run (the v1.18.2
+#     lesson: a tag cut over a red base burns a full release cycle). Online
+#     only; --offline skips.
 set -uo pipefail
 
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -98,6 +101,10 @@ else
 fi
 
 # --- 2. Play release notes within the extractor cap (fail-loud, 490) ----------
+# Review finding (2026-12-11 code-review, important): the snapshot skip
+# belongs to the pre-push gate only. Here it would let a pre-bump tree
+# (versionName still -SNAPSHOT, next notes not yet written) pass check 2
+# and defer the failure to the release CI event.
 if python3 "$REPO_DIR/scripts/extract-release-notes.py" --output-dir /tmp/preflight-whatsnew >/dev/null 2>/tmp/preflight-notes.err; then
   for loc in en-US it-IT; do
     f="/tmp/preflight-whatsnew/whatsnew-$loc"
@@ -244,6 +251,44 @@ if [ "$OFFLINE" -eq 0 ]; then
   rm -f "$policy_file"
 else
   ok "deployment-branch policy: skipped (offline)"
+fi
+
+# --- 9. CI green on the commit being tagged (the v1.18.2 lesson, 2026-12-09) -
+# The release commit 9fe94be7 was cut while its own CI run was red (a network
+# blip on the base had masked the state), and the release-event run burned a
+# full cycle on that. A tag must not leave from a commit whose newest CI
+# verdict is red or still unknown; --offline skips this check.
+if [ "$OFFLINE" -eq 0 ]; then
+  ref="${COMMIT:-$(git -C "$REPO_DIR" rev-parse HEAD)}"
+  # gh run list --commit silently returns nothing for shas it should match
+  # (TASK-1147's watcher quirk): list recent runs of the workflow and match
+  # headSha here instead. The ref rides $ENV so the jq program stays
+  # single-quoted (gh's embedded gojq honors $ENV). Tool failure and empty
+  # result are distinct verdicts: a gh auth blip must not coach "push the
+  # commit" for a commit that is pushed.
+  if newest=$(REF="$ref" gh run list -R RisorseArtificiali/anti-vocale \
+      --workflow "$(basename "$workflow")" --limit 100 \
+      --json databaseId,headSha,status,conclusion \
+      --jq 'map(select(.headSha == $ENV.REF)) | max_by(.databaseId) | if . then "\(.databaseId)|\(.status)|\(.conclusion // "-")" else "" end' 2>/dev/null); then
+    if [ -z "$newest" ]; then
+      if [ -n "$branch" ] && [ "$branch" != "main" ]; then
+        fail "no Android CI/CD run for ${ref:0:8} on side branch '$branch' (the push trigger is main-only, a branch push starts nothing): dispatch a build-first run for the commit, or --offline to skip this check"
+      else
+        fail "no Android CI/CD run for ${ref:0:8}: push the commit and let CI finish before tagging (or --offline to skip this check)"
+      fi
+    else
+      IFS='|' read -r r_id r_status r_concl <<<"$newest"
+      if [ "$r_status" != "completed" ]; then
+        fail "Android CI/CD run $r_id for ${ref:0:8} is $r_status: wait for it before tagging (or --offline)"
+      elif [ "$r_concl" = "success" ]; then
+        ok "Android CI/CD run $r_id green on ${ref:0:8}"
+      else
+        fail "newest Android CI/CD run $r_id for ${ref:0:8} is $r_concl: triage it before tagging (scripts/ci-triage.sh, or --offline to skip)"
+      fi
+    fi
+  else
+    fail "cannot query CI runs for ${ref:0:8} (gh run list failed: auth/network?); --offline skips this check"
+  fi
 fi
 
 echo

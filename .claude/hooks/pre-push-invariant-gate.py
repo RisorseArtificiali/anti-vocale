@@ -12,7 +12,10 @@ Incident classes (2026-11-19/20, six red CI runs, four preventable here):
      app/src/main/assets/release-notes.xml (runs 44813842362, 44815405448:
      ReleaseNotesTest pins the copy; the test name is the runbook) - the
      cmp probe catches it;
-  4. model-size/format drift (check-model-sizes.sh, the TASK-948 class).
+  4. model-size/format drift (check-model-sizes.sh, the TASK-948 class);
+  5. release notes missing the shipped version in some locale section while
+     versionName is already the release version (run 48326739031, the v1.18.2
+     re-tag) - the extractor's locale pin runs locally via the class-5 probe.
 
 Fires only when the push command is a git push to origin AND the repo has
 relevant drift: the checks themselves decide relevance (they no-op green in
@@ -41,12 +44,22 @@ NOTES_DOCS = os.path.join(REPO, "docs/play-store/release-notes.xml")
 NOTES_ASSET = os.path.join(REPO, "app/src/main/assets/release-notes.xml")
 
 # The committed-tree drift probe (class 2): i18n surfaces whose working-tree
-# state the local checks read but CI reads from the commit.
-DRIFT_PATHS = ["docs/i18n", "app/src/main/res", "app/src/main/assets"]
+# state the local checks read but CI reads from the commit. The gradle file
+# and the notes XML join them for class 5: an uncommitted versionName bump
+# or notes edit makes the tree's extractor verdict differ from the commit's
+# (code-review finding, 2026-12-09).
+DRIFT_PATHS = ["docs/i18n", "app/src/main/res", "app/src/main/assets",
+               "docs/play-store/release-notes.xml", "app/build.gradle.kts"]
 
 
 def sh(cmd: str, cwd: str = REPO) -> subprocess.CompletedProcess:
     return subprocess.run(cmd, shell=True, capture_output=True, text=True, cwd=cwd)
+
+
+def last_line(r: subprocess.CompletedProcess) -> str:
+    """The one detail line a failure message carries (its tail)."""
+    tail = (r.stdout + r.stderr).strip().splitlines()
+    return tail[-1] if tail else "no output"
 
 
 def main() -> None:
@@ -70,13 +83,25 @@ def main() -> None:
                 "app/src/main/assets/release-notes.xml "
                 "(cp docs/play-store/release-notes.xml app/src/main/assets/)")
 
+    # Class 5: the release-notes locale pin (2026-12-09, run 48326739031).
+    # The v1.18.2 notes were prepended to en-US/it-IT only; the CI extractor
+    # caught the missing 12 locale sections at the release EVENT, costing a
+    # full re-tag. The same extractor enforces the pin locally in seconds.
+    # It runs on every push: on a -SNAPSHOT tree the extractor itself skips
+    # only the pin (flag below) and still validates headings and lengths,
+    # so the gate never needs to parse versionName here.
+    r = sh("python3 scripts/extract-release-notes.py --skip-pin-if-snapshot "
+           "--output-dir /tmp/invariant-gate-whatsnew")
+    if r.returncode != 0:
+        failures.append(
+            "release-notes extractor (locale pin for the version being "
+            "shipped, or a malformed locale section): " + last_line(r))
+
     # Classes 1 and 4: the script gates.
     for script, what in CHECKS:
         r = sh(f"./scripts/{script}")
         if r.returncode != 0:
-            tail = (r.stdout + r.stderr).strip().splitlines()
-            detail = tail[-1] if tail else "no output"
-            failures.append(f"{script} ({what}): {detail}")
+            failures.append(f"{script} ({what}): {last_line(r)}")
 
     # Class 2: uncommitted i18n drift (the local checks read the tree; CI
     # reads the commit: any diff here means what passed locally is not what

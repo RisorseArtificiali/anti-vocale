@@ -334,6 +334,43 @@ class TestMainCLI(unittest.TestCase):
         ])
         self.assertEqual(exit_code, 1)
 
+    def test_main_snapshot_flag_skips_pin(self):
+        """--skip-pin-if-snapshot passes on a -SNAPSHOT versionName whose
+        notes do not exist yet (the pre-push gate runs on every push; the
+        heading-recognition and length checks still apply)."""
+        xml_path = _write_xml(self.tmpdir)
+        out = os.path.join(self.tmpdir, "out")
+        exit_code = mod.main([
+            "--xml-path", xml_path, "--output-dir", out,
+            "--skip-pin-if-snapshot",
+            "--expect-version", "1.5.0-SNAPSHOT",
+        ])
+        self.assertEqual(exit_code, 0)
+
+    def test_main_snapshot_without_flag_still_pins(self):
+        """Without the flag the default stays frozen: a -SNAPSHOT expected
+        version no locale carries is a pin failure (CI and the runbook rely
+        on this loud behavior at release time)."""
+        xml_path = _write_xml(self.tmpdir)
+        out = os.path.join(self.tmpdir, "out")
+        exit_code = mod.main([
+            "--xml-path", xml_path, "--output-dir", out,
+            "--expect-version", "1.5.0-SNAPSHOT",
+        ])
+        self.assertEqual(exit_code, 1)
+
+    def test_main_snapshot_flag_does_not_skip_real_versions(self):
+        """The flag skips ONLY snapshots: a missing release-version section
+        must still fail with it passed (the v1.18.2 re-tag class)."""
+        xml_path = _write_xml(self.tmpdir)
+        out = os.path.join(self.tmpdir, "out")
+        exit_code = mod.main([
+            "--xml-path", xml_path, "--output-dir", out,
+            "--skip-pin-if-snapshot",
+            "--expect-version", "1.5.0",
+        ])
+        self.assertEqual(exit_code, 1)
+
 
 if __name__ == "__main__":
     unittest.main()
