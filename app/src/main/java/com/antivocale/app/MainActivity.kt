@@ -20,6 +20,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.core.content.ContextCompat
 import com.antivocale.app.data.PreferencesManager
 import com.antivocale.app.data.ShareShortcutManager
@@ -213,7 +215,17 @@ class MainActivity : AppCompatActivity() {
 
             AntiVocaleTheme(brand = theme, mode = themeMode, textScale = textScale) {
                 Surface(
-                    modifier = Modifier.fillMaxSize(),
+                    // TASK-1159: debug-only, so uiautomator dumps can
+                    // address testTagged nodes as resource ids. The whole
+                    // semantics modifier is gated (not just the flag inside
+                    // it): release composes no empty config node either.
+                    // Dialog windows compose their own semantics roots, so
+                    // a future dialog tag needs its own flag there.
+                    modifier = if (BuildConfig.DEBUG) {
+                        Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }
+                    } else {
+                        Modifier.fillMaxSize()
+                    },
                     color = MaterialTheme.colorScheme.background
                 ) {
                     MainScreen(

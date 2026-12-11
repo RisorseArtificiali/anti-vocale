@@ -41,6 +41,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -57,6 +58,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextDecoration
 import com.antivocale.app.R
+import com.antivocale.app.ui.TestTags
 import com.antivocale.app.ui.DeviceFitSuggestion
 import com.antivocale.app.ui.AppNavigation
 import com.antivocale.app.ui.DeepLinkImport
@@ -1713,6 +1715,10 @@ private fun CatalogModelSection(
                 val needsExtraction = state.variantsNeedingExtraction.contains(variant.variantName)
                 val isOrphaned = state.orphanedVariants.contains(variant.variantName)
                 ModelVariantCard(
+                    // TASK-1159: entry id + variant name, the pair the
+                    // download/use dialogs key on; entry id alone would
+                    // collide across a multi-variant entry's cards.
+                    modifier = Modifier.testTag(TestTags.modelCard(entry.id, variant.variantName)),
                     state = ModelVariantCardState(
                         variant = variant,
                         // The whole entry resolves to one active backend; mark the card active
@@ -3230,7 +3236,9 @@ private fun WipedImportsBanner(names: List<String>, onRecover: () -> Unit, onFor
     val expandStateText = stringResource(
         if (expanded) R.string.a11y_collapse else R.string.a11y_expand)
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(TestTags.MODEL_RECOVERY_BANNER),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.errorContainer
         ),

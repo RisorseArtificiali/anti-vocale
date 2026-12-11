@@ -2,6 +2,7 @@ package com.antivocale.app.ui.tabs
 
 import com.antivocale.app.service.ResultNotificationFactory
 import com.antivocale.app.util.launchDocumentPick
+import com.antivocale.app.ui.TestTags
 import com.antivocale.app.ui.components.TranscriptWordTaps
 import com.antivocale.app.util.SubtitleFormatter
 import androidx.compose.animation.animateColorAsState
@@ -42,6 +43,7 @@ import android.os.Build
 import androidx.annotation.StringRes
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
@@ -572,6 +574,9 @@ private fun RowScope.PlaybackControls(
             },
         )
     }
+    // TASK-1159: the block emits its buttons straight into the actions Row
+    // (no container to tag), so the tag rides the play/pause button, the
+    // anchor that is present whenever the block renders.
     ResultActionButton(
         compact = compact,
         enabled = true,
@@ -582,6 +587,7 @@ private fun RowScope.PlaybackControls(
         icon = if (mine && now?.playing == true) Icons.Default.Pause else Icons.Default.PlayArrow,
         labelRes = if (mine && now?.playing == true) R.string.result_pause_audio
         else R.string.result_play_audio,
+        modifier = Modifier.testTag(TestTags.historyPlayback(taskId)),
     )
     if (mine && skippable) {
         // TASK-841: a Switch-role toggle (the TASK-384 pattern: color alone
@@ -596,7 +602,8 @@ private fun RowScope.PlaybackControls(
                     value = skipSilences,
                     role = Role.Switch,
                     onValueChange = { playback.toggleSkipSilences() },
-                ),
+                )
+                .testTag(TestTags.historySkip(taskId)),
             tint = if (skipSilences) MaterialTheme.colorScheme.primary
             else MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -611,7 +618,10 @@ private fun RowScope.PlaybackControls(
             1.5f -> "1.5x"
             else -> "1x"
         }
-        IconButton(onClick = { playback.cycleSpeed() }) {
+        IconButton(
+            onClick = { playback.cycleSpeed() },
+            modifier = Modifier.testTag(TestTags.historySpeed(taskId)),
+        ) {
             Icon(
                 Icons.Default.Speed,
                 contentDescription = stringResource(R.string.result_playback_speed, rate),
@@ -662,10 +672,11 @@ private fun RowScope.ResultActionButton(
     // the labeled text (the speed button shows the CURRENT rate, not the
     // long localized phrase).
     enabled: Boolean = true,
+    modifier: Modifier = Modifier,
 ) {
     if (compact) {
         // TASK-381: no explicit size, IconButton defaults to 48dp touch target
-        IconButton(onClick = onClick, enabled = enabled) {
+        IconButton(onClick = onClick, enabled = enabled, modifier = modifier) {
             Icon(
                 icon,
                 contentDescription = stringResource(contentDescriptionRes),
@@ -676,7 +687,7 @@ private fun RowScope.ResultActionButton(
     } else {
         TextButton(
             onClick = onClick,
-            modifier = Modifier.weight(1f),
+            modifier = modifier.weight(1f),
             enabled = enabled,
         ) {
             Icon(
@@ -1217,7 +1228,8 @@ fun HistoryTab(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .padding(horizontal = 32.dp),
+                        .padding(horizontal = 32.dp)
+                        .testTag(TestTags.HISTORY_EMPTY_STATE),
                     contentAlignment = Alignment.Center
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1246,7 +1258,8 @@ fun HistoryTab(
                     onValueChange = { viewModel.onSearchQueryChanged(it) },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(16.dp),
+                        .padding(16.dp)
+                        .testTag(TestTags.HISTORY_SEARCH_FIELD),
                     placeholder = { Text(stringResource(R.string.logs_search_placeholder)) },
                     leadingIcon = {
                         Icon(Icons.Default.Search, contentDescription = null)
@@ -1730,6 +1743,20 @@ private fun PartialTranscriptionBanner(failedChunkCount: Int) {
     }
 }
 
+/**
+ * Stable ids for uiautomator (TASK-1159): localized text must never be an
+ * addressing key; the literals are pinned by TestTagContractTest, rename
+ * only with a deprecation note in the task.
+ *
+ * The row Card always carries history_row_<taskId>. The expanded card's
+ * blocks are CONDITIONAL and a script must not assume them on every row:
+ * history_transcript_<taskId> and history_summary_<taskId> exist only on
+ * SUCCESS rows (summary additionally only when a summary was produced);
+ * history_playback_/history_skip_/history_speed_<taskId> exist only when
+ * the playback block renders (an AUDIO row with readable result audio).
+ * Tab-level tags outside this function: history_search_field and
+ * history_empty_state.
+ */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun LogEntryItem(
@@ -1830,7 +1857,8 @@ fun LogEntryItem(
             .combinedClickable(
                 onClick = { onExpandChange(!expanded) },
                 onLongClick = { contextMenuExpanded = true }
-            ),
+            )
+            .testTag(TestTags.historyRow(log.taskId)),
         // TASK-564: the Models-tab container idiom (the app-wide style
         // reference); matches SectionCard and the curated model cards.
         colors = CardDefaults.cardColors(
@@ -2161,28 +2189,36 @@ fun LogEntryItem(
                                 }
                             }
                         }
-                        CappedTranscriptText(
-                            text = displayResult,
-                            searchQuery = searchQuery,
-                            container = MaterialTheme.colorScheme.primaryContainer,
-                            onAutoSaveHintClick = onNavigateToSettings,
-                            wordTaps = wordTaps,
-                            onWordTap = if (wordTapSeek) playback?.let { controller ->
-                                { startMs: Long -> controller.seekTo(log.taskId, log.filePath, startMs) }
-                            } else null,
-                        )
+                        // TASK-1159: the tag container (CappedTranscriptText
+                        // takes no modifier and may emit multiple roots).
+                        Column(modifier = Modifier.testTag(TestTags.historyTranscript(log.taskId))) {
+                            CappedTranscriptText(
+                                text = displayResult,
+                                searchQuery = searchQuery,
+                                container = MaterialTheme.colorScheme.primaryContainer,
+                                onAutoSaveHintClick = onNavigateToSettings,
+                                wordTaps = wordTaps,
+                                onWordTap = if (wordTapSeek) playback?.let { controller ->
+                                    { startMs: Long -> controller.seekTo(log.taskId, log.filePath, startMs) }
+                                } else null,
+                            )
+                        }
 
                         // TASK-121.4: the AI summary of a long transcript, when the
                         // pass produced one. Metadata only: the result box above stays
                         // the delivered transcript. Shown above the original block
                         // (summary before provenance).
                         log.summary?.let { summary ->
-                            LabeledTranscriptBlock(
-                                label = stringResource(R.string.logs_summary_label),
-                                copyLabelRes = R.string.copy_summary,
-                                text = summary,
-                                searchQuery = searchQuery,
-                            )
+                            // TASK-1159: the tag container (the block emits
+                            // several roots; same reasoning as the transcript).
+                            Column(modifier = Modifier.testTag(TestTags.historySummary(log.taskId))) {
+                                LabeledTranscriptBlock(
+                                    label = stringResource(R.string.logs_summary_label),
+                                    copyLabelRes = R.string.copy_summary,
+                                    text = summary,
+                                    searchQuery = searchQuery,
+                                )
+                            }
                         }
 
                         // TASK-494: an attended summary attempt that produced
