@@ -93,7 +93,13 @@ class VoiceNoteColdCatchUpTest {
             storedWatermarks[VoiceNoteSource.WATCHED_FOLDER] = null
         }
         scope = CoroutineScope(Dispatchers.Unconfined)
-        detector = VoiceNoteDetector(scope, appContext(), preferences)
+        // TASK-1144: the injected IO lane rides the SAME Unconfined scope,
+        // so the watermark bump and the sweep lanes run inline on the
+        // subscribing thread: the poll below returns on its first read
+        // (the write already happened), never racing a real pool under
+        // full-suite load (the 1062/1144 flake class).
+        detector = VoiceNoteDetector(scope, appContext(), preferences,
+            ioDispatcher = Dispatchers.Unconfined)
         // Unconfined collector: emissions land in `entries` synchronously.
         scope.launch { detector.detections.collect { entries += it } }
         detector.subscribe()
@@ -119,9 +125,11 @@ class VoiceNoteColdCatchUpTest {
         VoiceNoteFilter.watermarkKeyOf(File(folderName, fileName))!!
 
     /**
-     * advanceWatermark dispatches to Dispatchers.IO even under the
-     * Unconfined test scope, so watermark assertions poll instead of
-     * racing the write.
+     * TASK-1144: the detector's IO lane rides the injected Unconfined
+     * dispatcher, so the watermark bump runs INLINE on the emitting
+     * thread and the poll below returns on its first read (the write
+     * already happened before the emission reached the collector). The
+     * loop + ceiling stay as a pure deadlock tripwire.
      */
     private fun awaitWatermark(
         expected: String?,
@@ -436,7 +444,8 @@ class VoiceNoteColdCatchUpTest {
      * number spaces.
      */
     private fun businessDetector(entries: MutableList<VoiceNoteEntry>): VoiceNoteDetector {
-        val business = VoiceNoteDetector(scope, appContext(), preferences, VoiceNoteSource.WHATSAPP_BUSINESS)
+        val business = VoiceNoteDetector(scope, appContext(), preferences, VoiceNoteSource.WHATSAPP_BUSINESS,
+            ioDispatcher = Dispatchers.Unconfined)
         scope.launch { business.detections.collect { entries += it } }
         return business
     }
@@ -528,7 +537,7 @@ class VoiceNoteColdCatchUpTest {
      *  raw trees encode this way). */
     private fun watchedDetector(sink: MutableList<VoiceNoteEntry>): VoiceNoteDetector {
         val d = VoiceNoteDetector(scope, appContext(), preferences,
-            source = VoiceNoteSource.WATCHED_FOLDER)
+            source = VoiceNoteSource.WATCHED_FOLDER, ioDispatcher = Dispatchers.Unconfined)
         scope.launch { d.detections.collect { sink += it } }
         val encoded = ("raw:" + tmp.root.absolutePath)
             .replace(":", "%3A").replace("/", "%2F")
@@ -567,7 +576,11 @@ class VoiceNoteColdCatchUpTest {
             assertTrue("the emission carries the catch-up flag", sink[0].catchup)
             assertEquals("the stamp is the FILE's mtime (the 833 invariant)",
                 fresh.lastModified(), sink[0].detectedAtMs)
-            kotlinx.coroutines.runBlocking { delay(500) }
+            // TASK-1144: no settle sleep. The bump rides the injected
+            // Unconfined lane, so the watermark was written inline BEFORE
+            // the emission reached the collector; the assert reads it
+            // directly. (The old delay(500) existed to lose a race with
+            // the real IO pool.)
             assertEquals(
                 "expected=${fresh.lastModified()} stored=${storedWatermarks[VoiceNoteSource.WATCHED_FOLDER]}",
                 fresh.lastModified().toString(),

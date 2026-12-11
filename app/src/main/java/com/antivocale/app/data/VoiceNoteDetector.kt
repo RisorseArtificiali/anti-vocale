@@ -8,6 +8,7 @@ import android.util.Log
 import androidx.annotation.VisibleForTesting
 import com.antivocale.app.di.ApplicationScope
 import java.io.File
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
@@ -99,6 +100,13 @@ class VoiceNoteDetector(
     // advances on every emission.
     private val preferencesManager: PreferencesManager,
     val source: VoiceNoteSource = VoiceNoteSource.WHATSAPP,
+    // TASK-1144: the detector's IO lane, injectable so the catch-up suite
+    // drives the watermark bump (and the sweep lanes) on a test-controlled
+    // dispatcher instead of racing the real pool under full-suite load
+    // (the 1062/1144 flake class). Plain-default shape (no @IoDispatcher):
+    // the detector is HAND-BUILT in AppModule, and IoDispatcher.kt's
+    // contract gives exactly this shape to hand-provided classes.
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
 
     private val _detections = Channel<VoiceNoteEntry>(Channel.UNLIMITED)
@@ -196,7 +204,7 @@ class VoiceNoteDetector(
      */
     private fun launchColdCatchUp() {
         Log.i(TAG, "cold catch-up launched")
-        scope.launch(Dispatchers.IO) { coldCatchUp() }
+        scope.launch(ioDispatcher) { coldCatchUp() }
     }
 
     /** The watcher enumeration both subscribe() and refresh() ride. */
@@ -346,7 +354,7 @@ class VoiceNoteDetector(
     internal var catchUpDelayMs = CATCH_UP_DELAY_MS
 
     private fun launchCatchUp(folder: File) {
-        scope.launch(Dispatchers.IO) {
+        scope.launch(ioDispatcher) {
             delay(catchUpDelayMs)
             catchUpScan(folder)
         }
@@ -530,7 +538,7 @@ class VoiceNoteDetector(
         } else {
             entry.detectedAtMs.toString()
         }
-        scope.launch(Dispatchers.IO) {
+        scope.launch(ioDispatcher) {
             runCatching { preferencesManager.bumpVoiceNoteWatermark(source, key) }
                 .onFailure { Log.w(TAG, "Watermark bump failed for ${source.name}", it) }
         }
@@ -961,7 +969,7 @@ class VoiceNoteDetector(
         // at arm); the bound keeps a pathological folder from looping.
         if (fresh.isNotEmpty() && allowRetry) {
             val toSettle = fresh.toList()
-            scope.launch(Dispatchers.IO) {
+            scope.launch(ioDispatcher) {
                 delay(catchUpDelayMs)
                 if (armed) settleFreshNotes(toSettle, stat)
             }
