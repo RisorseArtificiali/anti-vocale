@@ -563,7 +563,7 @@ class TestSpiOpsTest {
         // help is a known op: it must NOT carry the unknown-op error (device
         // verification 2026-09-03 caught the dispatch bug this pins).
         assertFalse(json.has("error"))
-        assertEquals(listOf("get", "set", "records", "record_delete", "identity_cache", "import", "import_state", "import_cancel", "import_retry", "notify_memory_error", "clipboard", "notifications", "ram_tier", "unload", "voice_note_state", "model_download", "clear_orphaned", "bundle_export", "bundle_import", "model_present", "search", "log", "log_read", "log_delete", "voice_note_watermark_reset", "voice_note_simulate", "notify_text", "bubble_spike", "decode_probe", "decode_probe2", "decode_probe2_state", "session_state", "session_resume", "session_pause", "session_cancel", "transcribe_file", "embed_file", "word_tap", "playback_state", "playback_stop", "help"), json.getJSONArray("ops").optStringList())
+        assertEquals(listOf("get", "set", "records", "record_delete", "identity_cache", "import", "import_state", "import_cancel", "import_retry", "notify_memory_error", "clipboard", "notifications", "ram_tier", "unload", "voice_note_state", "model_download", "clear_orphaned", "bundle_export", "bundle_import", "model_present", "backup_export", "backup_import", "search", "log", "log_read", "log_delete", "voice_note_watermark_reset", "voice_note_simulate", "notify_text", "bubble_spike", "decode_probe", "decode_probe2", "decode_probe2_state", "session_state", "session_resume", "session_pause", "session_cancel", "transcribe_file", "embed_file", "word_tap", "playback_state", "playback_stop", "help"), json.getJSONArray("ops").optStringList())
         assertEquals(ops.SET_KEYS, json.getJSONArray("setKeys").optStringList())
         assertTrue(json.getString("usage").contains("com.antivocale.app.TEST_SPI"))
         assertTrue(json.getString("transcription").contains("com.antivocale.app.PROCESS_REQUEST"))
@@ -584,6 +584,19 @@ class TestSpiOpsTest {
         val json = JSONObject(ops.handle(TestSpiOps.OP_TRANSCRIBE_FILE, value = "/tmp/x.opus"))
         assertTrue(json.has("error"))
         assertTrue(json.getString("error").contains("context"))
+    }
+
+    @Test
+    fun `backup ops answer the context-required error under the unit fakes`() = runTest {
+        // TASK-1173: the settings-archive lane needs the app context and the
+        // parts store; the shared fakes pass neither, so both ops must fail
+        // closed into the error envelope (the bundle lane's story), never
+        // half-act. Also pins both dispatch arms.
+        for (op in listOf(TestSpiOps.OP_BACKUP_EXPORT, TestSpiOps.OP_BACKUP_IMPORT)) {
+            val json = JSONObject(ops.handle(op, value = "spi.zip"))
+            assertEquals(op, json.getString("op"))
+            assertTrue(json.getString("error").contains("Context"))
+        }
     }
 
     @Test

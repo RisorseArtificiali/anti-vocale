@@ -161,6 +161,8 @@ internal class TestSpiOps(
             OP_BUNDLE_EXPORT -> bundleExport(entry, value)
             OP_BUNDLE_IMPORT -> bundleImport(value)
             OP_MODEL_PRESENT -> modelPresent(entry, value)
+            OP_BACKUP_EXPORT -> backupExport(value)
+            OP_BACKUP_IMPORT -> backupImport(value)
             OP_SEARCH -> search(value, mode)
             OP_LOG -> insertLog(value)
             OP_LOG_READ -> readLog(value)
@@ -1976,6 +1978,228 @@ internal class TestSpiOps(
     }
 
     /**
+     * The shared filename gate of the backup ops (TASK-1173): one path
+     * segment resolved inside the app's OWN filesDir, never a traversal
+     * (a "../x" or "sub/x" name would write or read outside the lane the
+     * op documents). Rejects before any file is touched; the error names
+     * the constraint so a script self-corrects.
+     */
+    private fun backupArchiveFile(op: String, value: String?): File {
+        val context = requireContext(op)
+        if (value.isNullOrBlank()) {
+            throw IllegalArgumentException(
+                "missing 'value' extra (the archive filename, one path segment)")
+        }
+        if (value == "." || value == ".." || value.contains('/') || value.contains('\\')) {
+            throw IllegalArgumentException(
+                "'$value' is not a single path segment (the op reads and writes " +
+                    "only inside the app's files dir)")
+        }
+        return File(context.filesDir, value)
+    }
+
+    /**
+     * TASK-1173: drives the Settings 'Backup and transfer' history archive
+     * EXPORT through the SAME production path SettingsViewModel.exportBackup
+     * runs (portable settings + BackupArchiveCodec.writeSettingsEntries +
+     * BackupHistoryCodec.writeHistoryEntry over the TranscriptTextStore
+     * parts seam), writing to a caller-selected file in the app's own
+     * filesDir instead of the SAF document picker (the picker is the one
+     * gesture this lane genuinely needs, which is what made it
+     * unscriptable; the TASK-1035 probe could only verify the read paths by
+     * equivalence). value = the archive filename (one path segment); the
+     * reply carries the absolute path so a `run-as cat` pulls the archive
+     * (filesDir is not adb-pullable directly). An EXISTING target name is
+     * refused (the op never truncates a file it did not write; remove it
+     * with run-as rm first), and a failed export deletes its partial file
+     * so the lane never holds a truncated archive a later import would
+     * trust. The reply also reports the counts the flow touches: the
+     * settings keys carried, the history rows written (counted at the
+     * page seam), and bytes on disk. The codec reports no spill counts of
+     * its own, so none are fabricated. outcome names the string resource
+     * the Settings flow reports (backup_export_done /
+     * backup_export_failed), resolved from R.string so the reply cannot
+     * drift from the real outcome, with the failure reason verbatim
+     * beside it. Runs SYNCHRONOUSLY inside the broadcast window, like
+     * bundle_export: a marathon-class history (the TASK-1122 repetition
+     * rows) can outrun the ~300s receiver window the asyncImportScope
+     * KDoc documents (the TASK-984 am_kill class), so keep an eye on
+     * large devices until the async lane lands. Null-under-fakes:
+     * requires the app context and the transcript text store, exactly
+     * like the bundle lane's ops.
+     */
+    private suspend fun backupExport(value: String?): String {
+        val op = OP_BACKUP_EXPORT
+        val out = backupArchiveFile(op, value)
+        val store = partsStore
+        // The lane never truncates a file it did not write: an existing
+        // target is refused so a script cannot clobber a files-dir file
+        // that happens to share the name (a re-export runs after a
+        // run-as rm; the docs row says so).
+        if (out.exists()) {
+            throw IllegalArgumentException(
+                "'${out.name}' already exists in the files dir; remove it first " +
+                    "(adb shell run-as com.antivocale.app.debug rm files/${out.name})")
+        }
+        // Code-review F1: the archive is BUILT at a sibling .tmp and
+        // renamed only on success, so the lane filename only ever exists
+        // as a complete archive. Process death (the am_kill class the
+        // KDoc names) bypasses the catch: the worst it leaves is a .tmp
+        // in this op's own namespace, which the next run clears.
+        val tmp = File(out.parentFile, out.name + ".tmp")
+        if (tmp.exists()) tmp.delete()
+        var rows = 0
+        return try {
+            val values = preferences.exportPortableSettings()
+            java.io.FileOutputStream(tmp).use { fileOut ->
+                java.util.zip.ZipOutputStream(fileOut).use { zip ->
+                    com.antivocale.app.data.BackupArchiveCodec.writeSettingsEntries(
+                        zip, values, com.antivocale.app.BuildConfig.VERSION_NAME,
+                        System.currentTimeMillis())
+                    com.antivocale.app.data.BackupHistoryCodec.writeHistoryEntry(
+                        zip,
+                        pageFetcher = { before, limit ->
+                            store.pageExportRows(before, limit).also { rows += it.size }
+                        },
+                        fullTextOf = { row -> store.fullTextOf(row.taskId) },
+                        fullCuesOf = { row -> store.fullCuesOf(row.taskId) })
+                }
+            }
+            if (!tmp.renameTo(out)) {
+                throw java.io.IOException("rename ${tmp.name} to ${out.name} failed")
+            }
+            JSONObject()
+                .put("op", op)
+                .put("path", out.absolutePath)
+                .put("bytes", out.length())
+                .put("settingsKeys", values.size)
+                .put("rows", rows)
+                .put("outcome", outcomeName(op, com.antivocale.app.R.string.backup_export_done))
+                .toString()
+        } catch (e: CancellationException) {
+            tmp.delete()
+            throw e
+        } catch (e: Exception) {
+            // A failed export leaves no archive behind: a partial zip in
+            // the same lane backup_import reads from would half-apply or
+            // count its missing tail as malformed drops on a later import.
+            tmp.delete()
+            JSONObject()
+                .put("op", op)
+                .put("outcome", outcomeName(op, com.antivocale.app.R.string.backup_export_failed))
+                .put("error", e.message ?: e.javaClass.simpleName)
+                .toString()
+        }
+    }
+
+    /**
+     * TASK-1173: drives the Settings history archive IMPORT through the
+     * SAME production path SettingsViewModel.importBackup runs, with the
+     * SAME semantics: a settings pass first (an unreadable archive applies
+     * NOTHING), the settings applied in one portable-keys write, then the
+     * history streamed chunk-by-chunk with the run-scoped taskId dedup
+     * (duplicates drop and count, malformed lines drop and count, REPLACE
+     * on id keeps a re-import idempotent). value = the archive filename in
+     * the same filesDir backup_export writes. The reply reports the
+     * outcome as the string resource the Settings flow reports
+     * (backup_import_done / backup_import_failed /
+     * backup_import_history_failed, resolved from R.string) with the
+     * imported/dropped counts the flow counts; a history write failure
+     * after the settings applied reports its own outcome, and the retry
+     * stays idempotent exactly as the flow documents. Missing filename,
+     * a non-segment name, and a missing file answer the error envelope
+     * (the arms the Settings flow cannot reach). One deliberate
+     * divergence from the ViewModel, recorded by review: this op
+     * RETHROWS CancellationException where SettingsViewModel's
+     * catches currently fold it into Failed; aligning them rides
+     * the shared-core extraction (TASK-1174). Null-under-fakes story
+     * as backupExport.
+     */
+    private suspend fun backupImport(value: String?): String {
+        val op = OP_BACKUP_IMPORT
+        val file = backupArchiveFile(op, value)
+        val store = partsStore
+        if (!file.isFile) {
+            return JSONObject()
+                .put("op", op)
+                .put("error", "no archive at '${file.absolutePath}'")
+                .toString()
+        }
+        return try {
+            val settings = file.inputStream().use {
+                com.antivocale.app.data.BackupArchiveCodec.readSettings(it)
+            }
+            if (settings == null) {
+                return JSONObject()
+                    .put("op", op)
+                    .put("outcome", outcomeName(op, com.antivocale.app.R.string.backup_import_failed))
+                    .put(
+                        "error",
+                        "unreadable archive (not a zip, no manifest, or a newer format version)")
+                    .toString()
+            }
+            preferences.importPortableSettings(settings)
+            try {
+                var imported = 0
+                // The flow's run-scoped bijection guard (TASK-1131): the
+                // FIRST line per taskId of THIS import wins; the store's
+                // own importRows guard pins one batch. A blank taskId
+                // (legacy/foreign lines missing the key) never claims the
+                // namespace (importRows mints each its own), so only real
+                // ids dedup here. The flow's comment, carried over.
+                val seenTaskIds = HashSet<String>()
+                var duplicateDropped = 0
+                var malformedDropped = 0
+                file.inputStream().use { stream ->
+                    com.antivocale.app.data.BackupArchiveCodec.openHistoryReader(stream)?.let { reader ->
+                        malformedDropped = com.antivocale.app.data.BackupHistoryCodec
+                            .readHistoryEntryChunked(reader) { chunk ->
+                                val fresh = chunk.filter { it.taskId.isBlank() || seenTaskIds.add(it.taskId) }
+                                duplicateDropped += chunk.size - fresh.size
+                                imported += fresh.size
+                                store.importRows(fresh)
+                            }
+                    }
+                }
+                JSONObject()
+                    .put("op", op)
+                    .put("outcome", outcomeName(op, com.antivocale.app.R.string.backup_import_done))
+                    .put("settingsKeys", settings.size)
+                    .put("imported", imported)
+                    .put("duplicatesDropped", duplicateDropped)
+                    .put("malformedDropped", malformedDropped)
+                    .put("dropped", duplicateDropped + malformedDropped)
+                    .toString()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                JSONObject()
+                    .put("op", op)
+                    .put("outcome", outcomeName(op, com.antivocale.app.R.string.backup_import_history_failed))
+                    .put("error", e.message ?: e.javaClass.simpleName)
+                    .put("note", "settings applied; the retry is idempotent")
+                    .toString()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            JSONObject()
+                .put("op", op)
+                .put("outcome", outcomeName(op, com.antivocale.app.R.string.backup_import_failed))
+                .put("error", e.message ?: e.javaClass.simpleName)
+                .toString()
+        }
+    }
+
+    /**
+     * The backup ops' outcome values are the R.string ENTRY NAMES the
+     * Settings flow reports, resolved live so a renamed resource fails
+     * compilation here instead of drifting into a reply literal.
+     */
+    private fun outcomeName(op: String, res: Int): String =
+        requireContext(op).resources.getResourceEntryName(res)
+
+    /**
      * TASK-625 trial tool: posts the production memory-failure error
      * notification (the exact ResultNotificationFactory builder both error
      * surfaces use) so the Open-setting action can be exercised on device
@@ -2268,6 +2492,12 @@ internal class TestSpiOps(
         const val OP_BUNDLE_IMPORT = "bundle_import"
         /** TASK-931: read-side variant presence (see modelPresent). */
         const val OP_MODEL_PRESENT = "model_present"
+        /** TASK-1173: the SETTINGS history-archive export without the SAF
+         *  picker (see backupExport; distinct from the model-bundle lane). */
+        const val OP_BACKUP_EXPORT = "backup_export"
+        /** TASK-1173: the SETTINGS history-archive import from a filesDir
+         *  name (see backupImport; same lane distinction). */
+        const val OP_BACKUP_IMPORT = "backup_import"
         const val OP_VOICE_NOTE_STATE = "voice_note_state"
         /** TASK-911: value=<query> mode=literal|similar, the History search
          *  without UI (similar is the TranscriptFuzzySearch arm). */
@@ -2346,7 +2576,7 @@ internal class TestSpiOps(
          * both are intercepted receiver-side before handle() runs, so they
          * live in the receiver's own table.
          */
-        val OPS = listOf(OP_GET, OP_SET, OP_RECORDS, OP_RECORD_DELETE, OP_IDENTITY_CACHE, OP_IMPORT, OP_IMPORT_STATE, OP_IMPORT_CANCEL, OP_IMPORT_RETRY, OP_NOTIFY_MEMORY_ERROR, OP_CLIPBOARD, OP_NOTIFICATIONS, OP_RAM_TIER, OP_UNLOAD, OP_VOICE_NOTE_STATE, OP_MODEL_DOWNLOAD, OP_CLEAR_ORPHANED, OP_BUNDLE_EXPORT, OP_BUNDLE_IMPORT, OP_MODEL_PRESENT, OP_SEARCH, OP_LOG, OP_LOG_READ, OP_LOG_DELETE, OP_VOICE_NOTE_WATERMARK_RESET, OP_VOICE_NOTE_SIMULATE, OP_NOTIFY_TEXT, OP_BUBBLE_SPIKE, OP_DECODE_PROBE, OP_DECODE_PROBE2, OP_DECODE_PROBE2_STATE, OP_SESSION_STATE, OP_SESSION_RESUME, OP_SESSION_PAUSE, OP_SESSION_CANCEL, OP_TRANSCRIBE_FILE, OP_EMBED_FILE, OP_WORD_TAP, OP_PLAYBACK_STATE, OP_PLAYBACK_STOP, OP_HELP)
+        val OPS = listOf(OP_GET, OP_SET, OP_RECORDS, OP_RECORD_DELETE, OP_IDENTITY_CACHE, OP_IMPORT, OP_IMPORT_STATE, OP_IMPORT_CANCEL, OP_IMPORT_RETRY, OP_NOTIFY_MEMORY_ERROR, OP_CLIPBOARD, OP_NOTIFICATIONS, OP_RAM_TIER, OP_UNLOAD, OP_VOICE_NOTE_STATE, OP_MODEL_DOWNLOAD, OP_CLEAR_ORPHANED, OP_BUNDLE_EXPORT, OP_BUNDLE_IMPORT, OP_MODEL_PRESENT, OP_BACKUP_EXPORT, OP_BACKUP_IMPORT, OP_SEARCH, OP_LOG, OP_LOG_READ, OP_LOG_DELETE, OP_VOICE_NOTE_WATERMARK_RESET, OP_VOICE_NOTE_SIMULATE, OP_NOTIFY_TEXT, OP_BUBBLE_SPIKE, OP_DECODE_PROBE, OP_DECODE_PROBE2, OP_DECODE_PROBE2_STATE, OP_SESSION_STATE, OP_SESSION_RESUME, OP_SESSION_PAUSE, OP_SESSION_CANCEL, OP_TRANSCRIBE_FILE, OP_EMBED_FILE, OP_WORD_TAP, OP_PLAYBACK_STATE, OP_PLAYBACK_STOP, OP_HELP)
         /** clipboard op cap: keeps the result string far under the binder limit (TASK-506 class). */
         const val CLIPBOARD_TEXT_CAP = 64 * 1024
 
