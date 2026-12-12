@@ -140,7 +140,7 @@ class BenchmarkViewModelExecLaneTest : ViewModelTeardownTest() {
         val runHold = java.util.concurrent.CountDownLatch(1)
         coEvery { benchmarkManager.runBenchmark(any(), any(), any(), any()) } answers {
             runStarted.countDown()
-            runHold.await(10, java.util.concurrent.TimeUnit.SECONDS)
+            runHold.await(5, java.util.concurrent.TimeUnit.SECONDS)
             capturedConfigs.add(secondArg<BackendConfig>() to arg<String>(3))
             Result.success(BenchmarkResult(
                 modelId = "cohere-transcribe", inferenceTimeMs = 1,
@@ -149,7 +149,7 @@ class BenchmarkViewModelExecLaneTest : ViewModelTeardownTest() {
 
         val vm = vm()
         vm.startBenchmark("cohere-transcribe", dir.absolutePath, "Cohere nano en")
-        check(runStarted.await(10, java.util.concurrent.TimeUnit.SECONDS)) { "run never started" }
+        check(runStarted.await(5, java.util.concurrent.TimeUnit.SECONDS)) { "run never started" }
         vm.cancelBenchmark()
         runHold.countDown()
 

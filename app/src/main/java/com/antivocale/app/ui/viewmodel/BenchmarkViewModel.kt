@@ -110,7 +110,18 @@ class BenchmarkViewModel @Inject constructor(
         // contract); the LiteRT config needs the litertlm FILE inside it.
         // Resolved on IO (a directory walk), inside the ONE launch block
         // below so both arms share the run/fold tail.
+        // TASK-1176 lead review F3: a cancelled run must not speak AFTER the
+        // user's cancel. Killing the runner subprocess (cancelBenchmark)
+        // unblocks the executor's waitFor with a non-zero exit, so the run
+        // tail below RESUMES and its fold would overwrite the Idle the
+        // cancel just wrote. The job reference is published through the
+        // holder so the tail (and the onProgress callbacks, which run
+        // synchronously inside runBenchmark in THIS coroutine) can check the
+        // cancel state before every write. Same race exists pre-branch on
+        // the sherpa lanes (pre-existing; recorded in the task notes).
+        val jobRef = java.util.concurrent.atomic.AtomicReference<Job>()
         benchmarkJob = viewModelScope.launch(Dispatchers.IO) {
+            jobRef.set(kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job])
             val (runBackend, config, resultModelId) = if (BuiltInBackendIds.isCohereTranscribe(backendId)) {
                 val bundleFile = resolveBundleFile(modelPath)
                 val llmBackend = backendManager.getBackend(
@@ -131,19 +142,24 @@ class BenchmarkViewModel @Inject constructor(
                 Triple(backend, cfg, backendId)
             }
 
+            val cancelled = { jobRef.get()?.isActive == false }
             val result = benchmarkManager.runBenchmark(
                 backend = runBackend,
                 config = config,
                 onProgress = { progress ->
-                    _benchmarkState.value = BenchmarkState.Running(progress)
+                    if (!cancelled()) {
+                        _benchmarkState.value = BenchmarkState.Running(progress)
+                    }
                 },
                 resultModelId = resultModelId,
             )
-            _benchmarkState.value = result.fold(
-                onSuccess = { BenchmarkState.Complete(it) },
-                onFailure = { BenchmarkState.Error(it.message
-                    ?: appContext.getString(R.string.benchmark_failed)) }
-            )
+            if (!cancelled()) {
+                _benchmarkState.value = result.fold(
+                    onSuccess = { BenchmarkState.Complete(it) },
+                    onFailure = { BenchmarkState.Error(it.message
+                        ?: appContext.getString(R.string.benchmark_failed)) }
+                )
+            }
         }
     }
 

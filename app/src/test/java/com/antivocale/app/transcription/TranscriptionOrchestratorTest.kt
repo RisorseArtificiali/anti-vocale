@@ -308,12 +308,96 @@ class TranscriptionOrchestratorTest : TranscriptionOrchestratorTestBase() {
         verify { backendManager.unloadActiveBackend() }
     }
 
+    // Lead review F1: the headless shortcut trampoline writes ONLY the keyed
+    // sherpa path (the variant DIRECTORY); the load must resolve the litertlm
+    // file from it, never serve the generic (Gemma) bundle as Cohere.
+    @get:Rule
+    val cohereTmp = org.junit.rules.TemporaryFolder()
+
+    @Test
+    fun `ensureBackendLoaded resolves the cohere bundle from the keyed dir a headless activation writes`() = runTest {
+        val bundleDir = cohereTmp.newFolder("cohere-transcribe-nano-it")
+        val bundle = java.io.File(bundleDir, "cohere-transcribe-2.0-nano_it_int8.litertlm").apply { writeText("x") }
+        every { preferencesManager.transcriptionBackend } returns flowOf(BuiltInBackendIds.COHERE_TRANSCRIBE)
+        every { preferencesManager.sherpaModelPath(BuiltInBackendIds.COHERE_TRANSCRIBE) } returns flowOf(bundleDir.absolutePath)
+        // A DIFFERENT bundle sits on the generic preference: the headless
+        // shape's regression is this file being served as Cohere.
+        every { preferencesManager.modelPath } returns flowOf("/models/gemma.litertlm")
+        val configSlot = slot<BackendConfig>()
+        coEvery {
+            backendManager.setActiveBackend(any(), any(), capture(configSlot))
+        } returns Result.success(Unit)
+
+        orchestrator.processRequest(
+            taskId = "test-cohere-keyed",
+            requestType = "text",
+            filePath = null,
+            overrides = RequestOverrides(prompt = "hi", source = null, sourcePackage = null),
+            queuePosition = 1,
+            queueTotal = 1,
+            context = mockk(relaxed = true),
+            cacheDir = java.io.File("/cache"),
+            listener = listener,
+            coroutineScope = this
+        )
+
+        coVerify {
+            backendManager.setActiveBackend(
+                LlmTranscriptionBackend.BACKEND_ID,
+                any(),
+                configSlot.captured)
+        }
+        assertEquals(bundle.absolutePath,
+            (configSlot.captured as BackendConfig.LiteRTConfig).modelPath)
+    }
+
+    // Lead review F2: the churn regression. Two consecutive requests with
+    // the cohere id preferred over a warm llm engine: no unload, no reload,
+    // for either of them.
+    @Test
+    fun `ensureBackendLoaded serves two cohere-preferred requests from the warm llm engine without churn`() = runTest {
+        val warmLlm = mockk<TranscriptionBackend>(relaxed = true) {
+            every { id } returns LlmTranscriptionBackend.BACKEND_ID
+            every { isReady() } returns true
+            every { getModelPath() } returns "/models/cohere.litertlm"
+        }
+        every { backendManager.hasActiveBackend() } returns true
+        every { backendManager.getActiveBackend() } returns warmLlm
+        every { preferencesManager.transcriptionBackend } returns flowOf(BuiltInBackendIds.COHERE_TRANSCRIBE)
+        every { preferencesManager.modelPath } returns flowOf("/models/cohere.litertlm")
+        every { llmManager.getModelPath() } returns "/models/cohere.litertlm"
+
+        repeat(2) { i ->
+            orchestrator.processRequest(
+                taskId = "test-cohere-churn-$i",
+                requestType = "text",
+                filePath = null,
+                overrides = RequestOverrides(prompt = "hi", source = null, sourcePackage = null),
+                queuePosition = 1,
+                queueTotal = 1,
+                context = mockk(relaxed = true),
+                cacheDir = java.io.File("/cache"),
+                listener = listener,
+                coroutineScope = this
+            )
+        }
+
+        coVerify(exactly = 0) { backendManager.unloadActiveBackend() }
+        coVerify(exactly = 0) { backendManager.setActiveBackend(any(), any(), any()) }
+    }
+
     // --- TASK-1164-interim (TASK-1176): the Cohere id rides the llm lane ---
 
     @Test
     fun `ensureBackendLoaded routes the cohere id to the llm backend with a LiteRTConfig`() = runTest {
+        // The UI-activation shape: the generic preference names a real file
+        // (loadCohereBackend disk-checks it; no keyed dir is written).
+        val bundle = java.io.File(cohereTmp.root, "ui-activated.litertlm").apply { writeText("x") }
         every { preferencesManager.transcriptionBackend } returns flowOf(BuiltInBackendIds.COHERE_TRANSCRIBE)
-        every { preferencesManager.modelPath } returns flowOf("/models/cohere.litertlm")
+        // Explicit null keyed path: the relaxed default's Flow answer is not
+        // relied on for the load's preference reads.
+        every { preferencesManager.sherpaModelPath(BuiltInBackendIds.COHERE_TRANSCRIBE) } returns flowOf(null)
+        every { preferencesManager.modelPath } returns flowOf(bundle.absolutePath)
         val configSlot = slot<BackendConfig>()
         coEvery {
             backendManager.setActiveBackend(any(), any(), capture(configSlot))
@@ -338,7 +422,7 @@ class TranscriptionOrchestratorTest : TranscriptionOrchestratorTestBase() {
                 any(),
                 configSlot.captured)
         }
-        assertEquals("/models/cohere.litertlm",
+        assertEquals(bundle.absolutePath,
             (configSlot.captured as BackendConfig.LiteRTConfig).modelPath)
     }
 

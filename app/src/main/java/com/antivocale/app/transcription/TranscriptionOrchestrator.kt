@@ -558,790 +558,1060 @@ class TranscriptionOrchestrator @Inject constructor(
         // Log request start
         markProcessing(taskId)
 
-        val startTime = System.currentTimeMillis()
+        // TASK-1075: this method is deliberately a SMALL dispatcher. Its
+        // former body compiled to 90,446 DEX code units with 578 catch
+        // handlers; the windowed speaker pass's cancel unwind rides this
+        // method's catch/finally (TASK-1172: SEGV at ExecuteSwitchImplCpp,
+        // throw_dex_pc=155874 vs the 90,446-unit method), so the body now
+        // lives in [runRequestMain] phases that return outcomes, and this
+        // frame maps the outcome, rethrows cancellation (after the phase
+        // cleanup) and owns the backendOverride unload.
+        val state = RequestRunState(
+            taskId = taskId,
+            requestType = requestType,
+            filePath = filePath,
+            prompt = prompt,
+            source = source,
+            sourcePackage = sourcePackage,
+            backendOverride = backendOverride,
+            languageOverride = languageOverride,
+            trackIndex = trackIndex,
+            senderName = senderName,
+            speakerLabelsOverride = speakerLabelsOverride,
+            isShareRequest = isShareRequest,
+            queuePosition = queuePosition,
+            queueTotal = queueTotal,
+            context = context,
+            cacheDir = cacheDir,
+            listener = listener,
+            coroutineScope = coroutineScope,
+            startTime = System.currentTimeMillis(),
+        )
+        val outcome = runRequestMain(state)
+        return finishRequestOutcome(state, outcome)
+    }
 
+    /**
+     * TASK-1075: what [runRequestMain] hands the small caller
+     * ([processRequestInner]). Cancellation is CARRIED here, never
+     * rethrown from inside the extracted body and never converted to a
+     * success: the small caller rethrows it after its own cleanup, so a
+     * cancelled job never unwinds a giant catch-handler chain (the ART
+     * switch-interpreter corruption this class of abort rides).
+     */
+    private sealed interface RequestMainOutcome {
+        /** The body completed (or parked/short-circuited) with its final Result. */
+        class Done(val result: Result<String>) : RequestMainOutcome
+
+        /** A real cancellation; rethrown by the small caller. */
+        class Cancelled(val exception: CancellationException) : RequestMainOutcome
+
+        /** OutOfMemoryError arm (an Error, not an Exception, so it needs its own channel). */
+        class Oom(val error: OutOfMemoryError) : RequestMainOutcome
+
+        /** Any other exception. */
+        class Errored(val error: Exception) : RequestMainOutcome
+
+        /** TASK-1075 code review: a non-OOM Error (StackOverflowError,
+         *  LinkageError...). Never mapped to an error surface, exactly as
+         *  before; [finishRequestOutcome] rethrows it after the
+         *  backendOverride unload's finally has run. */
+        class Unhandled(val error: Error) : RequestMainOutcome
+    }
+
+    /**
+     * TASK-1075: [processRequestInner]'s run state, ONE object shared by
+     * the extracted phases below (the same discipline as
+     * [PipelineRunState]): the phases wrap their bodies in `with(state)`,
+     * so the moved code reads exactly as it did when these were locals,
+     * and each phase's suspend state machine keeps one live reference
+     * instead of the whole request's spilled register set (the former
+     * single method's 90,446-unit / 578-catch shape).
+     */
+    private class RequestRunState(
+        val taskId: String,
+        val requestType: String,
+        val filePath: String?,
+        val prompt: String,
+        val source: String?,
+        val sourcePackage: String?,
+        val backendOverride: String?,
+        val languageOverride: String?,
+        val trackIndex: Int,
+        val senderName: String?,
+        val speakerLabelsOverride: Boolean?,
+        val isShareRequest: Boolean,
+        val queuePosition: Int,
+        val queueTotal: Int,
+        val context: Context,
+        val cacheDir: File,
+        val listener: TranscriptionListener,
+        val coroutineScope: CoroutineScope,
+        val startTime: Long,
+    ) {
+        /** TASK-1037: the resume arm's session row, read once at the gate. */
+        var resumeSession: TranscriptionSessionEntity? = null
+        /** The session-eligibility probe's duration when it ran. */
+        var probedDurationSeconds: Double? = null
+        /** TASK-1128: the would-be session identities (header and measured arms). */
+        var sessionRun: SessionRunContext? = null
+        var measuredSessionRun: SessionRunContext? = null
+        /** TASK-584: the first pass's recorded skip verdict. */
+        var dualSkip: DualRefinementPolicy.SkipOutcome? = null
+        /** GH #43: the fast first pass's result (null = none ran). */
+        var fastFirstPass: FirstPassOutcome? = null
+        var phase2BackendId: String = ""
+        var phase2Name: String? = null
+        /** The request's elapsed ms at the post-pass boundary (the funnel logs it). */
+        var duration = 0L
+        /** Design F4: the accurate load failure when a first pass exists. */
+        var f4LoadFailure: Throwable? = null
+        /** TASK-1108: the backend the entry load actually resolved. */
+        var runBackendId: String? = null
+        /** TASK-546 AC3: the language pin snapshot taken at load time. */
+        var runLanguagePin: String = "auto"
+        var collectSpeakers = false
+        var resumePrefixRows: List<SessionChunkEntity> = emptyList()
+        var resumeBankRows: List<SessionChunkEntity> = emptyList()
+        var completingResume = false
+        var postPassCrashed = false
+        /** The decode dispatch's result (the fold and post-passes consume it). */
+        var result: Result<TranscriptionResult> = Result.failure(IllegalStateException("unreachable"))
+        /** GH #83: the decode's speaker timeline, set by the dispatch's collector. */
+        var speakerTimeline: SpeakerTimeline? = null
+        /** TASK-1058: the timeline-absent skip token. */
+        var speakerSkipToken: String? = null
+        /** True when the delivered text came from the fast first pass. */
+        var deliveredFromFirstPass = false
+        /** The post-pass chain's output. */
+        var delivered: Result<TranscriptionResult> = Result.failure(IllegalStateException("unreachable"))
+        /** The speaker-labeling block's output (the final funnel folds it). */
+        var speakerLabeled: Result<TranscriptionResult> = Result.failure(IllegalStateException("unreachable"))
+    }
+
+    /**
+     * TASK-1075: the extracted body of the former [processRequestInner],
+     * phase by phase. Each phase returns null to continue or a terminal
+     * [RequestMainOutcome]; the three catches convert throws (including
+     * cancellation) into outcomes instead of unwinding out of here.
+     */
+    private suspend fun runRequestMain(state: RequestRunState): RequestMainOutcome =
         try {
-            // TASK-677 (GH #92 import half): a handed subtitle FILE imports as
-            // the transcript: the lenient parser turns cues into TimedSegments,
-            // no model loads, and the row is honestly labeled subtitle-sourced.
-            // A file that yields no cues is a hard error; the ASR fallback
-            // below cannot help a text file.
-            if (requestType == "subtitle_import") {
-                return processSubtitleImportRequest(
-                    taskId = taskId,
-                    filePath = filePath,
-                    sourcePackage = sourcePackage,
-                    isShareRequest = isShareRequest,
-                    startTime = startTime,
-                    context = context,
-                    listener = listener,
-                )
-            }
+            runSubtitleArms(state)?.let { return it }
+            runEngagementGate(state)?.let { return it }
+            runFirstPassAndLoad(state)?.let { return it }
+            runDecodeDispatch(state)?.let { return it }
+            runPostPassChain(state)?.let { return it }
+            runSpeakerLabeling(state)?.let { return it }
+            runFinalFunnel(state)
+        } catch (e: CancellationException) {
+            RequestMainOutcome.Cancelled(e)
+        } catch (e: OutOfMemoryError) {
+            RequestMainOutcome.Oom(e)
+        } catch (e: Exception) {
+            RequestMainOutcome.Errored(e)
+        } catch (e: Error) {
+            // TASK-1075 code review: the other Errors (StackOverflowError,
+            // LinkageError, UnsatisfiedLinkError...) were never surfaced by
+            // the former single method either, but its finally DID run the
+            // backendOverride unload on them. Carrying them as an outcome
+            // routes them through [finishRequestOutcome], whose finally
+            // unloads exactly as before; the arm rethrows, never mapping
+            // an Error to an error surface.
+            RequestMainOutcome.Unhandled(e)
+        }
 
-            // Subtitle mode: extract embedded text subtitles WITHOUT loading any model. On
-            // extraction failure (null/blank), fall back to the normal audio/ASR path below
-            // rather than reporting an error. This branch must run BEFORE ensureBackendLoaded
-            // so a missing model never blocks a subtitle hit.
-            if (requestType == "subtitles") {
-                val subtitleResult = processSubtitleRequest(
-                    taskId = taskId,
-                    filePath = filePath,
-                    trackIndex = trackIndex,
-                    source = source,
-                    sourcePackage = sourcePackage,
-                    isShareRequest = isShareRequest,
-                    startTime = startTime,
-                    context = context,
-                    cacheDir = cacheDir,
-                    listener = listener,
-                    coroutineScope = coroutineScope,
-                    queuePosition = queuePosition,
-                    queueTotal = queueTotal,
-                    prompt = prompt,
-                    backendOverride = backendOverride
-                )
-                // Non-null result = the subtitle path resolved the request (success OR a
-                // fallback-driven error already reported to the listener). Null = extraction
-                // yielded nothing and the caller should run ASR — handled below.
-                if (subtitleResult != null) return subtitleResult
-            }
-
-            // GH #43 (design D6): the two-pass first pass. Runs the fast
-            // streaming backend as phase 1 for instant visible text; phase 2
-            // below (the unmodified single-model path) refines it. Phase 1
-            // never touches the result funnel: no logSuccess, no onSuccess,
-            // no Tasker reply. Its text rides the row as interim, exactly
-            // like today's streaming partials.
-            // F0 guard: any unexpected exception in the phase-1 machinery
-            // (eligibility, load, streaming pass) degrades to the normal
-            // single-model run; phase 1 may never break a request.
-            // F1/F3 tokens land here when phase 1 attempted but degraded.
-            //
-            // TASK-1037 (GH #190): RESUMED stints take NO first pass (the
-            // simplify F1 rule; a fresh-engage candidate KEEPS it: the
-            // VAD path relies on it for speaker labels). The first pass
-            // would park its own whole-file text on the row (phase-2
-            // partials are suppressed under it, so the parked row could
-            // no longer show the session's checkpointed text), and a
-            // resumed stint's
-            // backendOverride disqualifies it anyway, which would silently
-            // drop the refinement relationship at the second stint. The
-            // duration probe pays one metadata open only for candidates
-            // (audio, file-backed, session-eligible origin); its result
-            // also decides the engage, so the skip and the engage cannot
-            // disagree. A probe that fails open (null duration) runs the
-            // first pass as today and NEVER engages a session: the header
-            // arm requires the dispatch candidacy this block builds, so
-            // unreadable metadata means no resumable session (the engage
-            // gate and this comment now agree).
-            val resumeSession = runCatching { sessionDao.getSession(taskId) }.getOrNull()
-            // TASK-1046: a zero-progress park on record means the previous
-            // stint decoded to the real end and STILL fell short of the
-            // recorded total (the duration tag overstates the content).
-            // Another resume cannot make progress; close as kept-text
-            // partial instead of looping the user through a park/resume
-            // cycle that only a Cancel could end. Lives HERE (the resume
-            // arm both the direct path and the service drain hydrate
-            // through), beside the completing check below.
-            if (resumeSession != null && resumeSession.noProgressParkCount >= 1) {
-                val reason = "Resume stopped: the previous resume made no progress " +
-                    "(the file's duration tag overstates its content); the recovered text is kept"
-                Log.w(TAG, reason)
-                // The row is PROCESSING here (markProcessing above promoted
-                // it out of PAUSED), and the close-as-partial arm closes
-                // PAUSED rows only: without the park-back the guarded
-                // UPDATE matches nothing and the row is left a zombie
-                // in-flight entry while the session rows are deleted
-                // (code review finding, 2026-11-25).
-                runCatching { logDao.parkProcessingAsPaused(taskId, null) }
-                    .onFailure { Log.w(TAG, "Gate park write failed for $taskId", it) }
-                closeSessionAsPartial(taskId, reason, context)
-                return Result.failure(IllegalStateException(reason))
-            }
-            if (resumeSession != null) {
-                runIsSessionRun = true
-                // TASK-1088: the resume intent holds only the task id; the
-                // stint's hint is the row's frozen count (entity KDoc).
-                // Coerced like the entry path: a corrupt row must not feed
-                // a negative count into sherpa's num_clusters.
-                runSpeakerCountHint = resumeSession.speakerCountHint.coerceAtLeast(0)
-                // Phase 4 review: candidacy is dispatch knowledge (resume or a
-                // probe-eligible request), set before any pass can write.
-                runIsSessionCandidate = true
-            }
-            // The probe's duration value rides down to the TASK-450 gate
-            // (efficiency round): a session-candidate request with VAD on
-            // would otherwise pay the same container-metadata open twice.
-            var probedDurationSeconds: Double? = null
-            var probedSessionIdentity: SessionRunContext? = null
-            val sessionRun: SessionRunContext? =
-                if (resumeSession == null && requestType == "audio" && !filePath.isNullOrEmpty() &&
-                    source != null && source != OpenTranscribeProviderService.SOURCE_OPENTRANSCRIBE
-                ) {
-                    // Phase 4 review (efficiency): the container-metadata
-                    // probe costs one retriever open, and the short-file
-                    // majority can never engage a session; the size floor
-                    // skips it for them. 1 MB sits below the smallest
-                    // possible SESSION_MIN_SECONDS file (AMR-NB 4.75 kbit/s
-                    // packs 30 minutes into ~1.05 MB), so nothing eligible
-                    // is misclassified short by the floor.
-                    val probeWorth = java.io.File(filePath).length() >= SESSION_PROBE_MIN_BYTES
-                    if (probeWorth) {
-                        probedDurationSeconds = runCatching {
-                            audioPreprocessor.getAudioDuration(filePath)
-                        }.getOrNull()
-                    }
-                    val longEnough = probedDurationSeconds
-                        ?.let { it >= AudioDurationPolicy.SESSION_MIN_SECONDS } == true
-                    // Built once for both consumers: the header engage (when
-                    // longEnough) and the measured engage below. A separate
-                    // reference, not a separate identity: the measured arm
-                    // stays a distinct context slot regardless.
-                    if (probedDurationSeconds != null) probedSessionIdentity = SessionRunContext(
-                        languagePin = resolvedLanguagePin(context, languageOverride),
-                        source = source,
-                        sourcePackage = sourcePackage,
-                        senderName = senderName)
-                    if (longEnough) probedSessionIdentity else null
-                } else null
-            if (sessionRun != null) runIsSessionCandidate = true
-            // TASK-1128 (GH #91 class): the measured engage. Built whenever
-            // the probe READ a duration: the probe and the header read the
-            // container through different code paths and can disagree on
-            // the same lying tag, so the header arm may decline even when
-            // sessionRun exists (probe over the floor, header under it).
-            // The pipeline's measured arm is the FALLBACK for every case
-            // where the header engage did not fire, engaging on the DECODED
-            // seconds once they cross the threshold (the one authority the
-            // lie cannot reach). This context is deliberately separate from
-            // sessionRun: candidacy that engages later must not flip
-            // runIsSessionCandidate now, or every probe-readable run would
-            // lose the first-pass seed below the engage point. A null probe
-            // (unreadable metadata) builds nothing: unreadable metadata
-            // keeps the documented no-session behavior above.
-            val measuredSessionRun: SessionRunContext? = probedSessionIdentity
-            var dualSkip: DualRefinementPolicy.SkipOutcome? = null
-            // Simplify review F1: the two-pass skip applies ONLY to resumed
-            // stints (definitively pipelined). A fresh-engage candidate that
-            // ends up on the VAD path (Gemma, Canary, VAD toggle on) keeps
-            // its first pass and speaker labels: no session is engaged there
-            // and the skips' rationale (parked text, partial timeline)
-            // does not apply.
-            val fastFirstPass = if (resumeSession != null) {
-                Log.i(TAG, "Resumed session stint (TASK-1037): two-pass first pass skipped")
-                null
-            } else runCatching {
-                runRefinementFirstPass(
-                    taskId = taskId, requestType = requestType, backendOverride = backendOverride,
-                    languageOverride = languageOverride,
-                    filePath = filePath, prompt = prompt, queuePosition = queuePosition,
-                    queueTotal = queueTotal, context = context, cacheDir = cacheDir,
-                    listener = listener, coroutineScope = coroutineScope,
-                    onSkipped = { outcome -> dualSkip = outcome },
-                )
-            }.onFailureRethrowingCancel {
-                // TASK-584 review: an unexpected failure AFTER a skip was
-                // recorded left the degradation unreported on the row (the
-                // run degraded but carried no skip verdict); keep whatever
-                // skip the machinery had already recorded.
-                if (dualSkip == null) {
-                    dualSkip = DualRefinementPolicy.SkipOutcome.plain(
-                        DualRefinementPolicy.SKIP_FAST_MACHINERY_FAILED)
-                }
-                Log.w(TAG, "First pass machinery failed; single-model run", it)
-            }.getOrNull()
-            val requestedBackendId = backendOverride ?: preferencesManager.transcriptionBackend.first()
-            // TASK-740 (GH #127): the pin the first pass carried out (read
-            // only when the two-pass was a candidate); applied as the
-            // phase-2 backend, never diverting a single-model run.
-            val refineBackendOverride = fastFirstPass?.refinePin
-            val phase2BackendId = refineBackendOverride ?: requestedBackendId
-            // Derived lazily (only when the two-pass ran) and defensively:
-            // the derivation reads backend state that an early-failing run
-            // (no file, load refusal) never reached, and a failure here must
-            // degrade to a skipped status line, never fail the run.
-            val phase2Name = fastFirstPass?.let {
-                runCatching { displayNameForBackend(context, phase2BackendId) }.getOrNull()
-            }
-            if (phase2Name != null) {
-                // Phase transition: the row keeps the first-pass text; the
-                // notification says what is happening now (the design's
-                // "Refining with <model>..." line).
-                runCatching {
-                    listener.onStatusUpdate(context.getString(R.string.refining_status, phase2Name))
-                }
-            }
-
-            // Ensure the correct backend is loaded. TASK-740: the pin replaces
-            // the active preference here; WITHOUT a pin the null flows on so
-            // the loader re-reads the preference itself (passing the resolved
-            // phase2BackendId would freeze this line's earlier read and change
-            // mid-run semantics after a Settings flip during phase 1).
-            // TASK-909/904: a successful sibling switch is stamped on the
-            // request's row (the History note renders from this flag).
-            val loadResult = ensureBackendLoaded(
-                context, refineBackendOverride ?: backendOverride, languageOverride,
-                onSiblingSwitch = { runCatching { logDao.setSwitchedToSibling(taskId) } })
-            // GH #45 / TASK-734/TASK-463: the credit writes AFTER the load's
-            // path resolution (which persists the corrected variant path) and
-            // BEFORE the decode: the failure row and the F4 arm keep the
-            // name, and the name is the variant that actually loaded, not the
-            // stale saved one. Metadata only: rethrow cancellation (the
-            // contract above), never break the run for the credit.
-            runCatching {
-                logDao.setModelName(taskId, phase2Name ?: displayNameForBackend(context, phase2BackendId))
-            }.onFailureRethrowingCancel()
-            // TASK-1108 review: snapshot the resolved backend id at LOAD time
-            // for the mid-stint NotInitialized self-heal's closure (the same
-            // load-time-snapshot discipline as the language pin below): a
-            // heal must reload THIS run's backend, never re-read a preference
-            // that a mid-run Settings flip may have moved (the TASK-545
-            // misattribution class).
-            val runBackendId = backendManager.getActiveBackend()?.id ?: backendOverride
-
-            // TASK-546 AC3 review F2: snapshot the pin at LOAD time, when the
-            // engine's language is decided. Reading the preference at success
-            // time (a minute later on a long run) would pin the row with a
-            // Settings change made mid-run that the decode never used (the
-            // TASK-545 misattribution class).
-            val runLanguagePin = resolvedLanguagePin(context, languageOverride)
-            // Design F4: the accurate model failed to load but a complete
-            // first pass exists. recoverFirstPass below routes it through the
-            // SAME funnel as F5 (punctuation and summary included), so both
-            // degradation arms deliver identically.
-            val f4LoadFailure = if (loadResult.isFailure && fastFirstPass != null)
-                loadResult.exceptionOrNull() else null
-            if (loadResult.isFailure && f4LoadFailure == null) {
-                val error = loadResult.exceptionOrNull()!!
-                val userMsg = userFacingErrorMessage(context, error)
-                val logMsg = "Failed to load backend: ${error.message}"
-                val duration = System.currentTimeMillis() - startTime
-                val isNoModel = isNoModelConfiguredError(error)
-                persistFailureContext(taskId, error, context)
-                // TASK-679: a memory-class load refusal (the opt-in pre-flight)
-                // leaves the breadcrumb naming who was resident and which load
-                // was refused; harmless no-op for every other load error.
-                if (isMemoryClassFailure(error)) {
-                    recordMemoryBreadcrumb(
-                        context, error, filePath,
-                        requestBackendId = backendOverride
-                            ?: preferencesManager.transcriptionBackend.first())
-                }
-                logError(taskId, logMsg, duration)
-                listener.onError(taskId, "BACKEND_LOAD_FAILED", userMsg, isShareRequest, isNoModel, duration,
-                    isMemoryFailure = isMemoryClassFailure(error))
-                return Result.failure(error)
-            }
-
-            // GH #45/TASK-734: the credit is written pre-decode above (the
-            // success-site rewrite was a duplicate of the same derivation).
-
-            // GH #83: the decode's speaker timeline for the optional
-            // speaker-labeling pass (retained chunks are references only;
-            // the concatenated copy is built lazily inside the pass, after
-            // ASR releases its own working set). The fast first pass passes
-            // no collector.
-            var speakerTimeline: SpeakerTimeline? = null
-            // TASK-1060.6: the request-scoped override wins (the History
-            // row's identify-speakers action forces the pass on a run whose
-            // global toggle is off; null keeps the preference read, the
-            // languageOverride idiom).
-            val collectSpeakers = speakerLabelsOverride
-                ?: runCatching {
-                    preferencesManager.speakerLabelsEnabled.first()
-                }.getOrDefault(false)
-
-            // TASK-1037: the resume arm's ONE chunk-store read, shared by the
-            // completeness decision below and the pipeline's prefill (the
-            // run owns this task id and the runMutex serializes writers, so
-            // a dispatch-time read is exactly what the pipeline would read
-            // moments later; the checkpoint sink only writes after it).
-            // TASK-1077: the read is the WHOLE table for the task now, so the
-            // already-decoded tail past a failed (rowless) chunk can bank
-            // instead of re-decoding; the prefix walk rides
-            // [SessionDao.contiguousPrefixFrom] over the same list and the
-            // bank rows are everything anchored at or past the prefix end.
-            val resumePrefixRows: List<SessionChunkEntity>
-            val resumeBankRows: List<SessionChunkEntity>
-            if (resumeSession != null) {
-                val allRows = runCatching { sessionDao.getChunks(taskId) }.getOrDefault(emptyList())
-                resumePrefixRows = sessionDao.contiguousPrefixFrom(allRows)
-                val prefixEnd = resumePrefixRows.lastOrNull()?.endSample ?: 0L
-                resumeBankRows = allRows.filter { it.startSample >= prefixEnd }
-            } else {
-                resumePrefixRows = emptyList()
-                resumeBankRows = emptyList()
-            }
-
-            // TASK-1037: a resumed session whose chunk store already covers
-            // the whole file is a stint that died during the post-passes
-            // (the COMPLETING state). Completeness is derived from the DATA
-            // (prefix end vs the actual total recorded at the COMPLETING
-            // transition), never from the state string the cold-start
-            // recovery already rewrote to PAUSED_SYSTEM. Equality, not
-            // reach: before that transition the total is the engage-time
-            // container claim, and an under-reporting tag (GH #91 class,
-            // TASK-1128) puts that claim BELOW the real content, so a
-            // prefix merely REACHING it proves nothing about the audio
-            // remaining (the killed stint would deliver as a silently
-            // truncated transcript). Both values come from the same decoded
-            // sample counter at the transition, so a rewritten total equals
-            // the prefix end exactly.
-            val completingResume = resumeSession != null && resumeSession.totalOutputSamples
-                ?.let { total -> (resumePrefixRows.lastOrNull()?.endSample ?: 0L) == total } == true
-            // The last checkpoint zeroes crashAtOffsetCount, so a count on a
-            // completing resume means a native crash or low-memory kill AFTER
-            // the decode finished, inside the post-passes: rerunning the
-            // speaker pass (the heaviest of them) would die the same way on
-            // every Resume, so that resume delivers unlabeled.
-            val postPassCrashed = completingResume && (resumeSession?.crashAtOffsetCount ?: 0) > 0
-
-            val result = when {
-                // A completing resume skips the decode entirely, rebuilds
-                // the result from the chunk rows and lets the post-pass
-                // chain below rerun exactly once at this true end (the
-                // plan's "resume skips decode and reruns post-passes" state
-                // row).
-                completingResume && resumeSession != null ->
-                    completedSessionFromStore(taskId, resumeSession, resumePrefixRows, context).also {
-                        // TASK-1060.4: no decode runs here, so the pass re-decodes the file.
-                        // The session row is the resume's source of truth for the path
-                        // (non-null by schema), so a delivery hydrated without one
-                        // cannot fail an already-complete transcript.
-                        if (collectSpeakers && !postPassCrashed) speakerTimeline = SpeakerTimeline.Windowed(
-                            SpeakerTimeline.Reason.RESUMED_SESSION,
-                            resumeSession.totalOutputSamples, resumeSession.filePath)
-                    }
-                requestType == "audio" -> if (f4LoadFailure != null) {
-                    recoverFirstPass(fastFirstPass!!, f4LoadFailure,
-                        DualRefinementPolicy.SKIP_REFINE_LOAD_FAILED)
-                } else {
-                    val phase2 = processAudioRequest(
+    /**
+     * TASK-1075 phase: the two subtitle arms (import and embedded-text
+     * extraction), the body's former head. Body moved verbatim; the early
+     * returns carry [RequestMainOutcome.Done] now.
+     */
+    private suspend fun runSubtitleArms(state: RequestRunState): RequestMainOutcome? {
+        with(state) {
+                // TASK-677 (GH #92 import half): a handed subtitle FILE imports as
+                // the transcript: the lenient parser turns cues into TimedSegments,
+                // no model loads, and the row is honestly labeled subtitle-sourced.
+                // A file that yields no cues is a hard error; the ASR fallback
+                // below cannot help a text file.
+                if (requestType == "subtitle_import") {
+                    return RequestMainOutcome.Done(processSubtitleImportRequest(
                         taskId = taskId,
                         filePath = filePath,
-                        prompt = prompt,
-                        queuePosition = queuePosition,
-                        queueTotal = queueTotal,
+                        sourcePackage = sourcePackage,
+                        isShareRequest = isShareRequest,
+                        startTime = startTime,
+                        context = context,
+                        listener = listener,
+                    ))
+                }
+
+                // Subtitle mode: extract embedded text subtitles WITHOUT loading any model. On
+                // extraction failure (null/blank), fall back to the normal audio/ASR path below
+                // rather than reporting an error. This branch must run BEFORE ensureBackendLoaded
+                // so a missing model never blocks a subtitle hit.
+                if (requestType == "subtitles") {
+                    val subtitleResult = processSubtitleRequest(
+                        taskId = taskId,
+                        filePath = filePath,
+                        trackIndex = trackIndex,
+                        source = source,
+                        sourcePackage = sourcePackage,
+                        isShareRequest = isShareRequest,
+                        startTime = startTime,
                         context = context,
                         cacheDir = cacheDir,
                         listener = listener,
                         coroutineScope = coroutineScope,
-                        // The first-pass text stays on the row; phase 2's
-                        // growing partials must not overwrite it (design D6).
-                        emitInterim = fastFirstPass == null,
-                        // TASK-681: the override must reach the LAN-offload
-                        // arm too (its language is a request field).
+                        queuePosition = queuePosition,
+                        queueTotal = queueTotal,
+                        prompt = prompt,
+                        backendOverride = backendOverride
+                    )
+                    // Non-null result = the subtitle path resolved the request (success OR a
+                    // fallback-driven error already reported to the listener). Null = extraction
+                    // yielded nothing and the caller should run ASR — handled below.
+                    if (subtitleResult != null) return RequestMainOutcome.Done(subtitleResult)
+                }
+                return null
+        }
+    }
+
+    /**
+     * TASK-1075 phase: the resume gate and the session-eligibility probe.
+     * The former body's engagement bookkeeping up to the measured-engage
+     * context; returns terminal only on the no-progress-resume stop.
+     */
+    private suspend fun runEngagementGate(state: RequestRunState): RequestMainOutcome? {
+        with(state) {
+                // GH #43 (design D6): the two-pass first pass. Runs the fast
+                // streaming backend as phase 1 for instant visible text; phase 2
+                // below (the unmodified single-model path) refines it. Phase 1
+                // never touches the result funnel: no logSuccess, no onSuccess,
+                // no Tasker reply. Its text rides the row as interim, exactly
+                // like today's streaming partials.
+                // F0 guard: any unexpected exception in the phase-1 machinery
+                // (eligibility, load, streaming pass) degrades to the normal
+                // single-model run; phase 1 may never break a request.
+                // F1/F3 tokens land here when phase 1 attempted but degraded.
+                //
+                // TASK-1037 (GH #190): RESUMED stints take NO first pass (the
+                // simplify F1 rule; a fresh-engage candidate KEEPS it: the
+                // VAD path relies on it for speaker labels). The first pass
+                // would park its own whole-file text on the row (phase-2
+                // partials are suppressed under it, so the parked row could
+                // no longer show the session's checkpointed text), and a
+                // resumed stint's
+                // backendOverride disqualifies it anyway, which would silently
+                // drop the refinement relationship at the second stint. The
+                // duration probe pays one metadata open only for candidates
+                // (audio, file-backed, session-eligible origin); its result
+                // also decides the engage, so the skip and the engage cannot
+                // disagree. A probe that fails open (null duration) runs the
+                // first pass as today and NEVER engages a session: the header
+                // arm requires the dispatch candidacy this block builds, so
+                // unreadable metadata means no resumable session (the engage
+                // gate and this comment now agree).
+                resumeSession = runCatching { sessionDao.getSession(taskId) }.getOrNull()
+                // TASK-1075: a local capture of the once-read row, so the moved
+                // body's null-checked member reads keep their smart casts.
+                val resumeSession = this.resumeSession
+                // TASK-1046: a zero-progress park on record means the previous
+                // stint decoded to the real end and STILL fell short of the
+                // recorded total (the duration tag overstates the content).
+                // Another resume cannot make progress; close as kept-text
+                // partial instead of looping the user through a park/resume
+                // cycle that only a Cancel could end. Lives HERE (the resume
+                // arm both the direct path and the service drain hydrate
+                // through), beside the completing check below.
+                if (resumeSession != null && resumeSession.noProgressParkCount >= 1) {
+                    val reason = "Resume stopped: the previous resume made no progress " +
+                        "(the file's duration tag overstates its content); the recovered text is kept"
+                    Log.w(TAG, reason)
+                    // The row is PROCESSING here (markProcessing above promoted
+                    // it out of PAUSED), and the close-as-partial arm closes
+                    // PAUSED rows only: without the park-back the guarded
+                    // UPDATE matches nothing and the row is left a zombie
+                    // in-flight entry while the session rows are deleted
+                    // (code review finding, 2026-11-25).
+                    runCatching { logDao.parkProcessingAsPaused(taskId, null) }
+                        .onFailure { Log.w(TAG, "Gate park write failed for $taskId", it) }
+                    closeSessionAsPartial(taskId, reason, context)
+                    return RequestMainOutcome.Done(Result.failure(IllegalStateException(reason)))
+                }
+                if (resumeSession != null) {
+                    runIsSessionRun = true
+                    // TASK-1088: the resume intent holds only the task id; the
+                    // stint's hint is the row's frozen count (entity KDoc).
+                    // Coerced like the entry path: a corrupt row must not feed
+                    // a negative count into sherpa's num_clusters.
+                    runSpeakerCountHint = resumeSession.speakerCountHint.coerceAtLeast(0)
+                    // Phase 4 review: candidacy is dispatch knowledge (resume or a
+                    // probe-eligible request), set before any pass can write.
+                    runIsSessionCandidate = true
+                }
+                // The probe's duration value rides down to the TASK-450 gate
+                // (efficiency round): a session-candidate request with VAD on
+                // would otherwise pay the same container-metadata open twice.
+                var probedSessionIdentity: SessionRunContext? = null
+                sessionRun =
+                    if (resumeSession == null && requestType == "audio" && !filePath.isNullOrEmpty() &&
+                        source != null && source != OpenTranscribeProviderService.SOURCE_OPENTRANSCRIBE
+                    ) {
+                        // TASK-1075: the guard above established non-null; the
+                        // capture restores the former smart cast on the field.
+                        val filePath = this.filePath!!
+                        // Phase 4 review (efficiency): the container-metadata
+                        // probe costs one retriever open, and the short-file
+                        // majority can never engage a session; the size floor
+                        // skips it for them. 1 MB sits below the smallest
+                        // possible SESSION_MIN_SECONDS file (AMR-NB 4.75 kbit/s
+                        // packs 30 minutes into ~1.05 MB), so nothing eligible
+                        // is misclassified short by the floor.
+                        val probeWorth = java.io.File(filePath).length() >= SESSION_PROBE_MIN_BYTES
+                        if (probeWorth) {
+                            probedDurationSeconds = runCatching {
+                                audioPreprocessor.getAudioDuration(filePath)
+                            }.getOrNull()
+                        }
+                        val longEnough = probedDurationSeconds
+                            ?.let { it >= AudioDurationPolicy.SESSION_MIN_SECONDS } == true
+                        // Built once for both consumers: the header engage (when
+                        // longEnough) and the measured engage below. A separate
+                        // reference, not a separate identity: the measured arm
+                        // stays a distinct context slot regardless.
+                        if (probedDurationSeconds != null) probedSessionIdentity = SessionRunContext(
+                            languagePin = resolvedLanguagePin(context, languageOverride),
+                            source = source,
+                            sourcePackage = sourcePackage,
+                            senderName = senderName)
+                        if (longEnough) probedSessionIdentity else null
+                    } else null
+                if (sessionRun != null) runIsSessionCandidate = true
+                // TASK-1128 (GH #91 class): the measured engage. Built whenever
+                // the probe READ a duration: the probe and the header read the
+                // container through different code paths and can disagree on
+                // the same lying tag, so the header arm may decline even when
+                // sessionRun exists (probe over the floor, header under it).
+                // The pipeline's measured arm is the FALLBACK for every case
+                // where the header engage did not fire, engaging on the DECODED
+                // seconds once they cross the threshold (the one authority the
+                // lie cannot reach). This context is deliberately separate from
+                // sessionRun: candidacy that engages later must not flip
+                // runIsSessionCandidate now, or every probe-readable run would
+                // lose the first-pass seed below the engage point. A null probe
+                // (unreadable metadata) builds nothing: unreadable metadata
+                // keeps the documented no-session behavior above.
+                measuredSessionRun = probedSessionIdentity
+                return null
+        }
+    }
+
+    /**
+     * TASK-1075 phase: the two-pass first pass, the accurate backend's
+     * load, the pre-decode model credit and the load-failure return.
+     */
+    private suspend fun runFirstPassAndLoad(state: RequestRunState): RequestMainOutcome? {
+        with(state) {
+                // Simplify review F1: the two-pass skip applies ONLY to resumed
+                // stints (definitively pipelined). A fresh-engage candidate that
+                // ends up on the VAD path (Gemma, Canary, VAD toggle on) keeps
+                // its first pass and speaker labels: no session is engaged there
+                // and the skips' rationale (parked text, partial timeline)
+                // does not apply.
+                fastFirstPass = if (resumeSession != null) {
+                    Log.i(TAG, "Resumed session stint (TASK-1037): two-pass first pass skipped")
+                    null
+                } else runCatching {
+                    runRefinementFirstPass(
+                        taskId = taskId, requestType = requestType, backendOverride = backendOverride,
                         languageOverride = languageOverride,
-                        // TASK-1108 review: pin the heal to the backend the
-                        // entry load actually resolved (captured after it, not
-                        // re-read from the preference at heal time: a mid-run
-                        // Settings flip must not silently switch models
-                        // mid-transcript, the TASK-545 misattribution class
-                        // completedSessionFromStore freezes against).
-                        reEnsureBackend = {
-                            ensureBackendLoaded(context, runBackendId, languageOverride,
-                                onSiblingSwitch = { runCatching { logDao.setSwitchedToSibling(taskId) } })
-                        },
-                        // TASK-1037: the session identity (fresh or resumed)
-                        // rides to the pipeline with the dispatch-time prefix
-                        // rows (the one chunk-store read).
-                        resumeSession = resumeSession,
-                        resumePrefixRows = resumePrefixRows,
-                        resumeBankRows = resumeBankRows,
-                        sessionRun = sessionRun,
-                        measuredSessionRun = measuredSessionRun,
-                        probedDurationSeconds = probedDurationSeconds,
-                        // TASK-1060.4: a resumed stint holds only its tail,
-                        // so the pipeline hands it the windowed arm, which
-                        // re-decodes the whole file.
-                        collectSamples = if (collectSpeakers) {
-                            { timeline -> speakerTimeline = timeline }
-                        } else null,
+                        filePath = filePath, prompt = prompt, queuePosition = queuePosition,
+                        queueTotal = queueTotal, context = context, cacheDir = cacheDir,
+                        listener = listener, coroutineScope = coroutineScope,
+                        onSkipped = { outcome -> dualSkip = outcome },
                     )
-                    if (fastFirstPass == null) {
-                        phase2
-                    } else {
-                        phase2.fold(
-                            onSuccess = { refined ->
-                                refinementFoldSuccess(fastFirstPass, refined)
-                            },
-                            onFailure = { failure ->
-                                if (failure is SessionPaused) {
-                                    // Code review: the sentinel must pass
-                                    // THROUGH the fold unrecovered; letting
-                                    // recoverFirstPass convert it to a
-                                    // first-pass SUCCESS would delete the
-                                    // session and lose the pause.
-                                    Result.failure(failure)
-                                } else {
-                                    // Design F5: deliver through the same funnel.
-                                    recoverFirstPass(fastFirstPass, failure,
-                                        DualRefinementPolicy.SKIP_REFINE_INFERENCE_FAILED)
-                                }
-                            },
-                        )
+                }.onFailureRethrowingCancel {
+                    // TASK-584 review: an unexpected failure AFTER a skip was
+                    // recorded left the degradation unreported on the row (the
+                    // run degraded but carried no skip verdict); keep whatever
+                    // skip the machinery had already recorded.
+                    if (dualSkip == null) {
+                        dualSkip = DualRefinementPolicy.SkipOutcome.plain(
+                            DualRefinementPolicy.SKIP_FAST_MACHINERY_FAILED)
+                    }
+                    Log.w(TAG, "First pass machinery failed; single-model run", it)
+                }.getOrNull()
+                val requestedBackendId = backendOverride ?: preferencesManager.transcriptionBackend.first()
+                // TASK-740 (GH #127): the pin the first pass carried out (read
+                // only when the two-pass was a candidate); applied as the
+                // phase-2 backend, never diverting a single-model run.
+                val refineBackendOverride = fastFirstPass?.refinePin
+                phase2BackendId = refineBackendOverride ?: requestedBackendId
+                // Derived lazily (only when the two-pass ran) and defensively:
+                // the derivation reads backend state that an early-failing run
+                // (no file, load refusal) never reached, and a failure here must
+                // degrade to a skipped status line, never fail the run.
+                phase2Name = fastFirstPass?.let {
+                    runCatching { displayNameForBackend(context, phase2BackendId) }.getOrNull()
+                }
+                if (phase2Name != null) {
+                    // Phase transition: the row keeps the first-pass text; the
+                    // notification says what is happening now (the design's
+                    // "Refining with <model>..." line).
+                    runCatching {
+                        listener.onStatusUpdate(context.getString(R.string.refining_status, phase2Name))
                     }
                 }
-                else -> processTextRequest(prompt)
-            }
 
-            // TASK-1037: the parked-stint sentinel exits HERE, at one site
-            // ahead of every error surface (the fold below is the
-            // false-error path the plan's risk table pins by test: no
-            // logError row, no error notification, no Tasker reply, no
-            // silent-model demotion). The parking writes land inside
-            // [parkSessionAtBoundary].
-            (result.exceptionOrNull() as? SessionPaused)?.let { paused ->
-                parkSessionAtBoundary(taskId, paused.accumulatedText, context)
-                return Result.failure(paused)
-            }
+                // Ensure the correct backend is loaded. TASK-740: the pin replaces
+                // the active preference here; WITHOUT a pin the null flows on so
+                // the loader re-reads the preference itself (passing the resolved
+                // phase2BackendId would freeze this line's earlier read and change
+                // mid-run semantics after a Settings flip during phase 1).
+                // TASK-909/904: a successful sibling switch is stamped on the
+                // request's row (the History note renders from this flag).
+                val loadResult = ensureBackendLoaded(
+                    context, refineBackendOverride ?: backendOverride, languageOverride,
+                    onSiblingSwitch = { runCatching { logDao.setSwitchedToSibling(taskId) } })
+                // GH #45 / TASK-734/TASK-463: the credit writes AFTER the load's
+                // path resolution (which persists the corrected variant path) and
+                // BEFORE the decode: the failure row and the F4 arm keep the
+                // name, and the name is the variant that actually loaded, not the
+                // stale saved one. Metadata only: rethrow cancellation (the
+                // contract above), never break the run for the credit.
+                runCatching {
+                    logDao.setModelName(taskId, phase2Name ?: displayNameForBackend(context, phase2BackendId))
+                }.onFailureRethrowingCancel()
+                // TASK-1108 review: snapshot the resolved backend id at LOAD time
+                // for the mid-stint NotInitialized self-heal's closure (the same
+                // load-time-snapshot discipline as the language pin below): a
+                // heal must reload THIS run's backend, never re-read a preference
+                // that a mid-run Settings flip may have moved (the TASK-545
+                // misattribution class).
+                runBackendId = backendManager.getActiveBackend()?.id ?: backendOverride
 
-            val duration = System.currentTimeMillis() - startTime
-
-            // TASK-276: the punctuation pass maps the RESULT before the fold, so
-            // the returned value, the log row and the notification all carry the
-            // same final text. It runs exactly once at this single funnel for
-            // every decode path (pipeline, parallel, VAD-progressive); text
-            // requests are the LLM's own output and take no pass.
-            // TASK-121.4: the summary pass chains AFTER it and only attaches
-            // metadata; the delivered text is whatever the punctuation pass
-            // left (or the raw transcript when it skipped).
-            // TASK-672: the repetition-loop collapse sits between the two, so
-            // the summary judges the collapsed text, not the loop.
-            // TASK-698: the post-pass chain (collapse, punctuation, summary) is
-            // one silent stretch (SUMMARY_BUDGET_MS alone is 8x the staleness
-            // gate). TASK-699 stage 2: the run-level span covers the chain;
-            // the former per-chain span is gone.
-            val delivered: Result<TranscriptionResult> =
-                if (requestType == "audio" && result.isSuccess) {
-                    // Captured once here (not re-read inside the pass): the
-                    // backend that produced this result. The queue is serial,
-                    // so nothing else has swapped it since the ASR finished.
-                    // Guard-review finding (pre-existing on the F5 arm): when
-                    // the delivered text came from the FAST first pass, the
-                    // producer is the fast model, not the still-active
-                    // accurate one; with the LLM selected the polish would
-                    // otherwise be skipped on non-LLM text.
-                    val deliveredFromFirstPass =
-                        result.getOrNull()?.firstPass?.skipOutcome != null
-                    val asrBackendId = when {
-                        deliveredFromFirstPass ->
-                            result.getOrNull()?.firstPass?.processing?.backendId
-                                ?: backendManager.getActiveBackend()?.id
-                        else -> backendManager.getActiveBackend()?.id
-                    }
-                    if (asrBackendId == null) result
-                    else result
-                        .map { applyRepetitionCollapse(it) }
-                        // TASK-910: BEFORE the punctuation pass (review:
-                        // the pass rewords the text without updating the
-                        // cues, so a post-pass alignment gate would fail on
-                        // the mainstream polished path and the feature would
-                        // silently no-op). Here text and cues still agree;
-                        // the punctuation pass then chunks at the breaks and
-                        // rejoins with its own \n\n (fenced), preserving
-                        // them, and its per-chunk word-acceptance guards the
-                        // words on either side.
-                        .map { applyParagraphBreaks(it) }
-                        .map { applyPunctuationPass(context, asrBackendId, it, listener) }
-                        .map { applySummaryPass(context, it, listener) }
-                } else result
-
-            // GH #83: the optional speaker-labeling pass. Runs on the same
-            // timeline the cues were assembled on (the concatenated
-            // preprocessed chunks), labels each cue by speech-time voting,
-            // and can only ADD metadata: any failure logs and delivers the
-            // unlabeled result, never breaking the run.
-            // TASK-600 F13: an honest skip reason. The log names the decode
-            // path ONLY when a decode actually delivered and the pass had
-            // something to skip; a failed run (memory refusal, decode error,
-            // pipeline exception) never decoded, so nothing was skipped and
-            // the old blanket line misattributed those failures to the path.
-            // TASK-1060.4: over-budget streaming runs, TASK-728 abandonments
-            // and resumed sessions no longer land here; they hand the
-            // windowed arm. TASK-1091: VAD-segmented whole-file runs hand it
-            // too, which leaves the TASK-681 offload arm (nothing decodes on
-            // the phone) as the one local-success shape without a timeline.
-            val deliveredFromFirstPass =
-                result.getOrNull()?.firstPass?.skipOutcome != null
-            // TASK-1058: the skip token a timeline-absent run stamps on its
-            // delivered result (the row's localized caption). A crash after
-            // the post-passes is a resumed-session class; the other causes
-            // (dual-refinement fallback, remote offload) share the honest
-            // no-timeline caption.
-            var speakerSkipToken: String? = null
-            if (collectSpeakers && speakerTimeline == null && requestType == "audio" &&
-                delivered.isSuccess && delivered.getOrNull()?.text?.isNotBlank() == true
-            ) {
-                val cause = when {
-                    postPassCrashed ->
-                        "the previous stint died in the post-passes by native crash or low-memory kill " +
-                            "(${resumeSession?.crashAtOffsetCount} since the last checkpoint)"
-                    deliveredFromFirstPass ->
-                        "dual-refinement fallback to the first pass, whose decode collects none"
-                    else -> "TASK-681 remote-offloaded"
-                }
-                Log.i(TAG, "Speaker labels skipped: no sample timeline reached this pass ($cause)")
-                speakerSkipToken = if (postPassCrashed)
-                    SpeakerTimeline.SKIP_RESUMED_STINT
-                else SpeakerTimeline.SKIP_NO_TIMELINE
-            }
-            // TASK-872 gate round: a backend whose output carries its own
-            // speaker attribution (VibeVoice's literal "Speaker N:" lines)
-            // must not get the app's labels ON TOP of them (double labeling
-            // on every cue). Placed AFTER the no-timeline skip above so this
-            // skip carries its own honest reason line instead of being
-            // misattributed to the timeline-absent causes (the TASK-600 F13
-            // family); the flag is a live getter over the loaded path, so
-            // either placement reads the same post-re-init engine.
-            // Round 2: the PRODUCER decides, not the ACTIVE backend (the
-            // same class the punctuation pass guards against above): on the
-            // dual-refinement degradation arms the delivered text comes from
-            // the FAST first-pass model while the active backend is the
-            // phase-2 one; keying on the active backend would skip the pass
-            // on text with NO native labels of its own. The fast producer
-            // never emits native labels, so first-pass delivery never skips.
-            val producerEmitsNativeLabels = !deliveredFromFirstPass &&
-                backendManager.getActiveBackend()?.emitsNativeSpeakerLabels == true
-            // delivered.isSuccess: a failed run never decoded, so nothing
-            // was skipped (the TASK-600 F13 rule).
-            if (producerEmitsNativeLabels && speakerTimeline != null && delivered.isSuccess) {
-                Log.i(TAG, "Speaker labels skipped: the delivered text carries native speaker labels (TASK-872)")
-                speakerTimeline = null
-                speakerSkipToken = SpeakerTimeline.SKIP_NATIVE_LABELS
-            }
-            // TASK-698: diarization (plus the first-use model download) is a
-            // silent stretch. TASK-699 stage 2: the run-level span covers it.
-            // TASK-1068: a pause honored INSIDE the windowed pass unwinds
-            // here as [SpeakerPassPaused] (CancellationException-shaped, so
-            // [degradeTo] rethrows it instead of degrading the transcript).
-            // The catch is the post-pass park: the decode is complete and
-            // checkpointed (the session sits in COMPLETING), the delivered
-            // text is the store's assembly, so parking hands the run to the
-            // completing-resume arm, which skips the decode and reruns the
-            // post-passes from the store on Resume. Same contract as the
-            // stint park's interception above: no logError, no error
-            // surface, no demotion; the run's backendOverride finally still
-            // runs, since a return does not skip it.
-            val speakerLabeled: Result<TranscriptionResult> = try {
-                if (!delivered.isSuccess) delivered
-                else when (val timeline = speakerTimeline) {
-                    is SpeakerTimeline.Retained ->
-                        applySpeakerLabels(context, delivered, timeline, listener)
-                    is SpeakerTimeline.Windowed ->
-                        // A timeline exists only for a file decode; the
-                        // source path rides on the timeline itself.
-                        applyWindowedSpeakerLabels(context, taskId, delivered, timeline, listener)
-                    // TASK-1058: a timeline-absent delivery stamps its skip
-                    // token; a labeled run carries none (the common case:
-                    // skip the byte-identical copy, simplify efficiency
-                    // round 2026-12-07).
-                    null ->
-                        if (speakerSkipToken == null) delivered
-                        else delivered.map { it.copy(speakerSkipReason = speakerSkipToken) }
-                }
-            } catch (e: SpeakerPassPaused) {
-                speakerTimeline = null
-                // Review (2026-12-07): the park's landing must never wipe
-                // the interim text the stint already wrote. The store
-                // assembly swallows a read failure to empty (the sick-disk
-                // class, TASK-1133), so the DELIVERED text backstops an
-                // empty store read. The two are NOT the same text: the
-                // store copy is the RAW per-chunk decode; the delivered
-                // result carries the polish chain's output. The fallback
-                // lands the polished class on the row (the better text);
-                // do not read this asymmetry away.
-                val parkedText = assembledSessionTextOf(taskId)
-                    .takeIf { it.isNotEmpty() }
-                    ?: delivered.getOrThrow().text
-                parkSessionAtBoundary(taskId, parkedText, context)
-                return Result.failure(e)
-            }
-            // The retained chunks must not outlive the pass.
-            speakerTimeline = null
-
-            speakerLabeled.fold(
-                onSuccess = { transcriptionResult ->
-                    // F8 (review): the delivered text is the FAST model's when
-                    // refinement failed; credit it, not the accurate one.
-                    if (transcriptionResult.firstPass?.skipOutcome != null) {
-                        // F8 credit by DISPLAY name: the Logs model column
-                        // renders verbatim, so a raw backend id must never
-                        // reach it (loop arm newly routes completed phase-2
-                        // runs through here too).
-                        fastFirstPass?.processing?.backendId?.let { fastId ->
-                            // The suspend derivation stays OUTSIDE the catch so
-                            // a cancellation unwinds here, not at the next
-                            // suspension point (review F8).
-                            val name = displayNameForBackend(context, fastId)
-                            runCatching { logDao.setModelName(taskId, name) }
-                        }
-                    }
-                    // TASK-583 (GH #110): the dual arms skip on loops; a
-                    // single-model run delivered loop text as a clean SUCCESS.
-                    // Evaluate the delivered text here (policy: see the
-                    // repetitionSuspected field).
-                    val loopSuspected = transcriptionResult.firstPass == null &&
-                        RepetitionLoopDetector.detect(transcriptionResult.text) != null
-                    if (loopSuspected) {
-                        Log.w(TAG, "Single-model repetition loop suspected on the delivered transcript (TASK-583)")
-                    }
-                    logSuccess(
-                        taskId,
-                        transcriptionResult.text,
-                        duration,
-                        isShareRequest = isShareRequest,
-                        transcriptionResult.isPartial,
-                        transcriptionResult.failedChunkCount,
-                        rawTranscript = transcriptionResult.rawTranscript,
-                        summary = transcriptionResult.summary,
-                        summarySkipReason = transcriptionResult.summarySkipReason,
-                        speakerSkipReason = transcriptionResult.speakerSkipReason,
-                        segments = transcriptionResult.segments,
-                        processing = transcriptionResult.processing
-                            ?.withRefinement(
-                                refinedFrom = fastFirstPass?.processing?.takeIf {
-                                    transcriptionResult.firstPass?.skipOutcome == null
-                                },
-                                skipOutcome = transcriptionResult.firstPass?.skipOutcome
-                                    ?: dualSkip,
-                            )
-                            ?.let { if (loopSuspected) it.copy(repetitionSuspected = true) else it },
-                        detectedLanguage = transcriptionResult.detectedLanguage,
-                        languagePin = runLanguagePin,
-                        firstPassTranscript = when {
-                            // F4/F5 delivered the first pass AS the final text:
-                            // no duplicate block; the caption carries the story.
-                            transcriptionResult.firstPass?.skipOutcome != null -> null
-                            else -> transcriptionResult.firstPass?.text
-                        }
-                    )
-                    listener.onSuccess(taskId, transcriptionResult.text, isShareRequest, sourcePackage, duration,
-                        confidence = transcriptionResult.confidence,
-                        detectedLanguage = transcriptionResult.detectedLanguage,
-                        isPartial = transcriptionResult.isPartial,
-                        failedChunkCount = transcriptionResult.failedChunkCount,
-                        streamedWithoutVad = transcriptionResult.streamedWithoutVad,
-                        segments = transcriptionResult.segments,
-                        repetitionSuspected = loopSuspected,
-                        // GH #43: which fast model the text refined from, or
-                        // the not-refined sentinel (F4/F5 delivery).
-                        refinementOutcome = when {
-                            transcriptionResult.firstPass?.skipOutcome != null ->
-                                DualRefinementPolicy.NOT_REFINED
-                            // TASK-601: the contract is the fast model's DISPLAY
-                            // name (formatted into the localized "Refined from
-                            // %1$s"); the raw catalog id was reaching every
-                            // locale's notification.
-                            else -> fastFirstPass?.processing?.backendId
-                                ?.let { displayNameForBackend(context, it) }
-                        }
-                    )
-                },
-                onFailure = { error ->
-                    val logMsg = error.message ?: "Unknown error"
-                    // TASK-568: the decoded-at-failure context (written by the
-                    // streaming catches) must survive this writeback, so no
-                    // elapsed duration here; the notification instead GAINS
-                    // the decoded-of-total sentence when the failure carries it.
-                    // The streaming path already persisted the rich context
-                    // (chunks, durations, backend) inside pipelineFailed; a
-                    // second persist here would clobber it with the all-null
-                    // shape, so only non-streaming failures write their own.
-                    if (error !is PipelineFailure) {
-                        persistFailureContext(taskId, error, context)
-                    }
-                    // TASK-679: the decode-side memory refusal rides the result
-                    // (not a throw); it reaches this fold as InsufficientMemory.
+                // TASK-546 AC3 review F2: snapshot the pin at LOAD time, when the
+                // engine's language is decided. Reading the preference at success
+                // time (a minute later on a long run) would pin the row with a
+                // Settings change made mid-run that the decode never used (the
+                // TASK-545 misattribution class).
+                runLanguagePin = resolvedLanguagePin(context, languageOverride)
+                // Design F4: the accurate model failed to load but a complete
+                // first pass exists. recoverFirstPass below routes it through the
+                // SAME funnel as F5 (punctuation and summary included), so both
+                // degradation arms deliver identically.
+                f4LoadFailure = if (loadResult.isFailure && fastFirstPass != null)
+                    loadResult.exceptionOrNull() else null
+                if (loadResult.isFailure && f4LoadFailure == null) {
+                    val error = loadResult.exceptionOrNull()!!
+                    val userMsg = userFacingErrorMessage(context, error)
+                    val logMsg = "Failed to load backend: ${error.message}"
+                    val duration = System.currentTimeMillis() - startTime
+                    val isNoModel = isNoModelConfiguredError(error)
+                    persistFailureContext(taskId, error, context)
+                    // TASK-679: a memory-class load refusal (the opt-in pre-flight)
+                    // leaves the breadcrumb naming who was resident and which load
+                    // was refused; harmless no-op for every other load error.
                     if (isMemoryClassFailure(error)) {
                         recordMemoryBreadcrumb(
                             context, error, filePath,
                             requestBackendId = backendOverride
-                                ?: backendManager.activeBackendId.value)
+                                ?: preferencesManager.transcriptionBackend.first())
                     }
-                    val blankError = error as? TranscriptionException.NoTranscriptionProduced
-                    var userMsg = userFacingErrorMessage(context, error)
-                    logError(taskId, if (blankError?.noSpeech == true) userMsg else logMsg)
-                    if (error is PipelineFailure) {
-                        DecodedOfTotalFormat.format(context, error.decodedSeconds, error.totalSeconds)
-                            ?.let { userMsg += " $it" }
-                    }
-                    val isNoModel = isNoModelConfiguredError(error)
-                    listener.onError(taskId, "INFERENCE_ERROR", userMsg, isShareRequest, isNoModel, duration,
-                        isMemoryFailure = isMemoryClassFailure(error),
-                        isDecodeError = isDecodeFamilyError(error),
-                        noSpeech = blankError?.noSpeech == true)
+                    logError(taskId, logMsg, duration)
+                    listener.onError(taskId, "BACKEND_LOAD_FAILED", userMsg, isShareRequest, isNoModel, duration,
+                        isMemoryFailure = isMemoryClassFailure(error))
+                    return RequestMainOutcome.Done(Result.failure(error))
                 }
-            )
+                return null
+        }
+    }
 
-            return delivered.map { it.text }
+    /**
+     * TASK-1075 phase: the decode dispatch. The speaker-timeline collector
+     * seam, the resume chunk-store read, the completing-resume derivation,
+     * the audio/text backend dispatch (the former `when` block) and the
+     * parked-stint (SessionPaused) interception.
+     */
+    private suspend fun runDecodeDispatch(state: RequestRunState): RequestMainOutcome? {
+        with(state) {
+                // TASK-1075: local captures (smart casts, see the gate phase);
+                // all three are stable since their writing phase returned.
+                val resumeSession = this.resumeSession
+                val fastFirstPass = this.fastFirstPass
+                val f4LoadFailure = this.f4LoadFailure
+                // GH #45/TASK-734: the credit is written pre-decode above (the
+                // success-site rewrite was a duplicate of the same derivation).
 
-        } catch (e: CancellationException) {
-            // TASK-1074: NO Room work here. The cancellation decision lives
-            // with the caller that cancelled the job: a user cancel settles
-            // from ITS live scope after cancelAndJoin ([settleUserCancel]),
-            // a scope teardown (service stop, system kill) settles nothing
-            // and leaves the session ACTIVE for SuspendedRunRecovery (the
-            // TASK-1037 invariant). Inside the cancelled coroutine a Room
-            // write would itself be cancelled anyway (the marker channel
-            // existed only to route around that), so the catch keeps only
-            // the non-Room throttle-key cleanup and the exit flag that
-            // keeps the accumulator alive for the caller's settle.
-            lastInterimRoomWriteMs.remove(taskId)
-            throw e
-        } catch (e: OutOfMemoryError) {
-            // TASK-396: OOM is an Error, not an Exception; without this catch it
-            // escapes processRequest unhandled and the user sees a crash instead
-            // of the memory advice. Keep this handler lean (the heap is exhausted):
-            // reuse the existing logError/listener paths, map to the dedicated
-            // string, and bail.
-            Log.e(TAG, "Out of memory during transcription", e)
-            // TASK-679: the breadcrumb FIRST (a synchronous write; every later
-            // line in this handler could itself die on the exhausted heap and
-            // the process may not survive the request at all).
-            recordMemoryBreadcrumb(
-                context, e, filePath,
-                requestBackendId = backendOverride ?: backendManager.activeBackendId.value)
-            val duration = System.currentTimeMillis() - startTime
-            persistFailureContext(taskId, e, context)
-            logError(taskId, "OutOfMemoryError")
-            // TASK-631: the advice differs by protection state. With protection
-            // OFF (default) the notification's action offers to enable it; with
-            // protection ON it already tried the guard and the advice must be
-            // close apps / smaller model, not "enable what is enabled". The
-            // localized text travels as errorMessage (the service no longer
-            // swaps the string for this code).
-            val protectionOn = preferencesManager.memoryProtection.first()
-            val oomMessage = context.getString(
-                if (protectionOn) R.string.error_oom_transcription_protected
-                else R.string.error_oom_transcription)
-            listener.onError(taskId, "OUT_OF_MEMORY", oomMessage, isShareRequest, false, duration,
-                isMemoryFailure = !protectionOn)
-            return Result.failure(TranscriptionException.InsufficientMemory(oomMessage))
-        } catch (e: Exception) {
-            Log.e(TAG, "Error processing request", e)
-            val duration = System.currentTimeMillis() - startTime
-            val errorMsg = e.message ?: "Unknown error"
-            persistFailureContext(taskId, e, context)
-            logError(taskId, errorMsg)
-            // TASK-606 R5 (round 15): route through the shared funnel (its
-            // WedgeAbortException arm carries the localized string; every
-            // other error keeps the raw message this catch always sent).
-            val userMsg = if (e is WedgeAbortException) {
-                userFacingErrorMessage(context, e)
-            } else {
-                errorMsg
+                // GH #83: the decode's speaker timeline for the optional
+                // speaker-labeling pass (retained chunks are references only;
+                // the concatenated copy is built lazily inside the pass, after
+                // ASR releases its own working set). The fast first pass passes
+                // no collector.
+                speakerTimeline = null
+                // TASK-1060.6: the request-scoped override wins (the History
+                // row's identify-speakers action forces the pass on a run whose
+                // global toggle is off; null keeps the preference read, the
+                // languageOverride idiom).
+                collectSpeakers = speakerLabelsOverride
+                    ?: runCatching {
+                        preferencesManager.speakerLabelsEnabled.first()
+                    }.getOrDefault(false)
+
+                // TASK-1037: the resume arm's ONE chunk-store read, shared by the
+                // completeness decision below and the pipeline's prefill (the
+                // run owns this task id and the runMutex serializes writers, so
+                // a dispatch-time read is exactly what the pipeline would read
+                // moments later; the checkpoint sink only writes after it).
+                // TASK-1077: the read is the WHOLE table for the task now, so the
+                // already-decoded tail past a failed (rowless) chunk can bank
+                // instead of re-decoding; the prefix walk rides
+                // [SessionDao.contiguousPrefixFrom] over the same list and the
+                // bank rows are everything anchored at or past the prefix end.
+                if (resumeSession != null) {
+                    val allRows = runCatching { sessionDao.getChunks(taskId) }.getOrDefault(emptyList())
+                    resumePrefixRows = sessionDao.contiguousPrefixFrom(allRows)
+                    val prefixEnd = resumePrefixRows.lastOrNull()?.endSample ?: 0L
+                    resumeBankRows = allRows.filter { it.startSample >= prefixEnd }
+                } else {
+                    resumePrefixRows = emptyList()
+                    resumeBankRows = emptyList()
+                }
+
+
+                // TASK-1037: a resumed session whose chunk store already covers
+                // the whole file is a stint that died during the post-passes
+                // (the COMPLETING state). Completeness is derived from the DATA
+                // (prefix end vs the actual total recorded at the COMPLETING
+                // transition), never from the state string the cold-start
+                // recovery already rewrote to PAUSED_SYSTEM. Equality, not
+                // reach: before that transition the total is the engage-time
+                // container claim, and an under-reporting tag (GH #91 class,
+                // TASK-1128) puts that claim BELOW the real content, so a
+                // prefix merely REACHING it proves nothing about the audio
+                // remaining (the killed stint would deliver as a silently
+                // truncated transcript). Both values come from the same decoded
+                // sample counter at the transition, so a rewritten total equals
+                // the prefix end exactly.
+                completingResume = resumeSession != null && resumeSession.totalOutputSamples
+                    ?.let { total -> (resumePrefixRows.lastOrNull()?.endSample ?: 0L) == total } == true
+                // The last checkpoint zeroes crashAtOffsetCount, so a count on a
+                // completing resume means a native crash or low-memory kill AFTER
+                // the decode finished, inside the post-passes: rerunning the
+                // speaker pass (the heaviest of them) would die the same way on
+                // every Resume, so that resume delivers unlabeled.
+                postPassCrashed = completingResume && (resumeSession?.crashAtOffsetCount ?: 0) > 0
+
+                result = when {
+                    // A completing resume skips the decode entirely, rebuilds
+                    // the result from the chunk rows and lets the post-pass
+                    // chain below rerun exactly once at this true end (the
+                    // plan's "resume skips decode and reruns post-passes" state
+                    // row).
+                    completingResume && resumeSession != null ->
+                        completedSessionFromStore(taskId, resumeSession, resumePrefixRows, context).also {
+                            // TASK-1060.4: no decode runs here, so the pass re-decodes the file.
+                            // The session row is the resume's source of truth for the path
+                            // (non-null by schema), so a delivery hydrated without one
+                            // cannot fail an already-complete transcript.
+                            if (collectSpeakers && !postPassCrashed) speakerTimeline = SpeakerTimeline.Windowed(
+                                SpeakerTimeline.Reason.RESUMED_SESSION,
+                                resumeSession.totalOutputSamples, resumeSession.filePath)
+                        }
+                    requestType == "audio" -> if (f4LoadFailure != null) {
+                        recoverFirstPass(fastFirstPass!!, f4LoadFailure,
+                            DualRefinementPolicy.SKIP_REFINE_LOAD_FAILED)
+                    } else {
+                        val phase2 = processAudioRequest(
+                            taskId = taskId,
+                            filePath = filePath,
+                            prompt = prompt,
+                            queuePosition = queuePosition,
+                            queueTotal = queueTotal,
+                            context = context,
+                            cacheDir = cacheDir,
+                            listener = listener,
+                            coroutineScope = coroutineScope,
+                            // The first-pass text stays on the row; phase 2's
+                            // growing partials must not overwrite it (design D6).
+                            emitInterim = fastFirstPass == null,
+                            // TASK-681: the override must reach the LAN-offload
+                            // arm too (its language is a request field).
+                            languageOverride = languageOverride,
+                            // TASK-1108 review: pin the heal to the backend the
+                            // entry load actually resolved (captured after it, not
+                            // re-read from the preference at heal time: a mid-run
+                            // Settings flip must not silently switch models
+                            // mid-transcript, the TASK-545 misattribution class
+                            // completedSessionFromStore freezes against).
+                            reEnsureBackend = {
+                                ensureBackendLoaded(context, runBackendId, languageOverride,
+                                    onSiblingSwitch = { runCatching { logDao.setSwitchedToSibling(taskId) } })
+                            },
+                            // TASK-1037: the session identity (fresh or resumed)
+                            // rides to the pipeline with the dispatch-time prefix
+                            // rows (the one chunk-store read).
+                            resumeSession = resumeSession,
+                            resumePrefixRows = resumePrefixRows,
+                            resumeBankRows = resumeBankRows,
+                            sessionRun = sessionRun,
+                            measuredSessionRun = measuredSessionRun,
+                            probedDurationSeconds = probedDurationSeconds,
+                            // TASK-1060.4: a resumed stint holds only its tail,
+                            // so the pipeline hands it the windowed arm, which
+                            // re-decodes the whole file.
+                            collectSamples = if (collectSpeakers) {
+                                { timeline -> speakerTimeline = timeline }
+                            } else null,
+                        )
+                        if (fastFirstPass == null) {
+                            phase2
+                        } else {
+                            phase2.fold(
+                                onSuccess = { refined ->
+                                    refinementFoldSuccess(fastFirstPass, refined)
+                                },
+                                onFailure = { failure ->
+                                    if (failure is SessionPaused) {
+                                        // Code review: the sentinel must pass
+                                        // THROUGH the fold unrecovered; letting
+                                        // recoverFirstPass convert it to a
+                                        // first-pass SUCCESS would delete the
+                                        // session and lose the pause.
+                                        Result.failure(failure)
+                                    } else {
+                                        // Design F5: deliver through the same funnel.
+                                        recoverFirstPass(fastFirstPass, failure,
+                                            DualRefinementPolicy.SKIP_REFINE_INFERENCE_FAILED)
+                                    }
+                                },
+                            )
+                        }
+                    }
+                    else -> processTextRequest(prompt)
+                }
+
+                // TASK-1037: the parked-stint sentinel exits HERE, at one site
+                // ahead of every error surface (the fold below is the
+                // false-error path the plan's risk table pins by test: no
+                // logError row, no error notification, no Tasker reply, no
+                // silent-model demotion). The parking writes land inside
+                // [parkSessionAtBoundary].
+                (result.exceptionOrNull() as? SessionPaused)?.let { paused ->
+                    parkSessionAtBoundary(taskId, paused.accumulatedText, context)
+                    return RequestMainOutcome.Done(Result.failure(paused))
+                }
+                return null
+        }
+    }
+
+    /**
+     * TASK-1075 phase: the post-pass chain. The duration snapshot, the
+     * repetition collapse, paragraph breaks, the punctuation and summary
+     * passes (the chain that maps the decode RESULT before the fold).
+     */
+    private suspend fun runPostPassChain(state: RequestRunState): RequestMainOutcome? {
+        with(state) {
+                duration = System.currentTimeMillis() - startTime
+
+                // TASK-276: the punctuation pass maps the RESULT before the fold, so
+                // the returned value, the log row and the notification all carry the
+                // same final text. It runs exactly once at this single funnel for
+                // every decode path (pipeline, parallel, VAD-progressive); text
+                // requests are the LLM's own output and take no pass.
+                // TASK-121.4: the summary pass chains AFTER it and only attaches
+                // metadata; the delivered text is whatever the punctuation pass
+                // left (or the raw transcript when it skipped).
+                // TASK-672: the repetition-loop collapse sits between the two, so
+                // the summary judges the collapsed text, not the loop.
+                // TASK-698: the post-pass chain (collapse, punctuation, summary) is
+                // one silent stretch (SUMMARY_BUDGET_MS alone is 8x the staleness
+                // gate). TASK-699 stage 2: the run-level span covers the chain;
+                // the former per-chain span is gone.
+                delivered =
+                    if (requestType == "audio" && result.isSuccess) {
+                        // Captured once here (not re-read inside the pass): the
+                        // backend that produced this result. The queue is serial,
+                        // so nothing else has swapped it since the ASR finished.
+                        // Guard-review finding (pre-existing on the F5 arm): when
+                        // the delivered text came from the FAST first pass, the
+                        // producer is the fast model, not the still-active
+                        // accurate one; with the LLM selected the polish would
+                        // otherwise be skipped on non-LLM text.
+                        deliveredFromFirstPass =
+                            result.getOrNull()?.firstPass?.skipOutcome != null
+                        val asrBackendId = when {
+                            deliveredFromFirstPass ->
+                                result.getOrNull()?.firstPass?.processing?.backendId
+                                    ?: backendManager.getActiveBackend()?.id
+                            else -> backendManager.getActiveBackend()?.id
+                        }
+                        if (asrBackendId == null) result
+                        else result
+                            .map { applyRepetitionCollapse(it) }
+                            // TASK-910: BEFORE the punctuation pass (review:
+                            // the pass rewords the text without updating the
+                            // cues, so a post-pass alignment gate would fail on
+                            // the mainstream polished path and the feature would
+                            // silently no-op). Here text and cues still agree;
+                            // the punctuation pass then chunks at the breaks and
+                            // rejoins with its own \n\n (fenced), preserving
+                            // them, and its per-chunk word-acceptance guards the
+                            // words on either side.
+                            .map { applyParagraphBreaks(it) }
+                            .map { applyPunctuationPass(context, asrBackendId, it, listener) }
+                            .map { applySummaryPass(context, it, listener) }
+                    } else result
+                return null
+        }
+    }
+
+    /**
+     * TASK-1075 phase: the speaker-labeling block. The skip tokens, the
+     * native-labels gate and the retained/windowed pass with its
+     * SpeakerPassPaused park (the TASK-1068 post-stint pause boundary).
+     */
+    private suspend fun runSpeakerLabeling(state: RequestRunState): RequestMainOutcome? {
+        with(state) {
+                // GH #83: the optional speaker-labeling pass. Runs on the same
+                // timeline the cues were assembled on (the concatenated
+                // preprocessed chunks), labels each cue by speech-time voting,
+                // and can only ADD metadata: any failure logs and delivers the
+                // unlabeled result, never breaking the run.
+                // TASK-600 F13: an honest skip reason. The log names the decode
+                // path ONLY when a decode actually delivered and the pass had
+                // something to skip; a failed run (memory refusal, decode error,
+                // pipeline exception) never decoded, so nothing was skipped and
+                // the old blanket line misattributed those failures to the path.
+                // TASK-1060.4: over-budget streaming runs, TASK-728 abandonments
+                // and resumed sessions no longer land here; they hand the
+                // windowed arm. TASK-1091: VAD-segmented whole-file runs hand it
+                // too, which leaves the TASK-681 offload arm (nothing decodes on
+                // the phone) as the one local-success shape without a timeline.
+                deliveredFromFirstPass =
+                    result.getOrNull()?.firstPass?.skipOutcome != null
+                // TASK-1058: the skip token a timeline-absent run stamps on its
+                // delivered result (the row's localized caption). A crash after
+                // the post-passes is a resumed-session class; the other causes
+                // (dual-refinement fallback, remote offload) share the honest
+                // no-timeline caption.
+                speakerSkipToken = null
+                if (collectSpeakers && speakerTimeline == null && requestType == "audio" &&
+                    delivered.isSuccess && delivered.getOrNull()?.text?.isNotBlank() == true
+                ) {
+                    val cause = when {
+                        postPassCrashed ->
+                            "the previous stint died in the post-passes by native crash or low-memory kill " +
+                                "(${resumeSession?.crashAtOffsetCount} since the last checkpoint)"
+                        deliveredFromFirstPass ->
+                            "dual-refinement fallback to the first pass, whose decode collects none"
+                        else -> "TASK-681 remote-offloaded"
+                    }
+                    Log.i(TAG, "Speaker labels skipped: no sample timeline reached this pass ($cause)")
+                    speakerSkipToken = if (postPassCrashed)
+                        SpeakerTimeline.SKIP_RESUMED_STINT
+                    else SpeakerTimeline.SKIP_NO_TIMELINE
+                }
+                // TASK-872 gate round: a backend whose output carries its own
+                // speaker attribution (VibeVoice's literal "Speaker N:" lines)
+                // must not get the app's labels ON TOP of them (double labeling
+                // on every cue). Placed AFTER the no-timeline skip above so this
+                // skip carries its own honest reason line instead of being
+                // misattributed to the timeline-absent causes (the TASK-600 F13
+                // family); the flag is a live getter over the loaded path, so
+                // either placement reads the same post-re-init engine.
+                // Round 2: the PRODUCER decides, not the ACTIVE backend (the
+                // same class the punctuation pass guards against above): on the
+                // dual-refinement degradation arms the delivered text comes from
+                // the FAST first-pass model while the active backend is the
+                // phase-2 one; keying on the active backend would skip the pass
+                // on text with NO native labels of its own. The fast producer
+                // never emits native labels, so first-pass delivery never skips.
+                val producerEmitsNativeLabels = !deliveredFromFirstPass &&
+                    backendManager.getActiveBackend()?.emitsNativeSpeakerLabels == true
+                // delivered.isSuccess: a failed run never decoded, so nothing
+                // was skipped (the TASK-600 F13 rule).
+                if (producerEmitsNativeLabels && speakerTimeline != null && delivered.isSuccess) {
+                    Log.i(TAG, "Speaker labels skipped: the delivered text carries native speaker labels (TASK-872)")
+                    speakerTimeline = null
+                    speakerSkipToken = SpeakerTimeline.SKIP_NATIVE_LABELS
+                }
+                // TASK-698: diarization (plus the first-use model download) is a
+                // silent stretch. TASK-699 stage 2: the run-level span covers it.
+                // TASK-1068: a pause honored INSIDE the windowed pass unwinds
+                // here as [SpeakerPassPaused] (CancellationException-shaped, so
+                // [degradeTo] rethrows it instead of degrading the transcript).
+                // The catch is the post-pass park: the decode is complete and
+                // checkpointed (the session sits in COMPLETING), the delivered
+                // text is the store's assembly, so parking hands the run to the
+                // completing-resume arm, which skips the decode and reruns the
+                // post-passes from the store on Resume. Same contract as the
+                // stint park's interception above: no logError, no error
+                // surface, no demotion; the run's backendOverride finally still
+                // runs, since a return does not skip it.
+                speakerLabeled = try {
+                    if (!delivered.isSuccess) delivered
+                    else when (val timeline = speakerTimeline) {
+                        is SpeakerTimeline.Retained ->
+                            applySpeakerLabels(context, delivered, timeline, listener)
+                        is SpeakerTimeline.Windowed ->
+                            // A timeline exists only for a file decode; the
+                            // source path rides on the timeline itself.
+                            applyWindowedSpeakerLabels(context, taskId, delivered, timeline, listener)
+                        // TASK-1058: a timeline-absent delivery stamps its skip
+                        // token; a labeled run carries none (the common case:
+                        // skip the byte-identical copy, simplify efficiency
+                        // round 2026-12-07).
+                        null ->
+                            if (speakerSkipToken == null) delivered
+                            else delivered.map { it.copy(speakerSkipReason = speakerSkipToken) }
+                    }
+                } catch (e: SpeakerPassPaused) {
+                    speakerTimeline = null
+                    // Review (2026-12-07): the park's landing must never wipe
+                    // the interim text the stint already wrote. The store
+                    // assembly swallows a read failure to empty (the sick-disk
+                    // class, TASK-1133), so the DELIVERED text backstops an
+                    // empty store read. The two are NOT the same text: the
+                    // store copy is the RAW per-chunk decode; the delivered
+                    // result carries the polish chain's output. The fallback
+                    // lands the polished class on the row (the better text);
+                    // do not read this asymmetry away.
+                    val parkedText = assembledSessionTextOf(taskId)
+                        .takeIf { it.isNotEmpty() }
+                        ?: delivered.getOrThrow().text
+                    parkSessionAtBoundary(taskId, parkedText, context)
+                    return RequestMainOutcome.Done(Result.failure(e))
+                }
+                // The retained chunks must not outlive the pass.
+                speakerTimeline = null
+                return null
+        }
+    }
+
+    /**
+     * TASK-1075 phase: the final funnel. The success/failure fold over
+     * [RequestRunState.speakerLabeled] (logSuccess/onSuccess on one arm,
+     * the failure writeback and listener.onError on the other) and the
+     * delivered text return.
+     */
+    private suspend fun runFinalFunnel(state: RequestRunState): RequestMainOutcome {
+        with(state) {
+                speakerLabeled.fold(
+                    onSuccess = { transcriptionResult ->
+                        // F8 (review): the delivered text is the FAST model's when
+                        // refinement failed; credit it, not the accurate one.
+                        if (transcriptionResult.firstPass?.skipOutcome != null) {
+                            // F8 credit by DISPLAY name: the Logs model column
+                            // renders verbatim, so a raw backend id must never
+                            // reach it (loop arm newly routes completed phase-2
+                            // runs through here too).
+                            fastFirstPass?.processing?.backendId?.let { fastId ->
+                                // The suspend derivation stays OUTSIDE the catch so
+                                // a cancellation unwinds here, not at the next
+                                // suspension point (review F8).
+                                val name = displayNameForBackend(context, fastId)
+                                runCatching { logDao.setModelName(taskId, name) }
+                            }
+                        }
+                        // TASK-583 (GH #110): the dual arms skip on loops; a
+                        // single-model run delivered loop text as a clean SUCCESS.
+                        // Evaluate the delivered text here (policy: see the
+                        // repetitionSuspected field).
+                        val loopSuspected = transcriptionResult.firstPass == null &&
+                            RepetitionLoopDetector.detect(transcriptionResult.text) != null
+                        if (loopSuspected) {
+                            Log.w(TAG, "Single-model repetition loop suspected on the delivered transcript (TASK-583)")
+                        }
+                        logSuccess(
+                            taskId,
+                            transcriptionResult.text,
+                            duration,
+                            isShareRequest = isShareRequest,
+                            transcriptionResult.isPartial,
+                            transcriptionResult.failedChunkCount,
+                            rawTranscript = transcriptionResult.rawTranscript,
+                            summary = transcriptionResult.summary,
+                            summarySkipReason = transcriptionResult.summarySkipReason,
+                            speakerSkipReason = transcriptionResult.speakerSkipReason,
+                            segments = transcriptionResult.segments,
+                            processing = transcriptionResult.processing
+                                ?.withRefinement(
+                                    refinedFrom = fastFirstPass?.processing?.takeIf {
+                                        transcriptionResult.firstPass?.skipOutcome == null
+                                    },
+                                    skipOutcome = transcriptionResult.firstPass?.skipOutcome
+                                        ?: dualSkip,
+                                )
+                                ?.let { if (loopSuspected) it.copy(repetitionSuspected = true) else it },
+                            detectedLanguage = transcriptionResult.detectedLanguage,
+                            languagePin = runLanguagePin,
+                            firstPassTranscript = when {
+                                // F4/F5 delivered the first pass AS the final text:
+                                // no duplicate block; the caption carries the story.
+                                transcriptionResult.firstPass?.skipOutcome != null -> null
+                                else -> transcriptionResult.firstPass?.text
+                            }
+                        )
+                        listener.onSuccess(taskId, transcriptionResult.text, isShareRequest, sourcePackage, duration,
+                            confidence = transcriptionResult.confidence,
+                            detectedLanguage = transcriptionResult.detectedLanguage,
+                            isPartial = transcriptionResult.isPartial,
+                            failedChunkCount = transcriptionResult.failedChunkCount,
+                            streamedWithoutVad = transcriptionResult.streamedWithoutVad,
+                            segments = transcriptionResult.segments,
+                            repetitionSuspected = loopSuspected,
+                            // GH #43: which fast model the text refined from, or
+                            // the not-refined sentinel (F4/F5 delivery).
+                            refinementOutcome = when {
+                                transcriptionResult.firstPass?.skipOutcome != null ->
+                                    DualRefinementPolicy.NOT_REFINED
+                                // TASK-601: the contract is the fast model's DISPLAY
+                                // name (formatted into the localized "Refined from
+                                // %1$s"); the raw catalog id was reaching every
+                                // locale's notification.
+                                else -> fastFirstPass?.processing?.backendId
+                                    ?.let { displayNameForBackend(context, it) }
+                            }
+                        )
+                    },
+                    onFailure = { error ->
+                        val logMsg = error.message ?: "Unknown error"
+                        // TASK-568: the decoded-at-failure context (written by the
+                        // streaming catches) must survive this writeback, so no
+                        // elapsed duration here; the notification instead GAINS
+                        // the decoded-of-total sentence when the failure carries it.
+                        // The streaming path already persisted the rich context
+                        // (chunks, durations, backend) inside pipelineFailed; a
+                        // second persist here would clobber it with the all-null
+                        // shape, so only non-streaming failures write their own.
+                        if (error !is PipelineFailure) {
+                            persistFailureContext(taskId, error, context)
+                        }
+                        // TASK-679: the decode-side memory refusal rides the result
+                        // (not a throw); it reaches this fold as InsufficientMemory.
+                        if (isMemoryClassFailure(error)) {
+                            recordMemoryBreadcrumb(
+                                context, error, filePath,
+                                requestBackendId = backendOverride
+                                    ?: backendManager.activeBackendId.value)
+                        }
+                        val blankError = error as? TranscriptionException.NoTranscriptionProduced
+                        var userMsg = userFacingErrorMessage(context, error)
+                        logError(taskId, if (blankError?.noSpeech == true) userMsg else logMsg)
+                        if (error is PipelineFailure) {
+                            DecodedOfTotalFormat.format(context, error.decodedSeconds, error.totalSeconds)
+                                ?.let { userMsg += " $it" }
+                        }
+                        val isNoModel = isNoModelConfiguredError(error)
+                        listener.onError(taskId, "INFERENCE_ERROR", userMsg, isShareRequest, isNoModel, duration,
+                            isMemoryFailure = isMemoryClassFailure(error),
+                            isDecodeError = isDecodeFamilyError(error),
+                            noSpeech = blankError?.noSpeech == true)
+                    }
+                )
+
+                return RequestMainOutcome.Done(delivered.map { it.text })
+        }
+    }
+
+    /**
+     * TASK-1075: the small caller's outcome mapping. The former
+     * [processRequestInner] catches live here as outcome arms; the
+     * backendOverride unload keeps its finally contract (every exit,
+     * including the cancellation rethrow, exactly as before).
+     */
+    private suspend fun finishRequestOutcome(
+        state: RequestRunState,
+        outcome: RequestMainOutcome,
+    ): Result<String> {
+        val result: Result<String> = try {
+            when (outcome) {
+                is RequestMainOutcome.Done -> outcome.result
+                is RequestMainOutcome.Cancelled -> {
+                    // TASK-1074: NO Room work here. The cancellation decision lives
+                    // with the caller that cancelled the job: a user cancel settles
+                    // from ITS live scope after cancelAndJoin ([settleUserCancel]),
+                    // a scope teardown (service stop, system kill) settles nothing
+                    // and leaves the session ACTIVE for SuspendedRunRecovery (the
+                    // TASK-1037 invariant). Inside the cancelled coroutine a Room
+                    // write would itself be cancelled anyway (the marker channel
+                    // existed only to route around that), so the catch keeps only
+                    // the non-Room throttle-key cleanup and the exit flag that
+                    // keeps the accumulator alive for the caller's settle.
+                    // TASK-1075: the rethrow now happens HERE, in a small frame,
+                    // instead of unwinding the former giant handler chain.
+                    lastInterimRoomWriteMs.remove(state.taskId)
+                    throw outcome.exception
+                }
+                is RequestMainOutcome.Oom -> handleRequestOom(state, outcome.error)
+                is RequestMainOutcome.Errored -> handleRequestError(state, outcome.error)
+                is RequestMainOutcome.Unhandled -> throw outcome.error
             }
-            listener.onError(taskId, "PROCESSING_ERROR", userMsg, isShareRequest, false, duration,
-                isDecodeError = isDecodeFamilyError(e))
-            return Result.failure(e)
         } finally {
-            if (backendOverride != null) {
+            if (state.backendOverride != null) {
                 try {
                     backendManager.unloadActiveBackend()
                 } catch (_: Exception) {
                 }
             }
+        }
+        return result
+    }
+
+    /** TASK-1075: the former OOM catch arm, moved verbatim. */
+    private suspend fun handleRequestOom(state: RequestRunState, e: OutOfMemoryError): Result<String> {
+        with(state) {
+                // TASK-396: OOM is an Error, not an Exception; without this catch it
+                // escapes processRequest unhandled and the user sees a crash instead
+                // of the memory advice. Keep this handler lean (the heap is exhausted):
+                // reuse the existing logError/listener paths, map to the dedicated
+                // string, and bail.
+                Log.e(TAG, "Out of memory during transcription", e)
+                // TASK-679: the breadcrumb FIRST (a synchronous write; every later
+                // line in this handler could itself die on the exhausted heap and
+                // the process may not survive the request at all).
+                recordMemoryBreadcrumb(
+                    context, e, filePath,
+                    requestBackendId = backendOverride ?: backendManager.activeBackendId.value)
+                val duration = System.currentTimeMillis() - startTime
+                persistFailureContext(taskId, e, context)
+                logError(taskId, "OutOfMemoryError")
+                // TASK-631: the advice differs by protection state. With protection
+                // OFF (default) the notification's action offers to enable it; with
+                // protection ON it already tried the guard and the advice must be
+                // close apps / smaller model, not "enable what is enabled". The
+                // localized text travels as errorMessage (the service no longer
+                // swaps the string for this code).
+                val protectionOn = preferencesManager.memoryProtection.first()
+                val oomMessage = context.getString(
+                    if (protectionOn) R.string.error_oom_transcription_protected
+                    else R.string.error_oom_transcription)
+                listener.onError(taskId, "OUT_OF_MEMORY", oomMessage, isShareRequest, false, duration,
+                    isMemoryFailure = !protectionOn)
+                return Result.failure(TranscriptionException.InsufficientMemory(oomMessage))
+        }
+    }
+
+    /** TASK-1075: the former generic-Exception catch arm, moved verbatim. */
+    private suspend fun handleRequestError(state: RequestRunState, e: Exception): Result<String> {
+        with(state) {
+                Log.e(TAG, "Error processing request", e)
+                val duration = System.currentTimeMillis() - startTime
+                val errorMsg = e.message ?: "Unknown error"
+                persistFailureContext(taskId, e, context)
+                logError(taskId, errorMsg)
+                // TASK-606 R5 (round 15): route through the shared funnel (its
+                // WedgeAbortException arm carries the localized string; every
+                // other error keeps the raw message this catch always sent).
+                val userMsg = if (e is WedgeAbortException) {
+                    userFacingErrorMessage(context, e)
+                } else {
+                    errorMsg
+                }
+                listener.onError(taskId, "PROCESSING_ERROR", userMsg, isShareRequest, false, duration,
+                    isDecodeError = isDecodeFamilyError(e))
+                return Result.failure(e)
         }
     }
 
@@ -2225,7 +2495,7 @@ class TranscriptionOrchestrator @Inject constructor(
                 // lane the useModel activation and the benchmark (Benchmark-
                 // ViewModel) already ride. TASK-1164's first-class migration
                 // retires this arm.
-                BuiltInBackendIds.COHERE_TRANSCRIBE -> loadLlmBackend(context)
+                BuiltInBackendIds.COHERE_TRANSCRIBE -> loadCohereBackend(context)
                 // TASK-681: the LAN-offload backend; its loader owns the
                 // not-enabled verdict so a disabled service can never fall
                 // through to the LLM loader below.
@@ -2276,6 +2546,13 @@ class TranscriptionOrchestrator @Inject constructor(
         val loaded = activeBackend?.getModelPath()?.takeIf { it.isNotBlank() } ?: return false
         val expected = when {
             preferredBackendId == LlmTranscriptionBackend.BACKEND_ID ->
+                preferencesManager.modelPath.first()
+            // TASK-1176 lead review F2: the cohere id rides the SAME generic
+            // preference (the F2/F6 check compares it against the warm llm
+            // instance). The keyed sherpa path is a variant DIRECTORY and
+            // would manufacture a per-request reload against the warm
+            // engine's litertlm FILE path.
+            preferredBackendId == BuiltInBackendIds.COHERE_TRANSCRIBE ->
                 preferencesManager.modelPath.first()
             else -> backendRegistry.byBackendId(preferredBackendId)
                 ?.modelPathFlow?.invoke(preferencesManager)?.first()
@@ -2385,6 +2662,35 @@ class TranscriptionOrchestrator @Inject constructor(
                 cactPath = cactPath,
                 language = language,
             )
+        )
+    }
+
+    /**
+     * TASK-1164-interim (TASK-1176, lead review F1): the Cohere bundle
+     * location depends on WHO activated it. The UI path (useModel ->
+     * useGemmaVariant) writes the GENERIC modelPath (the litertlm FILE);
+     * the headless shortcut trampoline (ModelActivator.activate's
+     * BundledCatalog arm) writes ONLY the keyed sherpaModelPath (the
+     * variant DIRECTORY). Prefer the keyed copy resolved to its litertlm
+     * file, fall back to the generic one: loading the generic default
+     * blindly after a headless activation would serve the GEMMA bundle
+     * credited as Cohere. TASK-1164's first-class backend retires this.
+     */
+    private suspend fun loadCohereBackend(context: Context): Result<Unit> {
+        val keyed = preferencesManager
+            .sherpaModelPath(BuiltInBackendIds.COHERE_TRANSCRIBE).first()
+        val fromKeyedDir = keyed?.takeIf { java.io.File(it).isDirectory }
+            ?.let { dir ->
+                java.io.File(dir).walkTopDown()
+                    .firstOrNull { it.isFile && it.name.endsWith(".litertlm") }?.absolutePath
+            }
+        val modelPath = fromKeyedDir
+            ?: preferencesManager.modelPath.first()?.takeIf { java.io.File(it).isFile }
+            ?: return Result.failure(TranscriptionException.NotInitialized())
+        return backendManager.setActiveBackend(
+            backendId = LlmTranscriptionBackend.BACKEND_ID,
+            context = context,
+            config = BackendConfig.LiteRTConfig(modelPath = modelPath)
         )
     }
 
@@ -4910,6 +5216,171 @@ class TranscriptionOrchestrator @Inject constructor(
      * MediaCodec decoding with backend inference. Time-to-first-text improves
      * from ~3-5s to ~700ms for long audio.
      */
+    /**
+     * TASK-1075: what the extracted decode phase ([runPipelinedDecode])
+     * hands its small caller. A cancellation is CARRIED here, never
+     * rethrown from inside the phase and never converted to a success:
+     * [processPipelinedAudio] rethrows it after the phase's own finally
+     * (the pause-affordance disarm) has run, so a cancelled job never
+     * unwinds a giant catch-handler chain on its way out of the pipeline
+     * (the ART switch-interpreter corruption this class of abort rides).
+     */
+    private sealed interface PipelineDecodeOutcome {
+        /** The stream drained with no park; the caller assembles the final result. */
+        data object Completed : PipelineDecodeOutcome
+
+        /** A terminal arm (honored pause, park, or failure) already holds the final result. */
+        data class Terminal(val result: Result<TranscriptionResult>) : PipelineDecodeOutcome
+
+        /** A real cancellation; rethrown by the small caller. */
+        class Cancelled(val exception: CancellationException) : PipelineDecodeOutcome
+    }
+
+    /**
+     * TASK-1075: the streaming pipeline's run state, ONE object shared by
+     * the extracted phases ([preparePipelinedRun], [runPipelinedDecode],
+     * [assemblePipelinedResult]) and the chunk-delivery extensions below.
+     * The phases wrap their bodies in `with(state)`, so the moved code
+     * reads exactly as it did when these were locals; holding the mutable
+     * locals in one object also collapses each phase's suspend state
+     * machine to a single live reference instead of ~50 spilled registers
+     * (the shape that blew the former single method up to 126,482 DEX
+     * code units with 430 catch handlers, the pathological interpreter
+     * shape a mid-ASR cancel unwound through).
+     */
+    private class PipelineRunState(
+        val taskId: String,
+        val filePath: String,
+        val backend: TranscriptionBackend,
+        val maxChunkDurationSeconds: Int,
+        /** TASK-450: set when the request fell back from the refused VAD path. */
+        val streamedWithoutVad: Boolean,
+        val context: Context,
+        val coroutineScope: CoroutineScope,
+        val listener: TranscriptionListener,
+        /** The blank-chunk speech probe's VAD settings (the run's thread count and provider). */
+        val threadCount: Int,
+        val resolvedProvider: String,
+        val resolvedPrompt: String,
+        /** TASK-1108: the mid-stint NotInitialized re-ensure seam ([processPipelinedAudio]'s
+         *  reEnsureBackend KDoc is the contract). */
+        val reEnsureBackend: (suspend () -> Result<Unit>)?,
+        val progressiveEnabled: Boolean,
+        /** TASK-186: the conjoined preview gate (flag plus interim emission). */
+        val earlyPreviewActive: Boolean,
+        val emitInterim: Boolean,
+        /** GH #83: the speaker pass's timeline collector, fired once at
+         *  [assemblePipelinedResult]. */
+        val collectSamples: ((SpeakerTimeline) -> Unit)?,
+        /** TASK-1037 (GH #190) phase 3: a resumed stint's frozen session row,
+         *  or null on a fresh run. Non-null arms the checkpoint sink, seeds
+         *  the accumulator from the chunk rows (the prefill), and starts the
+         *  decode at the store's contiguous-prefix end via phase 1's
+         *  startOffsetSamples. */
+        val resumeSession: TranscriptionSessionEntity?,
+        /** TASK-1037: the resume request's ONE chunk-store read (the
+         *  dispatch-time contiguous-prefix rows), reused as the prefill so
+         *  the pipeline does not read the table again. */
+        val resumePrefixRows: List<SessionChunkEntity>,
+        /** TASK-1077: the past-prefix rows of the same ONE read; the bank
+         *  arm replays their text past a failed chunk instead of decoding. */
+        val resumeBankRows: List<SessionChunkEntity>,
+        /** TASK-1037: the frozen identity for a fresh run's would-be session
+         *  (null when ineligible); consumed at the header event, where the
+         *  decoded duration decides whether a session engages. */
+        val sessionRun: SessionRunContext?,
+        /** TASK-1128: the same identity for a run whose readable duration
+         *  claim sat under the engage floor; consumed at the first chunk
+         *  boundary where the DECODED seconds cross it. */
+        val measuredSessionRun: SessionRunContext?,
+    ) {
+        /** GH #83: the retained-chunks list the [SpeakerTimeline.Retained]
+         *  state references (one carrier so the TASK-728 guard can drop the
+         *  state and release the chunks through the same object). */
+        val speakerRetainedChunks = mutableListOf<FloatArray>()
+        var speakerTimeline: SpeakerTimeline? = null
+        var speakerRetentionBudgetBytes = 0L
+        var speakerRetainedBytes = 0L
+        var speakerSampleRate = 16000
+
+        var pipelineStartMs = 0L
+        var chunkProcessingStartTime = 0L
+        val accumulatedText = StringBuilder()
+        var totalDurationSeconds = 0.0
+        /** Actual decoded duration: replaces the header's metadata-derived value
+         *  at the summary sites, repairing the metadata-less-container case (0s
+         *  Logs row, silently dropped calibration sample; code review 2026-09-04 F6). */
+        var decodedSeconds = 0.0
+        var expectedChunkCount = 0
+        var processedChunks = 0
+        /** "Every blank chunk so far was conclusively speechless": digital
+         *  silence, or the VAD probe found no speech in it. Only consulted at
+         *  the all-blank raise, where every counted chunk is blank. */
+        var blankChunksSpeechless = true
+        /** How many blanks THIS stint actually probed: the latch starts true,
+         *  so without a probe witness the raise would assert the verdict on
+         *  evidence that never ran (a resumed stint seeds blankChunks from
+         *  the prefix without its PCM, and a stint with no blanks at all
+         *  must stay vacuous). */
+        var probedBlankChunks = 0
+        var firstChunkDecodeMs = 0L
+        var firstChunkInferStartMs = 0L
+        var failedChunks = 0
+        var blankChunks = 0
+        /** TASK-1077 counter law: the UNRESOLVED missing-chunk count at last
+         *  write. Fresh runs seed 0 and every failure outside a seed gap is
+         *  new, so the value stays bit-identical to failedChunks there. A
+         *  resumed stint seeds it from the store; only a HEAL (an exact
+         *  seed-gap chunk landing) or a NEW failure moves it, so re-fails of
+         *  inherited gaps and banked tails never inflate it again. */
+        var unresolvedFailures = 0
+        /** TASK-1077: the resume's inherited MISSING ranges past the prefix,
+         *  derived from the banked tail's row breaks. */
+        val seedGapRanges = mutableListOf<SeedGap>()
+        /** TASK-1077 blank law: the tail's blank rows this stint has NOT yet
+         *  consumed (banked or re-decoded). */
+        val pendingTailBlanks = mutableListOf<Pair<Long, Long>>()
+        var minConfidence: Float? = null
+        var detectedLang: String? = null
+        /** GH #92: cue boundaries from the running decoded total. */
+        val segments = mutableListOf<TimedSegment>()
+        /** TASK-664 (GH #119): the previous chunk's samples, retained for
+         *  one-sided overlap; and the held empty first decode. */
+        var previousSamples: FloatArray? = null
+        var heldEmpty: HeldEmptyChunk? = null
+        var retriedChunks = 0
+
+        /** TASK-1037 phase 3: the live session row (null until an engage). */
+        var activeSession: TranscriptionSessionEntity? = null
+        /** The global sample cursor, seeded with the resume offset. */
+        var decodedSamplesGlobal = 0L
+        /** THIS stint's own decoded audio, the calibration dividend. */
+        var stintDecodedSamples = 0L
+        var sessionBaseComputeMs = 0L
+        var resumeOffsetSamples = 0L
+        /** TASK-1065: blanks inside the prefix have rows now; capped at the
+         *  stored blank count. */
+        var prefixBlankRows = 0
+        /** TASK-1105 review: true when this stint continued a paused run. */
+        var resumedStint = false
+        /** TASK-873: the seam-fusion state for a native-label producer. */
+        var seamFuser: NativeSpeakerLabelSeamFuser? = null
+        /** TASK-1043: the stint view of the chunk counters (captured bases). */
+        var stintProcessedBase = 0
+        var stintFailedBase = 0
+        /** TASK-1044: tombstones this stint wrote (permanent skips). */
+        var stintTombstonedChunks = 0
+        var stintBlankBase = 0
+        var stintRetriedBase = 0
+        /** TASK-512: RAM at REQUEST time. */
+        var availableRamBytes: Long? = null
+        /** TASK-1077: the bankable tail, keyed by the CURRENT grid's chunk start. */
+        var bankable: Map<Long, SessionChunkEntity> = emptyMap()
+        /** Phase 4: the pause boundary's captured sentinel (see the
+         *  boundary site for the escape mechanism). */
+        var pauseSentinel: SessionPaused? = null
+    }
+
     private suspend fun processPipelinedAudio(
         taskId: String,
         filePath: String,
@@ -4967,1050 +5438,1048 @@ class TranscriptionOrchestrator @Inject constructor(
          *  boundary where the DECODED seconds cross it. */
         measuredSessionRun: SessionRunContext? = null,
     ): Result<TranscriptionResult> {
-        val resolvedPrompt = resolvePrompt(prompt)
-        // TASK-597: the streaming path's sample retention has no memory
-        // budget of its own (it refuses no duration, TASK-1122 increment 4,
-        // while the whole-file arm gates on min(ram/4, heap/2)); with
-        // speaker labels on, every decoded
-        // chunk is pinned for the whole run (64KiB/s: 115MB at 30min) and
-        // applySpeakerLabels' merge allocates a second copy. Apply the SAME
-        // budget: estimate the retention cost from the source duration, and
-        // when it exceeds the memory-derived ceiling retain nothing; the
-        // speaker pass then takes the TASK-1060.4 windowed arm, which
-        // re-decodes the file. A resumed session never retains either: its
-        // earlier stints' audio is gone.
-        // One state var carries the arm: Retained while the chunks stay in
-        // memory, replaced wholesale by Windowed at either gate, null when
-        // this decode collects nothing.
-        val speakerRetainedChunks = mutableListOf<FloatArray>()
-        var speakerTimeline: SpeakerTimeline? = when {
-            collectSamples == null -> null
-            resumeSession != null -> SpeakerTimeline.Windowed(
-                SpeakerTimeline.Reason.RESUMED_SESSION, totalSamples = null, filePath)
-            else -> {
-                // Both budgets derive from the same reads; taken INSIDE the
-                // branch so labels-off runs (the default) pay nothing.
-                val speakerCeilingSec = AudioDurationPolicy.ceilingSeconds(
-                    AudioDurationPolicy.DecodePath.WHOLE_FILE_PCM,
-                    availableMemoryBytes(context).takeIf { it > 0 },
-                    MemoryReadings.maxHeapBytes().takeIf { it > 0 })
-                val sourceDurationSec = runCatching {
-                    audioPreprocessor.getAudioDuration(filePath)
-                }.getOrNull()
-                if (AudioDurationPolicy.speakerPass(sourceDurationSec, speakerCeilingSec) ==
-                    AudioDurationPolicy.SpeakerPass.WINDOWED
-                ) {
-                    Log.i(TAG, "Speaker labels: windowed pass, audio ${sourceDurationSec?.toInt()}s exceeds the " +
-                        "memory budget ${speakerCeilingSec}s (TASK-597 gate)")
-                    SpeakerTimeline.Windowed(
-                        SpeakerTimeline.Reason.OVER_BUDGET, totalSamples = null, filePath)
-                } else SpeakerTimeline.Retained(speakerRetainedChunks, 16000)
-            }
-        }
-        // TASK-728: the TASK-597 gate above is metadata-based and fail-opens
-        // when the container duration is unreadable; the 1.13.2 OOM crash
-        // class (Moto G55, 256MB heap) dies mid-stream at the per-chunk
-        // allocation. The runtime guard at the add site measures what is
-        // ACTUALLY retained and drops the collection at the raw byte budget
-        // (replacing the state with the windowed arm).
-        // /PCM_PEAK_COPIES: the same divisor the whole-file ceiling applies,
-        // so the guard trips at the same effective point as the metadata gate.
-        val speakerRetentionBudgetBytes = if (speakerTimeline is SpeakerTimeline.Retained)
-            AudioDurationPolicy.retentionBudgetBytes(
-                availableMemoryBytes(context).takeIf { it > 0 },
-                MemoryReadings.maxHeapBytes().takeIf { it > 0 }) / AudioDurationPolicy.PCM_PEAK_COPIES
-        else 0L
-        var speakerRetainedBytes = 0L
-        var speakerSampleRate = 16000
-
-        val pipelineStartMs = System.currentTimeMillis()
-        val chunkProcessingStartTime = System.currentTimeMillis()
-        val accumulatedText = StringBuilder()
-        // TASK-1132: the cancel-close fallback source (lazy; see the field).
-        // Covers the marathon default path AND the resumed-stint prefill
-        // (the builder seeds from the prefix rows, so a cancelled resume
-        // keeps the stitched whole, not just this stint's tail).
-        publishRunAccumulatedText(taskId) { accumulatedText.toString() }
-        var totalDurationSeconds = 0.0
-        // Actual decoded duration: replaces the header's metadata-derived value
-        // at the summary sites, repairing the metadata-less-container case (0s
-        // Logs row, silently dropped calibration sample; code review 2026-09-04 F6).
-        var decodedSeconds = 0.0
-        var expectedChunkCount = 0
-        var processedChunks = 0
-        // "Every blank chunk so far was conclusively speechless": digital
-        // silence, or the VAD probe found no speech in it. Only consulted at
-        // the all-blank raise, where every counted chunk is blank.
-        var blankChunksSpeechless = true
-        // How many blanks THIS stint actually probed: the latch starts true,
-        // so without a probe witness the raise would assert the verdict on
-        // evidence that never ran (a resumed stint seeds blankChunks from
-        // the prefix without its PCM, and a stint with no blanks at all
-        // must stay vacuous).
-        var probedBlankChunks = 0
-        var firstChunkDecodeMs = 0L
-        var firstChunkInferStartMs = 0L
-        var failedChunks = 0
-        var blankChunks = 0
-        // TASK-1077 counter law: the UNRESOLVED missing-chunk count at last
-        // write. Fresh runs seed 0 and every failure outside a seed gap is
-        // new, so the value stays bit-identical to failedChunks there. A
-        // resumed stint seeds it from the store; only a HEAL (an exact
-        // seed-gap chunk landing) or a NEW failure moves it, so re-fails of
-        // inherited gaps and banked tails never inflate it again.
-        var unresolvedFailures = 0
-        // TASK-1077: the resume's inherited MISSING ranges past the prefix,
-        // derived from the banked tail's row breaks. Gaps stay implicit: they
-        // mark stored absence, never tombstones (those sit inside the prefix
-        // and are permanent skips). Each gap carries its SHARE of the stored
-        // unresolved-failure count (code review 2026-12-07: a gap left by N
-        // adjacent failed chunks carries N, and a heal that closes it must
-        // drop all N or the ghost survives with nothing missing); the shares
-        // distribute the stored count over the gaps proportionally to width,
-        // summing to exactly the stored total.
-        val seedGapRanges = mutableListOf<SeedGap>()
-        // TASK-1077 blank law: the tail's blank rows this stint has NOT yet
-        // consumed (banked or re-decoded); the checkpoint adds them back so
-        // an early park persists the stored count unchanged.
-        val pendingTailBlanks = mutableListOf<Pair<Long, Long>>()
-        var minConfidence: Float? = null
-        var detectedLang: String? = null
-        // GH #92: cue boundaries from the running decoded total (container
-        // durations lie; the accumulated sample counts are the ground truth).
-        val segments = mutableListOf<TimedSegment>()
-
-        // TASK-664 (GH #119): the pipeline's empty-chunk ladder. The stream
-        // hands chunks over one at a time, so the PREVIOUS chunk's samples
-        // are retained for one-sided overlap and an empty first decode is
-        // HELD until the next chunk arrives (its head completes the ladder's
-        // neighbor overlap); a non-empty chunk is decoded and emitted with
-        // zero delay and zero extra work.
-        var previousSamples: FloatArray? = null
-        var heldEmpty: HeldEmptyChunk? = null
-        var retriedChunks = 0
-
-        // ---- TASK-1037 (GH #190) phase 3: the resumable-session state ----
-        // One nullable row reference is the whole switch: null (every short
-        // run, and every ineligible origin) keeps this function on its
-        // former path; a row turns the delivery helper into the checkpoint
-        // sink, seeds the accumulators from the store (the prefill), and
-        // starts the decode at the contiguous-prefix end via phase 1's
-        // startOffsetSamples.
-        var activeSession: TranscriptionSessionEntity? = resumeSession
-        if (activeSession != null) runIsSessionRun = true
-        // The global sample cursor: seeded with the resume offset so cue
-        // times are global by construction (the plan's "nearly free"
-        // stitching: seeding decodedSeconds makes the cues global without
-        // any join arithmetic) and advanced per chunk below. decodedSeconds
-        // above stays the global seconds view of the same cursor.
-        var decodedSamplesGlobal = 0L
-        // THIS stint's own decoded audio, the calibration dividend: a
-        // resumed stint must never divide its compute time by the whole
-        // file's audio (the per-stint calibration rule).
-        var stintDecodedSamples = 0L
-        val sessionBaseComputeMs = resumeSession?.accumulatedComputeMs ?: 0L
-        // The prefix rows the resumed stint prefills from (empty on a fresh
-        // run). Passed DOWN from the dispatch site: ONE chunk-store read per
-        // resume request feeds the completeness decision, the prefill content
-        // and the offset (the walk rule lives once, in
-        // [SessionDao.contiguousPrefixRows]; the simplify round removed the
-        // orchestrator's second copy and the duplicate read it caused).
-        var resumeOffsetSamples = 0L
-        // TASK-1065: blanks inside the prefix have rows now, so the resume
-        // never re-runs them; they stay in the reported stint counts below.
-        // A crash-loop tombstone is an empty row too and cannot be told
-        // apart, hence the cap at the stored blank count.
-        var prefixBlankRows = 0
-        // TASK-1105 review: true when this stint continued a paused run
-        // (prefix PCM gone, its blanks unprobed here).
-        val resumedStint = resumeSession != null
-        // TASK-873: the seam-fusion state for a native-label producer
-        // (VibeVoice's literal "Speaker N:" lines restart at every chunk seam,
-        // one Conversation per transcribeAudio call). Null on every
-        // non-emitting backend: Gemma text passes through untouched. The gate
-        // reads the RUN's backend once per stint (the producer of every chunk
-        // this arm lands; the loaded path cannot change mid-stream, the same
-        // stability the TASK-872 post-pass gate leans on).
-        val seamFuser =
-            if (backend.emitsNativeSpeakerLabels) NativeSpeakerLabelSeamFuser() else null
-        if (resumeSession != null) {
-            val prefillRows = resumePrefixRows
-            val prefixEnd = prefillRows.lastOrNull()?.endSample ?: 0L
-            resumeOffsetSamples = prefixEnd
-            prefillRows.forEach { row ->
-                val text = row.text.trim()
-                // TASK-873: prefix rows are checkpointed in the fused form; the
-                // stint rebuilds the fusion MAPPING from them (the rank rule)
-                // so the first live chunk's seam decision matches the
-                // uninterrupted run's numbering for the continuation rule.
-                // The uniform-restart guard's state is NOT rebuildable from
-                // fused text (the fuser's KDoc states the divergence and the
-                // escape); the resumed stint re-locks the cast after one
-                // repeated restart.
-                seamFuser?.advanceFromFused(text)
-                if (text.isNotEmpty()) {
-                    if (accumulatedText.isNotEmpty()) accumulatedText.append(' ')
-                    accumulatedText.append(text)
-                }
-                row.cuesJson?.let { segments.addAll(TimedSegmentsConverter.fromJson(it)) }
-                row.confidence?.let { minConfidence = aggregateConfidence(minConfidence, it.toFloat()) }
-                if (detectedLang == null) detectedLang = row.detectedLanguage
-            }
-            processedChunks += prefillRows.size
-            failedChunks += resumeSession.failedChunkCount
-            // TASK-1077 counter law seeding: the stored failed count IS the
-            // unresolved missing-chunk count at last write (checkpointChunk
-            // writes exactly this value), and the banked tail's blank rows
-            // are real TASK-1065 blanks this stint will bank and count, so
-            // they leave the seed (tombstones are always inside the prefix,
-            // never in the tail).
-            unresolvedFailures = resumeSession.failedChunkCount
-            // TASK-1077: the seed gaps past the prefix, read off the banked
-            // tail's own row breaks: [prefixEnd, firstBankRow.start) plus
-            // (row[i].end, row[i+1].start) at each break. A chunk attempt
-            // inside a gap is a heal-or-refail of INHERITED missing content,
-            // never a new failure; a gap the grid never reproduces exactly
-            // stays unresolved (the conservative branch). The same single
-            // pass over the sorted tail collects the blank rows into
-            // pendingTailBlanks.
-            // The DAO returns chunk rows ORDER BY startSample ASC (the fake
-            // in tests keeps the same contract), so no defensive sort here.
-            var gapCursor = prefixEnd
-            resumeBankRows.forEach { row ->
-                if (row.startSample > gapCursor) seedGapRanges.add(SeedGap(gapCursor, row.startSample, 0))
-                if (row.endSample > gapCursor) gapCursor = row.endSample
-                if (row.text.isBlank()) pendingTailBlanks.add(row.startSample to row.endSample)
-            }
-            distributeFailureShares(seedGapRanges, resumeSession.failedChunkCount)
-            // TASK-1077 blank law (code review 2026-12-07): the seed removes
-            // the tail's blank rows (this stint re-counts each one it banks),
-            // and the CHECKPOINT adds back the ones still unconsumed, so a
-            // stint that parks before reaching the tail persists the stored
-            // count unchanged instead of compounding the subtraction. The
-            // count is taken AFTER the single pass above populated the list
-            // (a capture before it read 0 and silently dropped the term).
-            blankChunks += resumeSession.blankChunkCount - pendingTailBlanks.size
-            prefixBlankRows = minOf(prefillRows.count { it.text.isBlank() }, resumeSession.blankChunkCount)
-            retriedChunks += resumeSession.retriedChunkCount
-            decodedSamplesGlobal = prefixEnd
-            decodedSeconds = prefixEnd / SESSION_SAMPLE_RATE.toDouble()
-            // The state machine's "PAUSED_* + Resume -> ACTIVE": re-entering
-            // work rewrites the row state before any chunk decodes, so a
-            // death during THIS stint is classifiable as in-flight again.
-            activeSession = resumeSession.copy(
-                state = TranscriptionSessionEntity.STATE_ACTIVE,
-                updatedAtMs = System.currentTimeMillis())
-            runCatching { sessionDao.upsertSession(activeSession!!) }
-            // Phase 4: this stint is pausable from its first boundary.
-            setActiveSessionTaskId(taskId)
-            Log.i(TAG, "Session resume: taskId=$taskId offset=$prefixEnd samples " +
-                "(${prefillRows.size} prefilled chunks, ${accumulatedText.length} chars)")
-        }
-        // TASK-1043: the stint view of the chunk counters, derived (the
-        // same captured-base idiom as sessionBaseComputeMs above) rather
-        // than carried as a second lockstep pair. The majority-failed park
-        // guard at stream end divides the stint view, not the cumulative
-        // pair: inherited failures lie after the contiguous prefix, so a
-        // healthy resumed stint re-runs and succeeds them, and a cumulative
-        // ratio could never clear once inherited failures passed half the
-        // file (a clean resume would park forever). The success funnel
-        // reports the stint views for the same reason: ranges the resume
-        // re-runs (failures, blanks, retries) must not double-count against
-        // their seeded inherited totals.
-        val stintProcessedBase = processedChunks
-        val stintFailedBase = failedChunks
-        // TASK-1044: tombstones this stint wrote (permanent skips). They
-        // count as UNRESOLVED content at delivery (a skipped range is
-        // missing audio) but never in the majority-failed park ratio: a
-        // tombstone is a deliberate skip, not engine poisoning.
-        var stintTombstonedChunks = 0
-        val stintBlankBase = blankChunks - prefixBlankRows
-        val stintRetriedBase = retriedChunks
-
-        /**
-         * TASK-1077 blank law: consumes the pending blank tail rows a
-         * resolved chunk range overlaps (a banked blank consumes its own row
-         * at the bank arm; a re-decoded blank consumes via recordBlankChunk;
-         * text over a stored blank consumes here). Failures never consume.
-         */
-        fun consumeTailBlankOverlap(startSample: Long, endSample: Long) {
-            pendingTailBlanks.removeIf { blank ->
-                blank.first < endSample && blank.second > startSample
-            }
-        }
-
-        /** TASK-1037: one chunk-row insert plus the session counters IS the checkpoint. */
-        suspend fun checkpointChunk(row: SessionChunkEntity) {
-            val session = activeSession ?: return
-            runCatching {
-                sessionDao.insertChunk(row)
-                val now = System.currentTimeMillis()
-                sessionDao.upsertSession(session.copy(
-                    state = TranscriptionSessionEntity.STATE_ACTIVE,
-                    totalOutputSamples = session.totalOutputSamples ?: row.endSample,
-                    accumulatedComputeMs = sessionBaseComputeMs + (now - pipelineStartMs),
-                    // TASK-1077 counter law: the store carries the UNRESOLVED
-                    // missing-chunk count at last write, not the cumulative
-                    // failedChunks (healed gaps and banked tails must not
-                    // keep failing forward across resumes).
-                    failedChunkCount = unresolvedFailures,
-                    blankChunkCount = blankChunks + pendingTailBlanks.size,
-                    retriedChunkCount = retriedChunks,
-                    crashAtOffsetCount = 0,
-                    updatedAtMs = now,
-                ).also { activeSession = it })
-            }.onFailureRethrowingCancel {
-                // A failed checkpoint degrades to today's behavior (the
-                // chunk is in memory; the final result is unaffected; a
-                // later resume simply re-decodes this chunk's range).
-                Log.w(TAG, "Session checkpoint failed for chunk starting at ${row.startSample}", it)
-            }
-        }
-
-        /**
-         * TASK-1065: a blank chunk is counted AND checkpointed with an empty
-         * row (the crash-loop tombstone shape), so the contiguous-prefix walk
-         * continues past it. A FAILED chunk keeps no row on purpose: the
-         * majority-failure park relies on a resume re-decoding failures with
-         * a fresh engine (TASK-1077).
-         */
-        /**
-         * TASK-1105 (Daniel-OS01 c6f68716): probes [samples] (this chunk's
-         * own PCM, alive here, decoded inline on this collector) for speech,
-         * while the run is still all-blank. Probing stops once a blank chunk
-         * may hold speech or any chunk produced text: either way the run can
-         * no longer end as "No speech detected".
-         */
-        suspend fun probeBlankChunk(samples: FloatArray) {
-            if (blankChunksSpeechless && accumulatedText.isEmpty()) {
-                blankChunksSpeechless = isSpeechlessAfterBlankDecode(
-                    context, samples, threadCount, resolvedProvider)
-                probedBlankChunks++
-            }
-        }
-
-        /**
-         * TASK-1065 + TASK-1105: the blank chunk is counted, checkpointed
-         * with an empty row (the crash-loop tombstone shape, so the
-         * contiguous-prefix walk continues past it), and fed to the
-         * speechless probe, so the two blank bookkeepings cannot drift.
-         */
-        suspend fun recordBlankChunk(
-            startSample: Long,
-            endSample: Long,
-            samples: FloatArray,
-            tr: TranscriptionResult? = null,
-        ) {
-            // TASK-1077 blank law (simplify round): a blank landing over a
-            // stored blank tail row re-counts what the seed subtracted, so
-            // the overlapped row is consumed HERE (resolved outcome), never
-            // upfront: a failed decode keeps the row pending and the stored
-            // count unchanged.
-            consumeTailBlankOverlap(startSample, endSample)
-            blankChunks++
-            checkpointChunk(SessionChunkEntity(
-                taskId = taskId, startSample = startSample, endSample = endSample, text = "",
-                confidence = tr?.confidence?.toDouble(), detectedLanguage = tr?.detectedLanguage))
-            probeBlankChunk(samples)
-        }
-
-        /**
-         * The one delivery of a decoded non-blank chunk into the stream
-         * state (TASK-673's pipeline arm of the offline partials contract;
-         * see processProgressiveSegments' KDoc): accumulated text, cues, the
-         * interim row write, and the interim emission. [interimSubText] null
-         * suppresses the emission: the ladder-recovered held chunk lands one
-         * stream event late, after the chunk that followed it already
-         * emitted, so it only refreshes the row. Confidence/language
-         * aggregation stays at the fold sites, which aggregate blanks too.
-         */
-        suspend fun deliverDecodedChunk(
-            tr: TranscriptionResult,
-            chunkIndex: Int,
-            startMs: Long,
-            endMs: Long,
-            startSample: Long,
-            endSample: Long,
-            interimSubText: String?,
-        ) {
-            // TASK-1077 (simplify round): the heal and the blank-overlap
-            // consumption live HERE, before the checkpoint below, so every
-            // text-delivery site (the direct arm, the retry arm, and the
-            // TASK-664 ladder's recovered held chunk) resolves inherited
-            // missing content identically and the counters never persist a
-            // chunk stale.
-            unresolvedFailures -= consumeSeedGapHeal(seedGapRanges, startSample, endSample)
-            consumeTailBlankOverlap(startSample, endSample)
-            val rawTrimmed = tr.text.trim()
-            // TASK-873: the fusion lands HERE, at the one join seam, before
-            // anything downstream reads the text: the accumulated text, the
-            // cue, the checkpoint row and the interim surfaces all carry the
-            // same globally numbered form, so numbers already shown mid-run
-            // never flip later (the streaming placement's reason; a
-            // final-text pass would rewrite text the PROCESSING row already
-            // displayed). A null fuser is a non-emitting backend: untouched.
-            val trimmed = if (seamFuser != null) seamFuser.fuseChunk(rawTrimmed) else rawTrimmed
-            if (accumulatedText.isNotEmpty()) accumulatedText.append(' ')
-            accumulatedText.append(trimmed)
-            // TASK-851 invariant: NO anchors here, deliberately. This arm
-            // hardcodes enableVad=false (below), so its chunks are
-            // contiguous decoded windows and the flat shift from the
-            // accumulated decoded seconds is exact; if VAD ever runs on
-            // this stream, the chunks arrive silence-STRIPPED and this site
-            // must learn anchors before its cues can stay on the timeline.
-            val chunkCues = cuesForChunk(tr.tokens, trimmed, startMs, endMs)
-            segments.addAll(chunkCues)
-            // TASK-1037: the checkpoint sink. One chunk-row insert IS the
-            // checkpoint (the resume offset is the contiguous prefix's end,
-            // so text and offset cannot drift apart); the session upsert
-            // rides the counters and compute time so a death right after
-            // this line loses nothing the resume would need. The crash-at-
-            // offset counter RESETS on any checkpointed chunk: progress at
-            // the offset proves the offset is not engine-poisoned (the
-            // counter counts consecutive deaths without a landing chunk,
-            // which is exactly "deaths at the same contiguousPrefixEnd").
-            checkpointChunk(SessionChunkEntity(
-                taskId = taskId,
-                startSample = startSample,
-                endSample = endSample,
-                text = trimmed,
-                cuesJson = chunkCues.takeIf { it.isNotEmpty() }
-                    ?.let { TimedSegmentsConverter.toJson(it) },
-                confidence = tr.confidence?.toDouble(),
-                detectedLanguage = tr.detectedLanguage,
-            ))
-            updateInterimResult(taskId, accumulatedText.toString(), writeRow = emitInterim)
-            if (interimSubText != null && progressiveEnabled && emitInterim) {
-                listener.onInterimResult(
-                    contentText = trimmed,
-                    bigText = trimmed,
-                    subText = interimSubText,
-                    chunkIndex = chunkIndex,
-                    chunkText = trimmed,
-                    totalChunks = expectedChunkCount
-                )
-            }
-        }
-
-        /**
-         * Resolves and clears the held empty chunk (if any) against
-         * [nextChunk]'s head overlap; the clear-and-resolve pair is stated
-         * here once, so no call site can resolve a held chunk without
-         * clearing it (or vice versa). A spent ladder leaves the chunk an
-         * honest blank; only a wedge throws.
-         */
-        suspend fun popHeldEmpty(nextChunk: FloatArray?) {
-            val held = heldEmpty ?: return
-            heldEmpty = null
-            retriedChunks++
-            // TASK-696: routed through recoverEmptyChunk so this ladder
-            // shares the one Outcome-to-Result mapping (the direct
-            // EmptyChunkRecovery.recover call here was the fourth ladder site
-            // the wrapper-only grep missed).
-            val outcome = recoverEmptyChunk(
-                chunk = held.samples,
-                sampleRate = held.sampleRate,
-                previousChunk = held.previousSamples,
-                nextChunk = nextChunk,
-            ) { feed ->
-                backend.transcribeAudio(samples = feed, sampleRate = held.sampleRate, prompt = resolvedPrompt)
-            }
-            val tr = outcome?.getOrNull()
-            if (tr != null) {
-                deliverDecodedChunk(tr, held.index, held.startMs, held.endMs, held.startSample, held.endSample, interimSubText = null)
-                minConfidence = aggregateConfidence(minConfidence, tr.confidence)
-                if (detectedLang == null) detectedLang = tr.detectedLanguage
-                Log.i(TAG, "Pipeline chunk ${held.index + 1} recovered by the empty-chunk ladder (${tr.text.trim().length} chars)")
-                return
-            }
-            outcome?.exceptionOrNull()?.let { throw WedgeAbortException(it, retriedChunks) }
-            recordBlankChunk(held.startSample, held.endSample, held.samples)
-            Log.i(TAG, "Pipeline chunk ${held.index + 1} stayed empty after the recovery ladder")
-        }
-
-        // TASK-512: RAM at REQUEST time (a completion-time read would report
-        // the post-run state, not the constraint the path ran under).
-        val availableRamBytes = runCatching {
-            MemoryReadings.availableRamBytes(context)
-        }.getOrNull()
-
-        // TASK-1037: the crash-loop guard, BEFORE the decode call because its
-        // outcome IS the decode's start offset. Two consecutive native-crash
-        // deaths WITHOUT a landing chunk (the counter's meaning: the recovery
-        // pass increments on a native-crash verdict, the checkpoint sink
-        // resets on progress) mean the chunk at the current prefix end kills
-        // the engine every time (the issue #26 NNAPI class). Skip that chunk's
-        // range: a tombstone chunk row (empty text, counted as failed) records
-        // the skip, keeps the contiguous-prefix walk intact, and the decode
-        // starts past it. The skip is chunk-cap-sized, the same range the
-        // stint that kept crashing would have fed the engine.
-        if ((resumeSession?.crashAtOffsetCount ?: 0) >= CRASH_LOOP_SKIP_THRESHOLD) {
-            val chunkSamples = maxChunkDurationSeconds.toLong() * SESSION_SAMPLE_RATE
-            val totalSamples = runCatching { audioPreprocessor.getAudioDuration(filePath) }
-                .getOrNull()?.let { (it * SESSION_SAMPLE_RATE).toLong() }
-                ?: resumeSession!!.totalOutputSamples
-                ?: Long.MAX_VALUE
-            // TASK-1128 review F6: a measured-engage session's stored total
-            // is the tag's under-reporting claim (GH #91 class), and the
-            // live duration read above can throw or lie the same way.
-            // Parked PAST the claim, the subtraction goes non-positive and
-            // the old zero-floor wrote a zero-width tombstone, leaving the
-            // decode retrying the same engine-poisoned offset forever.
-            // Floor the collapsed case at one chunk-cap; a positive
-            // remaining (every honest total) keeps its exact skip.
-            val diff = totalSamples - resumeOffsetSamples
-            val remaining = if (diff > 0L) diff else chunkSamples
-            val skipSamples = minOf(chunkSamples, remaining)
-            val tombstoneEnd = resumeOffsetSamples + skipSamples
-            runCatching {
-                sessionDao.insertChunk(SessionChunkEntity(
-                    taskId = taskId,
-                    startSample = resumeOffsetSamples,
-                    endSample = tombstoneEnd,
-                    text = "",
-                ))
-                activeSession = activeSession!!.copy(
-                    // TASK-1077 counter law: the tombstone is a NEW unresolved
-                    // range (unresolvedFailures + 1), never the cumulative
-                    // failedChunks the stint-local park ratio rides.
-                    failedChunkCount = unresolvedFailures + 1,
-                    crashAtOffsetCount = 0,
-                    updatedAtMs = System.currentTimeMillis(),
-                )
-                sessionDao.upsertSession(activeSession!!)
-            }.onFailureRethrowingCancel {
-                Log.w(TAG, "Crash-loop tombstone write failed; decoding from the crash offset anyway", it)
-            }
-            // TASK-1044 single-writer rule: the row write above is the
-            // immediate view; the LOCAL cumulative is the durable one (the
-            // checkpoint sink rides it onto every later row write, so the
-            // +1 survives instead of being reverted by the first
-            // checkpoint's stale seed). The tombstone marker rides the
-            // count's sidecar so the park ratio can exclude it.
-            failedChunks++
-            unresolvedFailures++
-            stintTombstonedChunks++
-            Log.w(TAG, "Crash-loop guard: skipping engine-poisoned chunk at $resumeOffsetSamples " +
-                "($skipSamples samples, tombstone written); decode resumes at $tombstoneEnd")
-            resumeOffsetSamples = tombstoneEnd
-            decodedSamplesGlobal = tombstoneEnd
-            decodedSeconds = tombstoneEnd / SESSION_SAMPLE_RATE.toDouble()
-        }
-
-        // TASK-1077: the bankable tail, keyed by the CURRENT grid's chunk
-        // start. Built AFTER the crash-loop tombstone arm above: the
-        // tombstone row starts at the OLD prefix end and must never bank.
-        val bankable = resumeBankRows
-            .filter { it.startSample >= resumeOffsetSamples }
-            .associateBy { it.startSample }
-
-        // Phase 4: the pause boundary's captured sentinel (see the
-        // boundary site for the escape mechanism).
-        var pauseSentinel: SessionPaused? = null
-        // TASK-1043 simplify round: the ONE construction of the park
-        // sentinel's snapshot fields (previously three verbatim copies:
-        // boundary pause, decode shortfall, majority failed). Closures
-        // over the var locals read them at call time, which is what every
-        // park site wants.
-        fun sessionPausedNow() = SessionPaused(
-            accumulatedText = accumulatedText.toString(),
-            decodedSeconds = decodedSeconds,
-            totalDurationSeconds = totalDurationSeconds,
+        // TASK-1075: this method is deliberately a SMALL dispatcher. Its
+        // former body compiled to 126,482 DEX code units with 430 catch
+        // handlers, and a CancellationException unwinding that handler
+        // chain corrupted ART's switch interpreter on debuggable builds
+        // (TASK-1075/TASK-1172: 6/6 aborts across 3 dex layouts, API 34
+        // throw_dex_pc guard, API 36 SEGV in ExecuteSwitchImplCpp). The
+        // extracted phases return outcomes; cancellation is rethrown HERE,
+        // from a frame with no pathological handler chain, after the
+        // phases' own cleanup has run.
+        val state = PipelineRunState(
+            taskId = taskId,
+            filePath = filePath,
+            backend = backend,
+            maxChunkDurationSeconds = maxChunkDurationSeconds,
+            streamedWithoutVad = streamedWithoutVad,
+            context = context,
+            coroutineScope = coroutineScope,
+            listener = listener,
+            threadCount = threadCount,
+            resolvedProvider = resolvedProvider,
+            resolvedPrompt = resolvePrompt(prompt),
+            reEnsureBackend = reEnsureBackend,
+            progressiveEnabled = progressiveEnabled,
+            earlyPreviewActive = earlyPreviewActive,
+            emitInterim = emitInterim,
+            collectSamples = collectSamples,
+            resumeSession = resumeSession,
+            resumePrefixRows = resumePrefixRows,
+            resumeBankRows = resumeBankRows,
+            sessionRun = sessionRun,
+            measuredSessionRun = measuredSessionRun,
         )
-        try {
-            // TASK-1041: on a resume (offset > 0) the remaining input is
-            // remuxed into packet-level segments and each decodes from its
-            // own zero with a bounded overlap+discard head (O(remaining +
-            // ~30s), replacing the O(offset) decode-and-discard); the
-            // wrapper emits the same one-header stream shape, so the
-            // checkpoint ledger, the cursor bookkeeping and the crash-loop
-            // tombstone (which already adjusted resumeOffsetSamples above)
-            // see no change. A zero offset (every fresh run) keeps the
-            // direct prepareAudioStream call: the segmented arm has nothing
-            // to offer it, and the call shape stays the one every existing
-            // consumer and test knows.
-            val decodedStream = if (resumeOffsetSamples > 0) {
-                audioPreprocessor.prepareSessionResumedStream(
-                    inputPath = filePath,
-                    maxChunkDurationSeconds = maxChunkDurationSeconds,
-                    resumeOffsetSamples = resumeOffsetSamples,
-                    context = context,
-                    availableRamBytes = availableRamBytes,
-                    maxHeapBytes = MemoryReadings.maxHeapBytes(),
-                )
-            } else {
-                audioPreprocessor.prepareAudioStream(
-                    inputPath = filePath,
-                    maxChunkDurationSeconds = maxChunkDurationSeconds,
-                    context = context,
-                    enableVad = false,
-                    availableRamBytes = availableRamBytes,
-                    maxHeapBytes = MemoryReadings.maxHeapBytes(),
-                )
-            }
-            decodedStream.collect { event ->
-                when (event) {
-                    is AudioPreprocessor.StreamEvent.Header -> {
-                        totalDurationSeconds = event.header.totalDurationSeconds
-                        expectedChunkCount = event.header.expectedChunkCount
-                        updateAudioDuration(taskId, event.header.totalDurationSeconds)
-                        // TASK-1037: the session ENGAGE (fresh runs only; a
-                        // resumed stint has its row already). A pipelined run
-                        // at least SESSION_MIN_SECONDS long, from an eligible
-                        // origin, freezes its identity into a session row
-                        // BEFORE any chunk decodes, so a kill from the very
-                        // first chunk on is recoverable. The probe decided
-                        // eligibility from the same metadata; the header is
-                        // the decoded-value authority but can only CONFIRM
-                        // candidacy (the dispatch's sessionRun), never
-                        // create it: a failed probe means no session.
-                        if (activeSession == null && sessionRun != null &&
-                            event.header.totalDurationSeconds >= AudioDurationPolicy.SESSION_MIN_SECONDS &&
-                            sessionStoreHasFreeSpace(context)
-                        ) {
-                            activeSession = engageEntity(
-                                identity = sessionRun,
-                                taskId = taskId,
-                                filePath = filePath,
-                                // Simplify review F2: the RESOLVED prompt is
-                                // frozen at the engage, so a resumed stint runs
-                                // under the first stint's prompt, never the
-                                // current settings prompt (the frozen-identity
-                                // invariant the plan demands).
-                                prompt = resolvedPrompt,
-                                backendId = backend.id,
-                                modelPath = modelPathForBackend(backend.id),
-                                chunkCapSeconds = maxChunkDurationSeconds,
-                                totalOutputSamples =
-                                    (event.header.totalDurationSeconds * SESSION_SAMPLE_RATE).toLong()
-                                        .takeIf { it > 0L },
-                                computeMs = 0,
-                            )
-                            runCatching { sessionDao.upsertSession(activeSession!!) }
-                            // The seed disarm flips HERE, not only at resume
-                            // entry (simplify round: the fresh-engage path
-                            // missed it, so a first-stint session run armed
-                            // the interrupted-run dialog's seed, the exact
-                            // TASK-602 class the plan's correction 1 bans).
-                            runIsSessionRun = true
-                            // Phase 4: same-site pausable tracking (the
-                            // engage and the gate must not disagree).
-                            setActiveSessionTaskId(taskId)
-                            Log.i(TAG, "Session engaged: taskId=$taskId backend=${backend.id} " +
-                                "total=${event.header.totalDurationSeconds}s")
-                        }
-                        Log.i(TAG, if (expectedChunkCount > 0)
-                            "Pipeline: expecting $expectedChunkCount chunks, ${event.header.totalDurationSeconds}s"
-                        else
-                            "Pipeline: unknown chunk count (no duration metadata), ${event.header.totalDurationSeconds}s")
-                    }
-                    is AudioPreprocessor.StreamEvent.Chunk -> {
-                        val chunk = event.chunk
-                        // TASK-1037: the cooperative-pause boundary. A native
-                        // decode cannot be interrupted, so the flag is
-                        // honored BETWEEN chunks (phase 4's UI shows
-                        // "Pausing..." until the in-flight chunk lands; the
-                        // TEST_SPI op in phase 3 writes the same flag). The
-                        // sentinel is consumed at ONE site in
-                        // processRequestInner, before any error surface.
-                        if (activeSession != null && sessionPauseRequested.remove(taskId)) {
-                            // A lying tag (GH #91 class) puts the header's
-                            // claim UNDER the decoded count; "decoded 1850s
-                            // of 1200s" reads as nonsense, so the over-claim
-                            // case prints the decoded value alone.
-                            val pauseProgress = if (decodedSeconds > totalDurationSeconds)
-                                "decoded at least ${decodedSeconds}s"
-                            else
-                                "decoded ${decodedSeconds}s of ${totalDurationSeconds}s"
-                            Log.i(TAG, "Session pause honored at chunk boundary ($pauseProgress)")
-                            // Phase 4 device proof: the sentinel must NOT be
-                            // thrown directly out of the collect lambda: the
-                            // decode stream's consumer block wraps any
-                            // non-cancellation Exception into
-                            // ConversionFailed (the first device round
-                            // misreported the pause as "Pipeline failed:
-                            // Conversion failed: transcription session
-                            // paused"). Escape with a CancellationException
-                            // (which the stream rethrows unwrapped) and hand
-                            // the real sentinel over through the local; the
-                            // dedicated catch below converts it back.
-                            pauseSentinel = sessionPausedNow()
-                            throw CancellationException("session-pause-boundary")
-                        }
-                        if (speakerTimeline is SpeakerTimeline.Retained) {
-                            // TASK-728 runtime guard: drop the collection at
-                            // the budget instead of OOM-ing mid-stream; the
-                            // pass takes the windowed arm (same as the
-                            // metadata gate, but measured, so unreadable
-                            // durations are covered too).
-                            val chunkBytes = chunk.samples.size * Float.SIZE_BYTES.toLong()
-                            if (speakerRetainedBytes + chunkBytes > speakerRetentionBudgetBytes) {
-                                speakerTimeline = SpeakerTimeline.Windowed(
-                                    SpeakerTimeline.Reason.RETENTION_ABANDONED,
-                                    totalSamples = null, filePath)
-                                Log.i(TAG, "Speaker labels: windowed pass, retention dropped at ${speakerRetainedBytes / MB}MB: " +
-                                    "over the ${speakerRetentionBudgetBytes / MB}MB memory budget (TASK-728 guard)")
-                                // The list outlives the state swap (the
-                                // collect lambda captures it): release the
-                                // chunks here, or the guard frees nothing.
-                                speakerRetainedChunks.clear()
-                                speakerRetainedBytes = 0L
-                            } else {
-                                speakerRetainedChunks.add(chunk.samples)
-                                speakerRetainedBytes += chunkBytes
-                                speakerSampleRate = chunk.sampleRate
-                            }
-                        }
-                        processedChunks++
-                        // TASK-1037: the sample cursor advances first (the
-                        // chunk's range), then the seconds view derives from
-                        // it, so cue times and checkpoint sample offsets are
-                        // two views of one counter and cannot drift.
-                        val chunkStartSample = decodedSamplesGlobal
-                        val chunkStartMs = (decodedSeconds * 1000).toLong()
-                        decodedSamplesGlobal += chunk.samples.size.toLong()
-                        decodedSeconds = decodedSamplesGlobal.toDouble() / chunk.sampleRate
-                        val chunkEndMs = (decodedSeconds * 1000).toLong()
-                        val chunkEndSample = decodedSamplesGlobal
-                        val chunkReceiveMs = System.currentTimeMillis() - pipelineStartMs
-                        // TASK-1128 (GH #91 class): the MEASURED engage. The
-                        // dispatch probe and the header read the container
-                        // through different code paths, so a tag that
-                        // under-reports can leave the header arm declining
-                        // a marathon run; the decoded sample counter crosses
-                        // the threshold the claim denied, and the session
-                        // engages HERE. The !runIsSessionRun gate makes this
-                        // the FALLBACK only: a header engage that already
-                        // fired leaves this arm inert. The
-                        // ledger then starts at this boundary, not sample 0,
-                        // so a later resume's contiguous-prefix walk finds
-                        // the head gap and re-decodes from the start
-                        // (correct text; the pre-engage compute spent
-                        // twice). The armed recovery seed is cleared at the
-                        // engage: from here the park surface owns recovery,
-                        // and a killed session must not also raise the
-                        // interrupted-run dialog (the TASK-602 class the
-                        // header arm's ordering rule bans).
-                        if (activeSession == null && !runIsSessionRun &&
-                            measuredSessionRun != null &&
-                            decodedSeconds >= AudioDurationPolicy.SESSION_MIN_SECONDS &&
-                            sessionStoreHasFreeSpace(context)
-                        ) {
-                            val now = System.currentTimeMillis()
-                            activeSession = engageEntity(
-                                identity = measuredSessionRun,
-                                taskId = taskId,
-                                filePath = filePath,
-                                prompt = resolvedPrompt,
-                                backendId = backend.id,
-                                modelPath = modelPathForBackend(backend.id),
-                                chunkCapSeconds = maxChunkDurationSeconds,
-                                // The claim the lie made, inert by
-                                // construction: the decode is already past
-                                // it, so the equality-keyed completing arm
-                                // can never match it, and the sink only
-                                // writes a null total. The COMPLETING
-                                // transition rewrites the actual total.
-                                totalOutputSamples = (totalDurationSeconds * SESSION_SAMPLE_RATE).toLong()
-                                    .takeIf { it > 0L },
-                                computeMs = now - pipelineStartMs,
-                            )
-                            runCatching { sessionDao.upsertSession(activeSession!!) }
-                            runIsSessionRun = true
-                            setActiveSessionTaskId(taskId)
-                            clearRecoverySeed()
-                            Log.i(TAG, "Session engaged at measured ${decodedSeconds}s " +
-                                "(claimed ${totalDurationSeconds}s): taskId=$taskId backend=${backend.id}")
-                        }
-                        // TASK-1037: the chunk-0 logic keys on the GLOBAL
-                        // offset being zero, not the stint-local index: a
-                        // resumed stint's chunk 0 is mid-file (the early
-                        // preview would regress the row's accumulated text
-                        // to a tail fragment, and the TTFT line would lie).
-                        val isGlobalChunkZero = chunk.chunkIndex == 0 && chunkStartSample == 0L
-                        if (isGlobalChunkZero) {
-                            firstChunkDecodeMs = chunkReceiveMs
-                            firstChunkInferStartMs = System.currentTimeMillis()
-                            Log.i(TAG, "PERF: pipeline first chunk decoded in ${firstChunkDecodeMs}ms")
-                        }
-                        Log.d(TAG, "Pipeline: transcribing chunk ${chunk.chunkIndex} (${chunk.samples.size} samples)")
-                        // One label for both the success and retry emissions; the
-                        // suffix helper hides the total once the decoded stream
-                        // passes the metadata-derived estimate (TASK-449).
-                        val chunkLabel = "Chunk ${chunk.chunkIndex + 1}${AudioPreprocessor.chunkTotalSuffix(expectedChunkCount, chunk.chunkIndex)}"
+        preparePipelinedRun(state)
+        return when (val outcome = runPipelinedDecode(state)) {
+            is PipelineDecodeOutcome.Cancelled -> throw outcome.exception
+            is PipelineDecodeOutcome.Terminal -> outcome.result
+            is PipelineDecodeOutcome.Completed -> assemblePipelinedResult(state)
+        }
+    }
 
-                        // TASK-664: resolve the held chunk now that this
-                        // chunk's head can serve as its next-neighbor overlap,
-                        // BEFORE this chunk decodes so transcript order
-                        // survives.
-                        popHeldEmpty(nextChunk = chunk.samples)
-
-                        // TASK-186: early preview. Before the full chunk 0
-                        // decodes (the slowest single decode of the run),
-                        // transcribe a short head of it and surface the text
-                        // as a labeled interim. Strictly read-only for the
-                        // run: no accumulatedText, no cues, no chunk
-                        // accounting, no chunk-nav state; the preview is not
-                        // a chunk and nothing below renumbers. The real
-                        // chunk 0 delivery replaces every surface the
-                        // preview touches.
-                        if (isGlobalChunkZero) {
-                            EarlyPreviewPolicy.previewSeconds(
-                                enabled = earlyPreviewActive,
-                                pipelineChunkSeconds = maxChunkDurationSeconds,
-                                expectedChunkCount = expectedChunkCount,
-                                chunk0Samples = chunk.samples.size,
-                                chunk0SampleRate = chunk.sampleRate,
-                            )?.let { previewSeconds ->
-                                val headSamples = chunk.sampleRate * previewSeconds
-                                backend.transcribeAudio(
-                                    samples = chunk.samples.copyOf(headSamples),
-                                    sampleRate = chunk.sampleRate,
-                                    prompt = resolvedPrompt
-                                ).map { tr ->
-                                    tr.text.trim().takeIf { text -> text.isNotEmpty() }
-                                }.onFailureRethrowingCancel {
-                                    // A non-cancel failure just skips the
-                                    // preview, never the run, matching the
-                                    // unguarded main decode beside it.
-                                }.getOrNull()?.let { previewText ->
-                                    updateInterimResult(taskId, previewText, advanceThrottle = false)
-                                    listener.onPreviewResult(previewText)
-                                }
-                            }
-                        }
-
-                        // TASK-1077: the bank arm, placed BEFORE the
-                        // empty-chunk hold branch: a chunk whose EXACT range
-                        // matches a stored tail row banks instead of decoding.
-                        // Trust rule: the bank keys on an exact boundary
-                        // match against the CURRENT grid (start keyed, end
-                        // verified). A stale orphan from an older grid can
-                        // never collide, because its boundaries cannot equal
-                        // the current grid's; a miss degrades to exactly
-                        // today's full re-decode. The bank mirrors the
-                        // delivery path minus every store write (the row
-                        // already exists) and minus every listener emission
-                        // (nothing was inferred now); checkpointChunk,
-                        // probeBlankChunk and retriedChunks stay untouched.
-                        val bankedRow = bankable[chunkStartSample]
-                            ?.takeIf { it.endSample == chunkEndSample }
-                        if (bankedRow != null) {
-                            val bankedText = bankedRow.text.trim()
-                            // TASK-873: the banked row was checkpointed fused;
-                            // only the fusion state advances (the text already
-                            // carries global numbers), so the next decoded
-                            // chunk's seam decision compares against it.
-                            seamFuser?.advanceFromFused(bankedText)
-                            if (bankedText.isNotEmpty()) {
-                                if (accumulatedText.isNotEmpty()) accumulatedText.append(' ')
-                                accumulatedText.append(bankedText)
-                            } else {
-                                blankChunks++
-                                pendingTailBlanks.removeIf { it.first == chunkStartSample }
-                            }
-                            bankedRow.cuesJson?.let {
-                                segments.addAll(TimedSegmentsConverter.fromJson(it))
-                            }
-                            bankedRow.confidence?.let {
-                                minConfidence = aggregateConfidence(minConfidence, it.toFloat())
-                            }
-                            if (detectedLang == null) detectedLang = bankedRow.detectedLanguage
-                            updateInterimResult(taskId, accumulatedText.toString(), writeRow = emitInterim)
-                        } else {
-                            // TASK-1077 (code review): the calibration dividend
-                            // counts DECODED audio only; a banked chunk (the
-                            // arm above) never reaches here, so a stint that
-                            // banks most of the tail cannot record a multiple
-                            // of the backend's real throughput.
-                            stintDecodedSamples += chunk.samples.size.toLong()
-                        // TASK-698: silent stretch like the other arms' chunk
-                        // decodes (partials fire between chunks, not within).
-                        // TASK-699 stage 2: the run-level span covers it.
-                        val chunkResult = backend.transcribeAudio(
-                            samples = chunk.samples,
-                            sampleRate = chunk.sampleRate,
-                            prompt = resolvedPrompt
-                        )
-                        chunkResult.fold(
-                            onSuccess = { tr ->
-                                if (tr.text.isNotBlank()) {
-                                    deliverDecodedChunk(tr, chunk.chunkIndex, chunkStartMs, chunkEndMs, chunkStartSample, chunkEndSample, chunkLabel)
-                                } else if (emptyChunkRecoveryEnabled && chunk.samples.isNotEmpty()) {
-                                    // TASK-664: hold the empty chunk one
-                                    // stream event; its ladder runs once the
-                                    // next chunk's head exists. The previous
-                                    // neighbor is captured NOW: by resolution
-                                    // time previousSamples has moved on (and
-                                    // for a single-chunk stream it would be
-                                    // the held chunk itself).
-                                    heldEmpty = HeldEmptyChunk(
-                                        previousSamples = previousSamples,
-                                        samples = chunk.samples,
-                                        sampleRate = chunk.sampleRate,
-                                        startMs = chunkStartMs,
-                                        endMs = chunkEndMs,
-                                        index = chunk.chunkIndex,
-                                        startSample = chunkStartSample,
-                                        endSample = chunkEndSample)
-                                } else {
-                                    recordBlankChunk(chunkStartSample, chunkEndSample, chunk.samples, tr)
-                                }
-                                minConfidence = aggregateConfidence(minConfidence, tr.confidence)
-                                if (detectedLang == null) detectedLang = tr.detectedLanguage
-                            },
-                            onFailure = { error ->
-                                if (error is EngineWedgeTimeoutException) {
-                                    // TASK-606 F2: wedged engine; abort the
-                                    // stream instead of a second ceiling.
-                                    Log.e(TAG, "Pipeline chunk ${chunk.chunkIndex} timed out; engine wedged, aborting the run")
-                                    throw WedgeAbortException(error, retriedChunks)
-                                }
-                                Log.w(TAG, "Pipeline chunk ${chunk.chunkIndex} failed, retrying with memory cleanup", error)
-                                // TASK-1108: NotInitialized mid-stint means the
-                                // idle timer dropped the engine (the resumed
-                                // pre-transcript phase holds no work brackets).
-                                // One bounded re-ensure; the retry rides the
-                                // reloaded singleton.
-                                var retryBackend = backend
-                                if (error is TranscriptionException.NotInitialized && reEnsureBackend != null) {
-                                    reEnsureBackend().onSuccess {
-                                        retryBackend = backendManager.getActiveBackend() ?: backend
-                                        Log.i(TAG, "Pipeline chunk ${chunk.chunkIndex}: backend reloaded after NotInitialized, retrying")
-                                    }
-                                }
-                                val retried = retryChunkWithGc(retryBackend, chunk.samples, chunk.sampleRate, resolvedPrompt)
-                                retried.fold(
-                                    onSuccess = { tr ->
-                                        Log.i(TAG, "Pipeline chunk ${chunk.chunkIndex} retry succeeded")
-                                        if (tr.text.isNotBlank()) {
-                                            deliverDecodedChunk(tr, chunk.chunkIndex, chunkStartMs, chunkEndMs, chunkStartSample, chunkEndSample, "$chunkLabel (retry)")
-                                        } else {
-                                            // Blank only after a FAILED first decode: a
-                                            // degraded engine, not proven silence. No row,
-                                            // like a failure, so a resume re-decodes the
-                                            // range with a fresh engine (TASK-1065 review).
-                                            // TASK-1105: still probed, because a retry that
-                                            // stays blank on speechless PCM is evidence too.
-                                            blankChunks++
-                                            probeBlankChunk(chunk.samples)
-                                        }
-                                        minConfidence = aggregateConfidence(minConfidence, tr.confidence)
-                                        if (detectedLang == null) detectedLang = tr.detectedLanguage
-                                    },
-                                    onFailure = { retryError ->
-                                        failedChunks++
-                                        // TASK-1077 counter law: a failure whose
-                                        // exact [start,end) range falls inside a
-                                        // seed gap is a RE-FAIL of inherited
-                                        // missing content the store already
-                                        // counts (no increment); any other
-                                        // failure is NEW missing content.
-                                        if (seedGapRanges.none { gap ->
-                                                chunkStartSample >= gap.start &&
-                                                    chunkEndSample <= gap.endExclusive
-                                            }) {
-                                            unresolvedFailures++
-                                        }
-                                        Log.e(TAG, "Pipeline chunk ${chunk.chunkIndex} retry also failed", retryError)
-                                    }
-                                )
-                            }
-                        )
-                        }
-
-                        if (isGlobalChunkZero && accumulatedText.isNotEmpty()) {
-                            val ttft = System.currentTimeMillis() - firstChunkInferStartMs
-                            Log.i(TAG, "PERF: pipeline time-to-first-text = ${System.currentTimeMillis() - pipelineStartMs}ms (decode=${firstChunkDecodeMs}ms + infer=${ttft}ms)")
-                            if (!progressiveEnabled) {
-                                if (emitInterim) listener.onStatusUpdate("Transcribing…")
-                            }
-                        }
-
-                        // TASK-664: this chunk is now the next one's previous
-                        // neighbor.
-                        previousSamples = chunk.samples
-                    }
+    /** TASK-1075: the pipeline's setup phase: the speaker-timeline gate,
+     *  the counters, the resume prefill, the crash-loop tombstone and the
+     *  bankable tail. Statement order is exactly the former single
+     *  method's; the phase is a regular (non-inline) suspend function so
+     *  its code lives in its own DEX method. */
+    private suspend fun preparePipelinedRun(state: PipelineRunState) {
+        with(state) {
+            // TASK-597: the streaming path's sample retention has no memory
+            // budget of its own (it refuses no duration, TASK-1122 increment 4,
+            // while the whole-file arm gates on min(ram/4, heap/2)); with
+            // speaker labels on, every decoded
+            // chunk is pinned for the whole run (64KiB/s: 115MB at 30min) and
+            // applySpeakerLabels' merge allocates a second copy. Apply the SAME
+            // budget: estimate the retention cost from the source duration, and
+            // when it exceeds the memory-derived ceiling retain nothing; the
+            // speaker pass then takes the TASK-1060.4 windowed arm, which
+            // re-decodes the file. A resumed session never retains either: its
+            // earlier stints' audio is gone.
+            // One state var carries the arm: Retained while the chunks stay in
+            // memory, replaced wholesale by Windowed at either gate, null when
+            // this decode collects nothing.
+            speakerTimeline = when {
+                collectSamples == null -> null
+                resumeSession != null -> SpeakerTimeline.Windowed(
+                    SpeakerTimeline.Reason.RESUMED_SESSION, totalSamples = null, filePath)
+                else -> {
+                    // Both budgets derive from the same reads; taken INSIDE the
+                    // branch so labels-off runs (the default) pay nothing.
+                    val speakerCeilingSec = AudioDurationPolicy.ceilingSeconds(
+                        AudioDurationPolicy.DecodePath.WHOLE_FILE_PCM,
+                        availableMemoryBytes(context).takeIf { it > 0 },
+                        MemoryReadings.maxHeapBytes().takeIf { it > 0 })
+                    val sourceDurationSec = runCatching {
+                        audioPreprocessor.getAudioDuration(filePath)
+                    }.getOrNull()
+                    if (AudioDurationPolicy.speakerPass(sourceDurationSec, speakerCeilingSec) ==
+                        AudioDurationPolicy.SpeakerPass.WINDOWED
+                    ) {
+                        Log.i(TAG, "Speaker labels: windowed pass, audio ${sourceDurationSec?.toInt()}s exceeds the " +
+                            "memory budget ${speakerCeilingSec}s (TASK-597 gate)")
+                        SpeakerTimeline.Windowed(
+                            SpeakerTimeline.Reason.OVER_BUDGET, totalSamples = null, filePath)
+                    } else SpeakerTimeline.Retained(speakerRetainedChunks, 16000)
                 }
             }
+            // TASK-728: the TASK-597 gate above is metadata-based and fail-opens
+            // when the container duration is unreadable; the 1.13.2 OOM crash
+            // class (Moto G55, 256MB heap) dies mid-stream at the per-chunk
+            // allocation. The runtime guard at the add site measures what is
+            // ACTUALLY retained and drops the collection at the raw byte budget
+            // (replacing the state with the windowed arm).
+            // /PCM_PEAK_COPIES: the same divisor the whole-file ceiling applies,
+            // so the guard trips at the same effective point as the metadata gate.
+            val speakerRetentionBudgetBytes = if (speakerTimeline is SpeakerTimeline.Retained)
+                AudioDurationPolicy.retentionBudgetBytes(
+                    availableMemoryBytes(context).takeIf { it > 0 },
+                    MemoryReadings.maxHeapBytes().takeIf { it > 0 }) / AudioDurationPolicy.PCM_PEAK_COPIES
+            else 0L
+            this.speakerRetentionBudgetBytes = speakerRetentionBudgetBytes
 
-            // TASK-664: the stream's last empty chunk has no next neighbor;
-            // its ladder runs with the previous tail alone (inside the try so
-            // a wedge abort keeps the pipelineFailed shape below).
-            popHeldEmpty(nextChunk = null)
+            pipelineStartMs = System.currentTimeMillis()
+            chunkProcessingStartTime = System.currentTimeMillis()
+            // TASK-1132: the cancel-close fallback source (lazy; see the field).
+            // Covers the marathon default path AND the resumed-stint prefill
+            // (the builder seeds from the prefix rows, so a cancelled resume
+            // keeps the stitched whole, not just this stint's tail).
+            publishRunAccumulatedText(taskId) { state.accumulatedText.toString() }
 
-            // TASK-1037 phase 6 device-leg finding: the decode may END
-            // EARLY on very long files (the 3h05 proof's resumed stint
-            // delivered ~41.6M of 178M samples and the old code completed
-            // SUCCESS with 23% of the file). A session run whose decode
-            // falls short of the recorded total by more than the drift
-            // tolerance PARKS for resume instead: the text is kept, the
-            // position line is honest, and a repeated truncation is a
-            // visible paused loop the user can cancel, never silent loss.
-            // The tolerance covers metadata-tag drift (the TASK-449
-            // class) and resampler tail fuzz; drift beyond it now parks
-            // too, a deliberate stance change for SESSION runs only (a
-            // pausable session claiming 40 minutes owes 40 minutes).
-            if (activeSession != null) {
-                val expectedTotal = activeSession!!.totalOutputSamples
-                if (expectedTotal != null &&
-                    expectedTotal - decodedSamplesGlobal > DECODE_SHORTFALL_TOLERANCE_SAMPLES) {
-                    Log.e(TAG, "Session decode ended early: decoded $decodedSamplesGlobal of " +
-                        "$expectedTotal samples (${decodedSamplesGlobal / SESSION_SAMPLE_RATE}s of " +
-                        "${expectedTotal / SESSION_SAMPLE_RATE}s); parking for resume, not success")
-                    // TASK-1046: a stint that advanced NOTHING past the
-                    // prefix it started from cannot be out-run by another
-                    // resume (the recorded total overstates the real
-                    // content). Stamp the session so the resume gate closes
-                    // it as kept-text partial instead of looping.
-                    if (decodedSamplesGlobal <= resumeOffsetSamples) {
-                        runCatching {
-                            sessionDao.upsertSession(
-                                activeSession!!.copy(
-                                    noProgressParkCount = activeSession!!.noProgressParkCount + 1,
-                                    updatedAtMs = System.currentTimeMillis()).also {
-                                    activeSession = it
-                                })
-                        }.onFailureRethrowingCancel {
-                            Log.w(TAG, "No-progress park counter write failed", it)
-                        }
-                        Log.e(TAG, "Session stalled: this resume advanced 0 samples toward the " +
-                            "${(expectedTotal - resumeOffsetSamples) / SESSION_SAMPLE_RATE}s " +
-                            "recorded shortfall (the file's duration tag overstates its content)")
+            // ---- TASK-1037 (GH #190) phase 3: the resumable-session state ----
+            // One nullable row reference is the whole switch: null (every short
+            // run, and every ineligible origin) keeps this function on its
+            // former path; a row turns the delivery helper into the checkpoint
+            // sink, seeds the accumulators from the store (the prefill), and
+            // starts the decode at the contiguous-prefix end via phase 1's
+            // startOffsetSamples.
+            activeSession = resumeSession
+            if (activeSession != null) runIsSessionRun = true
+            // The global sample cursor: seeded with the resume offset so cue
+            // times are global by construction (the plan's "nearly free"
+            // stitching: seeding decodedSeconds makes the cues global without
+            // any join arithmetic) and advanced per chunk below. decodedSeconds
+            // above stays the global seconds view of the same cursor.
+            // THIS stint's own decoded audio, the calibration dividend: a
+            // resumed stint must never divide its compute time by the whole
+            // file's audio (the per-stint calibration rule).
+            sessionBaseComputeMs = resumeSession?.accumulatedComputeMs ?: 0L
+            // The prefix rows the resumed stint prefills from (empty on a fresh
+            // run). Passed DOWN from the dispatch site: ONE chunk-store read per
+            // resume request feeds the completeness decision, the prefill content
+            // and the offset (the walk rule lives once, in
+            // [SessionDao.contiguousPrefixRows]; the simplify round removed the
+            // orchestrator's second copy and the duplicate read it caused).
+            // TASK-1065: blanks inside the prefix have rows now, so the resume
+            // never re-runs them; they stay in the reported stint counts below.
+            // A crash-loop tombstone is an empty row too and cannot be told
+            // apart, hence the cap at the stored blank count.
+            // TASK-1105 review: true when this stint continued a paused run
+            // (prefix PCM gone, its blanks unprobed here).
+            resumedStint = resumeSession != null
+            // TASK-873: the seam-fusion state for a native-label producer
+            // (VibeVoice's literal "Speaker N:" lines restart at every chunk seam,
+            // one Conversation per transcribeAudio call). Null on every
+            // non-emitting backend: Gemma text passes through untouched. The gate
+            // reads the RUN's backend once per stint (the producer of every chunk
+            // this arm lands; the loaded path cannot change mid-stream, the same
+            // stability the TASK-872 post-pass gate leans on).
+            seamFuser =
+                if (backend.emitsNativeSpeakerLabels) NativeSpeakerLabelSeamFuser() else null
+            if (resumeSession != null) {
+                val prefillRows = resumePrefixRows
+                val prefixEnd = prefillRows.lastOrNull()?.endSample ?: 0L
+                resumeOffsetSamples = prefixEnd
+                prefillRows.forEach { row ->
+                    val text = row.text.trim()
+                    // TASK-873: prefix rows are checkpointed in the fused form; the
+                    // stint rebuilds the fusion MAPPING from them (the rank rule)
+                    // so the first live chunk's seam decision matches the
+                    // uninterrupted run's numbering for the continuation rule.
+                    // The uniform-restart guard's state is NOT rebuildable from
+                    // fused text (the fuser's KDoc states the divergence and the
+                    // escape); the resumed stint re-locks the cast after one
+                    // repeated restart.
+                    seamFuser?.advanceFromFused(text)
+                    if (text.isNotEmpty()) {
+                        if (accumulatedText.isNotEmpty()) accumulatedText.append(' ')
+                        accumulatedText.append(text)
                     }
+                    row.cuesJson?.let { segments.addAll(TimedSegmentsConverter.fromJson(it)) }
+                    row.confidence?.let { minConfidence = aggregateConfidence(minConfidence, it.toFloat()) }
+                    if (detectedLang == null) detectedLang = row.detectedLanguage
+                }
+                processedChunks += prefillRows.size
+                failedChunks += resumeSession.failedChunkCount
+                // TASK-1077 counter law seeding: the stored failed count IS the
+                // unresolved missing-chunk count at last write (checkpointChunk
+                // writes exactly this value), and the banked tail's blank rows
+                // are real TASK-1065 blanks this stint will bank and count, so
+                // they leave the seed (tombstones are always inside the prefix,
+                // never in the tail).
+                unresolvedFailures = resumeSession.failedChunkCount
+                // TASK-1077: the seed gaps past the prefix, read off the banked
+                // tail's own row breaks: [prefixEnd, firstBankRow.start) plus
+                // (row[i].end, row[i+1].start) at each break. A chunk attempt
+                // inside a gap is a heal-or-refail of INHERITED missing content,
+                // never a new failure; a gap the grid never reproduces exactly
+                // stays unresolved (the conservative branch). The same single
+                // pass over the sorted tail collects the blank rows into
+                // pendingTailBlanks.
+                // The DAO returns chunk rows ORDER BY startSample ASC (the fake
+                // in tests keeps the same contract), so no defensive sort here.
+                var gapCursor = prefixEnd
+                resumeBankRows.forEach { row ->
+                    if (row.startSample > gapCursor) seedGapRanges.add(SeedGap(gapCursor, row.startSample, 0))
+                    if (row.endSample > gapCursor) gapCursor = row.endSample
+                    if (row.text.isBlank()) pendingTailBlanks.add(row.startSample to row.endSample)
+                }
+                distributeFailureShares(seedGapRanges, resumeSession.failedChunkCount)
+                // TASK-1077 blank law (code review 2026-12-07): the seed removes
+                // the tail's blank rows (this stint re-counts each one it banks),
+                // and the CHECKPOINT adds back the ones still unconsumed, so a
+                // stint that parks before reaching the tail persists the stored
+                // count unchanged instead of compounding the subtraction. The
+                // count is taken AFTER the single pass above populated the list
+                // (a capture before it read 0 and silently dropped the term).
+                blankChunks += resumeSession.blankChunkCount - pendingTailBlanks.size
+                prefixBlankRows = minOf(prefillRows.count { it.text.isBlank() }, resumeSession.blankChunkCount)
+                retriedChunks += resumeSession.retriedChunkCount
+                decodedSamplesGlobal = prefixEnd
+                decodedSeconds = prefixEnd / SESSION_SAMPLE_RATE.toDouble()
+                // The state machine's "PAUSED_* + Resume -> ACTIVE": re-entering
+                // work rewrites the row state before any chunk decodes, so a
+                // death during THIS stint is classifiable as in-flight again.
+                activeSession = resumeSession.copy(
+                    state = TranscriptionSessionEntity.STATE_ACTIVE,
+                    updatedAtMs = System.currentTimeMillis())
+                runCatching { sessionDao.upsertSession(activeSession!!) }
+                // Phase 4: this stint is pausable from its first boundary.
+                setActiveSessionTaskId(taskId)
+                Log.i(TAG, "Session resume: taskId=$taskId offset=$prefixEnd samples " +
+                    "(${prefillRows.size} prefilled chunks, ${accumulatedText.length} chars)")
+            }
+            // TASK-1043: the stint view of the chunk counters, derived (the
+            // same captured-base idiom as sessionBaseComputeMs above) rather
+            // than carried as a second lockstep pair. The majority-failed park
+            // guard at stream end divides the stint view, not the cumulative
+            // pair: inherited failures lie after the contiguous prefix, so a
+            // healthy resumed stint re-runs and succeeds them, and a cumulative
+            // ratio could never clear once inherited failures passed half the
+            // file (a clean resume would park forever). The success funnel
+            // reports the stint views for the same reason: ranges the resume
+            // re-runs (failures, blanks, retries) must not double-count against
+            // their seeded inherited totals.
+            // TASK-1044: tombstones this stint wrote (permanent skips). They
+            // count as UNRESOLVED content at delivery (a skipped range is
+            // missing audio) but never in the majority-failed park ratio: a
+            // tombstone is a deliberate skip, not engine poisoning.
+            stintProcessedBase = processedChunks
+            stintFailedBase = failedChunks
+            stintBlankBase = blankChunks - prefixBlankRows
+            stintRetriedBase = retriedChunks
+
+            // TASK-1075: the chunk-delivery helpers (consumeTailBlankOverlap,
+            // checkpointChunk, probeBlankChunk, recordBlankChunk,
+            // deliverDecodedChunk, popHeldEmpty) are member extensions on
+            // [PipelineRunState] now, declared below beside the phases; their
+            // bodies moved verbatim.
+
+            // TASK-512: RAM at REQUEST time (a completion-time read would report
+            // the post-run state, not the constraint the path ran under).
+            availableRamBytes = runCatching {
+                MemoryReadings.availableRamBytes(context)
+            }.getOrNull()
+
+            // TASK-1037: the crash-loop guard, BEFORE the decode call because its
+            // outcome IS the decode's start offset. Two consecutive native-crash
+            // deaths WITHOUT a landing chunk (the counter's meaning: the recovery
+            // pass increments on a native-crash verdict, the checkpoint sink
+            // resets on progress) mean the chunk at the current prefix end kills
+            // the engine every time (the issue #26 NNAPI class). Skip that chunk's
+            // range: a tombstone chunk row (empty text, counted as failed) records
+            // the skip, keeps the contiguous-prefix walk intact, and the decode
+            // starts past it. The skip is chunk-cap-sized, the same range the
+            // stint that kept crashing would have fed the engine.
+            if ((resumeSession?.crashAtOffsetCount ?: 0) >= CRASH_LOOP_SKIP_THRESHOLD) {
+                val chunkSamples = maxChunkDurationSeconds.toLong() * SESSION_SAMPLE_RATE
+                val totalSamples = runCatching { audioPreprocessor.getAudioDuration(filePath) }
+                    .getOrNull()?.let { (it * SESSION_SAMPLE_RATE).toLong() }
+                    ?: resumeSession!!.totalOutputSamples
+                    ?: Long.MAX_VALUE
+                // TASK-1128 review F6: a measured-engage session's stored total
+                // is the tag's under-reporting claim (GH #91 class), and the
+                // live duration read above can throw or lie the same way.
+                // Parked PAST the claim, the subtraction goes non-positive and
+                // the old zero-floor wrote a zero-width tombstone, leaving the
+                // decode retrying the same engine-poisoned offset forever.
+                // Floor the collapsed case at one chunk-cap; a positive
+                // remaining (every honest total) keeps its exact skip.
+                val diff = totalSamples - resumeOffsetSamples
+                val remaining = if (diff > 0L) diff else chunkSamples
+                val skipSamples = minOf(chunkSamples, remaining)
+                val tombstoneEnd = resumeOffsetSamples + skipSamples
+                runCatching {
+                    sessionDao.insertChunk(SessionChunkEntity(
+                        taskId = taskId,
+                        startSample = resumeOffsetSamples,
+                        endSample = tombstoneEnd,
+                        text = "",
+                    ))
+                    activeSession = activeSession!!.copy(
+                        // TASK-1077 counter law: the tombstone is a NEW unresolved
+                        // range (unresolvedFailures + 1), never the cumulative
+                        // failedChunks the stint-local park ratio rides.
+                        failedChunkCount = unresolvedFailures + 1,
+                        crashAtOffsetCount = 0,
+                        updatedAtMs = System.currentTimeMillis(),
+                    )
+                    sessionDao.upsertSession(activeSession!!)
+                }.onFailureRethrowingCancel {
+                    Log.w(TAG, "Crash-loop tombstone write failed; decoding from the crash offset anyway", it)
+                }
+                // TASK-1044 single-writer rule: the row write above is the
+                // immediate view; the LOCAL cumulative is the durable one (the
+                // checkpoint sink rides it onto every later row write, so the
+                // +1 survives instead of being reverted by the first
+                // checkpoint's stale seed). The tombstone marker rides the
+                // count's sidecar so the park ratio can exclude it.
+                failedChunks++
+                unresolvedFailures++
+                stintTombstonedChunks++
+                Log.w(TAG, "Crash-loop guard: skipping engine-poisoned chunk at $resumeOffsetSamples " +
+                    "($skipSamples samples, tombstone written); decode resumes at $tombstoneEnd")
+                resumeOffsetSamples = tombstoneEnd
+                decodedSamplesGlobal = tombstoneEnd
+                decodedSeconds = tombstoneEnd / SESSION_SAMPLE_RATE.toDouble()
+            }
+
+            // TASK-1077: the bankable tail, keyed by the CURRENT grid's chunk
+            // start. Built AFTER the crash-loop tombstone arm above: the
+            // tombstone row starts at the OLD prefix end and must never bank.
+            bankable = resumeBankRows
+                .filter { it.startSample >= resumeOffsetSamples }
+                .associateBy { it.startSample }
+        }
+    }
+
+    /**
+     * TASK-1043 simplify round: the ONE construction of the park sentinel's
+     * snapshot fields (previously three verbatim copies: boundary pause,
+     * decode shortfall, majority failed). Reads the run state at call time,
+     * which is what every park site wants. TASK-1075: a member extension on
+     * [PipelineRunState], so every call site below reads unchanged.
+     */
+    private fun PipelineRunState.sessionPausedNow() = SessionPaused(
+        accumulatedText = accumulatedText.toString(),
+        decodedSeconds = decodedSeconds,
+        totalDurationSeconds = totalDurationSeconds,
+    )
+
+    /**
+     * TASK-1077 blank law: consumes the pending blank tail rows a
+     * resolved chunk range overlaps (a banked blank consumes its own row
+     * at the bank arm; a re-decoded blank consumes via recordBlankChunk;
+     * text over a stored blank consumes here). Failures never consume.
+     * TASK-1075: a former local of [processPipelinedAudio], promoted to a
+     * member extension on [PipelineRunState]; body unchanged.
+     */
+    private fun PipelineRunState.consumeTailBlankOverlap(startSample: Long, endSample: Long) {
+        pendingTailBlanks.removeIf { blank ->
+            blank.first < endSample && blank.second > startSample
+        }
+    }
+
+    /** TASK-1037: one chunk-row insert plus the session counters IS the checkpoint. */
+    private suspend fun PipelineRunState.checkpointChunk(row: SessionChunkEntity) {
+        val session = activeSession ?: return
+        runCatching {
+            sessionDao.insertChunk(row)
+            val now = System.currentTimeMillis()
+            sessionDao.upsertSession(session.copy(
+                state = TranscriptionSessionEntity.STATE_ACTIVE,
+                totalOutputSamples = session.totalOutputSamples ?: row.endSample,
+                accumulatedComputeMs = sessionBaseComputeMs + (now - pipelineStartMs),
+                // TASK-1077 counter law: the store carries the UNRESOLVED
+                // missing-chunk count at last write, not the cumulative
+                // failedChunks (healed gaps and banked tails must not
+                // keep failing forward across resumes).
+                failedChunkCount = unresolvedFailures,
+                blankChunkCount = blankChunks + pendingTailBlanks.size,
+                retriedChunkCount = retriedChunks,
+                crashAtOffsetCount = 0,
+                updatedAtMs = now,
+            ).also { activeSession = it })
+        }.onFailureRethrowingCancel {
+            // A failed checkpoint degrades to today's behavior (the
+            // chunk is in memory; the final result is unaffected; a
+            // later resume simply re-decodes this chunk's range).
+            Log.w(TAG, "Session checkpoint failed for chunk starting at ${row.startSample}", it)
+        }
+    }
+
+    /**
+     * TASK-1105 (Daniel-OS01 c6f68716): probes [samples] (this chunk's
+     * own PCM, alive here, decoded inline on this collector) for speech,
+     * while the run is still all-blank. Probing stops once a blank chunk
+     * may hold speech or any chunk produced text: either way the run can
+     * no longer end as "No speech detected".
+     */
+    private suspend fun PipelineRunState.probeBlankChunk(samples: FloatArray) {
+        if (blankChunksSpeechless && accumulatedText.isEmpty()) {
+            blankChunksSpeechless = isSpeechlessAfterBlankDecode(
+                context, samples, threadCount, resolvedProvider)
+            probedBlankChunks++
+        }
+    }
+
+    /**
+     * TASK-1065 + TASK-1105: the blank chunk is counted, checkpointed
+     * with an empty row (the crash-loop tombstone shape, so the
+     * contiguous-prefix walk continues past it), and fed to the
+     * speechless probe, so the two blank bookkeepings cannot drift.
+     */
+    private suspend fun PipelineRunState.recordBlankChunk(
+        startSample: Long,
+        endSample: Long,
+        samples: FloatArray,
+        tr: TranscriptionResult? = null,
+    ) {
+        // TASK-1077 blank law (simplify round): a blank landing over a
+        // stored blank tail row re-counts what the seed subtracted, so
+        // the overlapped row is consumed HERE (resolved outcome), never
+        // upfront: a failed decode keeps the row pending and the stored
+        // count unchanged.
+        consumeTailBlankOverlap(startSample, endSample)
+        blankChunks++
+        checkpointChunk(SessionChunkEntity(
+            taskId = taskId, startSample = startSample, endSample = endSample, text = "",
+            confidence = tr?.confidence?.toDouble(), detectedLanguage = tr?.detectedLanguage))
+        probeBlankChunk(samples)
+    }
+
+    /**
+     * The one delivery of a decoded non-blank chunk into the stream
+     * state (TASK-673's pipeline arm of the offline partials contract;
+     * see processProgressiveSegments' KDoc): accumulated text, cues, the
+     * interim row write, and the interim emission. [interimSubText] null
+     * suppresses the emission: the ladder-recovered held chunk lands one
+     * stream event late, after the chunk that followed it already
+     * emitted, so it only refreshes the row. Confidence/language
+     * aggregation stays at the fold sites, which aggregate blanks too.
+     */
+    private suspend fun PipelineRunState.deliverDecodedChunk(
+        tr: TranscriptionResult,
+        chunkIndex: Int,
+        startMs: Long,
+        endMs: Long,
+        startSample: Long,
+        endSample: Long,
+        interimSubText: String?,
+    ) {
+        // TASK-1077 (simplify round): the heal and the blank-overlap
+        // consumption live HERE, before the checkpoint below, so every
+        // text-delivery site (the direct arm, the retry arm, and the
+        // TASK-664 ladder's recovered held chunk) resolves inherited
+        // missing content identically and the counters never persist a
+        // chunk stale.
+        unresolvedFailures -= consumeSeedGapHeal(seedGapRanges, startSample, endSample)
+        consumeTailBlankOverlap(startSample, endSample)
+        val rawTrimmed = tr.text.trim()
+        // TASK-873: the fusion lands HERE, at the one join seam, before
+        // anything downstream reads the text: the accumulated text, the
+        // cue, the checkpoint row and the interim surfaces all carry the
+        // same globally numbered form, so numbers already shown mid-run
+        // never flip later (the streaming placement's reason; a
+        // final-text pass would rewrite text the PROCESSING row already
+        // displayed). A null fuser is a non-emitting backend: untouched.
+        val trimmed = seamFuser?.fuseChunk(rawTrimmed) ?: rawTrimmed
+        if (accumulatedText.isNotEmpty()) accumulatedText.append(' ')
+        accumulatedText.append(trimmed)
+        // TASK-851 invariant: NO anchors here, deliberately. This arm
+        // hardcodes enableVad=false (below), so its chunks are
+        // contiguous decoded windows and the flat shift from the
+        // accumulated decoded seconds is exact; if VAD ever runs on
+        // this stream, the chunks arrive silence-STRIPPED and this site
+        // must learn anchors before its cues can stay on the timeline.
+        val chunkCues = cuesForChunk(tr.tokens, trimmed, startMs, endMs)
+        segments.addAll(chunkCues)
+        // TASK-1037: the checkpoint sink. One chunk-row insert IS the
+        // checkpoint (the resume offset is the contiguous prefix's end,
+        // so text and offset cannot drift apart); the session upsert
+        // rides the counters and compute time so a death right after
+        // this line loses nothing the resume would need. The crash-at-
+        // offset counter RESETS on any checkpointed chunk: progress at
+        // the offset proves the offset is not engine-poisoned (the
+        // counter counts consecutive deaths without a landing chunk,
+        // which is exactly "deaths at the same contiguousPrefixEnd").
+        checkpointChunk(SessionChunkEntity(
+            taskId = taskId,
+            startSample = startSample,
+            endSample = endSample,
+            text = trimmed,
+            cuesJson = chunkCues.takeIf { it.isNotEmpty() }
+                ?.let { TimedSegmentsConverter.toJson(it) },
+            confidence = tr.confidence?.toDouble(),
+            detectedLanguage = tr.detectedLanguage,
+        ))
+        updateInterimResult(taskId, accumulatedText.toString(), writeRow = emitInterim)
+        if (interimSubText != null && progressiveEnabled && emitInterim) {
+            listener.onInterimResult(
+                contentText = trimmed,
+                bigText = trimmed,
+                subText = interimSubText,
+                chunkIndex = chunkIndex,
+                chunkText = trimmed,
+                totalChunks = expectedChunkCount
+            )
+        }
+    }
+
+    /**
+     * Resolves and clears the held empty chunk (if any) against
+     * [nextChunk]'s head overlap; the clear-and-resolve pair is stated
+     * here once, so no call site can resolve a held chunk without
+     * clearing it (or vice versa). A spent ladder leaves the chunk an
+     * honest blank; only a wedge throws.
+     */
+    private suspend fun PipelineRunState.popHeldEmpty(nextChunk: FloatArray?) {
+        val held = heldEmpty ?: return
+        heldEmpty = null
+        retriedChunks++
+        // TASK-696: routed through recoverEmptyChunk so this ladder
+        // shares the one Outcome-to-Result mapping (the direct
+        // EmptyChunkRecovery.recover call here was the fourth ladder site
+        // the wrapper-only grep missed).
+        val outcome = recoverEmptyChunk(
+            chunk = held.samples,
+            sampleRate = held.sampleRate,
+            previousChunk = held.previousSamples,
+            nextChunk = nextChunk,
+        ) { feed ->
+            backend.transcribeAudio(samples = feed, sampleRate = held.sampleRate, prompt = resolvedPrompt)
+        }
+        val tr = outcome?.getOrNull()
+        if (tr != null) {
+            deliverDecodedChunk(tr, held.index, held.startMs, held.endMs, held.startSample, held.endSample, interimSubText = null)
+            minConfidence = aggregateConfidence(minConfidence, tr.confidence)
+            if (detectedLang == null) detectedLang = tr.detectedLanguage
+            Log.i(TAG, "Pipeline chunk ${held.index + 1} recovered by the empty-chunk ladder (${tr.text.trim().length} chars)")
+            return
+        }
+        outcome?.exceptionOrNull()?.let { throw WedgeAbortException(it, retriedChunks) }
+        recordBlankChunk(held.startSample, held.endSample, held.samples)
+        Log.i(TAG, "Pipeline chunk ${held.index + 1} stayed empty after the recovery ladder")
+    }
+
+
+    /**
+     * TASK-1075: the pipeline's decode phase: the stream, the collect loop
+     * and the two post-stream parks, wrapped in exactly the former
+     * try/catch shape. The catches convert to [PipelineDecodeOutcome]:
+     * cancellation is carried out, never rethrown from here (the small
+     * caller rethrows), and the pause-affordance disarm finally covers
+     * every exit exactly as before.
+     */
+    private suspend fun runPipelinedDecode(state: PipelineRunState): PipelineDecodeOutcome {
+        try {
+            with(state) {
+                // TASK-1041: on a resume (offset > 0) the remaining input is
+                // remuxed into packet-level segments and each decodes from its
+                // own zero with a bounded overlap+discard head (O(remaining +
+                // ~30s), replacing the O(offset) decode-and-discard); the
+                // wrapper emits the same one-header stream shape, so the
+                // checkpoint ledger, the cursor bookkeeping and the crash-loop
+                // tombstone (which already adjusted resumeOffsetSamples above)
+                // see no change. A zero offset (every fresh run) keeps the
+                // direct prepareAudioStream call: the segmented arm has nothing
+                // to offer it, and the call shape stays the one every existing
+                // consumer and test knows.
+                val decodedStream = if (resumeOffsetSamples > 0) {
+                    audioPreprocessor.prepareSessionResumedStream(
+                        inputPath = filePath,
+                        maxChunkDurationSeconds = maxChunkDurationSeconds,
+                        resumeOffsetSamples = resumeOffsetSamples,
+                        context = context,
+                        availableRamBytes = availableRamBytes,
+                        maxHeapBytes = MemoryReadings.maxHeapBytes(),
+                    )
+                } else {
+                    audioPreprocessor.prepareAudioStream(
+                        inputPath = filePath,
+                        maxChunkDurationSeconds = maxChunkDurationSeconds,
+                        context = context,
+                        enableVad = false,
+                        availableRamBytes = availableRamBytes,
+                        maxHeapBytes = MemoryReadings.maxHeapBytes(),
+                    )
+                }
+                decodedStream.collect { event ->
+                    when (event) {
+                        is AudioPreprocessor.StreamEvent.Header -> {
+                            totalDurationSeconds = event.header.totalDurationSeconds
+                            expectedChunkCount = event.header.expectedChunkCount
+                            updateAudioDuration(taskId, event.header.totalDurationSeconds)
+                            // TASK-1037: the session ENGAGE (fresh runs only; a
+                            // resumed stint has its row already). A pipelined run
+                            // at least SESSION_MIN_SECONDS long, from an eligible
+                            // origin, freezes its identity into a session row
+                            // BEFORE any chunk decodes, so a kill from the very
+                            // first chunk on is recoverable. The probe decided
+                            // eligibility from the same metadata; the header is
+                            // the decoded-value authority but can only CONFIRM
+                            // candidacy (the dispatch's sessionRun), never
+                            // create it: a failed probe means no session.
+                            if (activeSession == null && sessionRun != null &&
+                                event.header.totalDurationSeconds >= AudioDurationPolicy.SESSION_MIN_SECONDS &&
+                                sessionStoreHasFreeSpace(context)
+                            ) {
+                                activeSession = engageEntity(
+                                    identity = sessionRun,
+                                    taskId = taskId,
+                                    filePath = filePath,
+                                    // Simplify review F2: the RESOLVED prompt is
+                                    // frozen at the engage, so a resumed stint runs
+                                    // under the first stint's prompt, never the
+                                    // current settings prompt (the frozen-identity
+                                    // invariant the plan demands).
+                                    prompt = resolvedPrompt,
+                                    backendId = backend.id,
+                                    modelPath = modelPathForBackend(backend.id),
+                                    chunkCapSeconds = maxChunkDurationSeconds,
+                                    totalOutputSamples =
+                                        (event.header.totalDurationSeconds * SESSION_SAMPLE_RATE).toLong()
+                                            .takeIf { it > 0L },
+                                    computeMs = 0,
+                                )
+                                runCatching { sessionDao.upsertSession(activeSession!!) }
+                                // The seed disarm flips HERE, not only at resume
+                                // entry (simplify round: the fresh-engage path
+                                // missed it, so a first-stint session run armed
+                                // the interrupted-run dialog's seed, the exact
+                                // TASK-602 class the plan's correction 1 bans).
+                                runIsSessionRun = true
+                                // Phase 4: same-site pausable tracking (the
+                                // engage and the gate must not disagree).
+                                setActiveSessionTaskId(taskId)
+                                Log.i(TAG, "Session engaged: taskId=$taskId backend=${backend.id} " +
+                                    "total=${event.header.totalDurationSeconds}s")
+                            }
+                            Log.i(TAG, if (expectedChunkCount > 0)
+                                "Pipeline: expecting $expectedChunkCount chunks, ${event.header.totalDurationSeconds}s"
+                            else
+                                "Pipeline: unknown chunk count (no duration metadata), ${event.header.totalDurationSeconds}s")
+                        }
+                        is AudioPreprocessor.StreamEvent.Chunk -> {
+                            val chunk = event.chunk
+                            // TASK-1037: the cooperative-pause boundary. A native
+                            // decode cannot be interrupted, so the flag is
+                            // honored BETWEEN chunks (phase 4's UI shows
+                            // "Pausing..." until the in-flight chunk lands; the
+                            // TEST_SPI op in phase 3 writes the same flag). The
+                            // sentinel is consumed at ONE site in
+                            // processRequestInner, before any error surface.
+                            if (activeSession != null && sessionPauseRequested.remove(taskId)) {
+                                // A lying tag (GH #91 class) puts the header's
+                                // claim UNDER the decoded count; "decoded 1850s
+                                // of 1200s" reads as nonsense, so the over-claim
+                                // case prints the decoded value alone.
+                                val pauseProgress = if (decodedSeconds > totalDurationSeconds)
+                                    "decoded at least ${decodedSeconds}s"
+                                else
+                                    "decoded ${decodedSeconds}s of ${totalDurationSeconds}s"
+                                Log.i(TAG, "Session pause honored at chunk boundary ($pauseProgress)")
+                                // Phase 4 device proof: the sentinel must NOT be
+                                // thrown directly out of the collect lambda: the
+                                // decode stream's consumer block wraps any
+                                // non-cancellation Exception into
+                                // ConversionFailed (the first device round
+                                // misreported the pause as "Pipeline failed:
+                                // Conversion failed: transcription session
+                                // paused"). Escape with a CancellationException
+                                // (which the stream rethrows unwrapped) and hand
+                                // the real sentinel over through the local; the
+                                // dedicated catch below converts it back.
+                                pauseSentinel = sessionPausedNow()
+                                throw CancellationException("session-pause-boundary")
+                            }
+                            if (speakerTimeline is SpeakerTimeline.Retained) {
+                                // TASK-728 runtime guard: drop the collection at
+                                // the budget instead of OOM-ing mid-stream; the
+                                // pass takes the windowed arm (same as the
+                                // metadata gate, but measured, so unreadable
+                                // durations are covered too).
+                                val chunkBytes = chunk.samples.size * Float.SIZE_BYTES.toLong()
+                                if (speakerRetainedBytes + chunkBytes > speakerRetentionBudgetBytes) {
+                                    speakerTimeline = SpeakerTimeline.Windowed(
+                                        SpeakerTimeline.Reason.RETENTION_ABANDONED,
+                                        totalSamples = null, filePath)
+                                    Log.i(TAG, "Speaker labels: windowed pass, retention dropped at ${speakerRetainedBytes / MB}MB: " +
+                                        "over the ${speakerRetentionBudgetBytes / MB}MB memory budget (TASK-728 guard)")
+                                    // The list outlives the state swap (the
+                                    // collect lambda captures it): release the
+                                    // chunks here, or the guard frees nothing.
+                                    speakerRetainedChunks.clear()
+                                    speakerRetainedBytes = 0L
+                                } else {
+                                    speakerRetainedChunks.add(chunk.samples)
+                                    speakerRetainedBytes += chunkBytes
+                                    speakerSampleRate = chunk.sampleRate
+                                }
+                            }
+                            processedChunks++
+                            // TASK-1037: the sample cursor advances first (the
+                            // chunk's range), then the seconds view derives from
+                            // it, so cue times and checkpoint sample offsets are
+                            // two views of one counter and cannot drift.
+                            val chunkStartSample = decodedSamplesGlobal
+                            val chunkStartMs = (decodedSeconds * 1000).toLong()
+                            decodedSamplesGlobal += chunk.samples.size.toLong()
+                            decodedSeconds = decodedSamplesGlobal.toDouble() / chunk.sampleRate
+                            val chunkEndMs = (decodedSeconds * 1000).toLong()
+                            val chunkEndSample = decodedSamplesGlobal
+                            val chunkReceiveMs = System.currentTimeMillis() - pipelineStartMs
+                            // TASK-1128 (GH #91 class): the MEASURED engage. The
+                            // dispatch probe and the header read the container
+                            // through different code paths, so a tag that
+                            // under-reports can leave the header arm declining
+                            // a marathon run; the decoded sample counter crosses
+                            // the threshold the claim denied, and the session
+                            // engages HERE. The !runIsSessionRun gate makes this
+                            // the FALLBACK only: a header engage that already
+                            // fired leaves this arm inert. The
+                            // ledger then starts at this boundary, not sample 0,
+                            // so a later resume's contiguous-prefix walk finds
+                            // the head gap and re-decodes from the start
+                            // (correct text; the pre-engage compute spent
+                            // twice). The armed recovery seed is cleared at the
+                            // engage: from here the park surface owns recovery,
+                            // and a killed session must not also raise the
+                            // interrupted-run dialog (the TASK-602 class the
+                            // header arm's ordering rule bans).
+                            if (activeSession == null && !runIsSessionRun &&
+                                measuredSessionRun != null &&
+                                decodedSeconds >= AudioDurationPolicy.SESSION_MIN_SECONDS &&
+                                sessionStoreHasFreeSpace(context)
+                            ) {
+                                val now = System.currentTimeMillis()
+                                activeSession = engageEntity(
+                                    identity = measuredSessionRun,
+                                    taskId = taskId,
+                                    filePath = filePath,
+                                    prompt = resolvedPrompt,
+                                    backendId = backend.id,
+                                    modelPath = modelPathForBackend(backend.id),
+                                    chunkCapSeconds = maxChunkDurationSeconds,
+                                    // The claim the lie made, inert by
+                                    // construction: the decode is already past
+                                    // it, so the equality-keyed completing arm
+                                    // can never match it, and the sink only
+                                    // writes a null total. The COMPLETING
+                                    // transition rewrites the actual total.
+                                    totalOutputSamples = (totalDurationSeconds * SESSION_SAMPLE_RATE).toLong()
+                                        .takeIf { it > 0L },
+                                    computeMs = now - pipelineStartMs,
+                                )
+                                runCatching { sessionDao.upsertSession(activeSession!!) }
+                                runIsSessionRun = true
+                                setActiveSessionTaskId(taskId)
+                                clearRecoverySeed()
+                                Log.i(TAG, "Session engaged at measured ${decodedSeconds}s " +
+                                    "(claimed ${totalDurationSeconds}s): taskId=$taskId backend=${backend.id}")
+                            }
+                            // TASK-1037: the chunk-0 logic keys on the GLOBAL
+                            // offset being zero, not the stint-local index: a
+                            // resumed stint's chunk 0 is mid-file (the early
+                            // preview would regress the row's accumulated text
+                            // to a tail fragment, and the TTFT line would lie).
+                            val isGlobalChunkZero = chunk.chunkIndex == 0 && chunkStartSample == 0L
+                            if (isGlobalChunkZero) {
+                                firstChunkDecodeMs = chunkReceiveMs
+                                firstChunkInferStartMs = System.currentTimeMillis()
+                                Log.i(TAG, "PERF: pipeline first chunk decoded in ${firstChunkDecodeMs}ms")
+                            }
+                            Log.d(TAG, "Pipeline: transcribing chunk ${chunk.chunkIndex} (${chunk.samples.size} samples)")
+                            // One label for both the success and retry emissions; the
+                            // suffix helper hides the total once the decoded stream
+                            // passes the metadata-derived estimate (TASK-449).
+                            val chunkLabel = "Chunk ${chunk.chunkIndex + 1}${AudioPreprocessor.chunkTotalSuffix(expectedChunkCount, chunk.chunkIndex)}"
+
+                            // TASK-664: resolve the held chunk now that this
+                            // chunk's head can serve as its next-neighbor overlap,
+                            // BEFORE this chunk decodes so transcript order
+                            // survives.
+                            popHeldEmpty(nextChunk = chunk.samples)
+
+                            // TASK-186: early preview. Before the full chunk 0
+                            // decodes (the slowest single decode of the run),
+                            // transcribe a short head of it and surface the text
+                            // as a labeled interim. Strictly read-only for the
+                            // run: no accumulatedText, no cues, no chunk
+                            // accounting, no chunk-nav state; the preview is not
+                            // a chunk and nothing below renumbers. The real
+                            // chunk 0 delivery replaces every surface the
+                            // preview touches.
+                            if (isGlobalChunkZero) {
+                                EarlyPreviewPolicy.previewSeconds(
+                                    enabled = earlyPreviewActive,
+                                    pipelineChunkSeconds = maxChunkDurationSeconds,
+                                    expectedChunkCount = expectedChunkCount,
+                                    chunk0Samples = chunk.samples.size,
+                                    chunk0SampleRate = chunk.sampleRate,
+                                )?.let { previewSeconds ->
+                                    val headSamples = chunk.sampleRate * previewSeconds
+                                    backend.transcribeAudio(
+                                        samples = chunk.samples.copyOf(headSamples),
+                                        sampleRate = chunk.sampleRate,
+                                        prompt = resolvedPrompt
+                                    ).map { tr ->
+                                        tr.text.trim().takeIf { text -> text.isNotEmpty() }
+                                    }.onFailureRethrowingCancel {
+                                        // A non-cancel failure just skips the
+                                        // preview, never the run, matching the
+                                        // unguarded main decode beside it.
+                                    }.getOrNull()?.let { previewText ->
+                                        updateInterimResult(taskId, previewText, advanceThrottle = false)
+                                        listener.onPreviewResult(previewText)
+                                    }
+                                }
+                            }
+
+                            // TASK-1077: the bank arm, placed BEFORE the
+                            // empty-chunk hold branch: a chunk whose EXACT range
+                            // matches a stored tail row banks instead of decoding.
+                            // Trust rule: the bank keys on an exact boundary
+                            // match against the CURRENT grid (start keyed, end
+                            // verified). A stale orphan from an older grid can
+                            // never collide, because its boundaries cannot equal
+                            // the current grid's; a miss degrades to exactly
+                            // today's full re-decode. The bank mirrors the
+                            // delivery path minus every store write (the row
+                            // already exists) and minus every listener emission
+                            // (nothing was inferred now); checkpointChunk,
+                            // probeBlankChunk and retriedChunks stay untouched.
+                            val bankedRow = bankable[chunkStartSample]
+                                ?.takeIf { it.endSample == chunkEndSample }
+                            if (bankedRow != null) {
+                                val bankedText = bankedRow.text.trim()
+                                // TASK-873: the banked row was checkpointed fused;
+                                // only the fusion state advances (the text already
+                                // carries global numbers), so the next decoded
+                                // chunk's seam decision compares against it.
+                                seamFuser?.advanceFromFused(bankedText)
+                                if (bankedText.isNotEmpty()) {
+                                    if (accumulatedText.isNotEmpty()) accumulatedText.append(' ')
+                                    accumulatedText.append(bankedText)
+                                } else {
+                                    blankChunks++
+                                    pendingTailBlanks.removeIf { it.first == chunkStartSample }
+                                }
+                                bankedRow.cuesJson?.let {
+                                    segments.addAll(TimedSegmentsConverter.fromJson(it))
+                                }
+                                bankedRow.confidence?.let {
+                                    minConfidence = aggregateConfidence(minConfidence, it.toFloat())
+                                }
+                                if (detectedLang == null) detectedLang = bankedRow.detectedLanguage
+                                updateInterimResult(taskId, accumulatedText.toString(), writeRow = emitInterim)
+                            } else {
+                                // TASK-1077 (code review): the calibration dividend
+                                // counts DECODED audio only; a banked chunk (the
+                                // arm above) never reaches here, so a stint that
+                                // banks most of the tail cannot record a multiple
+                                // of the backend's real throughput.
+                                stintDecodedSamples += chunk.samples.size.toLong()
+                            // TASK-698: silent stretch like the other arms' chunk
+                            // decodes (partials fire between chunks, not within).
+                            // TASK-699 stage 2: the run-level span covers it.
+                            val chunkResult = backend.transcribeAudio(
+                                samples = chunk.samples,
+                                sampleRate = chunk.sampleRate,
+                                prompt = resolvedPrompt
+                            )
+                            chunkResult.fold(
+                                onSuccess = { tr ->
+                                    if (tr.text.isNotBlank()) {
+                                        deliverDecodedChunk(tr, chunk.chunkIndex, chunkStartMs, chunkEndMs, chunkStartSample, chunkEndSample, chunkLabel)
+                                    } else if (emptyChunkRecoveryEnabled && chunk.samples.isNotEmpty()) {
+                                        // TASK-664: hold the empty chunk one
+                                        // stream event; its ladder runs once the
+                                        // next chunk's head exists. The previous
+                                        // neighbor is captured NOW: by resolution
+                                        // time previousSamples has moved on (and
+                                        // for a single-chunk stream it would be
+                                        // the held chunk itself).
+                                        heldEmpty = HeldEmptyChunk(
+                                            previousSamples = previousSamples,
+                                            samples = chunk.samples,
+                                            sampleRate = chunk.sampleRate,
+                                            startMs = chunkStartMs,
+                                            endMs = chunkEndMs,
+                                            index = chunk.chunkIndex,
+                                            startSample = chunkStartSample,
+                                            endSample = chunkEndSample)
+                                    } else {
+                                        recordBlankChunk(chunkStartSample, chunkEndSample, chunk.samples, tr)
+                                    }
+                                    minConfidence = aggregateConfidence(minConfidence, tr.confidence)
+                                    if (detectedLang == null) detectedLang = tr.detectedLanguage
+                                },
+                                onFailure = { error ->
+                                    if (error is EngineWedgeTimeoutException) {
+                                        // TASK-606 F2: wedged engine; abort the
+                                        // stream instead of a second ceiling.
+                                        Log.e(TAG, "Pipeline chunk ${chunk.chunkIndex} timed out; engine wedged, aborting the run")
+                                        throw WedgeAbortException(error, retriedChunks)
+                                    }
+                                    Log.w(TAG, "Pipeline chunk ${chunk.chunkIndex} failed, retrying with memory cleanup", error)
+                                    // TASK-1108: NotInitialized mid-stint means the
+                                    // idle timer dropped the engine (the resumed
+                                    // pre-transcript phase holds no work brackets).
+                                    // One bounded re-ensure; the retry rides the
+                                    // reloaded singleton.
+                                    var retryBackend = backend
+                                    if (error is TranscriptionException.NotInitialized && reEnsureBackend != null) {
+                                        reEnsureBackend().onSuccess {
+                                            retryBackend = backendManager.getActiveBackend() ?: backend
+                                            Log.i(TAG, "Pipeline chunk ${chunk.chunkIndex}: backend reloaded after NotInitialized, retrying")
+                                        }
+                                    }
+                                    val retried = retryChunkWithGc(retryBackend, chunk.samples, chunk.sampleRate, resolvedPrompt)
+                                    retried.fold(
+                                        onSuccess = { tr ->
+                                            Log.i(TAG, "Pipeline chunk ${chunk.chunkIndex} retry succeeded")
+                                            if (tr.text.isNotBlank()) {
+                                                deliverDecodedChunk(tr, chunk.chunkIndex, chunkStartMs, chunkEndMs, chunkStartSample, chunkEndSample, "$chunkLabel (retry)")
+                                            } else {
+                                                // Blank only after a FAILED first decode: a
+                                                // degraded engine, not proven silence. No row,
+                                                // like a failure, so a resume re-decodes the
+                                                // range with a fresh engine (TASK-1065 review).
+                                                // TASK-1105: still probed, because a retry that
+                                                // stays blank on speechless PCM is evidence too.
+                                                blankChunks++
+                                                probeBlankChunk(chunk.samples)
+                                            }
+                                            minConfidence = aggregateConfidence(minConfidence, tr.confidence)
+                                            if (detectedLang == null) detectedLang = tr.detectedLanguage
+                                        },
+                                        onFailure = { retryError ->
+                                            failedChunks++
+                                            // TASK-1077 counter law: a failure whose
+                                            // exact [start,end) range falls inside a
+                                            // seed gap is a RE-FAIL of inherited
+                                            // missing content the store already
+                                            // counts (no increment); any other
+                                            // failure is NEW missing content.
+                                            if (seedGapRanges.none { gap ->
+                                                    chunkStartSample >= gap.start &&
+                                                        chunkEndSample <= gap.endExclusive
+                                                }) {
+                                                unresolvedFailures++
+                                            }
+                                            Log.e(TAG, "Pipeline chunk ${chunk.chunkIndex} retry also failed", retryError)
+                                        }
+                                    )
+                                }
+                            )
+                            }
+
+                            if (isGlobalChunkZero && accumulatedText.isNotEmpty()) {
+                                val ttft = System.currentTimeMillis() - firstChunkInferStartMs
+                                Log.i(TAG, "PERF: pipeline time-to-first-text = ${System.currentTimeMillis() - pipelineStartMs}ms (decode=${firstChunkDecodeMs}ms + infer=${ttft}ms)")
+                                if (!progressiveEnabled) {
+                                    if (emitInterim) listener.onStatusUpdate("Transcribing…")
+                                }
+                            }
+
+                            // TASK-664: this chunk is now the next one's previous
+                            // neighbor.
+                            previousSamples = chunk.samples
+                        }
+                    }
+                }
+
+                // TASK-664: the stream's last empty chunk has no next neighbor;
+                // its ladder runs with the previous tail alone (inside the try so
+                // a wedge abort keeps the pipelineFailed shape below).
+                popHeldEmpty(nextChunk = null)
+
+                // TASK-1037 phase 6 device-leg finding: the decode may END
+                // EARLY on very long files (the 3h05 proof's resumed stint
+                // delivered ~41.6M of 178M samples and the old code completed
+                // SUCCESS with 23% of the file). A session run whose decode
+                // falls short of the recorded total by more than the drift
+                // tolerance PARKS for resume instead: the text is kept, the
+                // position line is honest, and a repeated truncation is a
+                // visible paused loop the user can cancel, never silent loss.
+                // The tolerance covers metadata-tag drift (the TASK-449
+                // class) and resampler tail fuzz; drift beyond it now parks
+                // too, a deliberate stance change for SESSION runs only (a
+                // pausable session claiming 40 minutes owes 40 minutes).
+                if (activeSession != null) {
+                    val expectedTotal = activeSession!!.totalOutputSamples
+                    if (expectedTotal != null &&
+                        expectedTotal - decodedSamplesGlobal > DECODE_SHORTFALL_TOLERANCE_SAMPLES) {
+                        Log.e(TAG, "Session decode ended early: decoded $decodedSamplesGlobal of " +
+                            "$expectedTotal samples (${decodedSamplesGlobal / SESSION_SAMPLE_RATE}s of " +
+                            "${expectedTotal / SESSION_SAMPLE_RATE}s); parking for resume, not success")
+                        // TASK-1046: a stint that advanced NOTHING past the
+                        // prefix it started from cannot be out-run by another
+                        // resume (the recorded total overstates the real
+                        // content). Stamp the session so the resume gate closes
+                        // it as kept-text partial instead of looping.
+                        if (decodedSamplesGlobal <= resumeOffsetSamples) {
+                            runCatching {
+                                sessionDao.upsertSession(
+                                    activeSession!!.copy(
+                                        noProgressParkCount = activeSession!!.noProgressParkCount + 1,
+                                        updatedAtMs = System.currentTimeMillis()).also {
+                                        activeSession = it
+                                    })
+                            }.onFailureRethrowingCancel {
+                                Log.w(TAG, "No-progress park counter write failed", it)
+                            }
+                            Log.e(TAG, "Session stalled: this resume advanced 0 samples toward the " +
+                                "${(expectedTotal - resumeOffsetSamples) / SESSION_SAMPLE_RATE}s " +
+                                "recorded shortfall (the file's duration tag overstates its content)")
+                        }
+                        throw sessionPausedNow()
+                    }
+                }
+
+                // TASK-1043 (3h05 pause-leg finding): the decode can be COMPLETE
+                // while the inference engine fails most chunks. After a pause +
+                // freezer-suspension cycle the resumed stint decoded all 186
+                // chunks but the engine failed every post-offset call (133/186,
+                // each retried and failed again), and per-chunk non-fatal
+                // handling completed the run as a partial SUCCESS at ~30% of
+                // the content. A stint whose OWN chunks mostly fail parks for
+                // resume instead, exactly like the decode-truncation arm above:
+                // a resume reloads the backend fresh (the healing the codec
+                // probe established), the text is kept, and a persistently
+                // poisoned engine is a visible cancellable loop. The ratio is
+                // stint-local on purpose (see the capture above); the log
+                // carries both views for device diagnosis.
+                val stintProcessed = processedChunks - stintProcessedBase
+                val stintFailed = failedChunks - stintFailedBase - stintTombstonedChunks
+                if (activeSession != null && stintProcessed > 0 &&
+                    stintFailed * SESSION_MAJORITY_PARK_NUMERATOR > stintProcessed) {
+                    Log.e(TAG, "Session inference failed the majority of chunks: " +
+                        "$stintFailed/$stintProcessed this stint " +
+                        "(${failedChunks}/${processedChunks} cumulative); " +
+                        "parking for resume, not partial success")
                     throw sessionPausedNow()
                 }
             }
-
-            // TASK-1043 (3h05 pause-leg finding): the decode can be COMPLETE
-            // while the inference engine fails most chunks. After a pause +
-            // freezer-suspension cycle the resumed stint decoded all 186
-            // chunks but the engine failed every post-offset call (133/186,
-            // each retried and failed again), and per-chunk non-fatal
-            // handling completed the run as a partial SUCCESS at ~30% of
-            // the content. A stint whose OWN chunks mostly fail parks for
-            // resume instead, exactly like the decode-truncation arm above:
-            // a resume reloads the backend fresh (the healing the codec
-            // probe established), the text is kept, and a persistently
-            // poisoned engine is a visible cancellable loop. The ratio is
-            // stint-local on purpose (see the capture above); the log
-            // carries both views for device diagnosis.
-            val stintProcessed = processedChunks - stintProcessedBase
-            val stintFailed = failedChunks - stintFailedBase - stintTombstonedChunks
-            if (activeSession != null && stintProcessed > 0 &&
-                stintFailed * SESSION_MAJORITY_PARK_NUMERATOR > stintProcessed) {
-                Log.e(TAG, "Session inference failed the majority of chunks: " +
-                    "$stintFailed/$stintProcessed this stint " +
-                    "(${failedChunks}/${processedChunks} cumulative); " +
-                    "parking for resume, not partial success")
-                throw sessionPausedNow()
-            }
+            return PipelineDecodeOutcome.Completed
         } catch (e: CancellationException) {
             // Phase 4: the pause boundary's escape vehicle. A sentinel in
-            // the local means THIS is the cooperative pause: convert back
+            // the state means THIS is the cooperative pause: convert back
             // to the sentinel Result the interception site parks. Without
             // one it is a real cancellation (job cancel, service stop):
-            // rethrow untouched.
+            // TASK-1075 carries it out for the small caller to rethrow
+            // (never rethrown from inside this phase).
             // TASK-1049: a sentinel alone is not proof of a pause when the
             // JOB is also cancelled (the service's user-cancel marks and
             // cancels; a Pause honored in the same chunk window leaves the
@@ -6020,9 +6489,11 @@ class TranscriptionOrchestrator @Inject constructor(
             // stronger signal, and rethrowing lets the service's marker
             // delete the session instead.
             if (currentCoroutineContext().isActive) {
-                pauseSentinel?.let { return Result.failure(it) }
+                state.pauseSentinel?.let {
+                    return PipelineDecodeOutcome.Terminal(Result.failure(it))
+                }
             }
-            throw e
+            return PipelineDecodeOutcome.Cancelled(e)
         } catch (e: SessionPaused) {
             // TASK-1037: the parked stint. BEFORE the PreprocessingError and
             // Exception catches (which would turn the pause into
@@ -6030,15 +6501,17 @@ class TranscriptionOrchestrator @Inject constructor(
             // sentinel's text reaches the row through the park site), no
             // failure context, no calibration. The session rows stay exactly
             // as the last checkpoint left them.
-            return Result.failure(e)
+            return PipelineDecodeOutcome.Terminal(Result.failure(e))
         } catch (e: PreprocessingError) {
             // TASK-664: a stream cut short leaves a held chunk that ran no
             // ladder; it counts as the blank it is.
-            if (heldEmpty != null) blankChunks++
-            return pipelineFailed(taskId, e, accumulatedText.toString(), decodedSeconds, totalDurationSeconds, processedChunks, failedChunks, blankChunks, context, backend.id, retriedChunks = retriedChunks)
+            if (state.heldEmpty != null) state.blankChunks++
+            return PipelineDecodeOutcome.Terminal(
+                pipelineFailed(state.taskId, e, state.accumulatedText.toString(), state.decodedSeconds, state.totalDurationSeconds, state.processedChunks, state.failedChunks, state.blankChunks, state.context, state.backend.id, retriedChunks = state.retriedChunks))
         } catch (e: Exception) {
-            if (heldEmpty != null) blankChunks++
-            return pipelineFailed(taskId, e, accumulatedText.toString(), decodedSeconds, totalDurationSeconds, processedChunks, failedChunks, blankChunks, context, backend.id, retriedChunks = retriedChunks)
+            if (state.heldEmpty != null) state.blankChunks++
+            return PipelineDecodeOutcome.Terminal(
+                pipelineFailed(state.taskId, e, state.accumulatedText.toString(), state.decodedSeconds, state.totalDurationSeconds, state.processedChunks, state.failedChunks, state.blankChunks, state.context, state.backend.id, retriedChunks = state.retriedChunks))
         } finally {
             // TASK-1037 phase 4: stint-scoped lifecycle clear, tracker
             // first and flag second. A Pause tap racing the stint's tail
@@ -6055,135 +6528,147 @@ class TranscriptionOrchestrator @Inject constructor(
             // its own window-boundary check and re-arms the tracker for
             // its own span, with the same residue discipline in its
             // finally.
-            disarmSessionPauseAffordance(taskId)
+            disarmSessionPauseAffordance(state.taskId)
         }
+    }
 
-        val combinedResult = accumulatedText.toString()
-        // The decoded length beats the metadata value at the summary sites: it
-        // is the ground truth (also when the container's duration tag lies or
-        // is absent, where totalDurationSeconds is 0.0).
-        if (decodedSeconds > 0.0) {
-            totalDurationSeconds = decodedSeconds
-            updateAudioDuration(taskId, decodedSeconds)
-        }
-        // TASK-1037: per-stint calibration AND the COMPLETING transition. The
-        // calibration divides THIS stint's compute time by THIS stint's audio
-        // (never the whole file's audio by one stint's wall time, the
-        // calibration-poisoning gap; a fresh session stint decoded the whole
-        // file so its number is unchanged). COMPLETING is entered when the
-        // last chunk is checkpointed and the post-passes begin: a death
-        // during them parks the session, and the resume derives
-        // "nothing left to decode" from totalOutputSamples having been
-        // rewritten to the ACTUAL decoded total here (the prefix end equals
-        // it exactly, so the derivation survives the recovery's state
-        // rewrite and any metadata drift).
-        if (activeSession != null) {
-            val now = System.currentTimeMillis()
-            runCatching {
-                activeSession = activeSession!!.copy(
-                    state = TranscriptionSessionEntity.STATE_COMPLETING,
-                    totalOutputSamples = decodedSamplesGlobal.takeIf { it > 0L }
-                        ?: activeSession!!.totalOutputSamples,
-                    accumulatedComputeMs = sessionBaseComputeMs + (now - pipelineStartMs),
-                    updatedAtMs = now,
-                )
-                sessionDao.upsertSession(activeSession!!)
-            }.onFailureRethrowingCancel {
-                Log.w(TAG, "Session COMPLETING transition write failed", it)
+    /**
+     * TASK-1075: the pipeline's success assembly (the former method's tail):
+     * the decoded-duration writeback, the COMPLETING transition,
+     * calibration, the speaker-timeline handoff and the final Result
+     * construction. Reached only when [runPipelinedDecode] reported
+     * [PipelineDecodeOutcome.Completed]; every statement is the former
+     * single method's, in its former order.
+     */
+    private suspend fun assemblePipelinedResult(state: PipelineRunState): Result<TranscriptionResult> {
+        with(state) {
+            val combinedResult = accumulatedText.toString()
+            // The decoded length beats the metadata value at the summary sites: it
+            // is the ground truth (also when the container's duration tag lies or
+            // is absent, where totalDurationSeconds is 0.0).
+            if (decodedSeconds > 0.0) {
+                totalDurationSeconds = decodedSeconds
+                updateAudioDuration(taskId, decodedSeconds)
             }
-        }
-        recordCalibration(context, backend, (stintDecodedSamples / SESSION_SAMPLE_RATE.toDouble()).toInt(), chunkProcessingStartTime)
-
-        val totalMs = System.currentTimeMillis() - pipelineStartMs
-        Log.i(TAG, "PERF: pipeline total ${totalMs}ms for ${totalDurationSeconds}s audio, $processedChunks chunks (expected $expectedChunkCount), backend=${backend.id}, ttft_decode=${firstChunkDecodeMs}ms")
-
-        // GH #83: hand the caller's speaker-labeling pass its timeline. By
-        // construction the pipeline never strips silence and cue times
-        // derive from the same accumulated decoded seconds, so the timelines
-        // match; chunks are references, the concatenated copy is built
-        // lazily inside the pass. The windowed arm gets the exact decoded
-        // length (the whole file's, resumed prefix included).
-        if (collectSamples != null) {
-            when (val timeline = speakerTimeline) {
-                is SpeakerTimeline.Retained ->
-                    collectSamples(SpeakerTimeline.Retained(timeline.chunks, speakerSampleRate))
-                is SpeakerTimeline.Windowed ->
-                    collectSamples(
-                        SpeakerTimeline.Windowed(timeline.reason, decodedSamplesGlobal, filePath))
-                null -> {}
+            // TASK-1037: per-stint calibration AND the COMPLETING transition. The
+            // calibration divides THIS stint's compute time by THIS stint's audio
+            // (never the whole file's audio by one stint's wall time, the
+            // calibration-poisoning gap; a fresh session stint decoded the whole
+            // file so its number is unchanged). COMPLETING is entered when the
+            // last chunk is checkpointed and the post-passes begin: a death
+            // during them parks the session, and the resume derives
+            // "nothing left to decode" from totalOutputSamples having been
+            // rewritten to the ACTUAL decoded total here (the prefix end equals
+            // it exactly, so the derivation survives the recovery's state
+            // rewrite and any metadata drift).
+            if (activeSession != null) {
+                val now = System.currentTimeMillis()
+                runCatching {
+                    activeSession = activeSession!!.copy(
+                        state = TranscriptionSessionEntity.STATE_COMPLETING,
+                        totalOutputSamples = decodedSamplesGlobal.takeIf { it > 0L }
+                            ?: activeSession!!.totalOutputSamples,
+                        accumulatedComputeMs = sessionBaseComputeMs + (now - pipelineStartMs),
+                        updatedAtMs = now,
+                    )
+                    sessionDao.upsertSession(activeSession!!)
+                }.onFailureRethrowingCancel {
+                    Log.w(TAG, "Session COMPLETING transition write failed", it)
+                }
             }
-        }
+            recordCalibration(context, backend, (stintDecodedSamples / SESSION_SAMPLE_RATE.toDouble()).toInt(), chunkProcessingStartTime)
 
-        // TASK-622: logged BEFORE the blank fail-fast so an all-blank run
-        // (the swallowed-decode signature) still leaves the tell in logcat;
-        // the pipeline stream never strips silence, so blanks here are
-        // expected-quiet first, suspect second (contrast the VAD paths).
-        if (blankChunks > 0) {
-            Log.i(TAG, "Pipeline: $blankChunks/$processedChunks chunks decoded blank (${blankCause(true)})")
-        }
-        // TASK-675: same whole-clip-empty aggregate as the parallel path
-        // (text anywhere means a working model), and this path never runs VAD
-        // (decode overlaps inference), so the only honest signal-2 here is
-        // decodedSeconds > 0: PCM actually reached the model (the header's
-        // metadata duration can lie, the decoded sample count cannot).
-        // TASK-622: all-blank IS the swallowed-decode signature; the count
-        // rides to the ERROR row's FailureContext.
-        return if (combinedResult.isBlank()) {
-            // Review F1: this path never runs VAD; decodedSeconds proves PCM
-            // reached the model, not that speech was in it. The design note's
-            // confirm-gate rule wins over coverage: no demotion here.
-            silentDecodeFailure(backend, blankChunks, false,
-                retriedChunks = retriedChunks.takeIf { it > 0 },
-                // TASK-1105 review: the verdict needs THIS stint's probe
-                // evidence. blankChunks is seeded from the prefix on a
-                // resume (its PCM is gone), so a resumed all-blank run
-                // keeps the generic failure rather than claim no speech
-                // over chunks it never probed here.
-                noSpeech = !resumedStint &&
-                    probedBlankChunks > 0 && failedChunks == 0 && blankChunksSpeechless)
-        } else {
-            // TASK-1043: the reported counts describe what the FINAL pass
-            // delivered. A resumed stint re-runs every chunk past the
-            // contiguous prefix (inherited failures, blanks and retries
-            // included), so at completion only THIS stint's failures are
-            // still missing content; the cumulative counters would keep
-            // marking ghost failures the resume already healed and
-            // double-count the re-run blanks and retries. Identical to them
-            // on every non-resumed run (the prefill is the only seeding
-            // site).
-            val unresolvedFailedChunks = failedChunks - stintFailedBase
-            if (failedChunks > 0) {
-                Log.w(TAG, "Pipeline completed with $failedChunks/$processedChunks failed chunks " +
-                    "($unresolvedFailedChunks unresolved)")
+            val totalMs = System.currentTimeMillis() - pipelineStartMs
+            Log.i(TAG, "PERF: pipeline total ${totalMs}ms for ${totalDurationSeconds}s audio, $processedChunks chunks (expected $expectedChunkCount), backend=${backend.id}, ttft_decode=${firstChunkDecodeMs}ms")
+
+            // GH #83: hand the caller's speaker-labeling pass its timeline. By
+            // construction the pipeline never strips silence and cue times
+            // derive from the same accumulated decoded seconds, so the timelines
+            // match; chunks are references, the concatenated copy is built
+            // lazily inside the pass. The windowed arm gets the exact decoded
+            // length (the whole file's, resumed prefix included).
+            if (collectSamples != null) {
+                when (val timeline = speakerTimeline) {
+                    is SpeakerTimeline.Retained ->
+                        collectSamples(SpeakerTimeline.Retained(timeline.chunks, speakerSampleRate))
+                    is SpeakerTimeline.Windowed ->
+                        collectSamples(
+                            SpeakerTimeline.Windowed(timeline.reason, decodedSamplesGlobal, filePath))
+                    null -> {}
+                }
             }
-            silentModelDemoter.onSuccessfulDecode(backend.id)
-            Result.success(TranscriptionResult(
-                text = combinedResult,
-                confidence = minConfidence,
-                detectedLanguage = detectedLang,
-                isPartial = unresolvedFailedChunks > 0,
-                failedChunkCount = unresolvedFailedChunks,
-                streamedWithoutVad = streamedWithoutVad,
-                segments = segments,
-                processing = ProcessingContext(
-                    backendId = backend.id,
-                    decodePath = if (streamedWithoutVad) "streamed_no_vad" else "pipeline",
-                    // Counted, not the metadata estimate: the estimate
-                    // under-reports on lying duration tags (TASK-449), which
-                    // would inflate the rendered failure rate against the
-                    // counted failedChunks numerator.
-                    totalChunks = processedChunks,
-                    failedChunks = unresolvedFailedChunks,
-                    blankChunks = (blankChunks - stintBlankBase).takeIf { it > 0 },
-                    retriedChunks = (retriedChunks - stintRetriedBase).takeIf { it > 0 },
-                    transcribedSeconds = totalDurationSeconds.takeIf { it > 0.0 },
-                    chunkCapSeconds = maxChunkDurationSeconds,
-                    availableRamBytes = availableRamBytes,
-                    // The pipeline never runs VAD (decode overlaps inference);
-                    // the toggle still records what the user asked for.
-                    vadRequested = preferencesManager.vadEnabled.first(),
-                )
-            ))
+
+            // TASK-622: logged BEFORE the blank fail-fast so an all-blank run
+            // (the swallowed-decode signature) still leaves the tell in logcat;
+            // the pipeline stream never strips silence, so blanks here are
+            // expected-quiet first, suspect second (contrast the VAD paths).
+            if (blankChunks > 0) {
+                Log.i(TAG, "Pipeline: $blankChunks/$processedChunks chunks decoded blank (${blankCause(true)})")
+            }
+            // TASK-675: same whole-clip-empty aggregate as the parallel path
+            // (text anywhere means a working model), and this path never runs VAD
+            // (decode overlaps inference), so the only honest signal-2 here is
+            // decodedSeconds > 0: PCM actually reached the model (the header's
+            // metadata duration can lie, the decoded sample count cannot).
+            // TASK-622: all-blank IS the swallowed-decode signature; the count
+            // rides to the ERROR row's FailureContext.
+            return if (combinedResult.isBlank()) {
+                // Review F1: this path never runs VAD; decodedSeconds proves PCM
+                // reached the model, not that speech was in it. The design note's
+                // confirm-gate rule wins over coverage: no demotion here.
+                silentDecodeFailure(backend, blankChunks, false,
+                    retriedChunks = retriedChunks.takeIf { it > 0 },
+                    // TASK-1105 review: the verdict needs THIS stint's probe
+                    // evidence. blankChunks is seeded from the prefix on a
+                    // resume (its PCM is gone), so a resumed all-blank run
+                    // keeps the generic failure rather than claim no speech
+                    // over chunks it never probed here.
+                    noSpeech = !resumedStint &&
+                        probedBlankChunks > 0 && failedChunks == 0 && blankChunksSpeechless)
+            } else {
+                // TASK-1043: the reported counts describe what the FINAL pass
+                // delivered. A resumed stint re-runs every chunk past the
+                // contiguous prefix (inherited failures, blanks and retries
+                // included), so at completion only THIS stint's failures are
+                // still missing content; the cumulative counters would keep
+                // marking ghost failures the resume already healed and
+                // double-count the re-run blanks and retries. Identical to them
+                // on every non-resumed run (the prefill is the only seeding
+                // site).
+                val unresolvedFailedChunks = failedChunks - stintFailedBase
+                if (failedChunks > 0) {
+                    Log.w(TAG, "Pipeline completed with $failedChunks/$processedChunks failed chunks " +
+                        "($unresolvedFailedChunks unresolved)")
+                }
+                silentModelDemoter.onSuccessfulDecode(backend.id)
+                Result.success(TranscriptionResult(
+                    text = combinedResult,
+                    confidence = minConfidence,
+                    detectedLanguage = detectedLang,
+                    isPartial = unresolvedFailedChunks > 0,
+                    failedChunkCount = unresolvedFailedChunks,
+                    streamedWithoutVad = streamedWithoutVad,
+                    segments = segments,
+                    processing = ProcessingContext(
+                        backendId = backend.id,
+                        decodePath = if (streamedWithoutVad) "streamed_no_vad" else "pipeline",
+                        // Counted, not the metadata estimate: the estimate
+                        // under-reports on lying duration tags (TASK-449), which
+                        // would inflate the rendered failure rate against the
+                        // counted failedChunks numerator.
+                        totalChunks = processedChunks,
+                        failedChunks = unresolvedFailedChunks,
+                        blankChunks = (blankChunks - stintBlankBase).takeIf { it > 0 },
+                        retriedChunks = (retriedChunks - stintRetriedBase).takeIf { it > 0 },
+                        transcribedSeconds = totalDurationSeconds.takeIf { it > 0.0 },
+                        chunkCapSeconds = maxChunkDurationSeconds,
+                        availableRamBytes = availableRamBytes,
+                        // The pipeline never runs VAD (decode overlaps inference);
+                        // the toggle still records what the user asked for.
+                        vadRequested = preferencesManager.vadEnabled.first(),
+                    )
+                ))
+            }
         }
     }
 
