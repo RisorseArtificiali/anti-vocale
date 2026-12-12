@@ -52,19 +52,78 @@ class SpeakerNamerTest {
     }
 
     @Test
-    fun `a first-listed identity wins an exact tie and the boundary stays inclusive`() {
-        // Review R7 changed >= to > (ties keep the FIRST identity). The
-        // boundary semantics: the bestSimilarity seed IS the threshold, so
-        // a similarity exactly AT the threshold must still match (the > is
-        // against the running BEST, not the floor). Construct both cases.
+    fun `an exact tie is ambiguous and the boundary stays inclusive`() {
+        // TASK-1070: the margin rule replaced the first-listed tie rule;
+        // two prints the query cannot tell apart are the wrong-name case
+        // the house rule forbids, so an exact tie names NOTHING. The
+        // boundary semantics stay: a similarity exactly AT the threshold
+        // still matches when no runner-up competes.
         val threshold = 0.6f
         val sine = kotlin.math.sqrt(1f - threshold * threshold)
         val query = floatArrayOf(threshold, sine) // unit vector, cos = 0.6 with (1,0)
         assertEquals("the boundary stays inclusive",
             "Alice", SpeakerNamer.bestMatch(query, listOf(alice), threshold)?.name)
         val bob = alice.copy(name = "Bob") // same embedding: an exact tie
-        assertEquals("ties keep the FIRST-listed identity",
-            "Alice", SpeakerNamer.bestMatch(query, listOf(alice, bob), threshold)?.name)
+        assertNull("a tie names nobody",
+            SpeakerNamer.bestMatch(query, listOf(alice, bob), threshold))
+    }
+
+    // --- bestMatch: the TASK-1070 margin rule ---
+
+    @Test
+    fun `a near-tie within the margin names nobody even above the threshold`() {
+        // The probe's observed inversion shape: a cross print outscoring
+        // the true print by +0.013 while both clear 0.60. Query (1,0);
+        // Alice's print scores 0.88, Bob's 0.87: gap 0.01 < 0.09.
+        val aliceClose = identity("Alice", 0.88f, 0.475f)
+        val bobClose = identity("Bob", 0.87f, 0.4930f)
+        assertNull(SpeakerNamer.bestMatch(floatArrayOf(1f, 0f), listOf(aliceClose, bobClose)))
+    }
+
+    @Test
+    fun `a true pair with a clear margin still names`() {
+        // The probe's canonical true margins were +0.34 and +0.092; 0.95
+        // vs 0.80 is the comfortable shape that must keep naming.
+        val aliceTrue = identity("Alice", 0.95f, 0.3122f)
+        val bobTrue = identity("Bob", 0.80f, 0.60f)
+        assertEquals("Alice",
+            SpeakerNamer.bestMatch(floatArrayOf(1f, 0f), listOf(bobTrue, aliceTrue))?.name)
+    }
+
+    @Test
+    fun `a gap of exactly the margin still names`() {
+        // Inclusive boundary on the margin rule, mirroring the threshold's.
+        // The gap is COMPUTED from the same vectors the assertion uses, so
+        // float rounding in the unit-vector construction cannot quietly
+        // move the case off the boundary.
+        val query = floatArrayOf(1f, 0f)
+        val aliceTrue = identity("Alice", 0.95f, 0.3122f)
+        val bobTrue = identity("Bob", 0.86f, 0.5103f)
+        val gap = SpeakerNamer.cosineSimilarity(query, aliceTrue.embedding)!! -
+            SpeakerNamer.cosineSimilarity(query, bobTrue.embedding)!!
+        assertEquals("Alice", SpeakerNamer.bestMatch(query, listOf(aliceTrue, bobTrue), margin = gap)?.name)
+        assertNull(SpeakerNamer.bestMatch(query, listOf(aliceTrue, bobTrue), margin = gap + 1e-4f))
+    }
+
+    @Test
+    fun `a runner-up below the threshold still counts against the winner`() {
+        // TASK-1070 quality review: the runner-up is the second-best
+        // COMPARABLE identity whether or not it reaches the gate. A noisy
+        // enrolled neighbor at 0.55 against a winner at 0.62 is exactly
+        // the ambiguity the rule refuses to guess on: no name.
+        val winner = identity("Alice", 0.62f, 0.7846f) // cos 0.62 with (1,0)
+        val neighbor = identity("Bob", 0.55f, 0.8352f) // cos 0.55
+        assertNull(SpeakerNamer.bestMatch(floatArrayOf(1f, 0f), listOf(winner, neighbor)))
+    }
+
+    @Test
+    fun `the same voice enrolled under two names names nothing`() {
+        // A duplicate enrollment puts the runner-up AT the winner's score,
+        // gap 0: the query cannot tell the two entries apart, so no name
+        // (the store keys by id; nothing prevents the same clip twice).
+        val alice = identity("Alice", 0.95f, 0.3122f)
+        val alias = identity("Ali", 0.95f, 0.3122f)
+        assertNull(SpeakerNamer.bestMatch(floatArrayOf(1f, 0f), listOf(alice, alias)))
     }
 
     @Test
@@ -177,7 +236,7 @@ class SpeakerNamerTest {
     }
 
     @Test
-    fun `centroids name matched clusters under the same floor and threshold`() {
+    fun `centroids name matched clusters under the same floor, threshold, and margin`() {
         val segments = listOf(
             DiarizedSegment(0f, 5f, 0, null),
             DiarizedSegment(5f, 9f, 1, null),
@@ -187,12 +246,12 @@ class SpeakerNamerTest {
         )
         val centroids = mapOf(
             0 to floatArrayOf(0.9f, 0.1f),
-            1 to floatArrayOf(0.5f, 0.5f), // cosine 0.71 to both, but Alice is first-listed
+            1 to floatArrayOf(0.5f, 0.5f), // cosine 0.71 to BOTH: an exact tie, TASK-1070 names nothing
             2 to floatArrayOf(0f, 1f),
             3 to floatArrayOf(-1f, 0.2f), // nobody at or above 0.60
         )
         assertEquals(
-            mapOf(0 to "Alice", 1 to "Alice"),
+            mapOf(0 to "Alice"),
             SpeakerNamer.nameCentroids(segments, centroids, listOf(alice, bob)),
         )
     }

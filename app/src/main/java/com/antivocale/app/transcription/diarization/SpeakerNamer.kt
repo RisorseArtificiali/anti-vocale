@@ -4,22 +4,56 @@ package com.antivocale.app.transcription.diarization
  * TASK-670 (GH #83): the identification layer above diarization. Each
  * diarized cluster's audio is embedded and compared against the enrolled
  * voiceprints by cosine similarity; only a similarity at or above
- * [MATCH_THRESHOLD] earns the person's name, everything else keeps the
- * generic SPEAKER N label. The feature never invents a name: an
- * unrecognized voice, a dimension mismatch, or a failed extraction all
- * fall through to the generic label.
+ * [MATCH_THRESHOLD] that ALSO beats the runner-up by [MATCH_MARGIN]
+ * (when a runner-up exists) earns the person's name, everything else
+ * keeps the generic SPEAKER N label. The feature never invents a name:
+ * an unrecognized voice, a dimension mismatch, a failed extraction, or
+ * an ambiguous near-tie all fall through to the generic label.
  */
 object SpeakerNamer {
 
     /**
-     * CALIBRATION PLACEHOLDER (TASK-670): 0.60 is the sherpa
-     * speaker-verification line's mid default for titanet-scale embeddings,
-     * NOT a measured value on our device matrix. It is a named constant so
-     * the maintainer's device trial (AC #6, two enrolled voices on a real
-     * diarized clip) can tune it in one place; until then it errs high,
-     * preferring the generic label over a wrong name.
+     * TASK-670/TASK-1070: the absolute gate a candidate must reach
+     * (inclusive) before the margin rule applies. MEASURED for centroid
+     * queries (TASK-1070, the windowed arm): unenrolled voices top out
+     * at 0.38 while same-speaker centroid queries start at 0.52 (median
+     * 0.75), so 0.60 rejects every stranger the probe measured with
+     * headroom; the numbers live in eval/naming-threshold-probe-results.md
+     * (tracked summary; the full per-pair JSON stays local under the
+     * gitignored eval/diarization-spike/). For nameClusters' single
+     * 30 s-embedding query the value remains the sherpa
+     * speaker-verification mid default (that cell was not measured);
+     * the gate only rejects, the close-voice decision between enrolled
+     * people is [MATCH_MARGIN]'s.
      */
     const val MATCH_THRESHOLD = 0.60f
+
+    /**
+     * TASK-1070: the best candidate must lead the runner-up (the
+     * second-best COMPARABLE identity, whether or not that one reaches
+     * [MATCH_THRESHOLD]: an enrolled neighbor scoring just under the
+     * gate is exactly the ambiguity this rule refuses) by at least this
+     * much (inclusive) before a cluster earns a name. Measured on the
+     * same probe: close same-recording voices overlap the absolute gate
+     * entirely (other-speaker prints score up to 0.88 against a
+     * centroid, and cross prints OUTSCORED the true print by up to
+     * +0.086), so the accept/reject discrimination between enrolled
+     * people rides this margin, not the threshold. 0.09 covers every
+     * inversion the probe measured; a true pair whose prints sit closer
+     * than that names nothing (the house rule: a wrong name is worse
+     * than no name). One-recording calibration: recalibrate from a
+     * second labeled recording before trusting the constant's edge.
+     * As with [MATCH_THRESHOLD], the nameClusters query statistic (a
+     * 30 s-concatenation embedding) was NOT measured: the probe's
+     * nearest control (24 s enrollment) saw true margins down to
+     * +0.058, below this gate, so the whole-file arm may name less
+     * than it did before TASK-1070; the margin can only reject, never
+     * rename, so that lost-naming cost is the house rule's accepted
+     * trade until that cell is calibrated (the results doc's Limits
+     * records it). No effect with a single enrolled identity (no
+     * runner-up exists).
+     */
+    const val MATCH_MARGIN = 0.09f
 
     /** Review R1: the embedded-audio ceiling per cluster (the enrollment
      *  bound: more adds nothing and a dominant speaker would OOM the run). */
@@ -54,28 +88,41 @@ object SpeakerNamer {
     }
 
     /**
-     * The best enrolled identity at or above [threshold], or null. Ties
-     * resolve to the first-listed identity (the store lists by name), a
-     * deterministic rule that never guesses silently.
+     * The best enrolled identity at or above [threshold] (inclusive)
+     * leading the runner-up by at least [margin] (inclusive), or null.
+     * The runner-up is the second-best COMPARABLE identity even when it
+     * scores below the gate: an enrolled neighbor that close is exactly
+     * the ambiguity this rule refuses to guess on. An exact tie or a
+     * near-tie within the margin names nothing: two prints the query
+     * cannot tell apart are the wrong-name case the house rule forbids.
+     * With a single comparable identity there is no runner-up and the
+     * gate alone decides.
      */
     fun bestMatch(
         query: FloatArray,
         identities: List<SpeakerIdentity>,
         threshold: Float = MATCH_THRESHOLD,
+        margin: Float = MATCH_MARGIN,
     ): SpeakerIdentity? {
         var best: SpeakerIdentity? = null
         var bestSimilarity = Float.NEGATIVE_INFINITY
+        var secondSimilarity = Float.NEGATIVE_INFINITY
         for (identity in identities) {
             val similarity = cosineSimilarity(query, identity.embedding) ?: continue
-            // Review R7: the threshold and the running best are SEPARATE
-            // conditions: >= threshold keeps the boundary inclusive, the
-            // STRICT > against the running best keeps ties on the
-            // FIRST-listed identity exactly as the KDoc promises.
-            if (similarity >= threshold && similarity > bestSimilarity) {
+            if (similarity > bestSimilarity) {
+                secondSimilarity = bestSimilarity
                 bestSimilarity = similarity
                 best = identity
+            } else if (similarity > secondSimilarity) {
+                secondSimilarity = similarity
             }
         }
+        // The boundary stays inclusive (a similarity exactly AT the
+        // threshold still passes), matching the pre-margin semantics.
+        if (best == null || bestSimilarity < threshold) return null
+        if (secondSimilarity > Float.NEGATIVE_INFINITY &&
+            bestSimilarity - secondSimilarity < margin
+        ) return null
         return best
     }
 
@@ -124,8 +171,10 @@ object SpeakerNamer {
      * whole-file samples to re-embed: each cluster carries its own
      * voiceprint (the normalized sum of its piece embeddings, over ALL of
      * its speech rather than the first [MAX_EMBEDDED_CLUSTER_SECONDS]).
-     * The speech floor and the match rule are the same ones nameClusters
-     * applies; a cluster without a centroid keeps its generic label.
+     * The speech floor is the same; the match statistic differs (see
+     * [MATCH_THRESHOLD] and [MATCH_MARGIN] for the calibration story and
+     * what each constant was measured on). A cluster without a centroid
+     * keeps its generic label.
      */
     fun nameCentroids(
         segments: List<DiarizedSegment>,
