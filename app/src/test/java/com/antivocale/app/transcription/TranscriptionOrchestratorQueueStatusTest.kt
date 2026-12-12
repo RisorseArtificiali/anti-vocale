@@ -25,6 +25,7 @@ class TranscriptionOrchestratorQueueStatusTest {
             transcriptionCalibrator = mockk(relaxed = true),
             backendManager = mockk(relaxed = true),
             audioPreprocessor = mockk<AudioPreprocessor>(),
+            llmManager = io.mockk.mockk(relaxed = true),
             backendRegistry = staticRegistry(),
             shareTargetManager = mockk(relaxed = true),
             shareShortcutManager = mockk(relaxed = true),

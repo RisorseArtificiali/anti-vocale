@@ -270,7 +270,7 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
         // uses a relaxed mock for the shared suites).
         orchestrator = TranscriptionOrchestrator(
             preferencesManager, logDao, transcriptionCalibrator, backendManager, audioPreprocessor,
-            staticRegistry(), mockk(relaxed = true), mockk(relaxed = true), fakeStore,
+            staticRegistry(), llmManager, mockk(relaxed = true), mockk(relaxed = true), fakeStore,
             silentModelDemoter,
             OomBreadcrumbRecorder(preferencesManager, backendManager, llmManager, staticRegistry()),
             com.antivocale.app.transcription.diarization.SpeakerIdentityStore(

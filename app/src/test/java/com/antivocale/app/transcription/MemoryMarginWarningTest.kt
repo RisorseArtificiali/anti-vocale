@@ -52,6 +52,9 @@ class MemoryMarginWarningTest {
             mockk<TranscriptionBackendManager>(relaxed = true),
             mockk<AudioPreprocessor>(relaxed = true),
             staticRegistry(),
+            // Relaxed: getModelPath answers null, so the TASK-1176 lane seam
+            // never vouches; these tests never drive the cohere id.
+            mockk<com.antivocale.app.manager.LlmManager>(relaxed = true),
             mockk(relaxed = true),
             mockk(relaxed = true),
             ExternalModelStore(preferences, dirExists = { true }),

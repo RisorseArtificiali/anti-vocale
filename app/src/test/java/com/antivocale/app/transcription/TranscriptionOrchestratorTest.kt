@@ -308,6 +308,73 @@ class TranscriptionOrchestratorTest : TranscriptionOrchestratorTestBase() {
         verify { backendManager.unloadActiveBackend() }
     }
 
+    // --- TASK-1164-interim (TASK-1176): the Cohere id rides the llm lane ---
+
+    @Test
+    fun `ensureBackendLoaded routes the cohere id to the llm backend with a LiteRTConfig`() = runTest {
+        every { preferencesManager.transcriptionBackend } returns flowOf(BuiltInBackendIds.COHERE_TRANSCRIBE)
+        every { preferencesManager.modelPath } returns flowOf("/models/cohere.litertlm")
+        val configSlot = slot<BackendConfig>()
+        coEvery {
+            backendManager.setActiveBackend(any(), any(), capture(configSlot))
+        } returns Result.success(Unit)
+
+        orchestrator.processRequest(
+            taskId = "test-cohere-load",
+            requestType = "text",
+            filePath = null,
+            overrides = RequestOverrides(prompt = "hi", source = null, sourcePackage = null),
+            queuePosition = 1,
+            queueTotal = 1,
+            context = mockk(relaxed = true),
+            cacheDir = java.io.File("/cache"),
+            listener = listener,
+            coroutineScope = this
+        )
+
+        coVerify {
+            backendManager.setActiveBackend(
+                LlmTranscriptionBackend.BACKEND_ID,
+                any(),
+                configSlot.captured)
+        }
+        assertEquals("/models/cohere.litertlm",
+            (configSlot.captured as BackendConfig.LiteRTConfig).modelPath)
+    }
+
+    @Test
+    fun `ensureBackendLoaded keeps a warm llm engine while the cohere id is preferred`() = runTest {
+        val warmLlm = mockk<TranscriptionBackend>(relaxed = true) {
+            every { id } returns LlmTranscriptionBackend.BACKEND_ID
+            every { isReady() } returns true
+            every { getModelPath() } returns "/models/cohere.litertlm"
+        }
+        every { backendManager.hasActiveBackend() } returns true
+        every { backendManager.getActiveBackend() } returns warmLlm
+        every { preferencesManager.transcriptionBackend } returns flowOf(BuiltInBackendIds.COHERE_TRANSCRIBE)
+        every { preferencesManager.modelPath } returns flowOf("/models/cohere.litertlm")
+        // Review F2: the seam vouches only when the warm engine HOLDS the
+        // preferred bundle (llmManager.getModelPath mirrors the loaded path).
+        every { llmManager.getModelPath() } returns "/models/cohere.litertlm"
+
+        orchestrator.processRequest(
+            taskId = "test-cohere-warm",
+            requestType = "text",
+            filePath = null,
+            overrides = RequestOverrides(prompt = "hi", source = null, sourcePackage = null),
+            queuePosition = 1,
+            queueTotal = 1,
+            context = mockk(relaxed = true),
+            cacheDir = java.io.File("/cache"),
+            listener = listener,
+            coroutineScope = this
+        )
+
+        // The entry id and the instance id are ONE lane: no unload, no reload.
+        coVerify(exactly = 0) { backendManager.unloadActiveBackend() }
+        coVerify(exactly = 0) { backendManager.setActiveBackend(any(), any(), any()) }
+    }
+
     // --- TASK-626: variant-switch residency ---
 
     @get:Rule

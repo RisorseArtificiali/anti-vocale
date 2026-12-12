@@ -109,11 +109,18 @@ class BenchmarkManager @Inject constructor(
     /**
      * Run a benchmark for the given model configuration.
      * Temporarily initializes the backend, runs inference, measures time+memory, then unloads.
+     *
+     * @param resultModelId the id the result is persisted under; defaults to
+     *   the backend's own id. TASK-1176: the Cohere exec lane drives the llm
+     *   backend instance (a speech2text bundle routes it to the omni_runner
+     *   subprocess), so the caller passes the ENTRY id to keep a Cohere run
+     *   from overwriting the Gemma card's cached result key.
      */
     suspend fun runBenchmark(
         backend: TranscriptionBackend,
         config: BackendConfig,
-        onProgress: (Float) -> Unit = {}
+        onProgress: (Float) -> Unit = {},
+        resultModelId: String = backend.id,
     ): Result<BenchmarkResult> {
         running = true
         return try {
@@ -166,7 +173,7 @@ class BenchmarkManager @Inject constructor(
                 val peakMemoryMb = maxOf(memoryBefore, memoryAfter)
 
                 val result = BenchmarkResult(
-                    modelId = backend.id,
+                    modelId = resultModelId,
                     inferenceTimeMs = inferenceTimeMs,
                     audioDurationSeconds = SAMPLE_DURATION_SECONDS,
                     peakMemoryMb = peakMemoryMb,

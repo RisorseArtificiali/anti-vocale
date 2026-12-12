@@ -87,6 +87,10 @@ class TranscriptionOrchestrator @Inject constructor(
     private val backendManager: TranscriptionBackendManager,
     private val audioPreprocessor: AudioPreprocessor,
     private val backendRegistry: BackendRegistry,
+    // TASK-1176 review F2: the lane-equivalent seam must compare the warm
+    // engine's LOADED path against the preference, so the orchestrator needs
+    // the same LlmManager singleton the backend reports through.
+    private val llmManager: com.antivocale.app.manager.LlmManager,
     // TASK-660 review F2: the corruption heal must retire the entry's share
     // surfaces exactly like the Models-tab delete does.
     private val shareTargetManager: com.antivocale.app.data.ShareTargetManager,
@@ -2148,7 +2152,21 @@ class TranscriptionOrchestrator @Inject constructor(
         val backendReady = activeBackend?.isReady() ?: false
         val preferredBackendId = backendOverride ?: preferencesManager.transcriptionBackend.first()
         val activeBackendId = activeBackend?.id
-        val backendMismatch = hasBackend && activeBackendId != preferredBackendId
+        // TASK-1164-interim (TASK-1176): the Cohere catalog id and the llm
+        // backend id are ONE lane while the interim rides it. The preference
+        // keeps the entry id (the activation writes it; TASK-1161) while the
+        // loaded instance reports "llm" (setActiveBackend keys on the
+        // INSTANCE id), so that pair is not a mismatch, or every request
+        // would unload and reload the model. The first-class backend of
+        // TASK-1164 retires this seam.
+        val laneEquivalent = preferredBackendId == BuiltInBackendIds.COHERE_TRANSCRIBE &&
+            activeBackendId == LlmTranscriptionBackend.BACKEND_ID &&
+            // TASK-1176 review F2 (the TASK-626 class): the lane seam must
+            // not vouch for a warm engine holding a DIFFERENT bundle. The
+            // loaded path must still be the preference's model path, or the
+            // seam folds and the id mismatch reloads.
+            llmManager.getModelPath() == preferencesManager.modelPath.first()
+        val backendMismatch = hasBackend && activeBackendId != preferredBackendId && !laneEquivalent
         // TASK-626: the backend id alone is not a residency identity. Switching
         // variant within one entry (useModel) or writing the saved path directly
         // (TEST_SPI) keeps the id and swaps the model: a warm backend would keep
@@ -2196,6 +2214,18 @@ class TranscriptionOrchestrator @Inject constructor(
                 BuiltInBackendIds.WHISTLE -> loadWhistleBackend(context, languageOverride)
                 // The LLM backend ("llm") stores its model in the generic preference.
                 LlmTranscriptionBackend.BACKEND_ID -> loadLlmBackend(context)
+                // TASK-1164-interim (TASK-1176): the Cohere entry rides the
+                // llm lane at LOAD too. Its catalog descriptor exists (BuiltIn-
+                // BackendIds.ALL) but no TranscriptionBackend INSTANCE carries
+                // the id, so the registry fallthrough ends at setActiveBackend's
+                // backends[id] lookup with "Unknown backend: cohere-transcribe"
+                // (proven on device, the 2026-12-12 regression battery). Naming
+                // the arm here routes the load through the generic modelPath ->
+                // LiteRT init -> DETECTION_MARKER -> OMNI_RUNNER chain, the same
+                // lane the useModel activation and the benchmark (Benchmark-
+                // ViewModel) already ride. TASK-1164's first-class migration
+                // retires this arm.
+                BuiltInBackendIds.COHERE_TRANSCRIBE -> loadLlmBackend(context)
                 // TASK-681: the LAN-offload backend; its loader owns the
                 // not-enabled verdict so a disabled service can never fall
                 // through to the LLM loader below.
