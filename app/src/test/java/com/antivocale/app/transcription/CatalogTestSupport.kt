@@ -22,7 +22,9 @@ fun seedCatalogForTest() {
  * fixtures contract) without seeding the singleton. TASK-413: the
  * metadata-policy tests own no private copy of this probe.
  */
-fun bundledCatalogEntriesForTest(): List<CatalogEntry> {
-    val asset = RepoFiles.resolve("src/main/assets/models_catalog.json")
-    return ModelCatalogJson.parseCatalog(asset.readText())
-}
+fun bundledCatalogEntriesForTest(): List<CatalogEntry> = parsedCatalog
+
+/** Parsed once per JVM: the entries are immutable, so every test shares them. */
+private val parsedCatalog: List<CatalogEntry> =
+    ModelCatalogJson.parseCatalog(
+        RepoFiles.resolve("src/main/assets/models_catalog.json").readText())

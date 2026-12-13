@@ -44,17 +44,17 @@ class CountArgPolicyTest {
 
     @Test
     fun `a countPlaceholder display yields the entry's language count`() {
+        // The entry-level description resolver went with the TASK-1179
+        // claim-text removal; the title path is the surviving entry form.
         val qwen3 = BundledCatalog.byId(BuiltInBackendIds.QWEN3_ASR)!!
         val expected = qwen3.languages.size
         assertEquals(listOf<Any>(expected), qwen3.titleFormatArgs())
-        assertEquals(listOf<Any>(expected), qwen3.descriptionFormatArgs())
     }
 
     @Test
     fun `plain entries resolve without arguments`() {
         val parakeet = BundledCatalog.byId(BuiltInBackendIds.PARAKEET)!!
         assertEquals(emptyList<Any>(), parakeet.titleFormatArgs())
-        assertEquals(emptyList<Any>(), parakeet.descriptionFormatArgs())
     }
 
     @Test
@@ -71,12 +71,14 @@ class CountArgPolicyTest {
 
     @Test
     fun `a sizePlaceholder description yields the catalog size`() {
-        // TASK-942: entry-level prefix (the default variant's size)…
-        val nemotron = BundledCatalog.byId(BuiltInBackendIds.NEMOTRON)!!
+        // TASK-942: the entry-level prefix (the default variant's size)
+        // reaches the UI through CatalogVariantUi's variant description args
+        // (the variants inherit the entry description; the TASK-1179
+        // claim-text removal deleted the direct entry-level extension).
+        val nemotron = CatalogVariantUi.forEntry(BuiltInBackendIds.NEMOTRON).first()
         assertEquals(
-            listOf<Any>(nemotron.defaultVariant.estimatedSizeMB), nemotron.descriptionFormatArgs())
-        // A plain description carries no slot at all.
-        val whisper = BundledCatalog.byId(BuiltInBackendIds.WHISPER)!!
-        assertEquals(emptyList<Any>(), whisper.descriptionFormatArgs())
+            listOf<Any>(nemotron.estimatedSizeMB), nemotron.descriptionFormatArgs)
+        // "No slot yields empty args" is pinned by the parakeet title case
+        // above (every shipped variant description declares its slots).
     }
 }

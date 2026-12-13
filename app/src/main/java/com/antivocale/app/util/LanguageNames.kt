@@ -44,6 +44,27 @@ object LanguageNames {
         return capitalizeFirst(name, locale)
     }
 
+    /**
+     * Display name for [code] written in the UI's own locale (TASK-1179:
+     * running text like the benchmark sheet's "measured on X" line wants
+     * "Russo"/"Russian" per the reader's language, NOT the endonym the
+     * picker policy renders). Resolves through java.util.Locale, which
+     * delegates to ICU on Android, so it runs on the plain JVM test stack.
+     * Falls back to [nativeLanguageName] when ICU cannot resolve the code
+     * in the target locale (a raw ISO code reads as noise).
+     */
+    fun displayNameIn(code: String, uiLocale: Locale): String {
+        if (code.isBlank()) return code
+        val locale = Locale.forLanguageTag(code)
+        val name = if (locale.country.isEmpty()) {
+            locale.getDisplayLanguage(uiLocale)
+        } else {
+            locale.getDisplayName(uiLocale)
+        }
+        if (name.isNullOrBlank() || name.equals(code, ignoreCase = true)) return nativeLanguageName(code)
+        return capitalizeFirst(name, uiLocale)
+    }
+
     private fun capitalizeFirst(name: String, locale: Locale): String {
         if (name.isEmpty()) return name
         // Codepoint-safe: don't split surrogate pairs with substring(0, 1).

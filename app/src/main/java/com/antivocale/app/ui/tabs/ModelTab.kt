@@ -72,15 +72,16 @@ import com.antivocale.app.data.ExternalModelImporter
 import com.antivocale.app.data.ExternalModelRecord
 import com.antivocale.app.data.ModelFamily
 import com.antivocale.app.data.catalog.BundledCatalog
-import com.antivocale.app.data.catalog.CatalogDisplay
 import com.antivocale.app.data.catalog.CatalogEntry
 import com.antivocale.app.data.catalog.CatalogStringKeys
+import com.antivocale.app.ui.components.MetricSheetHost
+import com.antivocale.app.ui.components.ModelMetricComparisonBlock
+import com.antivocale.app.ui.components.ModelMetricSheet
 import com.antivocale.app.data.download.DownloadState
 import com.antivocale.app.service.InferenceService
 import com.antivocale.app.transcription.BuiltInBackendIds
 import com.antivocale.app.transcription.CatalogVariantUi
 import com.antivocale.app.transcription.titleFormatArgs
-import com.antivocale.app.transcription.descriptionFormatArgs
 import com.antivocale.app.transcription.resourceTitlePair
 import com.antivocale.app.transcription.Language
 import androidx.compose.ui.graphics.Color
@@ -1631,7 +1632,6 @@ private fun CatalogModelSection(
             ?: CatalogVariantUi.of(entry.id).let { it.titleResId to it.titleFormatArgs }
     }
     val entryTitleResId = entryTitleResolved.first
-    val entryDescriptionResId = (entry.description as? CatalogDisplay.Resource)?.key?.let { CatalogStringKeys.resolve(it) }
     // TASK-946: catalog displays may format catalog-derived values (the
     // language count; a variant's download size) in their declared slot
     // order (see PlaceholderSlot); the args DERIVE from the catalog here
@@ -1640,11 +1640,33 @@ private fun CatalogModelSection(
     val entryTitleFormatArgs = entryTitleResolved.second
     // The render site consumes this pair through placeholderAwareStringResource
     // (titleResId + args in one resolve), never as a bare getString.
-    // TASK-949 note: the sibling DESCRIPTION resolve has no fallback tier on
-    // purpose; the contract-forbidden non-Resource shape is defended where a
-    // slot-bearing title can actually exist (whistle_name), and the
-    // description path renders plain when its resId is null.
-    val entryDescriptionFormatArgs = remember(entry) { entry.descriptionFormatArgs() }
+    // TASK-1179: the entry-level marketing claim text is GONE from the card;
+    // the metric comparison block below the header replaces it (the
+    // description displays stay the per-variant rows' own).
+    // TASK-949 note: the former sibling DESCRIPTION resolve had no fallback
+    // tier on purpose; the contract-forbidden non-Resource shape is defended
+    // where a slot-bearing title can actually exist (whistle_name).
+    var metricSheet by remember(entry.id) { mutableStateOf<ModelMetricSheet?>(null) }
+    // Review round 1: the block describes the variant this card SHOWS. A
+    // curated per-language card renders ONE variant (the Italian profile:
+    // distil-IT, not the whisper default) and must not display the default's
+    // numbers or link the default's repo; the main tab's family card falls
+    // back to the default (also when a filter narrows to one variant, the
+    // shown one wins).
+    val shownCatalogVariant = remember(entry, visibleVariants) {
+        visibleVariants.singleOrNull()?.let { shown -> entry.variant(shown.variantName) }
+            ?: entry.defaultVariant
+    }
+    // Entries this BUILD hides from the Models tab (stub whistle, runner-less
+    // Cohere) cannot carry a category badge: the winners scan skips them so
+    // the badge lands on a visible card instead of vanishing.
+    val visibleEntryIds = remember(context) {
+        val runnerPresent = com.antivocale.app.transcription.OmniRunnerExecutor.runnerPresent(context)
+        BundledCatalog.entries()
+            .filter { !BuiltInBackendIds.hiddenOnThisBuild(it.id, runnerPresent) }
+            .map { it.id }
+            .toSet()
+    }
     // TASK-796: the entry title carries FLAG EMOJI for its languages when
     // it is monolingual/few-language (the shared LanguageFlags.titled;
     // multilingual entries render the title unchanged).
@@ -1686,14 +1708,6 @@ private fun CatalogModelSection(
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
-                        if (entryDescriptionResId != null) {
-                            Text(
-                                text = placeholderAwareStringResource(
-                                    entryDescriptionResId, entryDescriptionFormatArgs),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
                         // GH #49: declare the audio-length capability BEFORE download
                         val entryLimit = remember(entry) { audioLimitForCatalogEntry(entry) }
                         AudioLimitLabel(entryLimit)
@@ -1719,6 +1733,22 @@ private fun CatalogModelSection(
                     entry.noteKey != null -> InfoIconButton(onClick = { onInfoClick(CatalogVariantUi.of(entry.id)) })
                 }
             }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // TASK-1179: the metric comparison block replaces the entry's
+            // marketing claim text. Numbers: the shown variant
+            // (ModelCardMetrics.forShownVariant); unmeasured WER/RTF render
+            // the not-available marker with zero blocks; badges are the
+            // category winners on the real catalog (MetricAwards).
+            ModelMetricComparisonBlock(
+                entry = entry,
+                shownVariant = shownCatalogVariant,
+                onOpenLanguages = { metricSheet = ModelMetricSheet.Languages },
+                onOpenBenchmark = { detail -> metricSheet = ModelMetricSheet.Benchmark(listOf(detail)) },
+                onOpenModelCard = { metricSheet = ModelMetricSheet.ModelCard },
+                visibleEntryIds = visibleEntryIds,
+            )
 
             Spacer(modifier = Modifier.height(8.dp))
 
@@ -1940,6 +1970,24 @@ private fun CatalogModelSection(
     if (showSpeedComparison) {
         SpeedComparisonDialog(onDismiss = { showSpeedComparison = false })
     }
+
+    // TASK-1179: ONE ModalBottomSheet hosts every metric sheet; swapping
+    // between them changes the content in place (no hide-then-show). On a
+    // single-variant card (the curated per-language profiles) the sheet is
+    // titled by THAT variant, since its content describes it.
+    MetricSheetHost(
+        sheet = metricSheet,
+        entry = entry,
+        shownVariant = shownCatalogVariant,
+        titleResId = visibleVariants.singleOrNull()
+            ?.let { shown -> CatalogVariantUi.of(entry.id, shown.variantName).titleResId }
+            ?: entryTitleResId,
+        titleFormatArgs = visibleVariants.singleOrNull()
+            ?.let { shown -> CatalogVariantUi.of(entry.id, shown.variantName).titleFormatArgs }
+            ?: entryTitleFormatArgs,
+        onDismiss = { metricSheet = null },
+        onOpenSheet = { metricSheet = it },
+    )
 }
 
 /** TASK-427: verdict to (hint string, color) for the download dialogs; a

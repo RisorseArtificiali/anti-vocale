@@ -19,8 +19,6 @@ import com.antivocale.app.data.catalog.formatArgs
  */
 fun CatalogEntry.titleFormatArgs(): List<Any> = displayFormatArgs(display)
 
-fun CatalogEntry.descriptionFormatArgs(): List<Any> = displayFormatArgs(description)
-
 /**
  * TASK-949: the ONE entry-level title resolve. The resId and the format args
  * come back PAIRED so a call site cannot split them (the mismatch class the

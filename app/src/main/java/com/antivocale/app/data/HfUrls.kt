@@ -16,6 +16,21 @@ package com.antivocale.app.data
 object HfUrls {
     private const val BASE = "https://huggingface.co"
 
+    /**
+     * `owner/name[/subpath]` -> the repo's BROWSE url: the model-card page
+     * for a plain repo, the file tree for a subpath one (TASK-1179's Models
+     * tab info sheet). Same segment grammar as [fileUrl].
+     */
+    fun browseUrl(repo: String): String {
+        val segments = repo.trim('/').split('/').filter { it.isNotEmpty() }
+        require(segments.size >= 2) {
+            "huggingface repo must be owner/name: '$repo'"
+        }
+        val repoId = segments.take(2).joinToString("/")
+        val subpath = segments.drop(2).joinToString("/")
+        return if (subpath.isEmpty()) "$BASE/$repoId" else "$BASE/$repoId/tree/main/$subpath"
+    }
+
     /** `owner/name[/subpath]` + bare file name -> the canonical resolve URL. */
     fun fileUrl(repo: String, fileName: String): String {
         val segments = repo.trim('/').split('/').filter { it.isNotEmpty() }

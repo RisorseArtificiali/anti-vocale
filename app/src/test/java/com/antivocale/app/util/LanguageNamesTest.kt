@@ -37,4 +37,30 @@ class LanguageNamesTest {
         assertEquals("", LanguageNames.nativeLanguageName(""))
         assertEquals("  ", LanguageNames.nativeLanguageName("  "))
     }
+
+    // TASK-1179: running text renders the UI-locale name, not the endonym.
+    @Test
+    fun displayNameInUsesTheTargetLocaleName() {
+        assertEquals(
+            "Russo",
+            LanguageNames.displayNameIn("ru", java.util.Locale.ITALIAN),
+        )
+        assertEquals(
+            "Russian",
+            LanguageNames.displayNameIn("ru", java.util.Locale.ENGLISH),
+        )
+        assertEquals(
+            "Tedesco",
+            LanguageNames.displayNameIn("de", java.util.Locale.ITALIAN),
+        )
+    }
+
+    @Test
+    fun displayNameInFallsBackToTheEndonymWhenIcuCannotResolve() {
+        // A code ICU cannot name in the target locale degrades to the
+        // native name rather than the raw code.
+        val unknown = LanguageNames.displayNameIn("zz", java.util.Locale.ITALIAN)
+        assertEquals(LanguageNames.nativeLanguageName("zz"), unknown)
+        assertEquals("", LanguageNames.displayNameIn("", java.util.Locale.ITALIAN))
+    }
 }

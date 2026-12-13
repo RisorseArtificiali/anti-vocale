@@ -349,6 +349,29 @@ requires_huggingface_token,Requires HuggingFace token.,plain,
 add_in_settings,Add in Settings,plain,
 recommended,Recommended,plain,
 best_italian_badge,Best Italian,plain,
+metric_accuracy_label,Accuracy,plain,
+metric_speed_label,Speed,plain,
+metric_size_label,Compactness,plain,
+metric_languages_label,Languages,plain,
+metric_badge_multilingual,Multilingual,plain,
+metric_value_wer,WER %1$s%%,formatted,"keep verbatim: ['%%', '%1$s']"
+metric_value_rtf,%1$s×,formatted,keep verbatim: ['%1$s']
+metric_value_mb,%1$d MB,formatted,keep verbatim: ['%1$d']
+metric_not_available,N/A,plain,
+metric_info_open,Model details,plain,
+metric_sheet_languages_title,Supported languages,plain,
+metric_sheet_lang_shown,"Shown variant (%1$s), ISO codes: %2$s",formatted,"keep verbatim: ['%1$s', '%2$s']"
+metric_sheet_lang_other,"Other variants (%1$s), ISO codes: %2$s",formatted,"keep verbatim: ['%1$s', '%2$s']"
+metric_sheet_lang_same,Same list: %1$s,formatted,keep verbatim: ['%1$s']
+metric_sheet_lang_empty,List not present in the catalog.,plain,
+metric_sheet_bench_title,Benchmark and quality,plain,
+metric_sheet_bench_subtitle,Measured accuracy and speed,plain,
+metric_sheet_bench_value,Value on the card: %1$s,formatted,keep verbatim: ['%1$s']
+metric_sheet_bench_measured_lang,Measured on %1$s,formatted,keep verbatim: ['%1$s']
+metric_sheet_bench_accuracy_text,"Accuracy is the Word Error Rate (WER): the percentage of words transcribed wrong, lower is better. We measure it ourselves on 40 clips of the FLEURS dataset per language; it does not come from vendor model cards.",plain,
+metric_sheet_bench_speed_text,"Speed is the median Real Time Factor: compute time divided by audio duration, lower is better. It is measured on a computer; on a phone the absolute values change, the comparison between models stays indicative.",plain,
+metric_sheet_hf_link,Model card on HuggingFace,plain,
+metric_open_benchmark_table,Open the full benchmark table,plain,
 downloading,Downloading…,plain,
 connecting_to_huggingface,Connecting to HuggingFace…,plain,
 cancel_download,Cancel Download,plain,

@@ -64,4 +64,36 @@ class HfUrlsTest {
             HfUrls.fileUrl("owner//name", "f.txt"),
         )
     }
+
+    // TASK-1179: the Models tab info sheet's browse links ride the same
+    // grammar: a plain repo lands on the model-card page, a subpath repo on
+    // its file tree, and a malformed repo id fails loudly like fileUrl.
+    @Test
+    fun browseUrlPlainRepoOpensTheModelCardPage() {
+        assertEquals(
+            "https://huggingface.co/Cactus-Compute/whistle",
+            HfUrls.browseUrl("Cactus-Compute/whistle"),
+        )
+    }
+
+    @Test
+    fun browseUrlSubpathRepoOpensItsFileTree() {
+        assertEquals(
+            "https://huggingface.co/Altushkins/GigaAM-v4-onnx/tree/main/gigaam-v4-rnnt",
+            HfUrls.browseUrl("Altushkins/GigaAM-v4-onnx/gigaam-v4-rnnt"),
+        )
+    }
+
+    @Test
+    fun browseUrlSingleSegmentFailsLikeFileUrl() {
+        assertThrows(IllegalArgumentException::class.java) { HfUrls.browseUrl("just-a-name") }
+    }
+
+    @Test
+    fun browseUrlSlashNoiseIsTrimmed() {
+        assertEquals(
+            "https://huggingface.co/owner/repo",
+            HfUrls.browseUrl("/owner/repo/"),
+        )
+    }
 }
