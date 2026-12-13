@@ -113,7 +113,9 @@ fun ModelVariantCard(
     onBenchmarkClick: (() -> Unit)? = null,
     /** TASK-742: share the model as an offline transfer bundle; null hides it. */
     onExportClick: (() -> Unit)? = null,
-    onInfoClick: (() -> Unit)? = null
+    onInfoClick: (() -> Unit)? = null,
+    /** TASK-1179 round 3: the compact per-variant metric strip; null = no strip. */
+    variantMetrics: (@Composable () -> Unit)? = null,
 ) {
     Card(
         modifier = modifier.fillMaxWidth(),
@@ -189,6 +191,7 @@ fun ModelVariantCard(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        variantMetrics?.invoke()
                     }
                 }
                 if (onInfoClick != null) {

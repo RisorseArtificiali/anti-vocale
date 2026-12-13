@@ -359,11 +359,16 @@
     <string name="metric_speed_label">速度</string>
     <string name="metric_size_label">紧凑度</string>
     <string name="metric_languages_label">语言</string>
-    <string name="metric_badge_multilingual">多语言</string>
     <string name="metric_not_available">暂无</string>
     <string name="metric_value_wer">WER %1$s%%</string>
     <string name="metric_value_rtf">%1$s×</string>
     <string name="metric_value_mb">%1$d MB</string>
+    <string name="metric_award_accuracy">最准确</string>
+    <string name="metric_award_speed">最快</string>
+    <string name="metric_award_compactness">最紧凑</string>
+    <string name="metric_award_languages">语言最多</string>
+    <string name="metric_not_measured">未测量</string>
+    <string name="metric_awards_disclosure">徽章仅比较我们的测试装置在同一基准语言上测量过的模型。</string>
     <string name="metric_info_open">模型详情</string>
     <string name="metric_sheet_languages_title">支持的语言</string>
     <string name="metric_sheet_lang_shown">所示变体（%1$s），ISO 代码：%2$s</string>

@@ -423,11 +423,16 @@
     <string name="metric_speed_label">Hız</string>
     <string name="metric_size_label">Kompaktlık</string>
     <string name="metric_languages_label">Diller</string>
-    <string name="metric_badge_multilingual">Çok dilli</string>
     <string name="metric_not_available">N/D</string>
     <string name="metric_value_wer">WER %1$s%%</string>
     <string name="metric_value_rtf">%1$s×</string>
     <string name="metric_value_mb">%1$d MB</string>
+    <string name="metric_award_accuracy">En doğru</string>
+    <string name="metric_award_speed">En hızlı</string>
+    <string name="metric_award_compactness">En kompakt</string>
+    <string name="metric_award_languages">En çok dil</string>
+    <string name="metric_not_measured">ölçülmedi</string>
+    <string name="metric_awards_disclosure">Rozetler yalnızca test düzenimizin ölçtüğü modelleri, aynı referans dilde karşılaştırır.</string>
     <string name="metric_info_open">Model ayrıntıları</string>
     <string name="metric_sheet_languages_title">Desteklenen diller</string>
     <string name="metric_sheet_lang_shown">Gösterilen varyant (%1$s), ISO kodları: %2$s</string>

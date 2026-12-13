@@ -418,11 +418,16 @@
     <string name="metric_speed_label">Velocità</string>
     <string name="metric_size_label">Compattezza</string>
     <string name="metric_languages_label">Lingue</string>
-    <string name="metric_badge_multilingual">Multilingua</string>
     <string name="metric_not_available">N/D</string>
     <string name="metric_value_wer">WER %1$s%%</string>
     <string name="metric_value_rtf">%1$s×</string>
     <string name="metric_value_mb">%1$d MB</string>
+    <string name="metric_award_accuracy">Il più accurato</string>
+    <string name="metric_award_speed">Il più veloce</string>
+    <string name="metric_award_compactness">Il più compatto</string>
+    <string name="metric_award_languages">Più lingue</string>
+    <string name="metric_not_measured">non misurato</string>
+    <string name="metric_awards_disclosure">I riconoscimenti confrontano solo i modelli misurati dall\'harness, sulla stessa lingua di riferimento.</string>
     <string name="metric_info_open">Dettagli modello</string>
     <string name="metric_sheet_languages_title">Lingue supportate</string>
     <string name="metric_sheet_lang_shown">Variante mostrata (%1$s), codici ISO: %2$s</string>

@@ -359,11 +359,16 @@
     <string name="metric_speed_label">السرعة</string>
     <string name="metric_size_label">الاكتناز</string>
     <string name="metric_languages_label">اللغات</string>
-    <string name="metric_badge_multilingual">متعدد اللغات</string>
     <string name="metric_not_available">غير متاح</string>
     <string name="metric_value_wer">WER %1$s%%</string>
     <string name="metric_value_rtf">%1$s×</string>
     <string name="metric_value_mb">%1$d MB</string>
+    <string name="metric_award_accuracy">الأكثر دقة</string>
+    <string name="metric_award_speed">الأسرع</string>
+    <string name="metric_award_compactness">الأكثر اكتنازًا</string>
+    <string name="metric_award_languages">أكثر اللغات</string>
+    <string name="metric_not_measured">غير مقيس</string>
+    <string name="metric_awards_disclosure">تقارن الشارات فقط النماذج التي قاسها نظامنا الاختباري، وباللغة المرجعية نفسها.</string>
     <string name="metric_info_open">تفاصيل الطراز</string>
     <string name="metric_sheet_languages_title">اللغات المدعومة</string>
     <string name="metric_sheet_lang_shown">النسخة المعروضة (%1$s)، رموز ISO: %2$s</string>

@@ -123,6 +123,9 @@ data class ModelCardMetrics(
     /** False = the outlined-segment treatment (unmeasured metrics render border-only blocks). */
     val measured: Boolean get() = facts != null
 
+    /** The award-competition identity of this (entry, variant) pair. */
+    val key: VariantKey get() = VariantKey(entryId, variantName)
+
     val werBlocks: Int get() = facts?.let { ModelMetricScale.werBlocks(it.werPercent) } ?: 0
     val rtfBlocks: Int get() = facts?.let { ModelMetricScale.rtfBlocks(it.medianRtf) } ?: 0
     val compactnessBlocks: Int get() = ModelMetricScale.compactnessBlocks(sizeMb)
@@ -159,67 +162,138 @@ data class ModelCardMetrics(
     }
 }
 
-/** The category badges one card can carry (TASK-1179 AC#4). */
+/** The category badges one VARIANT can carry (TASK-1179 AC#4, round 3). */
 enum class MetricAward { SPEED, ACCURACY, COMPACTNESS, MULTILINGUAL }
 
+/** One (entry, variant) pair: the identity awards are computed on. */
+data class VariantKey(val entryId: String, val variantName: String)
+
 /**
- * Badge assignment over the REAL catalog: for each category, every entry
- * whose DISPLAYED metric (its default variant's, exactly what the block
- * shows) is the best among the entries that have the value wins the badge.
- * Velocita and Accuratezza compare only measured entries (an N/D card never
- * wins a measurement badge); Compattezza and Multilingua compare every
- * entry (catalog facts, always present). Ties would all win; on the shipped
- * catalog each category has exactly one winner (pinned by test).
+ * TASK-1179 round 3: where the metrics draw, a PURE FUNCTION of the shown
+ * variants' metric tuples (facts + size + language count), JVM-pinned.
+ *  - [SINGLE_VARIANT]: one shown variant (or a curated single-variant card):
+ *    the full header block describes it (round-1 behavior).
+ *  - [IDENTICAL_TUPLES]: several shown variants whose tuples are all equal
+ *    (cohere: 14 x 431 MB, unmeasured, 1 language): ONE full header block,
+ *    no per-variant strips (14 identical strips are noise).
+ *  - [PER_VARIANT]: several variants with differing tuples: the header keeps
+ *    only the languages row; each variant row carries its own compact strip.
+ */
+enum class VariantMetricPlacement { SINGLE_VARIANT, IDENTICAL_TUPLES, PER_VARIANT }
+
+fun variantMetricPlacement(shown: List<ModelCardMetrics>): VariantMetricPlacement = when {
+    shown.size <= 1 -> VariantMetricPlacement.SINGLE_VARIANT
+    shown.map { Triple(it.facts, it.sizeMb, it.languageCount) }.distinct().size == 1 ->
+        VariantMetricPlacement.IDENTICAL_TUPLES
+    else -> VariantMetricPlacement.PER_VARIANT
+}
+
+/** The entry-level convenience: placement over the SHOWN catalog variants. */
+fun variantMetricPlacementFor(entry: CatalogEntry, shown: List<CatalogVariant>): VariantMetricPlacement =
+    variantMetricPlacement(shown.map { ModelCardMetrics.forShownVariant(entry, it) })
+
+/**
+ * Badge assignment over the REAL catalog, per VARIANT (round 3; the entry
+ * default no longer mediates). SPEED competes across every measured
+ * variant; ACCURACY competes only among variants measured on the SAME bench
+ * language and only when that language has at least two measured
+ * competitors (today: Italian, where the 3.46 tie is REAL and the badge is
+ * shared by whisper turbo and distil-IT; Russian has no competitor, so
+ * GigaAM carries no accuracy badge); COMPACTNESS and MULTILINGUAL are
+ * catalog facts and compete across all variants. Ties all win; unmeasured
+ * variants never win a measurement badge.
  */
 object MetricAwards {
 
-    // The winners are catalog-global, but the lookup runs per rendered card;
-    // memoize on the entries list identity (BundledCatalog caches it per
-    // process; a test re-seed swaps the instance and invalidates).
+    // The winners are catalog-global, but the lookup runs per rendered
+    // card/variant; memoize on the entries list identity (BundledCatalog
+    // caches it per process; a test re-seed swaps the instance and
+    // invalidates), one slot per visibility set like round 2.
     @Volatile
-    private var cache: Pair<List<CatalogEntry>, Map<MetricAward, Set<String>>>? = null
+    private var cache: Pair<List<CatalogEntry>, Map<VariantKey, Set<MetricAward>>>? = null
 
-    // The build-visibility form: production ALWAYS passes a non-null set,
-    // so it gets its own slot keyed on the set's content (the build-level
-    // set is stable per process), or the documented cache would be dead.
     @Volatile
-    private var visibleCache: Triple<List<CatalogEntry>, Set<String>, Map<MetricAward, Set<String>>>? = null
+    private var visibleCache:
+        Triple<List<CatalogEntry>, Set<String>, Map<VariantKey, Set<MetricAward>>>? = null
 
     /**
      * [visibleIds] mirrors the render filters that hide an entry on a whole
      * BUILD (whistle on stub builds, Cohere without the runner binary): a
-     * badge is only awarded to a card the user can see, or the category
-     * would silently lose its winner. Null = every entry visible.
+     * badge is only awarded to a variant the user can see. Null = every
+     * entry visible (the memoized default form).
      */
-    fun winners(visibleIds: Set<String>? = null): Map<MetricAward, Set<String>> {
+    fun variantWinners(visibleIds: Set<String>? = null): Map<VariantKey, Set<MetricAward>> {
         val entries = BundledCatalog.entries()
         if (visibleIds == null) {
             cache?.let { (key, value) -> if (key === entries) return value }
         } else {
-            visibleCache?.let { (key, vis, value) -> if (key === entries && vis == visibleIds) return value }
+            visibleCache?.let { (key, vis, value) ->
+                if (key === entries && vis == visibleIds) return value
+            }
         }
-        val metrics = entries
+        val variants = entries
             .filter { visibleIds == null || it.id in visibleIds }
-            .associate { it.id to ModelCardMetrics.forEntry(it) }
-        fun best(compare: (ModelCardMetrics) -> Double?): Set<String> {
-            val candidates = metrics.values.mapNotNull { m -> compare(m)?.let { m to it } }
-            if (candidates.isEmpty()) return emptySet()
-            val bestValue = candidates.minOf { it.second }
-            return candidates.filter { it.second == bestValue }.map { it.first.entryId }.toSet()
+            .flatMap { e -> e.variants.map { ModelCardMetrics.forShownVariant(e, it) } }
+        val defaultVariantNames = entries.associate { e -> e.id to e.defaultVariant.name }
+
+        fun award(
+            target: MutableMap<VariantKey, MutableSet<MetricAward>>,
+            metric: MetricAward,
+            candidates: List<ModelCardMetrics>,
+            selector: (ModelCardMetrics) -> Double,
+        ) {
+            if (candidates.isEmpty()) return
+            val best = candidates.minOf(selector)
+            candidates.filter { selector(it) == best }
+                .groupBy { it.entryId }
+                .forEach { (entryId, group) ->
+                    // Variants of one entry sharing IDENTICAL facts are ONE
+                    // measurement (gigaam v3/v4 both inherit the entry's v3
+                    // numbers): the badge lands on the entry's default
+                    // variant, never duplicated across the family. Variants
+                    // with DIFFERENT facts that tie on the selector (whisper
+                    // turbo and distil-IT, both 3.46 Italian) are distinct
+                    // measurements and all win.
+                    val holders =
+                        if (group.size > 1 && group.map { it.facts }.distinct().size == 1) {
+                            listOfNotNull(
+                                group.firstOrNull { it.variantName == defaultVariantNames[entryId] }
+                                    ?: group.first())
+                        } else {
+                            group
+                        }
+                    holders.forEach { m ->
+                        target.getOrPut(m.key) { mutableSetOf() }.add(metric)
+                    }
+                }
         }
-        return mapOf(
-            MetricAward.SPEED to best { it.facts?.medianRtf },
-            MetricAward.ACCURACY to best { it.facts?.werPercent },
-            // The selector is minimized, so the raw size picks the smallest
-            // download and the negated count picks the most languages.
-            MetricAward.COMPACTNESS to best { it.sizeMb.toDouble() },
-            MetricAward.MULTILINGUAL to best { -it.languageCount.toDouble() },
-        ).also {
-            if (visibleIds == null) cache = entries to it
-            else visibleCache = Triple(entries, visibleIds, it)
-        }
+
+        val result = mutableMapOf<VariantKey, MutableSet<MetricAward>>()
+        award(result, MetricAward.SPEED, variants.filter { it.measured }) { it.facts!!.medianRtf }
+        // Accuracy: per bench language, only where the language has a real
+        // contest (two DISTINCT WER values; one shared measurement inherited
+        // by several variants of one entry is not a contest).
+        variants.filter { it.measured }
+            .groupBy { it.facts!!.werLanguage }
+            .filterValues { grouped -> grouped.map { it.facts!!.werPercent }.distinct().size >= 2 }
+            .forEach { (_, grouped) ->
+                award(result, MetricAward.ACCURACY, grouped) { it.facts!!.werPercent }
+            }
+        // The selector is minimized, so the raw size picks the smallest
+        // download and the negated count picks the most languages.
+        award(result, MetricAward.COMPACTNESS, variants) { it.sizeMb.toDouble() }
+        award(result, MetricAward.MULTILINGUAL, variants) { -it.languageCount.toDouble() }
+
+        val frozen = result.mapValues { (_, v) -> v.toSet() }
+        if (visibleIds == null) cache = entries to frozen
+        else visibleCache = Triple(entries, visibleIds, frozen)
+        return frozen
     }
 
-    fun forEntry(entryId: String, visibleIds: Set<String>? = null): Set<MetricAward> =
-        winners(visibleIds).filterValues { entryId in it }.keys
+    fun forVariant(
+        entryId: String,
+        variantName: String,
+        visibleIds: Set<String>? = null,
+    ): Set<MetricAward> =
+        variantWinners(visibleIds)[VariantKey(entryId, variantName)] ?: emptySet()
 }

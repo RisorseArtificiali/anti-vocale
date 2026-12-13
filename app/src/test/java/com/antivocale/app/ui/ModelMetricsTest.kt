@@ -191,62 +191,107 @@ class ModelMetricsTest {
         assertEquals(7, ModelCardMetrics.forEntry(entries.getValue("whistle")).languageCount)
     }
 
-    // ==================== badge assignment (AC#4) ====================
+    // ==================== badge assignment (AC#4, round 3: per variant) ====================
 
     @Test
-    fun `exactly one winner per category on the real catalog`() {
-        val winners = MetricAwards.winners()
-        MetricAward.entries.forEach { award ->
-            assertEquals(
-                "category $award must have exactly one winner (ties would need a copy review)",
-                1,
-                winners.getValue(award).size,
-            )
-        }
-        assertEquals(setOf("gigaam"), winners.getValue(MetricAward.SPEED))
-        assertEquals(setOf("sherpa-onnx"), winners.getValue(MetricAward.ACCURACY))
-        assertEquals(setOf("whistle"), winners.getValue(MetricAward.COMPACTNESS))
-        assertEquals(setOf("llm"), winners.getValue(MetricAward.MULTILINGUAL))
-        // Every winner's displayed value is the strict best.
-        val entries = bundledCatalogEntriesForTest().associateBy { it.id }
-        val displayed = entries.values.associate { it.id to ModelCardMetrics.forEntry(it) }
+    fun `variant winners on the real catalog - speed compactness languages single, accuracy shared`() {
+        val winners = MetricAwards.variantWinners()
+        fun holders(award: MetricAward) = winners.filterValues { award in it }.keys
         assertEquals(
-            displayed.values.mapNotNull { it.facts?.medianRtf }.min(),
-            displayed.getValue("gigaam").facts!!.medianRtf,
-            1e-12,
+            setOf(VariantKey("gigaam", "v4")),
+            holders(MetricAward.SPEED),
         )
+        // The Italian bench has a REAL tie (lead-confirmed against the
+        // matrix JSON): turbo and distil-IT both 3.46, shared badge;
+        // sherpa stock-int8 3.95 loses; Russian has no competitor, so
+        // gigaam carries no accuracy badge at all.
         assertEquals(
-            displayed.values.mapNotNull { it.facts?.werPercent }.min(),
-            displayed.getValue("sherpa-onnx").facts!!.werPercent,
-            1e-12,
+            setOf(
+                VariantKey("whisper", "turbo"),
+                VariantKey("whisper", "distil-large-v3-it"),
+            ),
+            holders(MetricAward.ACCURACY),
         )
-        assertEquals(
-            displayed.values.minOf { it.sizeMb },
-            displayed.getValue("whistle").sizeMb,
-        )
-        assertEquals(
-            displayed.values.maxOf { it.languageCount },
-            displayed.getValue("llm").languageCount,
-        )
+        assertEquals(setOf(VariantKey("whistle", "v1")), holders(MetricAward.COMPACTNESS))
+        assertEquals(setOf(VariantKey("llm", "gemma-4-e2b")), holders(MetricAward.MULTILINGUAL))
     }
 
     @Test
-    fun `an unmeasured entry never wins a measurement badge`() {
-        val winners = MetricAwards.winners()
-        assertTrue("qwen3-asr" !in winners.getValue(MetricAward.SPEED))
-        assertTrue("qwen3-asr" !in winners.getValue(MetricAward.ACCURACY))
-        assertTrue("nemotron-streaming" !in winners.getValue(MetricAward.SPEED))
+    fun `an unmeasured variant never wins a measurement badge`() {
+        val winners = MetricAwards.variantWinners()
+        assertTrue(VariantKey("qwen3-asr", "0.6b-int4") !in winners)
+        assertTrue(VariantKey("nemotron-streaming", "1120ms-int8") !in winners)
+        assertTrue(VariantKey("whisper", "medium") !in winners)
+    }
+
+    @Test
+    fun `forVariant resolves per variant, not per entry`() {
+        assertEquals(
+            setOf(MetricAward.ACCURACY),
+            MetricAwards.forVariant("whisper", "distil-large-v3-it"),
+        )
+        assertEquals(
+            setOf(MetricAward.ACCURACY),
+            MetricAwards.forVariant("whisper", "turbo"),
+        )
+        // small is measured on Italian but loses; medium is unmeasured.
+        assertEquals(emptySet<MetricAward>(), MetricAwards.forVariant("whisper", "small"))
+        assertEquals(emptySet<MetricAward>(), MetricAwards.forVariant("whisper", "medium"))
+        assertEquals(setOf(MetricAward.SPEED), MetricAwards.forVariant("gigaam", "v4"))
+        // v3 shares the entry's Russian measurement but has no competitor either.
+        assertEquals(emptySet<MetricAward>(), MetricAwards.forVariant("gigaam", "v3"))
     }
 
     @Test
     fun `a build-hidden entry cannot win a badge the visible cards cannot show`() {
         // The stub-whistle build: whistle is filtered from the tab, so the
-        // compactness badge moves to the smallest VISIBLE download instead
-        // of silently vanishing.
+        // compactness badge moves to the smallest VISIBLE download (gigaam
+        // v4, 248 MB) instead of silently vanishing.
         val visible = bundledCatalogEntriesForTest().map { it.id }.filter { it != "whistle" }.toSet()
-        val winners = MetricAwards.winners(visible)
-        assertEquals(setOf("gigaam"), winners.getValue(MetricAward.COMPACTNESS))
-        assertEquals(setOf("sherpa-onnx"), winners.getValue(MetricAward.ACCURACY))
+        val winners = MetricAwards.variantWinners(visible)
+        assertEquals(
+            setOf(VariantKey("gigaam", "v4")),
+            winners.filterValues { MetricAward.COMPACTNESS in it }.keys,
+        )
+    }
+
+    // ==================== round 3 placement (pure function of shown variants) ====================
+
+    @Test
+    fun `placement pins on the real catalog`() {
+        val entries = bundledCatalogEntriesForTest().associateBy { it.id }
+        fun placementOf(entryId: String): VariantMetricPlacement =
+            variantMetricPlacementFor(entries.getValue(entryId), entries.getValue(entryId).variants)
+        // Single-variant entries: the full header block.
+        assertEquals(VariantMetricPlacement.SINGLE_VARIANT, placementOf("qwen3-asr"))
+        assertEquals(VariantMetricPlacement.SINGLE_VARIANT, placementOf("nemotron-streaming"))
+        assertEquals(VariantMetricPlacement.SINGLE_VARIANT, placementOf("whistle"))
+        // Differing tuples: header keeps languages only, strips per variant.
+        assertEquals(VariantMetricPlacement.PER_VARIANT, placementOf("whisper"))
+        assertEquals(VariantMetricPlacement.PER_VARIANT, placementOf("sherpa-onnx"))
+        assertEquals(VariantMetricPlacement.PER_VARIANT, placementOf("gigaam"))
+        assertEquals(VariantMetricPlacement.PER_VARIANT, placementOf("llm"))
+        // Identical tuples (cohere: 14 x 431 MB, unmeasured, 1 language):
+        // one full header, no per-variant strips.
+        assertEquals(VariantMetricPlacement.IDENTICAL_TUPLES, placementOf("cohere-transcribe"))
+    }
+
+    @Test
+    fun `a curated single shown variant is SINGLE_VARIANT even in a multi-variant entry`() {
+        val whisper = bundledCatalogEntriesForTest().first { it.id == "whisper" }
+        val shown = listOf(whisper.variant("distil-large-v3-it")!!)
+        assertEquals(VariantMetricPlacement.SINGLE_VARIANT, variantMetricPlacementFor(whisper, shown))
+    }
+
+    @Test
+    fun `sherpa-onnx lands PER_VARIANT on the size axis alone`() {
+        // Both parakeet variants share the entry's measured facts and
+        // language count; only the download size differs, and that is
+        // enough to draw per-variant strips.
+        val sherpa = bundledCatalogEntriesForTest().first { it.id == "sherpa-onnx" }
+        val tuples = sherpa.variants.map { ModelCardMetrics.forShownVariant(sherpa, it) }
+        assertEquals(2, tuples.map { Triple(it.facts, it.sizeMb, it.languageCount) }.distinct().size)
+        assertEquals(VariantMetricPlacement.PER_VARIANT, variantMetricPlacement(tuples))
     }
 
     /**
@@ -284,12 +329,4 @@ class ModelMetricsTest {
         )
     }
 
-    @Test
-    fun `forEntry returns the union of that entry's badges`() {
-        assertEquals(setOf(MetricAward.ACCURACY), MetricAwards.forEntry("sherpa-onnx"))
-        assertEquals(setOf(MetricAward.SPEED), MetricAwards.forEntry("gigaam"))
-        assertEquals(setOf(MetricAward.COMPACTNESS), MetricAwards.forEntry("whistle"))
-        assertEquals(setOf(MetricAward.MULTILINGUAL), MetricAwards.forEntry("llm"))
-        assertEquals(emptySet<MetricAward>(), MetricAwards.forEntry("whisper"))
-    }
 }

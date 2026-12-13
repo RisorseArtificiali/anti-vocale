@@ -58,6 +58,7 @@ import com.antivocale.app.data.catalog.CatalogVariant
 import com.antivocale.app.transcription.CatalogVariantUi
 import com.antivocale.app.ui.MetricAward
 import com.antivocale.app.ui.MetricAwards
+import com.antivocale.app.ui.VariantMetricPlacement
 import com.antivocale.app.ui.ModelCardMetrics
 import com.antivocale.app.ui.ModelQualityFacts
 import com.antivocale.app.util.FeedbackHelper
@@ -118,10 +119,10 @@ private fun BenchmarkDetail.valueText(facts: ModelQualityFacts?): String {
 
 private val MetricAward.labelRes: Int
     get() = when (this) {
-        MetricAward.SPEED -> R.string.metric_speed_label
-        MetricAward.ACCURACY -> R.string.metric_accuracy_label
-        MetricAward.COMPACTNESS -> R.string.metric_size_label
-        MetricAward.MULTILINGUAL -> R.string.metric_badge_multilingual
+        MetricAward.SPEED -> R.string.metric_award_speed
+        MetricAward.ACCURACY -> R.string.metric_award_accuracy
+        MetricAward.COMPACTNESS -> R.string.metric_award_compactness
+        MetricAward.MULTILINGUAL -> R.string.metric_award_languages
     }
 
 @Composable
@@ -129,6 +130,8 @@ fun ModelMetricComparisonBlock(
     entry: CatalogEntry,
     /** The variant whose numbers the card describes (the shown one, review round 1). */
     shownVariant: CatalogVariant,
+    /** Round 3: where the metrics draw (a pure function of the shown variants). */
+    placement: VariantMetricPlacement,
     onOpenLanguages: () -> Unit,
     onOpenBenchmark: (BenchmarkDetail) -> Unit,
     onOpenModelCard: () -> Unit,
@@ -137,7 +140,29 @@ fun ModelMetricComparisonBlock(
     modifier: Modifier = Modifier,
 ) {
     val metrics = remember(entry, shownVariant) { ModelCardMetrics.forShownVariant(entry, shownVariant) }
-    val awards = remember(entry) { MetricAwards.forEntry(entry.id, visibleEntryIds) }
+    // Variant-level awards (round 3): the header carries chips only on
+    // single-variant cards; multi-variant cards badge the variant rows.
+    val awards = remember(entry, shownVariant) {
+        MetricAwards.forVariant(entry.id, shownVariant.name, visibleEntryIds)
+    }
+    if (placement == VariantMetricPlacement.PER_VARIANT) {
+        // Round 3: differing tuples -> the header keeps only the languages
+        // row; each variant row draws its own compact strip, and the
+        // model-card entry rides inline (no standalone 48dp icon row).
+        Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                MetricScaleRow(
+                    label = stringResource(R.string.metric_languages_label),
+                    blocks = metrics.languageBlocks,
+                    value = String.format(
+                        LocalConfiguration.current.locales[0], "%d", metrics.languageCount),
+                    onClick = onOpenLanguages,
+                )
+            }
+            MetricCardIconButton(onOpenModelCard)
+        }
+        return
+    }
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         // Unmeasured accuracy/speed render OUTLINED segments and no tap: on
         // a more-is-better scale, zero filled blocks would read as "worst"
@@ -175,27 +200,42 @@ fun ModelMetricComparisonBlock(
             value = String.format(LocalConfiguration.current.locales[0], "%d", metrics.languageCount),
             onClick = onOpenLanguages,
         )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            awards.forEach { award -> MetricBadgeChip(award) }
-            Spacer(modifier = Modifier.weight(1f))
-            // The info affordance (TASK-1179 AC#3): opens the model-card
-            // sheet with the HuggingFace link derived from source.repo.
-            // OpenInNew, not Info: whisper's card header already carries an
-            // Info button (the speed-comparison dialog) and two identical
-            // icons with different actions would read as one control.
-            IconButton(onClick = onOpenModelCard) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                    contentDescription = stringResource(R.string.metric_info_open),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp),
-                )
+        if (placement == VariantMetricPlacement.SINGLE_VARIANT && awards.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                awards.forEach { award -> MetricBadgeChip(award) }
             }
         }
+        if (placement != VariantMetricPlacement.PER_VARIANT) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                // The info affordance (TASK-1179 AC#3): opens the model-card
+                // sheet with the HuggingFace link derived from source.repo.
+                // OpenInNew, not Info: whisper's card header already carries
+                // an Info button (the speed-comparison dialog) and two
+                // identical icons with different actions would read as one
+                // control.
+                MetricCardIconButton(onOpenModelCard)
+            }
+        }
+    }
+}
+
+/** The model-card sheet entry point (TASK-1179 AC#3). */
+@Composable
+private fun MetricCardIconButton(onOpenModelCard: () -> Unit) {
+    IconButton(onClick = onOpenModelCard) {
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+            contentDescription = stringResource(R.string.metric_info_open),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp),
+        )
     }
 }
 
@@ -212,7 +252,11 @@ private fun MetricScaleRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = if (onClick != null) 28.dp else 20.dp)
+            // Round 3: ONE min height for all four rows (mixed heights read
+            // as misalignment), and the chevron slot is RESERVED on inert
+            // rows (a Spacer, no semantics) so the value column's right
+            // edge sits at the same x on every row.
+            .heightIn(min = 28.dp)
             // One TalkBack node per row (label + value merged) on every row,
             // clickable or not; the bar itself is decoration.
             .semantics(mergeDescendants = true) { contentDescription = rowDescription }
@@ -256,7 +300,11 @@ private fun MetricScaleRow(
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.End,
+            maxLines = 1,
+            softWrap = false,
             modifier = Modifier
+                // Min-width, never fixed: a fixed slot clips or wraps at
+                // large font scale (round 3).
                 .widthIn(min = 58.dp)
                 .align(Alignment.CenterVertically),
         )
@@ -269,6 +317,9 @@ private fun MetricScaleRow(
                     .size(18.dp)
                     .align(Alignment.CenterVertically),
             )
+        } else {
+            // The reserved slot: geometry only, no semantics, no ripple.
+            Spacer(modifier = Modifier.size(18.dp))
         }
     }
 }
@@ -299,6 +350,84 @@ private fun MetricBadgeChip(award: MetricAward) {
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSecondary,
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+        )
+    }
+}
+
+/** The award chip (round 3 labels: "Most accurate" etc.), shared by the header and the variant title rows. */
+@Composable
+fun MetricAwardChip(award: MetricAward) {
+    MetricBadgeChip(award)
+}
+
+/**
+ * Round 3: the compact per-variant strip (ModelVariantCard renders it when
+ * the placement function says PER_VARIANT). INERT by design: no tap, no
+ * ripple; the benchmark sheet stays reachable from the header. Wraps as a
+ * FlowRow at large font scale / narrow screens.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun VariantMetricLine(
+    entry: CatalogEntry,
+    variant: CatalogVariant,
+    modifier: Modifier = Modifier,
+) {
+    val metrics = remember(entry, variant) { ModelCardMetrics.forShownVariant(entry, variant) }
+    FlowRow(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (metrics.measured) {
+            MiniMetricGroup(
+                value = BenchmarkDetail.ACCURACY.valueText(metrics.facts),
+                blocks = metrics.werBlocks,
+            )
+            MiniMetricGroup(
+                value = BenchmarkDetail.SPEED.valueText(metrics.facts),
+                blocks = metrics.rtfBlocks,
+            )
+        }
+        // Compactness is a catalog fact: always present, also on unmeasured
+        // variants, where it is the ONLY group (two outlined mini scales
+        // would read as visual dust at this size).
+        MiniMetricGroup(
+            value = stringResource(R.string.metric_value_mb, metrics.sizeMb),
+            blocks = metrics.compactnessBlocks,
+        )
+        if (!metrics.measured) {
+            Text(
+                text = stringResource(R.string.metric_not_measured),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** Five mini segments (4dp wide, 4..12dp tall, 2dp gaps) + the value in labelSmall. */
+@Composable
+private fun MiniMetricGroup(value: String, blocks: Int) {
+    Row(
+        verticalAlignment = Alignment.Bottom,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            val filledColor = MaterialTheme.colorScheme.primary
+            val emptyColor = MaterialTheme.colorScheme.surface
+            listOf(4.dp, 6.dp, 8.dp, 10.dp, 12.dp).forEachIndexed { index, height ->
+                ScaleSegment(height = height, width = 4.dp, color = if (index < blocks) filledColor else emptyColor)
+            }
+        }
+        Text(
+            text = value,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
         )
     }
 }
@@ -520,6 +649,13 @@ private fun BenchmarkContent(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
+    // Round 3 disclosure (Fable's open risk, ship-with-disclosure default):
+    // the badges compare only measured models, same bench language.
+    Text(
+        text = stringResource(R.string.metric_awards_disclosure),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
     TextButton(
         onClick = { FeedbackHelper.openUrlOrToast(context, QUALITY_MATRIX_URL) },
     ) {

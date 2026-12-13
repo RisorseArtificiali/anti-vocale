@@ -386,11 +386,16 @@
     <string name="metric_speed_label">Geschwindigkeit</string>
     <string name="metric_size_label">Kompaktheit</string>
     <string name="metric_languages_label">Sprachen</string>
-    <string name="metric_badge_multilingual">Mehrsprachig</string>
     <string name="metric_not_available">k. A.</string>
     <string name="metric_value_wer">WER %1$s%%</string>
     <string name="metric_value_rtf">%1$s×</string>
     <string name="metric_value_mb">%1$d MB</string>
+    <string name="metric_award_accuracy">Am genauesten</string>
+    <string name="metric_award_speed">Am schnellsten</string>
+    <string name="metric_award_compactness">Am kompaktesten</string>
+    <string name="metric_award_languages">Meisten Sprachen</string>
+    <string name="metric_not_measured">nicht gemessen</string>
+    <string name="metric_awards_disclosure">Auszeichnungen vergleichen nur die Modelle, die unsere Testumgebung gemessen hat, in derselben Referenzsprache.</string>
     <string name="metric_info_open">Modelldetails</string>
     <string name="metric_sheet_languages_title">Unterstützte Sprachen</string>
     <string name="metric_sheet_lang_shown">Angezeigte Variante (%1$s), ISO-Codes: %2$s</string>

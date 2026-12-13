@@ -60,6 +60,9 @@ import androidx.compose.ui.text.style.TextDecoration
 import com.antivocale.app.R
 import com.antivocale.app.ui.TestTags
 import com.antivocale.app.ui.DeviceFitSuggestion
+import com.antivocale.app.ui.MetricAwards
+import com.antivocale.app.ui.variantMetricPlacementFor
+import com.antivocale.app.ui.VariantMetricPlacement
 import com.antivocale.app.ui.AppNavigation
 import com.antivocale.app.ui.DeepLinkImport
 import androidx.compose.ui.unit.dp
@@ -74,9 +77,11 @@ import com.antivocale.app.data.ModelFamily
 import com.antivocale.app.data.catalog.BundledCatalog
 import com.antivocale.app.data.catalog.CatalogEntry
 import com.antivocale.app.data.catalog.CatalogStringKeys
+import com.antivocale.app.ui.components.MetricAwardChip
 import com.antivocale.app.ui.components.MetricSheetHost
 import com.antivocale.app.ui.components.ModelMetricComparisonBlock
 import com.antivocale.app.ui.components.ModelMetricSheet
+import com.antivocale.app.ui.components.VariantMetricLine
 import com.antivocale.app.data.download.DownloadState
 import com.antivocale.app.service.InferenceService
 import com.antivocale.app.transcription.BuiltInBackendIds
@@ -1657,6 +1662,11 @@ private fun CatalogModelSection(
         visibleVariants.singleOrNull()?.let { shown -> entry.variant(shown.variantName) }
             ?: entry.defaultVariant
     }
+    // Round 3: where the metrics draw, the pure function of the SHOWN
+    // variants (single / identical tuples / per-variant strips).
+    val metricPlacement = remember(entry, visibleVariants) {
+        variantMetricPlacementFor(entry, visibleVariants.mapNotNull { entry.variant(it.variantName) })
+    }
     // Entries this BUILD hides from the Models tab (stub whistle, runner-less
     // Cohere) cannot carry a category badge: the winners scan skips them so
     // the badge lands on a visible card instead of vanishing.
@@ -1744,6 +1754,7 @@ private fun CatalogModelSection(
             ModelMetricComparisonBlock(
                 entry = entry,
                 shownVariant = shownCatalogVariant,
+                placement = metricPlacement,
                 onOpenLanguages = { metricSheet = ModelMetricSheet.Languages },
                 onOpenBenchmark = { detail -> metricSheet = ModelMetricSheet.Benchmark(listOf(detail)) },
                 onOpenModelCard = { metricSheet = ModelMetricSheet.ModelCard },
@@ -1801,6 +1812,15 @@ private fun CatalogModelSection(
                     ),
                     downloadButtonTextResId = R.string.download,
                     extraBadges = {
+                        // TASK-1179 round 3: the variant's award chips live in
+                        // the title row with the catalog badges, on every
+                        // multi-variant card (single-variant cards keep them
+                        // in the header block).
+                        if (metricPlacement != VariantMetricPlacement.SINGLE_VARIANT) {
+                            MetricAwards.forVariant(
+                                entry.id, variant.variantName, visibleEntryIds,
+                            ).forEach { award -> MetricAwardChip(award) }
+                        }
                         // TASK-1021: the advisory heavy-model badge, only when
                         // the suggestion filter is OFF (with the filter on the
                         // out-of-band card is simply not shown) and a real
@@ -1880,7 +1900,14 @@ private fun CatalogModelSection(
                             { hook(dir, entry, variant) }
                         }
                     },
-                    onInfoClick = { onInfoClick(variant) }
+                    onInfoClick = { onInfoClick(variant) },
+                    // Round 3: the compact strip only where the placement
+                    // function says PER_VARIANT.
+                    variantMetrics = if (metricPlacement == VariantMetricPlacement.PER_VARIANT) {
+                        entry.variant(variant.variantName)?.let { catalogVariant ->
+                            { VariantMetricLine(entry, catalogVariant) }
+                        }
+                    } else null,
                 )
                 // TASK-365: the gated-repo warning (the pre-fold bespoke
                 // section's row, generalized): a requiresAuth variant with no
