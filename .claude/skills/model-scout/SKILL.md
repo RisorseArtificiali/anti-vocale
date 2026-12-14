@@ -66,6 +66,10 @@ Score every finding 1-5 on each, then compute weighted composite:
 
 Composite = weighted sum / 5, reported as X/10 (weights sum to 10, criteria score 1-5).
 
+### Validation protocol (maintainer directive 2026-12-14, the Cohere Nano precedent)
+
+A model is VALIDATED IN GENERAL, never judged on the Italian delta alone: a candidate recommended for `evaluate` or cataloging must be measured on the broad tradition-language sample (the FLEURS machinery plus the paired set, per language) before any verdict that changes the catalog. An Italian-only improvement is NOT sufficient for a positive recommendation, and an Italian-only regression is NOT sufficient for a decline when other tradition languages were not measured: the Cohere Nano verdict flipped from declined to leading candidate exactly when 13 more languages landed. Two corollaries in the report itself: (1) every recommendation names WHICH languages the evidence covers and which are still unmeasured; (2) vendor or single-dataset evidence (e.g. LibriSpeech English) counts as ONE data point, not a general quality claim, and the report says so on the card.
+
 ## Execution Process
 
 ### Step 1: Verify Baseline
