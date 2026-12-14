@@ -361,11 +361,16 @@
     <string name="metric_value_wer">WER %1$s%%</string>
     <string name="metric_value_rtf">%1$s×</string>
     <string name="metric_value_mb">%1$d MB</string>
+    <string name="metric_value_accuracy_percent">%1$s%%</string>
+    <string name="metric_speed_level_1">Muito baixa</string>
+    <string name="metric_speed_level_2">Baixa</string>
+    <string name="metric_speed_level_3">Média</string>
+    <string name="metric_speed_level_4">Alta</string>
+    <string name="metric_speed_level_5">Muito alta</string>
     <string name="metric_award_accuracy">Mais preciso</string>
     <string name="metric_award_speed">Mais rápido</string>
     <string name="metric_award_compactness">Mais compacto</string>
     <string name="metric_award_languages">Mais idiomas</string>
-    <string name="metric_not_measured">não medido</string>
     <string name="metric_awards_disclosure">Os selos comparam apenas os modelos medidos pelo nosso ambiente de teste, no mesmo idioma de referência.</string>
     <string name="metric_info_open">Detalhes do modelo</string>
     <string name="metric_sheet_languages_title">Idiomas com suporte</string>

@@ -356,12 +356,17 @@ metric_languages_label,Languages,plain,
 metric_value_wer,WER %1$s%%,formatted,"keep verbatim: ['%%', '%1$s']"
 metric_value_rtf,%1$s×,formatted,keep verbatim: ['%1$s']
 metric_value_mb,%1$d MB,formatted,keep verbatim: ['%1$d']
+metric_value_accuracy_percent,%1$s%%,formatted,"keep verbatim: ['%%', '%1$s']"
+metric_speed_level_1,Very low,plain,
+metric_speed_level_2,Low,plain,
+metric_speed_level_3,Medium,plain,
+metric_speed_level_4,High,plain,
+metric_speed_level_5,Very high,plain,
 metric_not_available,N/A,plain,
 metric_award_accuracy,Most accurate,plain,
 metric_award_speed,Fastest,plain,
 metric_award_compactness,Most compact,plain,
 metric_award_languages,Most languages,plain,
-metric_not_measured,not measured,plain,
 metric_awards_disclosure,"Badges compare only the models our harness has measured, on the same reference language.",plain,
 metric_info_open,Model details,plain,
 metric_sheet_languages_title,Supported languages,plain,

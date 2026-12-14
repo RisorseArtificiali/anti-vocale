@@ -363,11 +363,16 @@
     <string name="metric_value_wer">WER %1$s%%</string>
     <string name="metric_value_rtf">%1$s×</string>
     <string name="metric_value_mb">%1$d MB</string>
+    <string name="metric_value_accuracy_percent">%1$s%%</string>
+    <string name="metric_speed_level_1">很低</string>
+    <string name="metric_speed_level_2">低</string>
+    <string name="metric_speed_level_3">中等</string>
+    <string name="metric_speed_level_4">高</string>
+    <string name="metric_speed_level_5">很高</string>
     <string name="metric_award_accuracy">最准确</string>
     <string name="metric_award_speed">最快</string>
     <string name="metric_award_compactness">最紧凑</string>
     <string name="metric_award_languages">语言最多</string>
-    <string name="metric_not_measured">未测量</string>
     <string name="metric_awards_disclosure">徽章仅比较我们的测试装置在同一基准语言上测量过的模型。</string>
     <string name="metric_info_open">模型详情</string>
     <string name="metric_sheet_languages_title">支持的语言</string>

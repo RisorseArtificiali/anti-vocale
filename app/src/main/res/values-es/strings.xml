@@ -361,11 +361,16 @@
     <string name="metric_value_wer">WER %1$s%%</string>
     <string name="metric_value_rtf">%1$s×</string>
     <string name="metric_value_mb">%1$d MB</string>
+    <string name="metric_value_accuracy_percent">%1$s%%</string>
+    <string name="metric_speed_level_1">Muy baja</string>
+    <string name="metric_speed_level_2">Baja</string>
+    <string name="metric_speed_level_3">Media</string>
+    <string name="metric_speed_level_4">Alta</string>
+    <string name="metric_speed_level_5">Muy alta</string>
     <string name="metric_award_accuracy">El más preciso</string>
     <string name="metric_award_speed">El más rápido</string>
     <string name="metric_award_compactness">El más compacto</string>
     <string name="metric_award_languages">Más idiomas</string>
-    <string name="metric_not_measured">no medido</string>
     <string name="metric_awards_disclosure">Las insignias comparan solo los modelos que ha medido nuestro banco de pruebas, en el mismo idioma de referencia.</string>
     <string name="metric_info_open">Detalles del modelo</string>
     <string name="metric_sheet_languages_title">Idiomas admitidos</string>

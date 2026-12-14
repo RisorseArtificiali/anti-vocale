@@ -421,11 +421,16 @@
     <string name="metric_value_wer">WER %1$s%%</string>
     <string name="metric_value_rtf">%1$s×</string>
     <string name="metric_value_mb">%1$d MB</string>
+    <string name="metric_value_accuracy_percent">%1$s%%</string>
+    <string name="metric_speed_level_1">بسیار کم</string>
+    <string name="metric_speed_level_2">کم</string>
+    <string name="metric_speed_level_3">متوسط</string>
+    <string name="metric_speed_level_4">زیاد</string>
+    <string name="metric_speed_level_5">بسیار زیاد</string>
     <string name="metric_award_accuracy">دقیق‌ترین</string>
     <string name="metric_award_speed">سریع‌ترین</string>
     <string name="metric_award_compactness">فشرده‌ترین</string>
     <string name="metric_award_languages">بیشترین زبان</string>
-    <string name="metric_not_measured">اندازه‌گیری نشده</string>
     <string name="metric_awards_disclosure">نشان‌ها فقط مدل‌هایی را می‌سنجند که آزمایشگاه ما در همان زبان مرجع اندازه گرفته است.</string>
     <string name="metric_info_open">جزئیات مدل</string>
     <string name="metric_sheet_languages_title">زبان‌های پشتیبانی‌شده</string>

@@ -433,11 +433,16 @@
     <string name="metric_value_wer">WER %1$s%%</string>
     <string name="metric_value_rtf">%1$s×</string>
     <string name="metric_value_mb">%1$d MB</string>
+    <string name="metric_value_accuracy_percent">%1$s%%</string>
+    <string name="metric_speed_level_1">Bardzo niska</string>
+    <string name="metric_speed_level_2">Niska</string>
+    <string name="metric_speed_level_3">Średnia</string>
+    <string name="metric_speed_level_4">Wysoka</string>
+    <string name="metric_speed_level_5">Bardzo wysoka</string>
     <string name="metric_award_accuracy">Najdokładniejszy</string>
     <string name="metric_award_speed">Najszybszy</string>
     <string name="metric_award_compactness">Najbardziej zwarty</string>
     <string name="metric_award_languages">Najwięcej języków</string>
-    <string name="metric_not_measured">niezmierzony</string>
     <string name="metric_awards_disclosure">Odznaki porównują tylko modele zmierzone przez nasz zestaw testowy, w tym samym języku odniesienia.</string>
     <string name="metric_info_open">Szczegóły modelu</string>
     <string name="metric_sheet_languages_title">Obsługiwane języki</string>

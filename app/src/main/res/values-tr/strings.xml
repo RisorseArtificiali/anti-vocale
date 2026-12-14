@@ -427,11 +427,16 @@
     <string name="metric_value_wer">WER %1$s%%</string>
     <string name="metric_value_rtf">%1$s×</string>
     <string name="metric_value_mb">%1$d MB</string>
+    <string name="metric_value_accuracy_percent">%1$s%%</string>
+    <string name="metric_speed_level_1">Çok düşük</string>
+    <string name="metric_speed_level_2">Düşük</string>
+    <string name="metric_speed_level_3">Orta</string>
+    <string name="metric_speed_level_4">Yüksek</string>
+    <string name="metric_speed_level_5">Çok yüksek</string>
     <string name="metric_award_accuracy">En doğru</string>
     <string name="metric_award_speed">En hızlı</string>
     <string name="metric_award_compactness">En kompakt</string>
     <string name="metric_award_languages">En çok dil</string>
-    <string name="metric_not_measured">ölçülmedi</string>
     <string name="metric_awards_disclosure">Rozetler yalnızca test düzenimizin ölçtüğü modelleri, aynı referans dilde karşılaştırır.</string>
     <string name="metric_info_open">Model ayrıntıları</string>
     <string name="metric_sheet_languages_title">Desteklenen diller</string>

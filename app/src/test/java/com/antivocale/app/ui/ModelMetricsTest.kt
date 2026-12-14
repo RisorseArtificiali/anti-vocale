@@ -1,5 +1,6 @@
 package com.antivocale.app.ui
 
+import com.antivocale.app.R
 import com.antivocale.app.transcription.CatalogVariantUi
 import com.antivocale.app.transcription.bundledCatalogEntriesForTest
 import com.antivocale.app.transcription.seedCatalogForTest
@@ -327,6 +328,24 @@ class ModelMetricsTest {
             "Distil median RTF must round to the documented 0.18",
             String.format(java.util.Locale.ROOT, "%.2f", ModelQualityFacts.forVariant("whisper", "distil-large-v3-it")!!.medianRtf) == "0.18",
         )
+    }
+
+    @Test
+    fun `round5 speed level words map to the block bands, no inversion`() {
+        // A silent when-branch swap would print "Very low" beside a 5/5
+        // filled scale; this pins band -> string id (code-review round 5).
+        assertEquals(R.string.metric_speed_level_1, com.antivocale.app.ui.components.speedLevelRes(1))
+        assertEquals(R.string.metric_speed_level_2, com.antivocale.app.ui.components.speedLevelRes(2))
+        assertEquals(R.string.metric_speed_level_3, com.antivocale.app.ui.components.speedLevelRes(3))
+        assertEquals(R.string.metric_speed_level_4, com.antivocale.app.ui.components.speedLevelRes(4))
+        assertEquals(R.string.metric_speed_level_5, com.antivocale.app.ui.components.speedLevelRes(5))
+    }
+
+    @Test
+    fun `round5 word accuracy is 100 minus WER`() {
+        // A sign error would print 103.9% for a 3.9 WER model.
+        assertEquals(96.05, ModelMetricScale.wordAccuracyPercent(3.95), 1e-9)
+        assertEquals(80.0, ModelMetricScale.wordAccuracyPercent(20.0), 1e-9)
     }
 
 }

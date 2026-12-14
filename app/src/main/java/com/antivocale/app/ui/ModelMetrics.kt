@@ -55,6 +55,14 @@ object ModelMetricScale {
         languageCount <= 50 -> 4
         else -> 5
     }
+
+    /**
+     * Round 5: the variant line's WORD accuracy (100 minus WER):
+     * higher-is-better with no glossary. The exact WER stays in the
+     * benchmark sheet; this is the plain-language twin, pinned in tests
+     * against a sign error.
+     */
+    fun wordAccuracyPercent(werPercent: Double): Double = 100.0 - werPercent
 }
 
 /**

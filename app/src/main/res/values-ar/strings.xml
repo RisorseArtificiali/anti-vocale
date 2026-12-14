@@ -363,11 +363,16 @@
     <string name="metric_value_wer">WER %1$s%%</string>
     <string name="metric_value_rtf">%1$s×</string>
     <string name="metric_value_mb">%1$d MB</string>
+    <string name="metric_value_accuracy_percent">%1$s%%</string>
+    <string name="metric_speed_level_1">منخفضة جدًا</string>
+    <string name="metric_speed_level_2">منخفضة</string>
+    <string name="metric_speed_level_3">متوسطة</string>
+    <string name="metric_speed_level_4">عالية</string>
+    <string name="metric_speed_level_5">عالية جدًا</string>
     <string name="metric_award_accuracy">الأكثر دقة</string>
     <string name="metric_award_speed">الأسرع</string>
     <string name="metric_award_compactness">الأكثر اكتنازًا</string>
     <string name="metric_award_languages">أكثر اللغات</string>
-    <string name="metric_not_measured">غير مقيس</string>
     <string name="metric_awards_disclosure">تقارن الشارات فقط النماذج التي قاسها نظامنا الاختباري، وباللغة المرجعية نفسها.</string>
     <string name="metric_info_open">تفاصيل الطراز</string>
     <string name="metric_sheet_languages_title">اللغات المدعومة</string>

@@ -58,6 +58,7 @@ import com.antivocale.app.data.catalog.CatalogVariant
 import com.antivocale.app.transcription.CatalogVariantUi
 import com.antivocale.app.ui.MetricAward
 import com.antivocale.app.ui.MetricAwards
+import com.antivocale.app.ui.ModelMetricScale
 import com.antivocale.app.ui.VariantMetricPlacement
 import com.antivocale.app.ui.ModelCardMetrics
 import com.antivocale.app.ui.ModelQualityFacts
@@ -146,14 +147,17 @@ fun ModelMetricComparisonBlock(
         MetricAwards.forVariant(entry.id, shownVariant.name, visibleEntryIds)
     }
     if (placement == VariantMetricPlacement.PER_VARIANT) {
-        // Round 3: differing tuples -> the header keeps only the languages
-        // row; each variant row draws its own compact strip, and the
+        // Round 5: differing tuples -> the header keeps only the languages
+        // row, now a PLAIN tappable row (the maintainer's trial verdict: a
+        // lone histogram on the languages line "non ha senso, crea solo
+        // confusione"; a scale reads only among the other scales); each
+        // variant row carries the labeled at-a-glance line, and the
         // model-card entry rides inline (no standalone 48dp icon row).
         Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 MetricScaleRow(
                     label = stringResource(R.string.metric_languages_label),
-                    blocks = metrics.languageBlocks,
+                    blocks = null,
                     value = String.format(
                         LocalConfiguration.current.locales[0], "%d", metrics.languageCount),
                     onClick = onOpenLanguages,
@@ -239,11 +243,15 @@ private fun MetricCardIconButton(onOpenModelCard: () -> Unit) {
     }
 }
 
-/** One metric row: fixed-width label, 5 ascending blocks, value, chevron when tappable. */
+/**
+ * One metric row: fixed-width label, 5 ascending blocks, value, chevron when
+ * tappable. Round 5: [blocks] == null renders a PLAIN row (no scale) for the
+ * languages line on PER_VARIANT cards.
+ */
 @Composable
 private fun MetricScaleRow(
     label: String,
-    blocks: Int,
+    blocks: Int?,
     value: String,
     unmeasured: Boolean = false,
     onClick: (() -> Unit)? = null,
@@ -263,90 +271,90 @@ private fun MetricScaleRow(
             .let { base ->
                 if (onClick != null) base.clickable(role = Role.Button, onClick = onClick) else base
             },
-        // Trial round 4 (Fable's alignment rule): the bars STAND ON the text
-        // baseline like an inline sparkline, so the staircase floor and the
-        // row text share one line at any font scale. The children align
-        // themselves below; the Row needs no verticalAlignment of its own.
+        // Round 5 (Fable's split): the chevron is a SIBLING of the baseline
+        // group, centered on the row box by this alignment; the typographic
+        // trio aligns itself on the text baseline inside. Neither rule can
+        // disturb the other (the round-4 attempt to make the chevron a
+        // baseline participant fought the alignBy providers and lost).
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            modifier = Modifier
-                // Playground spec is 84dp (Italian labels); 104dp keeps the
-                // longest locale labels (de "Geschwindigkeit") on one line.
-                .width(104.dp)
-                .alignByBaseline(),
-        )
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                // The bar group's alignment line is its BOTTOM edge: the
-                // tallest segment's floor sits on the shared text baseline.
-                .alignBy { it.measuredHeight },
-            // Trial round 4: narrow segments (7dp) with a taller ramp, so
-            // each block reads width:height ~1:2+ and the group reads as a
-            // VERTICAL staircase, not horizontal dashes. Bottom INSIDE the
-            // group: without it the Row defaults to Top and the staircase
-            // hangs from a common top edge (pixel-proven on rambler-36).
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
-            verticalAlignment = Alignment.Bottom,
-        ) {
-            // Unmeasured: all five segments border-only, so the empty scale
-            // reads "not measured", never "worst on the board".
-            val filledColor = MaterialTheme.colorScheme.primary
-            // Round 4 (Fable): the family header sits ON surfaceVariant and
-            // the minis on surface, so no container token stays visible on
-            // both; the empties use a container-independent alpha of
-            // onSurfaceVariant, clearly lesser than primary and distinct
-            // from the unmeasured border-only look. Alpha 0.3, not 0.2:
-            // two independent vision passes on the emulator crop called
-            // 0.2 faint-to-invisible against the card.
-            val emptyColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f)
-            listOf(8.dp, 13.dp, 18.dp, 23.dp, 28.dp).forEachIndexed { index, height ->
-                ScaleSegment(
-                    height = height,
-                    width = 7.dp,
-                    color = if (!unmeasured && index < blocks) filledColor else emptyColor,
-                    outlined = unmeasured,
-                )
+        Row(modifier = Modifier.weight(1f)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                modifier = Modifier
+                    // Playground spec is 84dp (Italian labels); 104dp keeps the
+                    // longest locale labels (de "Geschwindigkeit") on one line.
+                    .width(104.dp)
+                    .alignByBaseline(),
+            )
+            if (blocks != null) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        // The bar group's alignment line is its BOTTOM edge: the
+                        // tallest segment's floor sits on the shared text baseline.
+                        .alignBy { it.measuredHeight },
+                    // Round 4: narrow segments (7dp) with a taller ramp, so
+                    // each block reads width:height ~1:2+ and the group reads
+                    // as a VERTICAL staircase, not horizontal dashes. Bottom
+                    // INSIDE the group: without it the Row defaults to Top and
+                    // the staircase hangs from a common top edge (pixel-proven
+                    // on rambler-36).
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalAlignment = Alignment.Bottom,
+                ) {
+                    // Unmeasured: all five segments border-only, so the empty
+                    // scale reads "not measured", never "worst on the board".
+                    val filledColor = MaterialTheme.colorScheme.primary
+                    // Round 4 (Fable): the family header sits ON surfaceVariant
+                    // and the values on surface, so no container token stays
+                    // visible on both; the empties use a container-independent
+                    // alpha of onSurfaceVariant, clearly lesser than primary
+                    // and distinct from the unmeasured border-only look.
+                    // Alpha 0.3, not 0.2: two independent vision passes on the
+                    // emulator crop called 0.2 faint-to-invisible.
+                    val emptyColor =
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f)
+                    listOf(8.dp, 13.dp, 18.dp, 23.dp, 28.dp).forEachIndexed { index, height ->
+                        ScaleSegment(
+                            height = height,
+                            width = 7.dp,
+                            color = if (!unmeasured && index < blocks) filledColor else emptyColor,
+                            outlined = unmeasured,
+                        )
+                    }
+                }
+            } else {
+                // Plain row: no scale, the space between label and value.
+                Spacer(modifier = Modifier.weight(1f))
             }
+            Text(
+                text = value,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.End,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier
+                    // Min-width, never fixed: a fixed slot clips or wraps at
+                    // large font scale (round 3).
+                    .widthIn(min = 58.dp)
+                    .alignByBaseline(),
+            )
         }
-        Text(
-            text = value,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.End,
-            maxLines = 1,
-            softWrap = false,
-            modifier = Modifier
-                // Min-width, never fixed: a fixed slot clips or wraps at
-                // large font scale (round 3).
-                .widthIn(min = 58.dp)
-                .alignByBaseline(),
-        )
         if (onClick != null) {
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                // Sits ON the shared baseline line, the same provider the
-                // bars use (code-review round 4): without an alignment the
-                // Row default leaves it at Top, floating above the line.
-                modifier = Modifier
-                    .size(18.dp)
-                    .alignBy { it.measuredHeight },
+                modifier = Modifier.size(18.dp),
             )
         } else {
             // The reserved slot: geometry only, no semantics, no ripple.
-            // Same baseline line so inert rows reserve the slot at the same
-            // height the chevron occupies on tappable rows.
-            Spacer(
-                modifier = Modifier
-                    .size(18.dp)
-                    .alignBy { it.measuredHeight },
-            )
+            Spacer(modifier = Modifier.size(18.dp))
         }
     }
 }
@@ -388,12 +396,19 @@ fun MetricAwardChip(award: MetricAward) {
 }
 
 /**
- * Round 3: the compact per-variant strip (ModelVariantCard renders it when
- * the placement function says PER_VARIANT). INERT by design: no tap, no
- * ripple; the benchmark sheet stays reachable from the header. Wraps as a
- * FlowRow at large font scale / narrow screens.
+ * Round 5: the per-variant at-a-glance line (the round-3/4 mini bar strips
+ * are GONE: the maintainer's trial found the unlabeled histograms obscure,
+ * and the raw numbers were expert notation; "WER" needs a glossary and the
+ * RTF figure was measured on a desktop, so on a phone card it reads as a
+ * claim it cannot back). One labeled text line in plain language, inside
+ * the border the maintainer asked for as the metrics intro:
+ * accuracy as WORD accuracy (100-WER: higher-is-better, no glossary; the
+ * exact WER and its definition stay in the benchmark sheet), speed as a
+ * LEVEL WORD from the same five bands the block scale uses, size bare
+ * ("640 MB" explains itself). Unmeasured variants carry only the size,
+ * the honest rendering of nothing-to-say, replacing the round-3
+ * "non misurato" tag. INERT by design (no tap); wraps at large font scale.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun VariantMetricLine(
     entry: CatalogEntry,
@@ -401,61 +416,51 @@ fun VariantMetricLine(
     modifier: Modifier = Modifier,
 ) {
     val metrics = remember(entry, variant) { ModelCardMetrics.forShownVariant(entry, variant) }
-    FlowRow(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        if (metrics.measured) {
-            MiniMetricGroup(
-                value = BenchmarkDetail.ACCURACY.valueText(metrics.facts),
-                blocks = metrics.werBlocks,
-            )
-            MiniMetricGroup(
-                value = BenchmarkDetail.SPEED.valueText(metrics.facts),
-                blocks = metrics.rtfBlocks,
-            )
-        }
-        // Compactness is a catalog fact: always present, also on unmeasured
-        // variants, where it is the ONLY group (two outlined mini scales
-        // would read as visual dust at this size).
-        MiniMetricGroup(
-            value = stringResource(R.string.metric_value_mb, metrics.sizeMb),
-            blocks = metrics.compactnessBlocks,
+    // Resolved in the composable body (stringResource is not callable
+    // inside collection-builder lambdas): measured facts become plain
+    // language, the size is always real. measured == (facts != null), so
+    // one null check carries both (code-review round 5).
+    val accuracyPart = metrics.facts?.let { facts ->
+        stringResource(R.string.metric_accuracy_label) + " " + stringResource(
+            R.string.metric_value_accuracy_percent,
+            // Word accuracy: one decimal, locale digits, like WER.
+            String.format(
+                LocalConfiguration.current.locales[0],
+                "%.1f",
+                ModelMetricScale.wordAccuracyPercent(facts.werPercent),
+            ),
         )
-        if (!metrics.measured) {
-            Text(
-                text = stringResource(R.string.metric_not_measured),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+    }
+    val speedPart = accuracyPart?.let {
+        stringResource(R.string.metric_speed_label) + " " +
+            stringResource(speedLevelRes(metrics.rtfBlocks))
+    }
+    val sizePart = stringResource(R.string.metric_value_mb, metrics.sizeMb)
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Text(
+            text = listOfNotNull(accuracyPart, speedPart, sizePart).joinToString(" · "),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+        )
     }
 }
 
-/** Five mini segments (3dp wide, 4..16dp tall, 2dp gaps) + the value in labelSmall; the bars stand on the text baseline like the big rows. */
-@Composable
-private fun MiniMetricGroup(value: String, blocks: Int) {
-    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(
-            modifier = Modifier.alignBy { it.measuredHeight },
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-            verticalAlignment = Alignment.Bottom,
-        ) {
-            val filledColor = MaterialTheme.colorScheme.primary
-            val emptyColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f)
-            listOf(4.dp, 7.dp, 10.dp, 13.dp, 16.dp).forEachIndexed { index, height ->
-                ScaleSegment(height = height, width = 3.dp, color = if (index < blocks) filledColor else emptyColor)
-            }
-        }
-        Text(
-            text = value,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            modifier = Modifier.alignByBaseline(),
-        )
-    }
+/**
+ * The speed LEVEL word for a band (1..5), the same bands the block scale
+ * uses. Pinned in ModelMetricsTest against a silent when-branch inversion.
+ */
+@androidx.annotation.VisibleForTesting
+internal fun speedLevelRes(level: Int): Int = when (level) {
+    5 -> R.string.metric_speed_level_5
+    4 -> R.string.metric_speed_level_4
+    3 -> R.string.metric_speed_level_3
+    2 -> R.string.metric_speed_level_2
+    else -> R.string.metric_speed_level_1
 }
 
 // ==================== bottom sheets ====================

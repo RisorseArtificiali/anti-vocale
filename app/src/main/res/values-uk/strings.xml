@@ -435,11 +435,16 @@
     <string name="metric_value_wer">WER %1$s%%</string>
     <string name="metric_value_rtf">%1$s×</string>
     <string name="metric_value_mb">%1$d MB</string>
+    <string name="metric_value_accuracy_percent">%1$s%%</string>
+    <string name="metric_speed_level_1">Дуже низька</string>
+    <string name="metric_speed_level_2">Низька</string>
+    <string name="metric_speed_level_3">Середня</string>
+    <string name="metric_speed_level_4">Висока</string>
+    <string name="metric_speed_level_5">Дуже висока</string>
     <string name="metric_award_accuracy">Найточніший</string>
     <string name="metric_award_speed">Найшвидший</string>
     <string name="metric_award_compactness">Найкомпактніший</string>
     <string name="metric_award_languages">Найбільше мов</string>
-    <string name="metric_not_measured">не вимірювався</string>
     <string name="metric_awards_disclosure">Відзнаки порівнюють лише моделі, виміряні нашим стендом, тією самою еталонною мовою.</string>
     <string name="metric_info_open">Деталі моделі</string>
     <string name="metric_sheet_languages_title">Підтримувані мови</string>

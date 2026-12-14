@@ -389,11 +389,16 @@
     <string name="metric_value_wer">WER %1$s%%</string>
     <string name="metric_value_rtf">%1$s×</string>
     <string name="metric_value_mb">%1$d MB</string>
+    <string name="metric_value_accuracy_percent">%1$s%%</string>
+    <string name="metric_speed_level_1">बहुत कम</string>
+    <string name="metric_speed_level_2">कम</string>
+    <string name="metric_speed_level_3">मध्यम</string>
+    <string name="metric_speed_level_4">अधिक</string>
+    <string name="metric_speed_level_5">बहुत अधिक</string>
     <string name="metric_award_accuracy">सबसे सटीक</string>
     <string name="metric_award_speed">सबसे तेज़</string>
     <string name="metric_award_compactness">सबसे कॉम्पैक्ट</string>
     <string name="metric_award_languages">सबसे अधिक भाषाएँ</string>
-    <string name="metric_not_measured">मापा नहीं गया</string>
     <string name="metric_awards_disclosure">बैज केवल उन मॉडलों की तुलना करते हैं जिन्हें हमारे परीक्षण सेटअप ने एक ही संदर्भ भाषा में मापा है।</string>
     <string name="metric_info_open">मॉडल विवरण</string>
     <string name="metric_sheet_languages_title">समर्थित भाषाएँ</string>

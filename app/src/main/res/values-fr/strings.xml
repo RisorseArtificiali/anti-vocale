@@ -361,11 +361,16 @@
     <string name="metric_value_wer">WER %1$s%%</string>
     <string name="metric_value_rtf">%1$s×</string>
     <string name="metric_value_mb">%1$d MB</string>
+    <string name="metric_value_accuracy_percent">%1$s%%</string>
+    <string name="metric_speed_level_1">Très faible</string>
+    <string name="metric_speed_level_2">Faible</string>
+    <string name="metric_speed_level_3">Moyenne</string>
+    <string name="metric_speed_level_4">Élevée</string>
+    <string name="metric_speed_level_5">Très élevée</string>
     <string name="metric_award_accuracy">Le plus précis</string>
     <string name="metric_award_speed">Le plus rapide</string>
     <string name="metric_award_compactness">Le plus compact</string>
     <string name="metric_award_languages">Le plus de langues</string>
-    <string name="metric_not_measured">non mesuré</string>
     <string name="metric_awards_disclosure">Les récompenses comparent uniquement les modèles mesurés par notre harnais, dans la même langue de référence.</string>
     <string name="metric_info_open">Détails du modèle</string>
     <string name="metric_sheet_languages_title">Langues prises en charge</string>

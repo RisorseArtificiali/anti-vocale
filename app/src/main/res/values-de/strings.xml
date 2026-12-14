@@ -390,11 +390,16 @@
     <string name="metric_value_wer">WER %1$s%%</string>
     <string name="metric_value_rtf">%1$s×</string>
     <string name="metric_value_mb">%1$d MB</string>
+    <string name="metric_value_accuracy_percent">%1$s%%</string>
+    <string name="metric_speed_level_1">Sehr niedrig</string>
+    <string name="metric_speed_level_2">Niedrig</string>
+    <string name="metric_speed_level_3">Mittel</string>
+    <string name="metric_speed_level_4">Hoch</string>
+    <string name="metric_speed_level_5">Sehr hoch</string>
     <string name="metric_award_accuracy">Am genauesten</string>
     <string name="metric_award_speed">Am schnellsten</string>
     <string name="metric_award_compactness">Am kompaktesten</string>
     <string name="metric_award_languages">Meisten Sprachen</string>
-    <string name="metric_not_measured">nicht gemessen</string>
     <string name="metric_awards_disclosure">Auszeichnungen vergleichen nur die Modelle, die unsere Testumgebung gemessen hat, in derselben Referenzsprache.</string>
     <string name="metric_info_open">Modelldetails</string>
     <string name="metric_sheet_languages_title">Unterstützte Sprachen</string>

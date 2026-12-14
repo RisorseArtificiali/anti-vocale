@@ -427,11 +427,16 @@
     <string name="metric_value_wer">WER %1$s%%</string>
     <string name="metric_value_rtf">%1$s×</string>
     <string name="metric_value_mb">%1$d MB</string>
+    <string name="metric_value_accuracy_percent">%1$s%%</string>
+    <string name="metric_speed_level_1">נמוכה מאוד</string>
+    <string name="metric_speed_level_2">נמוכה</string>
+    <string name="metric_speed_level_3">בינונית</string>
+    <string name="metric_speed_level_4">גבוהה</string>
+    <string name="metric_speed_level_5">גבוהה מאוד</string>
     <string name="metric_award_accuracy">המדויק ביותר</string>
     <string name="metric_award_speed">המהיר ביותר</string>
     <string name="metric_award_compactness">הקומפקטי ביותר</string>
     <string name="metric_award_languages">הכי הרבה שפות</string>
-    <string name="metric_not_measured">לא נמדד</string>
     <string name="metric_awards_disclosure">התגים משווים רק מודלים שנמדדו במערכת הבדיקות שלנו, באותה שפת ייחוס.</string>
     <string name="metric_info_open">פרטי המודל</string>
     <string name="metric_sheet_languages_title">שפות נתמכות</string>
