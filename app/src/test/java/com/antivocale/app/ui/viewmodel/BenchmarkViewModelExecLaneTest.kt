@@ -25,6 +25,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -39,6 +40,11 @@ import java.io.File
  * llm backend id, or a Cohere run would overwrite the Gemma card's cached
  * result), and cancel through LlmManager.cancelRunner (the runner's
  * blocking waitFor only unblocks when the PROCESS is destroyed).
+ *
+ * TASK-912: the engine now lives in BenchmarkCoordinator (the VM is a thin
+ * relay so the test SPI's benchmark op drives the same run). These tests
+ * still drive the VM's public surface, pinning the extraction; the
+ * ownerCleared tests below drive the coordinator directly.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class BenchmarkViewModelExecLaneTest : ViewModelTeardownTest() {
@@ -76,9 +82,12 @@ class BenchmarkViewModelExecLaneTest : ViewModelTeardownTest() {
         }
     }
 
-    private fun vm(): BenchmarkViewModel = register(BenchmarkViewModel(
-        benchmarkManager, backendManager, preferencesManager,
-        externalModelStore, appContext, llmManager))
+    private fun coordinator(): com.antivocale.app.benchmark.BenchmarkCoordinator =
+        com.antivocale.app.benchmark.BenchmarkCoordinator(
+            benchmarkManager, backendManager, preferencesManager,
+            externalModelStore, appContext, llmManager)
+
+    private fun vm(): BenchmarkViewModel = register(BenchmarkViewModel(coordinator()))
 
     private suspend fun awaitRun() {
         io.mockk.coVerify(timeout = 10_000) {
@@ -150,7 +159,9 @@ class BenchmarkViewModelExecLaneTest : ViewModelTeardownTest() {
         val vm = vm()
         vm.startBenchmark("cohere-transcribe", dir.absolutePath, "Cohere nano en")
         check(runStarted.await(5, java.util.concurrent.TimeUnit.SECONDS)) { "run never started" }
-        vm.cancelBenchmark()
+        // Review R3: the cancel's Boolean is computed in the same critical
+        // section as the cancel itself.
+        assertTrue(vm.cancelBenchmark())
         runHold.countDown()
 
         verify(exactly = 1) { llmManager.cancelRunner() }
@@ -162,7 +173,7 @@ class BenchmarkViewModelExecLaneTest : ViewModelTeardownTest() {
      */
     @Test
     fun `cancel with no run in flight never touches the runner`() {
-        vm().cancelBenchmark()
+        assertEquals(false, vm().cancelBenchmark())
 
         verify(exactly = 0) { llmManager.cancelRunner() }
     }
@@ -176,8 +187,152 @@ class BenchmarkViewModelExecLaneTest : ViewModelTeardownTest() {
         File(dir, "notes.txt").writeText("x")
         val bundle = File(nested, "cohere-transcribe-2.0-nano_en_int8.litertlm").apply { writeText("x") }
 
-        val vm = vm()
-        assertEquals(bundle.absolutePath, vm.resolveBundleFile(dir.absolutePath)?.absolutePath)
-        assertNull(vm.resolveBundleFile(tmp.root.absolutePath + "/does-not-exist"))
+        val coordinator = coordinator()
+        assertEquals(bundle.absolutePath, coordinator.resolveBundleFile(dir.absolutePath)?.absolutePath)
+        assertNull(coordinator.resolveBundleFile(tmp.root.absolutePath + "/does-not-exist"))
+    }
+
+    /**
+     * TASK-912: a cleared owner (the dialog's ViewModel going away) cancels
+     * ONLY its own scope's run and kills the exec-lane runner for it; an
+     * async-lane run the SPI started must survive the tab navigation.
+     */
+    @Test
+    // Review F5's timeout rationale: real-time latches race runTest's
+    // default dispatch timeout.
+    fun `ownerCleared cancels its own run but not another scope's`() = kotlinx.coroutines.test.runTest(timeout = 60.seconds) {
+        val dir = tmp.newFolder("cohere-transcribe-nano-it")
+        File(dir, "cohere.litertlm").writeText("x")
+
+        val runStarted = java.util.concurrent.CountDownLatch(1)
+        val runHold = java.util.concurrent.CountDownLatch(1)
+        coEvery { benchmarkManager.runBenchmark(any(), any(), any(), any()) } answers {
+            runStarted.countDown()
+            runHold.await(5, java.util.concurrent.TimeUnit.SECONDS)
+            Result.success(BenchmarkResult(
+                modelId = "cohere-transcribe", inferenceTimeMs = 1,
+                audioDurationSeconds = 10f, peakMemoryMb = 1f))
+        }
+
+        // The SPI-style owner: its own scope, NOT the ViewModel's.
+        val asyncLane = register(kotlinx.coroutines.CoroutineScope(
+            Dispatchers.IO + kotlinx.coroutines.SupervisorJob()))
+        val coordinator = coordinator()
+        coordinator.startBenchmark("cohere-transcribe", dir.absolutePath, "Cohere", asyncLane)
+        check(runStarted.await(5, java.util.concurrent.TimeUnit.SECONDS)) { "run never started" }
+
+        // A different scope clearing (the dialog going away) must leave the
+        // async-lane run untouched: no runner kill while it is in flight.
+        val dialogScope = register(kotlinx.coroutines.CoroutineScope(
+            Dispatchers.Unconfined + kotlinx.coroutines.SupervisorJob()))
+        coordinator.ownerCleared(dialogScope)
+        verify(exactly = 0) { llmManager.cancelRunner() }
+
+        // The run's own owner clearing cancels it and destroys the runner.
+        coordinator.ownerCleared(asyncLane)
+        runHold.countDown()
+        verify(exactly = 1) { llmManager.cancelRunner() }
+    }
+
+    /**
+     * TASK-912: with nothing left in flight, a cleared owner resets the
+     * presentation state, exactly as the per-ViewModel state flow died with
+     * the ViewModel before the extraction (the next dialog composes fresh).
+     */
+    @Test
+    fun `ownerCleared with an idle run clears the presentation state`() = kotlinx.coroutines.test.runTest(timeout = 60.seconds) {
+        val dir = tmp.newFolder("cohere-transcribe-nano-idle")
+        File(dir, "cohere.litertlm").writeText("x")
+
+        val coordinator = coordinator()
+        val dialogScope = register(kotlinx.coroutines.CoroutineScope(
+            Dispatchers.Unconfined + kotlinx.coroutines.SupervisorJob()))
+        coordinator.startBenchmark("cohere-transcribe", dir.absolutePath, "Cohere", dialogScope)
+        // The setUp mock answers success immediately; the launch rides IO
+        // (REAL time), so a virtual-time withTimeout inside runTest would
+        // expire before the state ever lands. Poll on the wall clock.
+        val deadline = System.currentTimeMillis() + 10_000
+        while (coordinator.state.value !is com.antivocale.app.benchmark.BenchmarkState.Complete) {
+            check(System.currentTimeMillis() < deadline) { "run never completed" }
+            Thread.sleep(50)
+        }
+        assertEquals("Cohere", coordinator.targetName.value)
+
+        coordinator.ownerCleared(dialogScope)
+        assertTrue(coordinator.state.value is com.antivocale.app.benchmark.BenchmarkState.Idle)
+        assertEquals("", coordinator.targetName.value)
+    }
+
+    /**
+     * Review R2: closing the dialog (dismiss) must not wipe the
+     * presentation under a FOREIGN in-flight run (an SPI-lane benchmark
+     * would read idle until its next progress write); the owner's dismiss
+     * still resets.
+     */
+    @Test
+    fun `dismiss keeps a foreign in-flight run visible and resets for its owner`() = kotlinx.coroutines.test.runTest(timeout = 60.seconds) {
+        val dir = tmp.newFolder("cohere-transcribe-nano-dismiss")
+        File(dir, "cohere.litertlm").writeText("x")
+
+        val runStarted = java.util.concurrent.CountDownLatch(1)
+        val runHold = java.util.concurrent.CountDownLatch(1)
+        coEvery { benchmarkManager.runBenchmark(any(), any(), any(), any()) } answers {
+            // Write Running(0.5) synchronously inside the run, like the
+            // production onProgress path does, then hold.
+            thirdArg<(Float) -> Unit>().invoke(0.5f)
+            runStarted.countDown()
+            runHold.await(5, java.util.concurrent.TimeUnit.SECONDS)
+            Result.success(BenchmarkResult(
+                modelId = "cohere-transcribe", inferenceTimeMs = 1,
+                audioDurationSeconds = 10f, peakMemoryMb = 1f))
+        }
+
+        val asyncLane = register(kotlinx.coroutines.CoroutineScope(
+            Dispatchers.IO + kotlinx.coroutines.SupervisorJob()))
+        val dialogScope = register(kotlinx.coroutines.CoroutineScope(
+            Dispatchers.Unconfined + kotlinx.coroutines.SupervisorJob()))
+        val coordinator = coordinator()
+        coordinator.startBenchmark("cohere-transcribe", dir.absolutePath, "Cohere", asyncLane)
+        check(runStarted.await(5, java.util.concurrent.TimeUnit.SECONDS)) { "run never started" }
+
+        // Foreign dismiss: the Running state survives untouched.
+        coordinator.dismissBenchmark(dialogScope)
+        val running = coordinator.state.value as com.antivocale.app.benchmark.BenchmarkState.Running
+        assertEquals(0.5f, running.progress, 0.001f)
+
+        // The owner's clear cancels and resets.
+        coordinator.ownerCleared(asyncLane)
+        runHold.countDown()
+        assertTrue(coordinator.state.value is com.antivocale.app.benchmark.BenchmarkState.Idle)
+    }
+
+    /**
+     * Review R4: a non-owner clear (an unrelated tab navigation) must not
+     * erase the rerun target of a finished SPI run - the dialog's Retry
+     * button keeps working.
+     */
+    @Test
+    fun `a non-owner clear keeps the rerun target alive`() = kotlinx.coroutines.test.runTest(timeout = 60.seconds) {
+        val dir = tmp.newFolder("cohere-transcribe-nano-rerun")
+        File(dir, "cohere.litertlm").writeText("x")
+
+        val asyncLane = register(kotlinx.coroutines.CoroutineScope(
+            Dispatchers.IO + kotlinx.coroutines.SupervisorJob()))
+        val dialogScope = register(kotlinx.coroutines.CoroutineScope(
+            Dispatchers.Unconfined + kotlinx.coroutines.SupervisorJob()))
+        val coordinator = coordinator()
+        coordinator.startBenchmark("cohere-transcribe", dir.absolutePath, "Cohere", asyncLane)
+        val deadline = System.currentTimeMillis() + 10_000
+        while (coordinator.state.value !is com.antivocale.app.benchmark.BenchmarkState.Complete) {
+            check(System.currentTimeMillis() < deadline) { "run never completed" }
+            Thread.sleep(50)
+        }
+
+        coordinator.ownerCleared(dialogScope)
+        coordinator.rerunBenchmark(dialogScope)
+        // The rerun target survived the non-owner clear: a SECOND run fires.
+        io.mockk.coVerify(timeout = 10_000, exactly = 2) {
+            benchmarkManager.runBenchmark(any(), any(), any(), any())
+        }
     }
 }

@@ -16,6 +16,17 @@ class LlmTranscriptionBackend @Inject constructor(
         const val BACKEND_ID = "llm"
 
         /**
+         * The litertlm bundle FILE inside a variant directory (the downloader
+         * resolves the dir, the LiteRT config needs the file). First match
+         * wins: a variant directory carries exactly one bundle by catalog
+         * contract. One owner for the walk - the orchestrator's Cohere load
+         * and the benchmark coordinator both resolve this way.
+         */
+        fun litertlmBundleIn(dir: java.io.File): java.io.File? =
+            dir.takeIf { it.isDirectory }?.walkTopDown()
+                ?.firstOrNull { it.isFile && it.name.endsWith(".litertlm") }
+
+        /**
          * The encoder takes ~30s per pass; the orchestrator splits longer inputs at
          * this size and concatenates (same contract as Whisper/Qwen3 chunking).
          * Public so the model-card label (GH #49, TASK-370/#371) and tests derive

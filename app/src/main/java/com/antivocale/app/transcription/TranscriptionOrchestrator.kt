@@ -2680,10 +2680,7 @@ class TranscriptionOrchestrator @Inject constructor(
         val keyed = preferencesManager
             .sherpaModelPath(BuiltInBackendIds.COHERE_TRANSCRIBE).first()
         val fromKeyedDir = keyed?.takeIf { java.io.File(it).isDirectory }
-            ?.let { dir ->
-                java.io.File(dir).walkTopDown()
-                    .firstOrNull { it.isFile && it.name.endsWith(".litertlm") }?.absolutePath
-            }
+            ?.let { dir -> LlmTranscriptionBackend.litertlmBundleIn(java.io.File(dir))?.absolutePath }
         val modelPath = fromKeyedDir
             ?: preferencesManager.modelPath.first()?.takeIf { java.io.File(it).isFile }
             ?: return Result.failure(TranscriptionException.NotInitialized())

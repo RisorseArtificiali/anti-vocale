@@ -64,6 +64,9 @@ class TestSpiReceiver : BroadcastReceiver() {
     // TASK-1122: the search op's similar arm reassembles spilled rows
     // through the same seam the ViewModel uses.
     @Inject lateinit var transcriptTextStore: com.antivocale.app.data.local.TranscriptTextStore
+    // TASK-912: the benchmark ops drive the ONE coordinator the dialog's
+    // ViewModel relays, so the op and the button measure the same thing.
+    @Inject lateinit var benchmarkCoordinator: com.antivocale.app.benchmark.BenchmarkCoordinator
     // TASK-984: op=import dispatches on the process-lifetime scope instead of
     // holding the broadcast window for a multi-minute download (two am_kills
     // at ~300s were the evidence; see TestSpiOps' asyncImportScope KDoc).
@@ -336,7 +339,9 @@ class TestSpiReceiver : BroadcastReceiver() {
             voiceNoteAutoTranscriber,
             // TASK-1037: decode_probe2 rides the same async lane (a
             // multi-hour decode cannot live inside the broadcast window).
-            if (op == TestSpiOps.OP_IMPORT || op == TestSpiOps.OP_DECODE_PROBE2) {
+            // TASK-912: the benchmark op too (a slow model's run).
+            if (op == TestSpiOps.OP_IMPORT || op == TestSpiOps.OP_DECODE_PROBE2 ||
+                op == TestSpiOps.OP_BENCHMARK) {
                 CoroutineScope(appScope.coroutineContext + Dispatchers.IO)
             } else {
                 null
@@ -344,7 +349,9 @@ class TestSpiReceiver : BroadcastReceiver() {
             // TASK-1037: the session ops read the store and dispatch through
             // the service (named: follows asyncImportOutcome in the constructor).
             sessionDao = sessionDao,
-            transcriptTextStore = transcriptTextStore)
+            transcriptTextStore = transcriptTextStore,
+            // TASK-912: the benchmark ops' engine (named like the two above).
+            benchmarkCoordinator = benchmarkCoordinator)
         val key = intent.getStringExtra(EXTRA_KEY)
         val value = intent.getStringExtra(EXTRA_VALUE)
         val entry = intent.getStringExtra(EXTRA_ENTRY)

@@ -563,7 +563,7 @@ class TestSpiOpsTest {
         // help is a known op: it must NOT carry the unknown-op error (device
         // verification 2026-09-03 caught the dispatch bug this pins).
         assertFalse(json.has("error"))
-        assertEquals(listOf("get", "set", "records", "record_delete", "identity_cache", "import", "import_state", "import_cancel", "import_retry", "notify_memory_error", "clipboard", "notifications", "ram_tier", "unload", "voice_note_state", "model_download", "clear_orphaned", "bundle_export", "bundle_import", "model_present", "backup_export", "backup_import", "search", "log", "log_read", "log_delete", "voice_note_watermark_reset", "voice_note_simulate", "notify_text", "bubble_spike", "decode_probe", "decode_probe2", "decode_probe2_state", "session_state", "session_resume", "session_pause", "session_cancel", "transcribe_file", "embed_file", "word_tap", "playback_state", "playback_stop", "help"), json.getJSONArray("ops").optStringList())
+        assertEquals(listOf("get", "set", "records", "record_delete", "identity_cache", "import", "import_state", "import_cancel", "import_retry", "notify_memory_error", "clipboard", "notifications", "ram_tier", "unload", "voice_note_state", "model_download", "clear_orphaned", "bundle_export", "bundle_import", "model_present", "backup_export", "backup_import", "search", "log", "log_read", "log_delete", "voice_note_watermark_reset", "voice_note_simulate", "notify_text", "notify_row", "bubble_spike", "decode_probe", "decode_probe2", "decode_probe2_state", "session_state", "session_resume", "session_pause", "session_cancel", "transcribe_file", "embed_file", "word_tap", "playback_toggle", "playback_state", "playback_stop", "benchmark", "benchmark_state", "benchmark_cancel", "help"), json.getJSONArray("ops").optStringList())
         assertEquals(ops.SET_KEYS, json.getJSONArray("setKeys").optStringList())
         assertTrue(json.getString("usage").contains("com.antivocale.app.TEST_SPI"))
         assertTrue(json.getString("transcription").contains("com.antivocale.app.PROCESS_REQUEST"))
@@ -575,6 +575,37 @@ class TestSpiOpsTest {
         // it must fail closed, never half-act.
         val json = JSONObject(ops.handle(TestSpiOps.OP_WORD_TAP, value = "any"))
         assertTrue(json.has("error"))
+    }
+
+    @Test
+    fun `notify_row answers the context-required error under the unit fakes`() = runTest {
+        // TASK-912: the op posts through the production factory on device;
+        // under the fakes it must fail closed (requireContext BEFORE the row
+        // lookup, the transcribe_file order).
+        val json = JSONObject(ops.handle(TestSpiOps.OP_NOTIFY_ROW, value = "any"))
+        assertEquals("notify_row", json.getString("op"))
+        assertTrue(json.getString("error").contains("Context"))
+    }
+
+    @Test
+    fun `playback_toggle answers the dao-required error under the unit fakes`() = runTest {
+        // TASK-912: same fail-closed story as word_tap: the row lookup is
+        // the first dependency, so the shared fakes (no dao) name it.
+        val json = JSONObject(ops.handle(TestSpiOps.OP_PLAYBACK_TOGGLE, value = "any"))
+        assertTrue(json.has("error"))
+        assertTrue(json.getString("error").contains("log dao"))
+    }
+
+    @Test
+    fun `benchmark ops answer the coordinator-required error under the unit fakes`() = runTest {
+        // TASK-912: the engine is debug-wired; the shared fakes pass no
+        // coordinator, so all three ops fail closed, never half-act.
+        for (op in listOf(TestSpiOps.OP_BENCHMARK, TestSpiOps.OP_BENCHMARK_STATE,
+            TestSpiOps.OP_BENCHMARK_CANCEL)) {
+            val json = JSONObject(ops.handle(op, value = "parakeet"))
+            assertEquals(op, json.getString("op"))
+            assertTrue(json.getString("error").contains("coordinator"))
+        }
     }
 
     @Test
