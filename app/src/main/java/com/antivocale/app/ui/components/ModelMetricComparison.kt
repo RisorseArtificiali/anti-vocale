@@ -698,21 +698,46 @@ private fun BenchmarkContent(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (variantMetrics.size > 1) {
-            Text(
-                text = stringResource(R.string.metric_sheet_bench_variants),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            variantMetrics.forEach { (variant, metrics) ->
-                VariantComparisonRow(
-                    title = CatalogVariantUi.of(entry.id, variant.name).titleRes(),
-                    blocks = when (detail) {
-                        BenchmarkDetail.ACCURACY -> metrics.werBlocks
-                        BenchmarkDetail.SPEED -> metrics.rtfBlocks
-                    },
-                    unmeasured = !metrics.measured,
-                    value = detail.valueText(metrics.facts),
+            // Review round 6: variants sharing the SAME MEASUREMENT for this
+            // detail are ONE row (the MetricAwards one-measurement rule;
+            // ModelQualityFacts is entry-keyed outside whisper, so Parakeet's
+            // SmoothQuant row must not claim its own bench, and the real
+            // 3.46 accuracy tie joins turbo+distil). The group key is the
+            // DETAIL's value, not the whole facts object (turbo and distil
+            // tie on WER but differ in RTF, so they group under Accuracy and
+            // split under Speed, exactly like the awards). An all-unmeasured
+            // family (gemma/cohere) skips the section entirely: N identical
+            // outlined rows are noise.
+            val groups = remember(entry, variantMetrics, detail) {
+                when (detail) {
+                    BenchmarkDetail.ACCURACY -> variantMetrics.groupBy {
+                        it.second.facts?.let { f -> f.werPercent to f.werLanguage }
+                    }
+                    BenchmarkDetail.SPEED -> variantMetrics.groupBy { it.second.facts?.medianRtf }
+                }
+            }
+            if (!(groups.size == 1 && groups.keys.single() == null)) {
+                Text(
+                    text = stringResource(R.string.metric_sheet_bench_variants),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                groups.forEach { (key, list) ->
+                    val facts = list.first().second.facts
+                    VariantComparisonRow(
+                        title = list.map { (variant, _) ->
+                            CatalogVariantUi.of(entry.id, variant.name).titleRes()
+                        }.joinToString(),
+                        blocks = when (detail) {
+                            BenchmarkDetail.ACCURACY ->
+                                facts?.let { ModelMetricScale.werBlocks(it.werPercent) } ?: 0
+                            BenchmarkDetail.SPEED ->
+                                facts?.let { ModelMetricScale.rtfBlocks(it.medianRtf) } ?: 0
+                        },
+                        unmeasured = key == null,
+                        value = detail.valueText(facts),
+                    )
+                }
             }
         }
     }
@@ -738,9 +763,10 @@ private fun BenchmarkContent(
 
 /**
  * Round 6: one variant-comparison row inside the benchmark sheet: localized
- * variant title, the shared staircase and the exact value (expert notation
+ * variant title (joined names when a group of variants shares one
+ * measurement), the shared staircase and the exact value (expert notation
  * is fine here; the sheet is where the numbers live). The unmeasured
- * sibling renders outlined + the not-available marker, like the cards.
+ * group renders outlined + the not-available marker, like the cards.
  */
 @Composable
 private fun VariantComparisonRow(
@@ -749,7 +775,17 @@ private fun VariantComparisonRow(
     unmeasured: Boolean,
     value: String,
 ) {
-    Row(modifier = Modifier.fillMaxWidth().heightIn(min = 32.dp)) {
+    // Review round 6: fixed value width so every row's staircase starts at
+    // the same x (intrinsic widths misaligned the bars across rows), with
+    // ellipsis at extreme font scales; the merged semantics below carry the
+    // full value to TalkBack regardless.
+    val rowDescription = "$title: $value"
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 32.dp)
+            .semantics(mergeDescendants = true) { contentDescription = rowDescription },
+    ) {
         Text(
             text = title,
             style = MaterialTheme.typography.bodySmall,
@@ -773,8 +809,9 @@ private fun VariantComparisonRow(
             textAlign = TextAlign.End,
             maxLines = 1,
             softWrap = false,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier
-                .widthIn(min = 58.dp)
+                .width(72.dp)
                 .alignByBaseline(),
         )
     }
