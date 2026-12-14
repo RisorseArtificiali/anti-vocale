@@ -1811,9 +1811,21 @@ private fun CatalogModelSection(
                         }
                     ),
                     downloadButtonTextResId = R.string.download,
+                    // Round 7: badgesPresent mirrors, as DATA, everything the
+                    // lambda below can emit (the empty-FlowRow trap: gating on
+                    // lambda nullability would leave the line's padding as a
+                    // stray gap when nothing renders).
+                    badgesPresent =
+                        (metricPlacement != VariantMetricPlacement.SINGLE_VARIANT &&
+                            MetricAwards.forVariant(entry.id, variant.variantName, visibleEntryIds)
+                                .isNotEmpty()) ||
+                            !DeviceFitSuggestion.fits(variant.estimatedSizeMB, heavyFitBudgetMb) ||
+                            variant.badgeKey != null ||
+                            fitBadgeWillRender(context, variant.estimatedSizeMB),
                     extraBadges = {
-                        // TASK-1179 round 3: the variant's award chips live in
-                        // the title row with the catalog badges, on every
+                        // TASK-1179 round 3: the variant's award chips ride
+                        // the badges line under the title (round 7: off the
+                        // title row, which the chips starved), on every
                         // multi-variant card (single-variant cards keep them
                         // in the header block).
                         if (metricPlacement != VariantMetricPlacement.SINGLE_VARIANT) {
@@ -2109,6 +2121,18 @@ private fun FitBadge(sizeMB: Long) {
             FitChip(R.string.model_fit_chip_no_fit, MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer)
         else -> {}
     }
+}
+
+/**
+ * Round 7: whether [FitBadge] would emit anything for this size, the data
+ * twin of the composable's own null/comfortable early-outs. Feeds the
+ * variant card's badgesPresent flag (an empty badges line must not leave
+ * its padding behind).
+ */
+private fun fitBadgeWillRender(context: android.content.Context, sizeMB: Long): Boolean {
+    val deviceRamBytes = com.antivocale.app.audio.MemoryReadings.totalRamBytesCached(context) ?: return false
+    val fit = DeviceCompatibility.modelFitForRam(deviceRamBytes, sizeMB) ?: return false
+    return fit != DeviceCompatibility.ModelFit.Fits
 }
 
 @Composable

@@ -422,10 +422,14 @@ fun MetricAwardChip(award: MetricAward) {
  * the border the maintainer asked for as the metrics intro:
  * accuracy as WORD accuracy (100-WER: higher-is-better, no glossary; the
  * exact WER and its definition stay in the benchmark sheet), speed as a
- * LEVEL WORD from the same five bands the block scale uses, size bare
- * ("640 MB" explains itself). Unmeasured variants carry only the size,
- * the honest rendering of nothing-to-say, replacing the round-3
- * "non misurato" tag. INERT by design (no tap); wraps at large font scale.
+ * LEVEL WORD from the same five bands the block scale uses. Round 7: the
+ * SIZE is gone from the line (the description right above it already
+ * prints the download size, so it was pure repetition and the part that
+ * wrapped every strip to two lines) and an UNMEASURED variant renders
+ * NOTHING (a size-only strip said only what the description already
+ * said). INERT by design (no tap); wraps at large font scale. The strip
+ * carries its own 8dp top padding, the outer breathing room the round-7
+ * trial asked for, so an absent strip leaves no stray gap.
  */
 @Composable
 fun VariantMetricLine(
@@ -434,33 +438,27 @@ fun VariantMetricLine(
     modifier: Modifier = Modifier,
 ) {
     val metrics = remember(entry, variant) { ModelCardMetrics.forShownVariant(entry, variant) }
+    val facts = metrics.facts ?: return
     // Resolved in the composable body (stringResource is not callable
-    // inside collection-builder lambdas): measured facts become plain
-    // language, the size is always real. measured == (facts != null), so
-    // one null check carries both (code-review round 5).
-    val accuracyPart = metrics.facts?.let { facts ->
-        stringResource(R.string.metric_accuracy_label) + " " + stringResource(
-            R.string.metric_value_accuracy_percent,
-            // Word accuracy: one decimal, locale digits, like WER.
-            String.format(
-                LocalConfiguration.current.locales[0],
-                "%.1f",
-                ModelMetricScale.wordAccuracyPercent(facts.werPercent),
-            ),
-        )
-    }
-    val speedPart = accuracyPart?.let {
-        stringResource(R.string.metric_speed_label) + " " +
-            stringResource(speedLevelRes(metrics.rtfBlocks))
-    }
-    val sizePart = stringResource(R.string.metric_value_mb, metrics.sizeMb)
+    // inside collection-builder lambdas).
+    val accuracyPart = stringResource(R.string.metric_accuracy_label) + " " + stringResource(
+        R.string.metric_value_accuracy_percent,
+        // Word accuracy: one decimal, locale digits, like WER.
+        String.format(
+            LocalConfiguration.current.locales[0],
+            "%.1f",
+            ModelMetricScale.wordAccuracyPercent(facts.werPercent),
+        ),
+    )
+    val speedPart = stringResource(R.string.metric_speed_label) + " " +
+        stringResource(speedLevelRes(metrics.rtfBlocks))
     Surface(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().padding(top = 8.dp),
         shape = RoundedCornerShape(8.dp),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Text(
-            text = listOfNotNull(accuracyPart, speedPart, sizePart).joinToString(" · "),
+            text = accuracyPart + " · " + speedPart,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),

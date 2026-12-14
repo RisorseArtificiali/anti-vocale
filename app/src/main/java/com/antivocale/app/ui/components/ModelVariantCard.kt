@@ -85,7 +85,11 @@ data class ModelVariantCardState<V : ModelVariant>(
  *
  * @param state All variant-specific state bundled together.
  * @param downloadButtonTextResId String resource for the download button (varies per backend).
- * @param extraBadges Optional composable injected after the variant title (e.g. Whisper "Recommended"/"Fastest" badges).
+ * @param extraBadges Composables for the badges line UNDER the title (award chips, fit
+ *   badges, the catalog variant badge); the line renders only when [badgesPresent] is true.
+ * @param badgesPresent Round 7: whether the badges line will emit anything, computed by the
+ *   CALLER from the same data that drives [extraBadges] (never lambda nullability: an empty
+ *   lambda would otherwise leave the line's padding as a stray gap).
  * @param cancelTextExtractor Optional extractor for cancel button text (Whisper shows "Cancel extract" during extraction).
  * @param onDownloadClick Start download or extraction.
  * @param onCancelClick Cancel in-progress download.
@@ -101,6 +105,7 @@ fun ModelVariantCard(
     downloadButtonTextResId: Int,
     modifier: Modifier = Modifier,
     extraBadges: @Composable (() -> Unit)? = null,
+    badgesPresent: Boolean,
     cancelTextExtractor: (@Composable (DownloadState) -> String)? = null,
     onDownloadClick: () -> Unit = {},
     onCancelClick: () -> Unit = {},
@@ -129,75 +134,86 @@ fun ModelVariantCard(
             }
         )
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            // Header row
+        Column(
+            // Round 7: the 48dp title row below centers the ~20dp title, so
+            // the title lands ~4dp lower than the old 12dp-padding top edge
+            // (device-render approved); 2dp keeps the row's top anchored.
+            modifier = Modifier.padding(
+                start = 12.dp, end = 12.dp, top = 2.dp, bottom = 12.dp)
+        ) {
+            // Round 7 title row: the NAME owns the line (weight, ellipsis)
+            // with only the state pill and the info button as right-anchored
+            // siblings, so award chips can no longer starve the title (the
+            // distil-IT trial verdict) and the info button sits ON the title
+            // line at a fixed height instead of floating at the center of
+            // the growing title+description+strip column. 48dp minimum EVEN
+            // WITHOUT the button so names line up across cards (TASK-381
+            // keeps the touch target at 48dp).
+            // TASK-796 (maintainer, approved mockup): the decorative leading
+            // icon is gone; the language signal is FLAG EMOJI in the title
+            // for monolingual/few-language variants, and the download state
+            // lives in the button and progress row below.
+            // Cached per variant: the card recomposes on every
+            // download-progress tick (the state is rebuilt inline).
+            val titleArgs = remember(state.variant) { state.variant.titleFormatArgs }
+            val descriptionArgs = remember(state.variant) { state.variant.descriptionFormatArgs }
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    // TASK-796 (maintainer, approved mockup): the decorative
-                    // leading icon is gone; the language signal is FLAG
-                    // EMOJI in the title for monolingual/few-language
-                    // variants, and the download state lives in the button
-                    // and progress row below.
-                    Column {
-                        // Cached per variant: the card recomposes on every
-                        // download-progress tick (the state is rebuilt inline).
-                        val titleArgs = remember(state.variant) { state.variant.titleFormatArgs }
-                        val descriptionArgs = remember(state.variant) { state.variant.descriptionFormatArgs }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            val plainTitle = placeholderAwareStringResource(
-                                state.variant.titleResId, titleArgs)
-                            Text(
-                                text = LanguageFlags.titled(
-                                    plainTitle, state.variant.supportedLanguageCodes),
-                                style = MaterialTheme.typography.titleSmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier
-                                    .weight(1f, fill = false)
-                                    .semantics { contentDescription = plainTitle }
-                            )
-                            extraBadges?.invoke()
-                            if (state.isActive) {
-                                Surface(
-                                    color = MaterialTheme.colorScheme.primary,
-                                    shape = MaterialTheme.shapes.small
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.active_badge),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onPrimary,
-                                        maxLines = 1,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                    )
-                                }
-                            }
-                        }
+                val plainTitle = placeholderAwareStringResource(
+                    state.variant.titleResId, titleArgs)
+                Text(
+                    text = LanguageFlags.titled(
+                        plainTitle, state.variant.supportedLanguageCodes),
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .semantics { contentDescription = plainTitle }
+                )
+                if (state.isActive) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.primary,
+                        shape = MaterialTheme.shapes.small
+                    ) {
                         Text(
-                            // TASK-946: the size/count prefix is catalog data;
-                            // the locale string carries only the claim sentence.
-                            text = placeholderAwareStringResource(
-                                state.variant.descriptionResId,
-                                descriptionArgs),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            text = stringResource(R.string.active_badge),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
-                        variantMetrics?.invoke()
                     }
                 }
                 if (onInfoClick != null) {
                     InfoIconButton(onClick = onInfoClick)
                 }
             }
+            // Round 7 badges line: extraBadges moved OFF the title row onto
+            // its own wrapping line between title and description (reading
+            // order: name, distinction, details, measured line). FlowRow so
+            // several chips wrap instead of overflowing.
+            if (badgesPresent) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.padding(top = 2.dp, bottom = 2.dp)
+                ) {
+                    extraBadges?.invoke()
+                }
+            }
+            Text(
+                // TASK-946: the size/count prefix is catalog data;
+                // the locale string carries only the claim sentence.
+                text = placeholderAwareStringResource(
+                    state.variant.descriptionResId,
+                    descriptionArgs),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            variantMetrics?.invoke()
 
             // Download progress
             if (state.isDownloading) {
