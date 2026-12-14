@@ -256,14 +256,17 @@ private fun MetricScaleRow(
             // as misalignment), and the chevron slot is RESERVED on inert
             // rows (a Spacer, no semantics) so the value column's right
             // edge sits at the same x on every row.
-            .heightIn(min = 28.dp)
+            .heightIn(min = 32.dp)
             // One TalkBack node per row (label + value merged) on every row,
             // clickable or not; the bar itself is decoration.
             .semantics(mergeDescendants = true) { contentDescription = rowDescription }
             .let { base ->
                 if (onClick != null) base.clickable(role = Role.Button, onClick = onClick) else base
             },
-        verticalAlignment = Alignment.Bottom,
+        // Trial round 4 (Fable's alignment rule): the bars STAND ON the text
+        // baseline like an inline sparkline, so the staircase floor and the
+        // row text share one line at any font scale. The children align
+        // themselves below; the Row needs no verticalAlignment of its own.
     ) {
         Text(
             text = label,
@@ -274,22 +277,37 @@ private fun MetricScaleRow(
                 // Playground spec is 84dp (Italian labels); 104dp keeps the
                 // longest locale labels (de "Geschwindigkeit") on one line.
                 .width(104.dp)
-                .align(Alignment.CenterVertically),
+                .alignByBaseline(),
         )
         Row(
-            modifier = Modifier.weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier
+                .weight(1f)
+                // The bar group's alignment line is its BOTTOM edge: the
+                // tallest segment's floor sits on the shared text baseline.
+                .alignBy { it.measuredHeight },
+            // Trial round 4: narrow segments (7dp) with a taller ramp, so
+            // each block reads width:height ~1:2+ and the group reads as a
+            // VERTICAL staircase, not horizontal dashes. Bottom INSIDE the
+            // group: without it the Row defaults to Top and the staircase
+            // hangs from a common top edge (pixel-proven on rambler-36).
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
             verticalAlignment = Alignment.Bottom,
         ) {
-            // Ascending heights, bottom-aligned (playground .hex-seg).
             // Unmeasured: all five segments border-only, so the empty scale
             // reads "not measured", never "worst on the board".
             val filledColor = MaterialTheme.colorScheme.primary
-            val emptyColor = MaterialTheme.colorScheme.surface
-            listOf(8.dp, 11.dp, 14.dp, 17.dp, 20.dp).forEachIndexed { index, height ->
+            // Round 4 (Fable): the family header sits ON surfaceVariant and
+            // the minis on surface, so no container token stays visible on
+            // both; the empties use a container-independent alpha of
+            // onSurfaceVariant, clearly lesser than primary and distinct
+            // from the unmeasured border-only look. Alpha 0.3, not 0.2:
+            // two independent vision passes on the emulator crop called
+            // 0.2 faint-to-invisible against the card.
+            val emptyColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f)
+            listOf(8.dp, 13.dp, 18.dp, 23.dp, 28.dp).forEachIndexed { index, height ->
                 ScaleSegment(
                     height = height,
-                    width = 10.dp,
+                    width = 7.dp,
                     color = if (!unmeasured && index < blocks) filledColor else emptyColor,
                     outlined = unmeasured,
                 )
@@ -306,20 +324,29 @@ private fun MetricScaleRow(
                 // Min-width, never fixed: a fixed slot clips or wraps at
                 // large font scale (round 3).
                 .widthIn(min = 58.dp)
-                .align(Alignment.CenterVertically),
+                .alignByBaseline(),
         )
         if (onClick != null) {
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                // Sits ON the shared baseline line, the same provider the
+                // bars use (code-review round 4): without an alignment the
+                // Row default leaves it at Top, floating above the line.
                 modifier = Modifier
                     .size(18.dp)
-                    .align(Alignment.CenterVertically),
+                    .alignBy { it.measuredHeight },
             )
         } else {
             // The reserved slot: geometry only, no semantics, no ripple.
-            Spacer(modifier = Modifier.size(18.dp))
+            // Same baseline line so inert rows reserve the slot at the same
+            // height the chevron occupies on tappable rows.
+            Spacer(
+                modifier = Modifier
+                    .size(18.dp)
+                    .alignBy { it.measuredHeight },
+            )
         }
     }
 }
@@ -406,21 +433,19 @@ fun VariantMetricLine(
     }
 }
 
-/** Five mini segments (4dp wide, 4..12dp tall, 2dp gaps) + the value in labelSmall. */
+/** Five mini segments (3dp wide, 4..16dp tall, 2dp gaps) + the value in labelSmall; the bars stand on the text baseline like the big rows. */
 @Composable
 private fun MiniMetricGroup(value: String, blocks: Int) {
-    Row(
-        verticalAlignment = Alignment.Bottom,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(
+            modifier = Modifier.alignBy { it.measuredHeight },
             horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.Bottom,
         ) {
             val filledColor = MaterialTheme.colorScheme.primary
-            val emptyColor = MaterialTheme.colorScheme.surface
-            listOf(4.dp, 6.dp, 8.dp, 10.dp, 12.dp).forEachIndexed { index, height ->
-                ScaleSegment(height = height, width = 4.dp, color = if (index < blocks) filledColor else emptyColor)
+            val emptyColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f)
+            listOf(4.dp, 7.dp, 10.dp, 13.dp, 16.dp).forEachIndexed { index, height ->
+                ScaleSegment(height = height, width = 3.dp, color = if (index < blocks) filledColor else emptyColor)
             }
         }
         Text(
@@ -428,6 +453,7 @@ private fun MiniMetricGroup(value: String, blocks: Int) {
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
+            modifier = Modifier.alignByBaseline(),
         )
     }
 }
