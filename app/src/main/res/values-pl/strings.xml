@@ -439,6 +439,7 @@
     <string name="metric_speed_level_3">Średnia</string>
     <string name="metric_speed_level_4">Wysoka</string>
     <string name="metric_speed_level_5">Bardzo wysoka</string>
+    <string name="metric_sheet_bench_variants">Porównanie wariantów</string>
     <string name="metric_award_accuracy">Najdokładniejszy</string>
     <string name="metric_award_speed">Najszybszy</string>
     <string name="metric_award_compactness">Najbardziej zwarty</string>

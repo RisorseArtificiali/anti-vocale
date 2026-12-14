@@ -367,6 +367,7 @@
     <string name="metric_speed_level_3">Media</string>
     <string name="metric_speed_level_4">Alta</string>
     <string name="metric_speed_level_5">Muy alta</string>
+    <string name="metric_sheet_bench_variants">Comparación de variantes</string>
     <string name="metric_award_accuracy">El más preciso</string>
     <string name="metric_award_speed">El más rápido</string>
     <string name="metric_award_compactness">El más compacto</string>

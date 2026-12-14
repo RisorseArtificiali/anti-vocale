@@ -427,6 +427,7 @@
     <string name="metric_speed_level_3">متوسط</string>
     <string name="metric_speed_level_4">زیاد</string>
     <string name="metric_speed_level_5">بسیار زیاد</string>
+    <string name="metric_sheet_bench_variants">مقایسه نسخه‌ها</string>
     <string name="metric_award_accuracy">دقیق‌ترین</string>
     <string name="metric_award_speed">سریع‌ترین</string>
     <string name="metric_award_compactness">فشرده‌ترین</string>

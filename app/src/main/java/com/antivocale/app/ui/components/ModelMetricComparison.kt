@@ -49,6 +49,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.antivocale.app.R
@@ -291,42 +292,15 @@ private fun MetricScaleRow(
                     .alignByBaseline(),
             )
             if (blocks != null) {
-                Row(
+                MetricStaircase(
+                    blocks = blocks,
+                    unmeasured = unmeasured,
+                    // The bar group's alignment line is its BOTTOM edge: the
+                    // tallest segment's floor sits on the shared text baseline.
                     modifier = Modifier
                         .weight(1f)
-                        // The bar group's alignment line is its BOTTOM edge: the
-                        // tallest segment's floor sits on the shared text baseline.
                         .alignBy { it.measuredHeight },
-                    // Round 4: narrow segments (7dp) with a taller ramp, so
-                    // each block reads width:height ~1:2+ and the group reads
-                    // as a VERTICAL staircase, not horizontal dashes. Bottom
-                    // INSIDE the group: without it the Row defaults to Top and
-                    // the staircase hangs from a common top edge (pixel-proven
-                    // on rambler-36).
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    verticalAlignment = Alignment.Bottom,
-                ) {
-                    // Unmeasured: all five segments border-only, so the empty
-                    // scale reads "not measured", never "worst on the board".
-                    val filledColor = MaterialTheme.colorScheme.primary
-                    // Round 4 (Fable): the family header sits ON surfaceVariant
-                    // and the values on surface, so no container token stays
-                    // visible on both; the empties use a container-independent
-                    // alpha of onSurfaceVariant, clearly lesser than primary
-                    // and distinct from the unmeasured border-only look.
-                    // Alpha 0.3, not 0.2: two independent vision passes on the
-                    // emulator crop called 0.2 faint-to-invisible.
-                    val emptyColor =
-                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f)
-                    listOf(8.dp, 13.dp, 18.dp, 23.dp, 28.dp).forEachIndexed { index, height ->
-                        ScaleSegment(
-                            height = height,
-                            width = 7.dp,
-                            color = if (!unmeasured && index < blocks) filledColor else emptyColor,
-                            outlined = unmeasured,
-                        )
-                    }
-                }
+                )
             } else {
                 // Plain row: no scale, the space between label and value.
                 Spacer(modifier = Modifier.weight(1f))
@@ -371,6 +345,42 @@ private fun ScaleSegment(height: Dp, width: Dp, color: Color, outlined: Boolean 
                 else Modifier.background(color = color, shape = shape)
             ),
     )
+}
+
+/**
+ * The 5-segment staircase (round-4 geometry), shared since round 6 by the
+ * card rows and the benchmark sheet's variant comparison. Bottom INSIDE the
+ * group: without it the Row defaults to Top and the staircase hangs from a
+ * common top edge (pixel-proven on rambler-36). Unmeasured: all five
+ * segments border-only, so the empty scale reads "not measured", never
+ * "worst on the board". Round 4 (Fable): the family header sits ON
+ * surfaceVariant and the values on surface, so no container token stays
+ * visible on both; the empties use a container-independent alpha of
+ * onSurfaceVariant, clearly lesser than primary. Alpha 0.3, not 0.2: two
+ * independent vision passes on the emulator crop called 0.2
+ * faint-to-invisible.
+ */
+@Composable
+private fun MetricStaircase(blocks: Int, unmeasured: Boolean, modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier,
+        // Round 4: narrow segments (7dp) with a taller ramp, so each block
+        // reads width:height ~1:2+ and the group reads as a VERTICAL
+        // staircase, not horizontal dashes.
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        val filledColor = MaterialTheme.colorScheme.primary
+        val emptyColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f)
+        listOf(8.dp, 13.dp, 18.dp, 23.dp, 28.dp).forEachIndexed { index, height ->
+            ScaleSegment(
+                height = height,
+                width = 7.dp,
+                color = if (!unmeasured && index < blocks) filledColor else emptyColor,
+                outlined = unmeasured,
+            )
+        }
+    }
 }
 
 /** Category winner chip, the same idiom as the catalog's variant badge. */
@@ -649,6 +659,14 @@ private fun BenchmarkContent(
     details: List<BenchmarkDetail>,
 ) {
     val facts = remember(entry, shownVariant) { ModelCardMetrics.forShownVariant(entry, shownVariant).facts }
+    // Round 6: the per-variant comparison lives HERE (Fable's "where bars
+    // belong"): the card variant rows carry the plain-language line, the
+    // sheet has room for names, staircases and exact numbers. All variants
+    // of the family render (the unmeasured sibling outlined + not-available
+    // marker, the same honesty as the cards); only multi-variant entries.
+    val variantMetrics = remember(entry) {
+        entry.variants.map { variant -> variant to ModelCardMetrics.forShownVariant(entry, variant) }
+    }
     val context = LocalContext.current
     details.forEach { detail ->
         if (details.size > 1) {
@@ -679,6 +697,24 @@ private fun BenchmarkContent(
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        if (variantMetrics.size > 1) {
+            Text(
+                text = stringResource(R.string.metric_sheet_bench_variants),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            variantMetrics.forEach { (variant, metrics) ->
+                VariantComparisonRow(
+                    title = CatalogVariantUi.of(entry.id, variant.name).titleRes(),
+                    blocks = when (detail) {
+                        BenchmarkDetail.ACCURACY -> metrics.werBlocks
+                        BenchmarkDetail.SPEED -> metrics.rtfBlocks
+                    },
+                    unmeasured = !metrics.measured,
+                    value = detail.valueText(metrics.facts),
+                )
+            }
+        }
     }
     // Round 3 disclosure (Fable's open risk, ship-with-disclosure default):
     // the badges compare only measured models, same bench language.
@@ -697,6 +733,50 @@ private fun BenchmarkContent(
         )
         Spacer(modifier = Modifier.width(8.dp))
         Text(stringResource(R.string.metric_open_benchmark_table))
+    }
+}
+
+/**
+ * Round 6: one variant-comparison row inside the benchmark sheet: localized
+ * variant title, the shared staircase and the exact value (expert notation
+ * is fine here; the sheet is where the numbers live). The unmeasured
+ * sibling renders outlined + the not-available marker, like the cards.
+ */
+@Composable
+private fun VariantComparisonRow(
+    title: String,
+    blocks: Int,
+    unmeasured: Boolean,
+    value: String,
+) {
+    Row(modifier = Modifier.fillMaxWidth().heightIn(min = 32.dp)) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .weight(1f)
+                .alignByBaseline(),
+        )
+        MetricStaircase(
+            blocks = blocks,
+            unmeasured = unmeasured,
+            modifier = Modifier.alignBy { it.measuredHeight },
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = value,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.End,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier
+                .widthIn(min = 58.dp)
+                .alignByBaseline(),
+        )
     }
 }
 

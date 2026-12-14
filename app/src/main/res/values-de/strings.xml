@@ -396,6 +396,7 @@
     <string name="metric_speed_level_3">Mittel</string>
     <string name="metric_speed_level_4">Hoch</string>
     <string name="metric_speed_level_5">Sehr hoch</string>
+    <string name="metric_sheet_bench_variants">Variantenvergleich</string>
     <string name="metric_award_accuracy">Am genauesten</string>
     <string name="metric_award_speed">Am schnellsten</string>
     <string name="metric_award_compactness">Am kompaktesten</string>

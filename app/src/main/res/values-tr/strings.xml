@@ -433,6 +433,7 @@
     <string name="metric_speed_level_3">Orta</string>
     <string name="metric_speed_level_4">Yüksek</string>
     <string name="metric_speed_level_5">Çok yüksek</string>
+    <string name="metric_sheet_bench_variants">Varyant karşılaştırması</string>
     <string name="metric_award_accuracy">En doğru</string>
     <string name="metric_award_speed">En hızlı</string>
     <string name="metric_award_compactness">En kompakt</string>

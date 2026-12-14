@@ -385,6 +385,7 @@
     <string name="metric_speed_level_3">Kohtalainen</string>
     <string name="metric_speed_level_4">Nopea</string>
     <string name="metric_speed_level_5">Erittäin nopea</string>
+    <string name="metric_sheet_bench_variants">Varianttien vertailu</string>
     <string name="metric_award_accuracy">Tarkin</string>
     <string name="metric_award_speed">Nopein</string>
     <string name="metric_award_compactness">Kompaktein</string>

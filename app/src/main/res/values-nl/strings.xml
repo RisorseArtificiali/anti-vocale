@@ -435,6 +435,7 @@
     <string name="metric_speed_level_3">Gemiddeld</string>
     <string name="metric_speed_level_4">Hoog</string>
     <string name="metric_speed_level_5">Zeer hoog</string>
+    <string name="metric_sheet_bench_variants">Variantvergelijking</string>
     <string name="metric_award_accuracy">Nauwkeurigste</string>
     <string name="metric_award_speed">Snelste</string>
     <string name="metric_award_compactness">Compactste</string>

@@ -411,6 +411,7 @@
     <string name="metric_speed_level_3">Средняя</string>
     <string name="metric_speed_level_4">Высокая</string>
     <string name="metric_speed_level_5">Очень высокая</string>
+    <string name="metric_sheet_bench_variants">Сравнение вариантов</string>
     <string name="metric_award_accuracy">Самый точный</string>
     <string name="metric_award_speed">Самый быстрый</string>
     <string name="metric_award_compactness">Самый компактный</string>

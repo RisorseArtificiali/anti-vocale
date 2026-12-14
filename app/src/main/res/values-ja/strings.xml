@@ -93,6 +93,7 @@
     <string name="metric_speed_level_3">中程度</string>
     <string name="metric_speed_level_4">高い</string>
     <string name="metric_speed_level_5">非常に高い</string>
+    <string name="metric_sheet_bench_variants">バリアントの比較</string>
     <string name="metric_award_accuracy">最も正確</string>
     <string name="metric_award_speed">最速</string>
     <string name="metric_award_compactness">最もコンパクト</string>

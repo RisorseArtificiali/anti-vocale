@@ -395,6 +395,7 @@
     <string name="metric_speed_level_3">मध्यम</string>
     <string name="metric_speed_level_4">अधिक</string>
     <string name="metric_speed_level_5">बहुत अधिक</string>
+    <string name="metric_sheet_bench_variants">संस्करणों की तुलना</string>
     <string name="metric_award_accuracy">सबसे सटीक</string>
     <string name="metric_award_speed">सबसे तेज़</string>
     <string name="metric_award_compactness">सबसे कॉम्पैक्ट</string>

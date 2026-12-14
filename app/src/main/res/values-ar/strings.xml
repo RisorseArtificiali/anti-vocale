@@ -369,6 +369,7 @@
     <string name="metric_speed_level_3">متوسطة</string>
     <string name="metric_speed_level_4">عالية</string>
     <string name="metric_speed_level_5">عالية جدًا</string>
+    <string name="metric_sheet_bench_variants">مقارنة النسخ</string>
     <string name="metric_award_accuracy">الأكثر دقة</string>
     <string name="metric_award_speed">الأسرع</string>
     <string name="metric_award_compactness">الأكثر اكتنازًا</string>

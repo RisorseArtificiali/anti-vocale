@@ -369,6 +369,7 @@
     <string name="metric_speed_level_3">中等</string>
     <string name="metric_speed_level_4">高</string>
     <string name="metric_speed_level_5">很高</string>
+    <string name="metric_sheet_bench_variants">变体对比</string>
     <string name="metric_award_accuracy">最准确</string>
     <string name="metric_award_speed">最快</string>
     <string name="metric_award_compactness">最紧凑</string>

@@ -433,6 +433,7 @@
     <string name="metric_speed_level_3">בינונית</string>
     <string name="metric_speed_level_4">גבוהה</string>
     <string name="metric_speed_level_5">גבוהה מאוד</string>
+    <string name="metric_sheet_bench_variants">השוואת גרסאות</string>
     <string name="metric_award_accuracy">המדויק ביותר</string>
     <string name="metric_award_speed">המהיר ביותר</string>
     <string name="metric_award_compactness">הקומפקטי ביותר</string>
