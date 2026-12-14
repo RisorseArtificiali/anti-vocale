@@ -36,6 +36,7 @@ import com.antivocale.app.data.ModelFamily
 import com.antivocale.app.transcription.BackendRegistry
 import com.antivocale.app.transcription.CatalogModelInfo
 import com.antivocale.app.transcription.ModelFamilySupport
+import com.antivocale.app.transcription.ActiveModelIdentity
 import com.antivocale.app.transcription.BuiltInBackendIds
 import com.antivocale.app.transcription.CatalogVariantUi
 import com.antivocale.app.transcription.variantTitle
@@ -881,7 +882,14 @@ class ModelViewModel @Inject constructor(
 
     /** Saved model-path preference flow for a catalog entry (survives restarts). */
     fun savedModelPath(entryId: String): StateFlow<String?> =
-        if (com.antivocale.app.transcription.BuiltInBackendIds.isLlm(entryId)) {
+        if (com.antivocale.app.transcription.BuiltInBackendIds.isLlm(entryId) ||
+            // TASK-1179 trial round: the cohere entry rides the llm lane,
+            // so its saved path lives in the GENERIC preference too (the
+            // same dispatch useModel uses); reading the keyed sherpa family
+            // here returned null and kept the variant card inactive even
+            // with the entry active.
+            com.antivocale.app.transcription.BuiltInBackendIds.isCohereTranscribe(entryId)
+        ) {
             // TASK-365: the llm backend owns the GENERIC model-path
             // preference (a file path); the keyed sherpa family is wrong
             // for it.
@@ -946,7 +954,16 @@ class ModelViewModel @Inject constructor(
                             dir.exists() && dir.isDirectory
                         }
                     }
-                    val displayName = name ?: path.substringAfterLast("/")
+                    // TASK-1179 trial round: an active cohere bundle (the
+                    // llm lane) labels with the VARIANT title, not the bundle
+                    // file name; the same identity derivation the card state
+                    // uses, so the line and the button cannot disagree.
+                    val identity = ActiveModelIdentity.forModelsTab(active.backendId, path)
+                    // The mapper carries the ENTRY, so no re-lookup by id here.
+                    val cohereVariantTitle = identity.cohere?.let {
+                        ctx.variantTitle(CatalogVariantUi.of(it.entry.id, it.variantName))
+                    }
+                    val displayName = cohereVariantTitle ?: name ?: path.substringAfterLast("/")
                     val isLlm = BuiltInBackendIds.isLlm(active.backendId)
                     // The "in use" line only claims a model the files back:
                     // a saved path whose directory is gone must not assert
@@ -1764,9 +1781,23 @@ class ModelViewModel @Inject constructor(
             .flowOn(Dispatchers.Default)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ExternalModelsState())
 
-    /** Persisted active backend id, for card active-state keyed on identity (not display name). */
+    /**
+     * The Models-tab active backend id, for card active-state keyed on
+     * identity (not display name). TASK-1179 trial round: the RAW persisted
+     * id rides through [ActiveModelIdentity.forModelsTab] so a Cohere
+     * selection (persisted as the llm lane id, per the TASK-1161 interim)
+     * lights the cohere-transcribe card; every other state, including
+     * Gemma's own .litertlm lane, passes through unchanged. The load lane
+     * and the Settings pickers keep the raw id (TASK-1164 is the real
+     * consolidation).
+     */
     val activeBackendId: StateFlow<String> =
-        preferencesManager.transcriptionBackend
+        kotlinx.coroutines.flow.combine(
+            preferencesManager.transcriptionBackend,
+            preferencesManager.modelPath,
+        ) { backend, path ->
+            ActiveModelIdentity.forModelsTab(backend, path).backendId
+        }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000),
                 PreferencesManager.DEFAULT_TRANSCRIPTION_BACKEND)
 
