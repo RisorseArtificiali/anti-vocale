@@ -371,7 +371,15 @@ private fun MetricStaircase(blocks: Int, unmeasured: Boolean, modifier: Modifier
         verticalAlignment = Alignment.Bottom,
     ) {
         val filledColor = MaterialTheme.colorScheme.primary
-        val emptyColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f)
+        // TASK-1183 (audit finding): the round-4 onSurfaceVariant@0.3 alpha
+        // failed WCAG 3:1 in all six schemes (1.55-2.19; alpha cannot fix
+        // it, the blend converges to the background). The empty segments
+        // now use the full `outline` role, pinned to the material3 baseline
+        // in Theme.kt: it passes 3:1 on both surface and surfaceVariant in
+        // every theme (3.24-5.64) while reading clearly lesser than the
+        // primary fill, and stays distinct from the unmeasured
+        // border-only look.
+        val emptyColor = MaterialTheme.colorScheme.outline
         listOf(8.dp, 13.dp, 18.dp, 23.dp, 28.dp).forEachIndexed { index, height ->
             ScaleSegment(
                 height = height,
@@ -383,17 +391,17 @@ private fun MetricStaircase(blocks: Int, unmeasured: Boolean, modifier: Modifier
     }
 }
 
-/** Category winner chip, the same idiom as the catalog's variant badge. */
+/** Category winner chip, the same idiom as the catalog's variant badge. TASK-1185: the container pair (not secondary/onSecondary) because the brand secondaries fail 4.5:1 with their on-colors in two schemes (Telegram light 2.65); the container pair passes in every theme without touching the brand primaries. */
 @Composable
 private fun MetricBadgeChip(award: MetricAward) {
     Surface(
-        color = MaterialTheme.colorScheme.secondary,
+        color = MaterialTheme.colorScheme.secondaryContainer,
         shape = MaterialTheme.shapes.small,
     ) {
         Text(
             text = stringResource(award.labelRes),
             style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSecondary,
+            color = MaterialTheme.colorScheme.onSecondaryContainer,
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
         )
     }

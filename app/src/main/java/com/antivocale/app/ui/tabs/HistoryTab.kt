@@ -1238,7 +1238,7 @@ fun HistoryTab(
                             Icons.Default.History,
                             contentDescription = null,
                             modifier = Modifier.size(64.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
                         )
                         Spacer(modifier = Modifier.height(16.dp))
                         Text(
@@ -1348,7 +1348,7 @@ fun HistoryTab(
                             Icons.Default.SearchOff,
                             contentDescription = null,
                             modifier = Modifier.size(64.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
                         )
                         Spacer(modifier = Modifier.height(16.dp))
                         Text(

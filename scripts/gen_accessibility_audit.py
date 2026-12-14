@@ -7,8 +7,12 @@ for colorScheme role usage; keep it in sync when a new pairing ships).
 Static themes only: the app defines three brands x light/dark and no
 dynamic color, so every pairing is deterministic and JVM/python-computable.
 
-Alpha composites use straight sRGB channel blending (what
-Color.copy(alpha).compositeOver does for opaque backgrounds).
+Alpha composites use straight sRGB channel blending: an Icon tint
+with alpha over an opaque surface is blended by the GPU render
+pipeline in display (gamma-encoded sRGB) space, not by Compose's
+Color.compositeOver (which composites in linear light; under that
+model the light-scheme icon rows would fail 3:1, so the verdicts
+hinge on the sRGB rendering path).
 
 Usage: python3 scripts/gen_accessibility_audit.py [--docs-page docs/accessibility-audit.md]
 Prints the failures to stdout; exits 1 only on a parse error, never on a
@@ -36,18 +40,22 @@ IN_USE_PAIRS = [
     ("onSurfaceVariant", "surfaceContainerHighest", "text", "text on highest containers"),
     ("primary", "surface", "text", "links; also icons/bars"),
     ("primary", "surfaceVariant", "ui", "filled metric segments on family cards"),
+    ("outline", "surface", "ui", "empty metric segments (TASK-1183 fix)"),
+    ("outline", "surfaceVariant", "ui", "empty metric segments (family cards)"),
     ("onPrimary", "primary", "text", "buttons, Active pill text"),
-    ("onSecondary", "secondary", "text", "award chips (metric badges)"),
+    ("onSecondaryContainer", "secondaryContainer", "text", "award chips (TASK-1185 fix)"),
+    ("onSecondary", "secondary", "text", "brand-secondary sites: catalog variant badge, VadAdvisoryCard dismiss (TASK-1185 tradeoffs)"),
     ("onPrimaryContainer", "primaryContainer", "text", "primary containers"),
     ("error", "surface", "text", "error text on cards/sheets"),
     ("error", "surfaceVariant", "text", "error text on variant cards"),
     ("tertiary", "surface", "text", "tertiary accents"),
 ]
 # Alpha composites: (foreground, alpha, background, kind, where).
+# TASK-1183 removed the empty-segment alpha rows (they failed 3:1 in all
+# six schemes; the fix uses the pinned full `outline` role, tracked in the
+# IN_USE_PAIRS table above).
 IN_USE_ALPHAS = [
-    ("onSurfaceVariant", 0.3, "surfaceVariant", "ui", "empty metric segments (TASK-1179 r4)"),
-    ("onSurfaceVariant", 0.3, "surface", "ui", "empty metric segments (sheet rows)"),
-    ("onSurfaceVariant", 0.5, "surface", "ui", "History playback icons"),
+    ("onSurfaceVariant", 0.65, "surface", "ui", "History playback icons (TASK-1184 fix)"),
     ("surfaceVariant", 0.3, "surface", "decorative", "ModelTab download veil"),
     ("primaryContainer", 0.5, "surface", "decorative", "PromptSettings row tint"),
     ("outlineVariant", 0.3, "surface", "decorative", "History dividers"),

@@ -23,18 +23,19 @@ recorded for completeness. FAIL rows need a follow-up fix task.
 | onSurfaceVariant | surfaceContainerHighest | 6.97 | 4.5 | text on highest containers | PASS |
 | primary | surface | 4.90 | 4.5 | links; also icons/bars | PASS |
 | primary | surfaceVariant | 3.47 | 3.0 | filled metric segments on family cards | PASS |
+| outline | surface | 4.62 | 3.0 | empty metric segments (TASK-1183 fix) | PASS |
+| outline | surfaceVariant | 3.27 | 3.0 | empty metric segments (family cards) | PASS |
 | onPrimary | primary | 5.36 | 4.5 | buttons, Active pill text | PASS |
-| onSecondary | secondary | 8.02 | 4.5 | award chips (metric badges) | PASS |
+| onSecondaryContainer | secondaryContainer | 8.06 | 4.5 | award chips (TASK-1185 fix) | PASS |
+| onSecondary | secondary | 8.02 | 4.5 | brand-secondary sites: catalog variant badge, VadAdvisoryCard dismiss (TASK-1185 tradeoffs) | PASS |
 | onPrimaryContainer | primaryContainer | 5.10 | 4.5 | primary containers | PASS |
 | error | surface | 7.71 | 4.5 | error text on cards/sheets | PASS |
 | error | surfaceVariant | 5.46 | 4.5 | error text on variant cards | PASS |
 | tertiary | surface | 7.92 | 4.5 | tertiary accents | PASS |
-| onSurfaceVariant @0.3 | surfaceVariant | 1.97 | 3.0 | empty metric segments (TASK-1179 r4) | **FAIL** |
-| onSurfaceVariant @0.3 | surface | 2.19 | 3.0 | empty metric segments (sheet rows) | **FAIL** |
-| onSurfaceVariant @0.5 | surface | 3.60 | 3.0 | History playback icons | PASS |
+| onSurfaceVariant @0.65 | surface | 5.06 | 3.0 | History playback icons (TASK-1184 fix) | PASS |
 | surfaceVariant @0.3 | surface | 1.10 | 1.0 | ModelTab download veil | PASS |
 | primaryContainer @0.5 | surface | 1.48 | 1.0 | PromptSettings row tint | PASS |
-| outlineVariant @0.3 | surface | (M3 default) | 1.0 | History dividers | UNKNOWN |
+| outlineVariant @0.3 | surface | 1.13 | 1.0 | History dividers | PASS |
 
 Fixed pairs (DefaultDarkColorScheme): 
 
@@ -57,18 +58,19 @@ Fixed pairs (DefaultDarkColorScheme):
 | onSurfaceVariant | surfaceContainerHighest | 5.10 | 4.5 | text on highest containers | PASS |
 | primary | surface | 6.29 | 4.5 | links; also icons/bars | PASS |
 | primary | surfaceVariant | 5.10 | 3.0 | filled metric segments on family cards | PASS |
+| outline | surface | 4.55 | 3.0 | empty metric segments (TASK-1183 fix) | PASS |
+| outline | surfaceVariant | 3.69 | 3.0 | empty metric segments (family cards) | PASS |
 | onPrimary | primary | 6.29 | 4.5 | buttons, Active pill text | PASS |
-| onSecondary | secondary | 7.90 | 4.5 | award chips (metric badges) | PASS |
+| onSecondaryContainer | secondaryContainer | 12.98 | 4.5 | award chips (TASK-1185 fix) | PASS |
+| onSecondary | secondary | 7.90 | 4.5 | brand-secondary sites: catalog variant badge, VadAdvisoryCard dismiss (TASK-1185 tradeoffs) | PASS |
 | onPrimaryContainer | primaryContainer | 12.98 | 4.5 | primary containers | PASS |
-| error | surface | 4.83 | 4.5 | error text on cards/sheets | PASS |
-| error | surfaceVariant | 3.92 | 4.5 | error text on variant cards | **FAIL** |
+| error | surface | 5.75 | 4.5 | error text on cards/sheets | PASS |
+| error | surfaceVariant | 4.66 | 4.5 | error text on variant cards | PASS |
 | tertiary | surface | 5.70 | 4.5 | tertiary accents | PASS |
-| onSurfaceVariant @0.3 | surfaceVariant | 1.55 | 3.0 | empty metric segments (TASK-1179 r4) | **FAIL** |
-| onSurfaceVariant @0.3 | surface | 1.61 | 3.0 | empty metric segments (sheet rows) | **FAIL** |
-| onSurfaceVariant @0.5 | surface | 2.34 | 3.0 | History playback icons | **FAIL** |
+| onSurfaceVariant @0.65 | surface | 3.22 | 3.0 | History playback icons (TASK-1184 fix) | PASS |
 | surfaceVariant @0.3 | surface | 1.06 | 1.0 | ModelTab download veil | PASS |
 | primaryContainer @0.5 | surface | 1.11 | 1.0 | PromptSettings row tint | PASS |
-| outlineVariant @0.3 | surface | (M3 default) | 1.0 | History dividers | UNKNOWN |
+| outlineVariant @0.3 | surface | 1.16 | 1.0 | History dividers | PASS |
 
 Fixed pairs (DefaultLightColorScheme): 
 
@@ -91,18 +93,19 @@ Fixed pairs (DefaultLightColorScheme):
 | onSurfaceVariant | surfaceContainerHighest | 7.86 | 4.5 | text on highest containers | PASS |
 | primary | surface | 8.70 | 4.5 | links; also icons/bars | PASS |
 | primary | surfaceVariant | 7.10 | 3.0 | filled metric segments on family cards | PASS |
+| outline | surface | 5.45 | 3.0 | empty metric segments (TASK-1183 fix) | PASS |
+| outline | surfaceVariant | 4.44 | 3.0 | empty metric segments (family cards) | PASS |
 | onPrimary | primary | 5.07 | 4.5 | buttons, Active pill text | PASS |
-| onSecondary | secondary | 6.49 | 4.5 | award chips (metric badges) | PASS |
+| onSecondaryContainer | secondaryContainer | 6.21 | 4.5 | award chips (TASK-1185 fix) | PASS |
+| onSecondary | secondary | 6.49 | 4.5 | brand-secondary sites: catalog variant badge, VadAdvisoryCard dismiss (TASK-1185 tradeoffs) | PASS |
 | onPrimaryContainer | primaryContainer | 3.60 | 4.5 | primary containers | **FAIL** |
-| error | surface | 4.95 | 4.5 | error text on cards/sheets | PASS |
-| error | surfaceVariant | 4.04 | 4.5 | error text on variant cards | **FAIL** |
+| error | surface | 10.10 | 4.5 | error text on cards/sheets | PASS |
+| error | surfaceVariant | 8.25 | 4.5 | error text on variant cards | PASS |
 | tertiary | surface | 9.90 | 4.5 | tertiary accents | PASS |
-| onSurfaceVariant @0.3 | surfaceVariant | 2.10 | 3.0 | empty metric segments (TASK-1179 r4) | **FAIL** |
-| onSurfaceVariant @0.3 | surface | 2.15 | 3.0 | empty metric segments (sheet rows) | **FAIL** |
-| onSurfaceVariant @0.5 | surface | 3.70 | 3.0 | History playback icons | PASS |
+| onSurfaceVariant @0.65 | surface | 5.36 | 3.0 | History playback icons (TASK-1184 fix) | PASS |
 | surfaceVariant @0.3 | surface | 1.06 | 1.0 | ModelTab download veil | PASS |
 | primaryContainer @0.5 | surface | 1.98 | 1.0 | PromptSettings row tint | PASS |
-| outlineVariant @0.3 | surface | (M3 default) | 1.0 | History dividers | UNKNOWN |
+| outlineVariant @0.3 | surface | 1.16 | 1.0 | History dividers | PASS |
 
 Fixed pairs (WhatsAppDarkColorScheme): 
 
@@ -125,18 +128,19 @@ Fixed pairs (WhatsAppDarkColorScheme):
 | onSurfaceVariant | surfaceContainerHighest | 6.33 | 4.5 | text on highest containers | PASS |
 | primary | surface | 4.14 | 4.5 | links; also icons/bars | **FAIL** |
 | primary | surfaceVariant | 3.08 | 3.0 | filled metric segments on family cards | PASS |
+| outline | surface | 4.55 | 3.0 | empty metric segments (TASK-1183 fix) | PASS |
+| outline | surfaceVariant | 3.39 | 3.0 | empty metric segments (family cards) | PASS |
 | onPrimary | primary | 4.14 | 4.5 | buttons, Active pill text | **FAIL** |
-| onSecondary | secondary | 6.28 | 4.5 | award chips (metric badges) | PASS |
+| onSecondaryContainer | secondaryContainer | 8.76 | 4.5 | award chips (TASK-1185 fix) | PASS |
+| onSecondary | secondary | 6.28 | 4.5 | brand-secondary sites: catalog variant badge, VadAdvisoryCard dismiss (TASK-1185 tradeoffs) | PASS |
 | onPrimaryContainer | primaryContainer | 8.76 | 4.5 | primary containers | PASS |
-| error | surface | 4.98 | 4.5 | error text on cards/sheets | PASS |
-| error | surfaceVariant | 3.70 | 4.5 | error text on variant cards | **FAIL** |
+| error | surface | 6.46 | 4.5 | error text on cards/sheets | PASS |
+| error | surfaceVariant | 4.80 | 4.5 | error text on variant cards | PASS |
 | tertiary | surface | 3.30 | 4.5 | tertiary accents | **FAIL** |
-| onSurfaceVariant @0.3 | surfaceVariant | 1.56 | 3.0 | empty metric segments (TASK-1179 r4) | **FAIL** |
-| onSurfaceVariant @0.3 | surface | 1.65 | 3.0 | empty metric segments (sheet rows) | **FAIL** |
-| onSurfaceVariant @0.5 | surface | 2.46 | 3.0 | History playback icons | **FAIL** |
+| onSurfaceVariant @0.65 | surface | 3.40 | 3.0 | History playback icons (TASK-1184 fix) | PASS |
 | surfaceVariant @0.3 | surface | 1.09 | 1.0 | ModelTab download veil | PASS |
 | primaryContainer @0.5 | surface | 1.07 | 1.0 | PromptSettings row tint | PASS |
-| outlineVariant @0.3 | surface | (M3 default) | 1.0 | History dividers | UNKNOWN |
+| outlineVariant @0.3 | surface | 1.16 | 1.0 | History dividers | PASS |
 
 Fixed pairs (WhatsAppLightColorScheme): 
 
@@ -159,18 +163,19 @@ Fixed pairs (WhatsAppLightColorScheme):
 | onSurfaceVariant | surfaceContainerHighest | 7.13 | 4.5 | text on highest containers | PASS |
 | primary | surface | 8.07 | 4.5 | links; also icons/bars | PASS |
 | primary | surfaceVariant | 6.83 | 3.0 | filled metric segments on family cards | PASS |
+| outline | surface | 5.64 | 3.0 | empty metric segments (TASK-1183 fix) | PASS |
+| outline | surfaceVariant | 4.78 | 3.0 | empty metric segments (family cards) | PASS |
 | onPrimary | primary | 3.90 | 4.5 | buttons, Active pill text | **FAIL** |
-| onSecondary | secondary | 4.93 | 4.5 | award chips (metric badges) | PASS |
+| onSecondaryContainer | secondaryContainer | 5.03 | 4.5 | award chips (TASK-1185 fix) | PASS |
+| onSecondary | secondary | 4.93 | 4.5 | brand-secondary sites: catalog variant badge, VadAdvisoryCard dismiss (TASK-1185 tradeoffs) | PASS |
 | onPrimaryContainer | primaryContainer | 4.03 | 4.5 | primary containers | **FAIL** |
-| error | surface | 5.12 | 4.5 | error text on cards/sheets | PASS |
-| error | surfaceVariant | 4.34 | 4.5 | error text on variant cards | **FAIL** |
+| error | surface | 10.46 | 4.5 | error text on cards/sheets | PASS |
+| error | surfaceVariant | 8.86 | 4.5 | error text on variant cards | PASS |
 | tertiary | surface | 6.75 | 4.5 | tertiary accents | PASS |
-| onSurfaceVariant @0.3 | surfaceVariant | 1.95 | 3.0 | empty metric segments (TASK-1179 r4) | **FAIL** |
-| onSurfaceVariant @0.3 | surface | 1.98 | 3.0 | empty metric segments (sheet rows) | **FAIL** |
-| onSurfaceVariant @0.5 | surface | 3.27 | 3.0 | History playback icons | PASS |
+| onSurfaceVariant @0.65 | surface | 4.66 | 3.0 | History playback icons (TASK-1184 fix) | PASS |
 | surfaceVariant @0.3 | surface | 1.04 | 1.0 | ModelTab download veil | PASS |
 | primaryContainer @0.5 | surface | 1.88 | 1.0 | PromptSettings row tint | PASS |
-| outlineVariant @0.3 | surface | (M3 default) | 1.0 | History dividers | UNKNOWN |
+| outlineVariant @0.3 | surface | 1.18 | 1.0 | History dividers | PASS |
 
 Fixed pairs (TelegramDarkColorScheme): 
 
@@ -193,18 +198,19 @@ Fixed pairs (TelegramDarkColorScheme):
 | onSurfaceVariant | surfaceContainerHighest | 6.87 | 4.5 | text on highest containers | PASS |
 | primary | surface | 4.60 | 4.5 | links; also icons/bars | PASS |
 | primary | surfaceVariant | 3.28 | 3.0 | filled metric segments on family cards | PASS |
+| outline | surface | 4.55 | 3.0 | empty metric segments (TASK-1183 fix) | PASS |
+| outline | surfaceVariant | 3.24 | 3.0 | empty metric segments (family cards) | PASS |
 | onPrimary | primary | 4.60 | 4.5 | buttons, Active pill text | PASS |
-| onSecondary | secondary | 2.65 | 4.5 | award chips (metric badges) | **FAIL** |
+| onSecondaryContainer | secondaryContainer | 7.56 | 4.5 | award chips (TASK-1185 fix) | PASS |
+| onSecondary | secondary | 2.65 | 4.5 | brand-secondary sites: catalog variant badge, VadAdvisoryCard dismiss (TASK-1185 tradeoffs) | **FAIL** |
 | onPrimaryContainer | primaryContainer | 7.56 | 4.5 | primary containers | PASS |
-| error | surface | 4.98 | 4.5 | error text on cards/sheets | PASS |
-| error | surfaceVariant | 3.55 | 4.5 | error text on variant cards | **FAIL** |
+| error | surface | 6.46 | 4.5 | error text on cards/sheets | PASS |
+| error | surfaceVariant | 4.60 | 4.5 | error text on variant cards | PASS |
 | tertiary | surface | 5.75 | 4.5 | tertiary accents | PASS |
-| onSurfaceVariant @0.3 | surfaceVariant | 1.60 | 3.0 | empty metric segments (TASK-1179 r4) | **FAIL** |
-| onSurfaceVariant @0.3 | surface | 1.69 | 3.0 | empty metric segments (sheet rows) | **FAIL** |
-| onSurfaceVariant @0.5 | surface | 2.56 | 3.0 | History playback icons | **FAIL** |
+| onSurfaceVariant @0.65 | surface | 3.67 | 3.0 | History playback icons (TASK-1184 fix) | PASS |
 | surfaceVariant @0.3 | surface | 1.10 | 1.0 | ModelTab download veil | PASS |
 | primaryContainer @0.5 | surface | 1.07 | 1.0 | PromptSettings row tint | PASS |
-| outlineVariant @0.3 | surface | (M3 default) | 1.0 | History dividers | UNKNOWN |
+| outlineVariant @0.3 | surface | 1.16 | 1.0 | History dividers | PASS |
 
 Fixed pairs (TelegramLightColorScheme): 
 
@@ -217,30 +223,10 @@ Fixed pairs (TelegramLightColorScheme):
 
 | Theme | Foreground | Background | Ratio | Needs | Where |
 |---|---|---|---|---|---|
-| DefaultDarkColorScheme | onSurfaceVariant@0.3 | surfaceVariant | 1.97 | 3.0 | empty metric segments (TASK-1179 r4) |
-| DefaultDarkColorScheme | onSurfaceVariant@0.3 | surface | 2.19 | 3.0 | empty metric segments (sheet rows) |
-| DefaultLightColorScheme | error | surfaceVariant | 3.92 | 4.5 | error text on variant cards |
-| DefaultLightColorScheme | onSurfaceVariant@0.3 | surfaceVariant | 1.55 | 3.0 | empty metric segments (TASK-1179 r4) |
-| DefaultLightColorScheme | onSurfaceVariant@0.3 | surface | 1.61 | 3.0 | empty metric segments (sheet rows) |
-| DefaultLightColorScheme | onSurfaceVariant@0.5 | surface | 2.34 | 3.0 | History playback icons |
 | WhatsAppDarkColorScheme | onPrimaryContainer | primaryContainer | 3.60 | 4.5 | primary containers |
-| WhatsAppDarkColorScheme | error | surfaceVariant | 4.04 | 4.5 | error text on variant cards |
-| WhatsAppDarkColorScheme | onSurfaceVariant@0.3 | surfaceVariant | 2.10 | 3.0 | empty metric segments (TASK-1179 r4) |
-| WhatsAppDarkColorScheme | onSurfaceVariant@0.3 | surface | 2.15 | 3.0 | empty metric segments (sheet rows) |
 | WhatsAppLightColorScheme | primary | surface | 4.14 | 4.5 | links; also icons/bars |
 | WhatsAppLightColorScheme | onPrimary | primary | 4.14 | 4.5 | buttons, Active pill text |
-| WhatsAppLightColorScheme | error | surfaceVariant | 3.70 | 4.5 | error text on variant cards |
 | WhatsAppLightColorScheme | tertiary | surface | 3.30 | 4.5 | tertiary accents |
-| WhatsAppLightColorScheme | onSurfaceVariant@0.3 | surfaceVariant | 1.56 | 3.0 | empty metric segments (TASK-1179 r4) |
-| WhatsAppLightColorScheme | onSurfaceVariant@0.3 | surface | 1.65 | 3.0 | empty metric segments (sheet rows) |
-| WhatsAppLightColorScheme | onSurfaceVariant@0.5 | surface | 2.46 | 3.0 | History playback icons |
 | TelegramDarkColorScheme | onPrimary | primary | 3.90 | 4.5 | buttons, Active pill text |
 | TelegramDarkColorScheme | onPrimaryContainer | primaryContainer | 4.03 | 4.5 | primary containers |
-| TelegramDarkColorScheme | error | surfaceVariant | 4.34 | 4.5 | error text on variant cards |
-| TelegramDarkColorScheme | onSurfaceVariant@0.3 | surfaceVariant | 1.95 | 3.0 | empty metric segments (TASK-1179 r4) |
-| TelegramDarkColorScheme | onSurfaceVariant@0.3 | surface | 1.98 | 3.0 | empty metric segments (sheet rows) |
-| TelegramLightColorScheme | onSecondary | secondary | 2.65 | 4.5 | award chips (metric badges) |
-| TelegramLightColorScheme | error | surfaceVariant | 3.55 | 4.5 | error text on variant cards |
-| TelegramLightColorScheme | onSurfaceVariant@0.3 | surfaceVariant | 1.60 | 3.0 | empty metric segments (TASK-1179 r4) |
-| TelegramLightColorScheme | onSurfaceVariant@0.3 | surface | 1.69 | 3.0 | empty metric segments (sheet rows) |
-| TelegramLightColorScheme | onSurfaceVariant@0.5 | surface | 2.56 | 3.0 | History playback icons |
+| TelegramLightColorScheme | onSecondary | secondary | 2.65 | 4.5 | brand-secondary sites: catalog variant badge, VadAdvisoryCard dismiss (TASK-1185 tradeoffs) |
