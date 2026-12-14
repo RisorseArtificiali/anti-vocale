@@ -1100,6 +1100,12 @@
     <string name="external_importing_file">Importowanie %1$s (%2$d z %3$d)…</string>
     <string name="external_import_cancelled">Pobieranie anulowane</string>
     <string name="external_import_failed">Import nie powiódł się: %1$s</string>
+    <plurals name="external_import_ambiguous_sherpa_subtree">
+        <item quantity="one">To repozytorium zawiera %1$d folder modeli sherpa-onnx. Otwórz na Hugging Face folder wybranego języka, skopiuj jego adres i wklej go tutaj.</item>
+        <item quantity="few">To repozytorium zawiera %1$d foldery modeli sherpa-onnx. Otwórz na Hugging Face folder wybranego języka, skopiuj jego adres i wklej go tutaj.</item>
+        <item quantity="many">To repozytorium zawiera %1$d folderów modeli sherpa-onnx. Otwórz na Hugging Face folder wybranego języka, skopiuj jego adres i wklej go tutaj.</item>
+        <item quantity="other">To repozytorium zawiera %1$d folderów modeli sherpa-onnx. Otwórz na Hugging Face folder wybranego języka, skopiuj jego adres i wklej go tutaj.</item>
+    </plurals>
     <string name="external_imported">Zaimportowano %1$s</string>
     <!-- TASK-924: the builtin-restore arm of the offline bundle transfer -->
     <string name="bundle_restored_builtin">Przywrócono %1$s</string>

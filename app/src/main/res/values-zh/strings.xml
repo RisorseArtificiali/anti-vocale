@@ -920,6 +920,9 @@
     <string name="external_importing_file">正在导入 %1$s（第 %2$d 个，共 %3$d 个）…</string>
     <string name="external_import_cancelled">下载已取消</string>
     <string name="external_import_failed">导入失败：%1$s</string>
+    <plurals name="external_import_ambiguous_sherpa_subtree">
+        <item quantity="other">此仓库包含 %1$d 个 sherpa-onnx 模型文件夹。请在 Hugging Face 上打开所需语言的文件夹，复制其地址并粘贴到此处。</item>
+    </plurals>
     <string name="external_imported">已导入 %1$s</string>
     <!-- TASK-924: the builtin-restore arm of the offline bundle transfer -->
     <string name="bundle_restored_builtin">已还原 %1$s</string>

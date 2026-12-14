@@ -1275,6 +1275,8 @@ model_info_languages_count [one],%d language,plural,supply only the quantities t
 model_info_languages_count [other],%d languages,plural,supply only the quantities the locale table lists
 model_info_max_audio_seconds [one],%d second,plural,supply only the quantities the locale table lists
 model_info_max_audio_seconds [other],%d seconds,plural,supply only the quantities the locale table lists
+external_import_ambiguous_sherpa_subtree [one],"This repository holds %1$d sherpa-onnx model folder. Open the folder of the language you want on Hugging Face, copy its address and paste it here.",plural,supply only the quantities the locale table lists
+external_import_ambiguous_sherpa_subtree [other],"This repository holds %1$d sherpa-onnx model folders. Open the folder of the language you want on Hugging Face, copy its address and paste it here.",plural,supply only the quantities the locale table lists
 conversation_group_count [one],%1$d message,plural,supply only the quantities the locale table lists
 conversation_group_count [other],%1$d messages,plural,supply only the quantities the locale table lists
 subtitle_import_skipped_cues [one],%1$d cue skipped,plural,supply only the quantities the locale table lists

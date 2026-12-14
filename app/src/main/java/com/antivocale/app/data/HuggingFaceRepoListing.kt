@@ -16,6 +16,19 @@ class HttpSourceException(val code: Int, url: String) :
     IllegalArgumentException("fetch failed: HTTP $code for $url")
 
 /**
+ * TASK-1181: the listing matched more than one sherpa-onnx subtree (the
+ * Shruti-ONNX shape: one <language>/sherpa-onnx folder per language), so the
+ * GH #186 subtree preference cannot pick for the importer and an arbitrary
+ * pick would import the wrong language. [subtreeCount] feeds the localized
+ * import error; the English [message] is the fallback the headless/logcat
+ * surfaces render.
+ */
+class AmbiguousSherpaSubtreeException(val subtreeCount: Int) :
+    IllegalArgumentException(
+        "this repository contains $subtreeCount sherpa-onnx model folders; paste the URL of " +
+            "the one to import (e.g. https://huggingface.co/<owner>/<repo>/tree/main/<language>/sherpa-onnx)")
+
+/**
  * HuggingFace repository listing for URL imports (spec: external models platform v2a,
  * Task 8). Files backed by LFS expose a server-side sha256 oid (a real integrity pin);
  * plain files expose only a git sha1, so their pin is computed on first download
@@ -35,18 +48,40 @@ class HuggingFaceRepoListing(
     }
 
     /**
+     * A parsed import target (TASK-1181): [repoId] is "owner/repo";
+     * [subpath] is the pasted /tree/main/<subpath> segment run, or the tail
+     * segments of the bare "owner/repo/sub/dir" form (the same grammar
+     * [HfUrls] uses for catalog repo values), or null for a repo root.
+     */
+    data class RepoTarget(val repoId: String, val subpath: String?)
+
+    /**
      * Lists the repo's main-branch files, recursing into subdirectories
      * (GH #186: repos like Fritter keep the sherpa build under
      * sherpa-onnx/int8/, invisible to a root-only listing). The names
      * returned are BARE filenames (the path's last segment, matching
      * what every downstream consumer expects: the copy-plan keyword
      * matcher, the sidecar scanner, and the download URL builder).
-     * When a sherpa-onnx subtree exists alongside other exports, a
-     * bare-name collision resolves in favor of the sherpa-onnx copy
-     * (the NeMo decoder_joint would otherwise win the "decoder" and
-     * "joint" keyword races but is not two separate files).
+     *
+     * TASK-1181: [subpath] (from a pasted /tree/main/<subpath> URL) restricts
+     * the listing to that subtree via a client-side prefix filter: the
+     * recursive listing is already one request returning the whole tree, so
+     * the server-side path form saves nothing and would move the contract
+     * into the request URL shape the mock seam pins.
+     *
+     * When a sherpa-onnx subtree exists alongside other exports (at ANY depth:
+     * root-level per GH #186, or nested as <language>/sherpa-onnx per the
+     * Shruti-ONNX monorepo), a bare-name collision resolves in favor of the
+     * sherpa-onnx copy (the NeMo decoder_joint would otherwise win the
+     * "decoder" and "joint" keyword races but is not two separate files).
+     * MORE THAN ONE distinct subtree is not decidable: [AmbiguousSherpaSubtreeException]
+     * asks for the language-folder URL instead of an arbitrary pick. Known
+     * edge, accepted: this listing also serves the LiteRT-LM importer, so a
+     * repo carrying both multiple sherpa subtrees and .litertlm files would
+     * refuse the litertlm listing too; no such repo exists in practice and
+     * the refusal is a typed, named error.
      */
-    fun listFiles(repoId: String): List<HfFile> {
+    fun listFiles(repoId: String, subpath: String? = null): List<HfFile> {
         val request = okhttp3.Request.Builder()
             .url("$apiBase/api/models/$repoId/tree/main?recursive=true")
             .header("Accept", "application/json")
@@ -74,14 +109,30 @@ class HuggingFaceRepoListing(
                     add(HfFile.Plain(path, path, size))
                 }
             }
-            // Prefer the sherpa-onnx subtree when it exists (the copy-plan
-            // keyword matcher would pick NeMo files that match both decoder
-            // and joint keywords but are not two separate files), then
-            // flatten to bare filenames: every downstream consumer (the
-            // copy plan, the sidecar scanner, the URL builder) works on
-            // bare names. The full repo path rides in [HfFile.repoPath].
-            val sherpaOnly = all.filter { it.name.startsWith("sherpa-onnx/") }
-            val effective = if (sherpaOnly.isNotEmpty()) sherpaOnly else all
+            val scoped = if (subpath == null) {
+                all
+            } else {
+                val prefix = "$subpath/"
+                all.filter { it.repoPath.startsWith(prefix) }.also {
+                    if (it.isEmpty()) throw IllegalArgumentException("no files under '$subpath' in $repoId")
+                }
+            }
+            // Prefer the sherpa-onnx subtree when exactly one exists (any
+            // depth; see KDoc), then flatten to bare filenames: every
+            // downstream consumer (the copy plan, the sidecar scanner, the
+            // URL builder) works on bare names. The full repo path rides in
+            // [HfFile.repoPath].
+            val bySubtree = LinkedHashMap<String, MutableList<HfFile>>()
+            for (f in scoped) {
+                sherpaSubtreeRoot(f.repoPath)?.let { root ->
+                    bySubtree.getOrPut(root) { mutableListOf() }.add(f)
+                }
+            }
+            val effective = when (bySubtree.size) {
+                0 -> scoped
+                1 -> bySubtree.values.first()
+                else -> throw AmbiguousSherpaSubtreeException(bySubtree.size)
+            }
             return effective.map { f ->
                 val bare = f.name.substringAfterLast('/')
                 when (f) {
@@ -108,25 +159,80 @@ class HuggingFaceRepoListing(
     }
 
     companion object {
-        /** "https://huggingface.co/owner/repo(/tree/main)" or bare "owner/repo" -> "owner/repo". */
-        fun parseRepoId(url: String): String? {
-            val trimmed = url.trim().removeSuffix("/").removeSuffix("/tree/main").removeSuffix("/tree")
-            val parts = if (trimmed.startsWith("http")) {
-                val path = runCatching { java.net.URI(trimmed).path }.getOrNull() ?: return null
-                path.trim('/').split('/')
+        /**
+         * "https://huggingface.co/owner/repo(/tree/<rev>[/subpath])" or bare
+         * "owner/repo(/subpath)" -> [RepoTarget]. Any revision parses (the
+         * listing API and the resolve URLs always address main, exactly as
+         * they did before subpaths existed); "blob" views parse like "tree".
+         */
+        fun parseRepoTarget(url: String): RepoTarget? {
+            val trimmed = url.trim().removeSuffix("/")
+            val startsHttp = trimmed.startsWith("http")
+            val path = if (startsHttp) {
+                runCatching { java.net.URI(trimmed).path }.getOrNull() ?: return null
             } else {
-                trimmed.split('/')
+                // The http branch drops query/fragment via URI.path; the bare
+                // form strips them by hand (review F2: "owner/repo?tab=readme"
+                // must not bake the query into the repoId).
+                trimmed.substringBefore('?').substringBefore('#')
             }
+            val parts = path.trim('/').split('/').filter { it.isNotEmpty() }
             if (parts.size < 2) return null
             val (owner, repo) = parts[0] to parts[1]
             if (owner.isBlank() || repo.isBlank()) return null
-            if (trimmed.startsWith("http")) {
+            // "https://huggingface.co/<owner>/tree/..." (a user page, not a
+            // repo): the marker lands in the repo slot; treat it as the
+            // malformed paste it is instead of querying a repo named "tree".
+            if (repo == "tree" || repo == "blob") return null
+            if (startsHttp) {
                 // Host equality, not substring: "https://evil.com/huggingface.co/x"
                 // would pass a contains() check.
                 val host = runCatching { java.net.URI(trimmed).host }.getOrNull() ?: return null
                 if (host != "huggingface.co" && host != "www.huggingface.co") return null
             }
-            return "$owner/$repo"
+            val rest = parts.drop(2)
+            val tail = when (rest.firstOrNull()) {
+                "tree", "blob" -> rest.drop(2)
+                else -> rest
+            }
+            val subpath = tail.joinToString("/").takeIf { it.isNotEmpty() }
+                // URI.getPath already percent-decoded the http branch once
+                // (double-decoding would corrupt folder names that contain a
+                // literal %); only the bare hand-split form still carries
+                // escapes (review F1).
+                ?.let { if (startsHttp) it else decodeSubpath(it) }
+            return RepoTarget("$owner/$repo", subpath)
+        }
+
+        /**
+         * Segment-wise percent decode for the BARE "owner/repo/<subpath>"
+         * form only (review F1): the tree API returns decoded paths, and a
+         * hand-typed bare subpath may still carry escapes. Per-segment
+         * decoding keeps an encoded %2F from merging segments; '+' stays a
+         * literal plus because its space meaning is a QUERY convention, not
+         * a path one (the standard %2B shield). A segment with a malformed
+         * escape keeps its raw form rather than failing the whole paste.
+         */
+        private fun decodeSubpath(subpath: String): String =
+            subpath.split('/').joinToString("/") { segment ->
+                runCatching { java.net.URLDecoder.decode(segment.replace("+", "%2B"), "UTF-8") }
+                    .getOrDefault(segment)
+            }
+
+        /** "https://huggingface.co/owner/repo(/tree/main)" or bare "owner/repo" -> "owner/repo". */
+        fun parseRepoId(url: String): String? = parseRepoTarget(url)?.repoId
+
+        /**
+         * The sherpa-onnx subtree a repo path belongs to, at any depth:
+         * "sherpa-onnx/int8/e.onnx" -> "sherpa-onnx";
+         * "as/sherpa-onnx/e.onnx" -> "as/sherpa-onnx"; null when the path is
+         * not inside one (GH #186's root-level rule generalized, TASK-1181).
+         */
+        internal fun sherpaSubtreeRoot(path: String): String? = when {
+            path.startsWith("sherpa-onnx/") -> "sherpa-onnx"
+            else -> path.indexOf("/sherpa-onnx/")
+                .takeIf { it >= 0 }
+                ?.let { path.substring(0, it + "sherpa-onnx".length) }
         }
     }
 }

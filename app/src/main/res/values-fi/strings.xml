@@ -976,6 +976,10 @@
     <string name="external_importing_file">Tuodaan %1$s (%2$d/%3$d)…</string>
     <string name="external_import_cancelled">Lataus peruutettu</string>
     <string name="external_import_failed">Tuonti epäonnistui: %1$s</string>
+    <plurals name="external_import_ambiguous_sherpa_subtree">
+        <item quantity="one">Tämä repositorio sisältää %1$d sherpa-onnx-mallikansion. Avaa Hugging Facessa haluamasi kielen kansio, kopioi sen osoite ja liitä se tähän.</item>
+        <item quantity="other">Tämä repositorio sisältää %1$d sherpa-onnx-mallikansiota. Avaa Hugging Facessa haluamasi kielen kansio, kopioi sen osoite ja liitä se tähän.</item>
+    </plurals>
     <string name="external_imported">Tuotu: %1$s</string>
     <!-- TASK-924: the builtin-restore arm of the offline bundle transfer -->
     <string name="bundle_restored_builtin">Palautettu: %1$s</string>

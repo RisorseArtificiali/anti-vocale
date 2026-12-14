@@ -1024,6 +1024,10 @@
     <string name="external_importing_file">%1$s इंपोर्ट हो रहा है (%2$d/%3$d)…</string>
     <string name="external_import_cancelled">डाउनलोड रद्द किया गया</string>
     <string name="external_import_failed">इंपोर्ट विफल: %1$s</string>
+    <plurals name="external_import_ambiguous_sherpa_subtree">
+        <item quantity="one">इस रिपॉज़िटरी में %1$d sherpa-onnx मॉडल फ़ोल्डर है। Hugging Face पर अपनी भाषा का फ़ोल्डर खोलें, उसका पता कॉपी करें और यहाँ पेस्ट करें।</item>
+        <item quantity="other">इस रिपॉज़िटरी में %1$d sherpa-onnx मॉडल फ़ोल्डर हैं। Hugging Face पर अपनी भाषा का फ़ोल्डर खोलें, उसका पता कॉपी करें और यहाँ पेस्ट करें।</item>
+    </plurals>
     <string name="external_imported">%1$s इंपोर्ट हुआ</string>
     <!-- TASK-924: the builtin-restore arm of the offline bundle transfer -->
     <string name="bundle_restored_builtin">%1$s पुनर्स्थापित हुआ</string>

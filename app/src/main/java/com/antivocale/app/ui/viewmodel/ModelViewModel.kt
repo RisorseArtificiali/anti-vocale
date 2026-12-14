@@ -9,6 +9,7 @@ import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.antivocale.app.data.ActiveModelRepository
+import com.antivocale.app.data.AmbiguousSherpaSubtreeException
 import com.antivocale.app.data.ModelBundleCodec
 import com.antivocale.app.data.ModelBundleTransfer
 import com.antivocale.app.data.HuggingFaceTokenManager
@@ -2163,10 +2164,16 @@ class ModelViewModel @Inject constructor(
                             // transfer core, whose exceptions carry no
                             // resources; re-localize it at this UI boundary
                             // (the 16-locale string the TASK-931 move
-                            // orphaned).
+                            // orphaned). The ambiguity refusal (TASK-1181)
+                            // rides the same rule: its count arg needs the
+                            // plurals resource, so it re-localizes here too.
                             val message =
                                 if (e is ModelBundleTransfer.DownloadActiveException)
                                     ctx.getString(R.string.bundle_restore_download_active)
+                                else if (e is AmbiguousSherpaSubtreeException)
+                                    ctx.resources.getQuantityString(
+                                        R.plurals.external_import_ambiguous_sherpa_subtree,
+                                        e.subtreeCount, e.subtreeCount)
                                 else e.message ?: "unknown error"
                             _externalImportState.value = ExternalImportState.Error(message, retry)
                             _snackbarEvent.tryEmit(SnackbarEvent.Message(

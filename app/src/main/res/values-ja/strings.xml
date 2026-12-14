@@ -297,6 +297,10 @@
     <string name="external_family_whisper_help">encoder、decoder、tokens ファイルが必要です</string>
     <string name="external_import">インポート</string>
     <string name="external_import_failed">インポートに失敗しました: %1$s</string>
+    <plurals name="external_import_ambiguous_sherpa_subtree">
+        <item quantity="one">このリポジトリには %1$d 個の sherpa-onnx モデルフォルダーがあります。Hugging Face で目的の言語のフォルダーを開き、そのアドレスをコピーしてここに貼り付けてください。</item>
+        <item quantity="other">このリポジトリには %1$d 個の sherpa-onnx モデルフォルダーがあります。Hugging Face で目的の言語のフォルダーを開き、そのアドレスをコピーしてここに貼り付けてください。</item>
+    </plurals>
     <string name="external_imported">%1$s をインポートしました</string>
     <string name="external_importing">モデルをインポート中…</string>
     <string name="external_importing_file">%1$s をインポート中 (%2$d / %3$d)…</string>

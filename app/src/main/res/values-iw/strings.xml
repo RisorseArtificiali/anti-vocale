@@ -1086,6 +1086,11 @@
     <string name="external_importing_file">מייבא את %1$s (%2$d מתוך %3$d)…</string>
     <string name="external_import_cancelled">ההורדה בוטלה</string>
     <string name="external_import_failed">הייבוא נכשל: %1$s</string>
+    <plurals name="external_import_ambiguous_sherpa_subtree">
+        <item quantity="one">במאגר הזה יש תיקיית דגמי sherpa-onnx אחת. פתחו ב-Hugging Face את התיקייה של השפה הרצויה, העתיקו את הכתובת שלה והדביקו אותה כאן.</item>
+        <item quantity="two">במאגר הזה יש שתי תיקיות דגמי sherpa-onnx. פתחו ב-Hugging Face את התיקייה של השפה הרצויה, העתיקו את הכתובת שלה והדביקו אותה כאן.</item>
+        <item quantity="other">במאגר הזה יש %1$d תיקיות דגמי sherpa-onnx. פתחו ב-Hugging Face את התיקייה של השפה הרצויה, העתיקו את הכתובת שלה והדביקו אותה כאן.</item>
+    </plurals>
     <string name="external_imported">יובא %1$s</string>
     <!-- TASK-924: the builtin-restore arm of the offline bundle transfer -->
     <string name="bundle_restored_builtin">שוחזר %1$s</string>

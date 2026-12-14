@@ -67,6 +67,82 @@ class HuggingFaceRepoListingTest {
         assertNull(HuggingFaceRepoListing.parseRepoId("https://example.com/a/b"))
     }
 
+    // ---- TASK-1181: tree-subpath parsing ----
+
+    @Test
+    fun `parseRepoTarget captures the tree subpath and keeps repo roots null`() {
+        fun target(url: String) = HuggingFaceRepoListing.parseRepoTarget(url)
+        assertEquals(
+            HuggingFaceRepoListing.RepoTarget("udgamlabs/Shruti-ONNX", null),
+            target("https://huggingface.co/udgamlabs/Shruti-ONNX"))
+        assertEquals(
+            HuggingFaceRepoListing.RepoTarget("udgamlabs/Shruti-ONNX", null),
+            target("https://huggingface.co/udgamlabs/Shruti-ONNX/tree/main"))
+        assertEquals(
+            HuggingFaceRepoListing.RepoTarget("udgamlabs/Shruti-ONNX", "as/sherpa-onnx"),
+            target("https://huggingface.co/udgamlabs/Shruti-ONNX/tree/main/as/sherpa-onnx"))
+        assertEquals(
+            HuggingFaceRepoListing.RepoTarget("o/r", "sub/deep"),
+            target("https://huggingface.co/o/r/tree/main/sub/deep"))
+        // Other branches parse (their subpath is addressable on main, which
+        // the listing and resolve URLs always use) and blob views parse like
+        // tree views.
+        assertEquals(
+            HuggingFaceRepoListing.RepoTarget("o/r", "x"),
+            target("https://huggingface.co/o/r/tree/v2/x"))
+        assertEquals(
+            HuggingFaceRepoListing.RepoTarget("o/r", "as/sherpa-onnx"),
+            target("https://huggingface.co/o/r/blob/main/as/sherpa-onnx"))
+        // Bare form carries tail segments as the subpath (the HfUrls catalog
+        // repo grammar), trailing slash and query drop away.
+        assertEquals(
+            HuggingFaceRepoListing.RepoTarget("o/r", "a/b"),
+            target("o/r/a/b"))
+        assertEquals(
+            HuggingFaceRepoListing.RepoTarget("o/r", null),
+            target("https://www.huggingface.co/o/r/tree/main/"))
+        assertEquals(
+            HuggingFaceRepoListing.RepoTarget("o/r", "x"),
+            target("https://huggingface.co/o/r/tree/main/x?raw=true"))
+        assertNull(target("https://evil.com/huggingface.co/x/y"))
+        assertNull(target("https://huggingface.co/only-owner/tree/main/x"))
+        // Query and fragment never reach the parsed target (the http branch
+        // drops them via URI.path, the bare form strips them by hand).
+        assertEquals(
+            HuggingFaceRepoListing.RepoTarget("o/r", null),
+            target("o/r?tab=readme"))
+        assertEquals(
+            HuggingFaceRepoListing.RepoTarget("o/r", null),
+            target("https://huggingface.co/o/r?tab=readme#files"))
+        // Encoded segments decode exactly once: the http branch rides
+        // URI.getPath's own decode (a literal % folder name must survive),
+        // the bare form decodes segment-wise with '+' kept literal.
+        assertEquals(
+            HuggingFaceRepoListing.RepoTarget("o/r", "zh Hans"),
+            target("https://huggingface.co/o/r/tree/main/zh%20Hans"))
+        assertEquals(
+            HuggingFaceRepoListing.RepoTarget("o/r", "zh Hans/sherpa-onnx"),
+            target("o/r/zh%20Hans/sherpa-onnx"))
+        assertEquals(
+            HuggingFaceRepoListing.RepoTarget("o/r", "c++/sherpa-onnx"),
+            target("o/r/c%2B%2B/sherpa-onnx"))
+        // parseRepoId keeps its contract: the subpath is dropped, the repo
+        // id survives (the LitertLmUrlImporter and URL classification arm).
+        assertEquals("o/r", HuggingFaceRepoListing.parseRepoId("https://huggingface.co/o/r/tree/main/as/sherpa-onnx"))
+    }
+
+    @Test
+    fun `blob entry urls keep the canonicalizer rewrite and stay out of the repo arm`() {
+        // The entry-JSON canonicalizer (TASK-900) is untouched by subpath
+        // parsing: a blob url to a .json file still classifies as a catalog
+        // entry and rewrites to the raw resolve form.
+        val blob = "https://huggingface.co/owner/repo/blob/main/entry.json"
+        assertTrue(ExternalModelImporter.isCatalogEntryUrl(blob))
+        assertEquals(
+            "https://huggingface.co/owner/repo/resolve/main/entry.json",
+            ExternalModelImporter.canonicalizeEntryUrl(blob))
+    }
+
     @Test
     fun `tree listing maps lfs and plain files`() = runTest {
         server.enqueue(MockResponse().setBody("""
@@ -130,6 +206,118 @@ class HuggingFaceRepoListingTest {
 
         // No sherpa-onnx subtree: everything survives (the flat-repo path).
         assertEquals(3, files.size)
+    }
+
+    // ---- TASK-1181: subpath restriction, nested subtrees, ambiguity ----
+
+    /** The Shruti-ONNX shape, scaled to two languages. */
+    private fun twoLanguageMonorepoListing(): String {
+        fun entries(lang: String): String {
+            val files = listOf(
+                Triple("preprocess.onnx", "p".repeat(64).replaceRange(0, 2, lang), 100),
+                Triple("encode.int8.onnx", "e".repeat(64).replaceRange(0, 2, lang), 100),
+                Triple("uncached_decode.int8.onnx", "u".repeat(64).replaceRange(0, 2, lang), 100),
+                Triple("cached_decode.int8.onnx", "c".repeat(64).replaceRange(0, 2, lang), 100),
+                Triple("tokens.txt", null, 100),
+            )
+            return files.joinToString(",\n") { (name, oid, size) ->
+                if (oid == null) {
+                    """{"type":"file","path":"$lang/sherpa-onnx/$name","size":$size}"""
+                } else {
+                    """{"type":"file","path":"$lang/sherpa-onnx/$name","lfs":{"oid":"$oid","size":$size},"size":$size}"""
+                }
+            }
+        }
+        return "[\n${entries("as")},\n${entries("ur")}\n]"
+    }
+
+    @Test
+    fun `nested language sherpa subtree is preferred when exactly one exists`() = runTest {
+        server.enqueue(MockResponse().setBody("""
+            [
+              {"type":"file","path":"README.md","size":10},
+              {"type":"file","path":"as/sherpa-onnx/encode.int8.onnx","lfs":{"oid":"${"a".repeat(64)}","size":100},"size":100},
+              {"type":"file","path":"as/sherpa-onnx/tokens.txt","size":100},
+              {"type":"file","path":"other/export/encode.onnx","lfs":{"oid":"${"b".repeat(64)}","size":100},"size":100}
+            ]
+        """.trimIndent()))
+
+        val files = listing.listFiles("udgamlabs/Shruti-ONNX")
+
+        // The nested <lang>/sherpa-onnx subtree wins over both the root
+        // files and sibling exports (GH #186's rule generalized to depth).
+        assertEquals(2, files.size)
+        assertTrue(files.all { it.repoPath.startsWith("as/sherpa-onnx/") })
+        assertEquals("encode.int8.onnx", files[0].name)
+    }
+
+    @Test
+    fun `subpath restricts the listing to that subtree`() = runTest {
+        server.enqueue(MockResponse().setBody(twoLanguageMonorepoListing()))
+
+        val files = listing.listFiles("udgamlabs/Shruti-ONNX", "ur/sherpa-onnx")
+
+        assertEquals(5, files.size)
+        assertTrue(files.all { it.repoPath.startsWith("ur/sherpa-onnx/") })
+        assertTrue(files.none { it.repoPath.startsWith("as/") })
+        // Bare names for the consumers, full repoPath for the URL builder.
+        assertTrue(files.all { !it.name.contains('/') })
+        assertEquals("ur/sherpa-onnx/tokens.txt", files.last().repoPath)
+    }
+
+    @Test
+    fun `subpath with no files errors clearly`() = runTest {
+        server.enqueue(MockResponse().setBody(twoLanguageMonorepoListing()))
+
+        val error = runCatching { listing.listFiles("udgamlabs/Shruti-ONNX", "xx/sherpa-onnx") }
+
+        assertTrue(error.isFailure)
+        assertTrue(
+            "error must name the empty subpath: ${error.exceptionOrNull()?.message}",
+            error.exceptionOrNull()?.message?.contains("no files under 'xx/sherpa-onnx'") == true)
+    }
+
+    @Test
+    fun `multiple sherpa subtrees throw the typed ambiguity error, not a dump`() = runTest {
+        server.enqueue(MockResponse().setBody(twoLanguageMonorepoListing()))
+
+        val error = runCatching { listing.listFiles("udgamlabs/Shruti-ONNX") }
+
+        val e = error.exceptionOrNull()
+        assertTrue("expected AmbiguousSherpaSubtreeException, got: $e", e is AmbiguousSherpaSubtreeException)
+        assertEquals(2, (e as AmbiguousSherpaSubtreeException).subtreeCount)
+        // The refusal names the count and the fix; it never lists files.
+        assertTrue(e.message!!.contains("2 sherpa-onnx model folders"))
+        assertTrue(e.message!!.contains("tree/main"))
+    }
+
+    @Test
+    fun `subpath resolving inside one subtree of a monorepo never sees the ambiguity`() = runTest {
+        server.enqueue(MockResponse().setBody(twoLanguageMonorepoListing()))
+        assertEquals(5, listing.listFiles("udgamlabs/Shruti-ONNX", "as/sherpa-onnx").size)
+    }
+
+    @Test
+    fun `encoded subpath segments match the decoded listing paths`() = runTest {
+        // The tree API returns DECODED paths, and parseRepoTarget hands the
+        // importer a decoded subpath (URI decode on the http branch,
+        // segment-wise decode on the bare form); the prefix filter therefore
+        // matches the raw listing paths. '+' never decodes to a space.
+        server.enqueue(MockResponse().setBody("""
+            [
+              {"type":"file","path":"zh Hans/sherpa-onnx/tokens.txt","size":100},
+              {"type":"file","path":"c++/sherpa-onnx/tokens.txt","size":100}
+            ]
+        """.trimIndent()))
+        server.enqueue(MockResponse().setBody("""
+            [
+              {"type":"file","path":"zh Hans/sherpa-onnx/tokens.txt","size":100},
+              {"type":"file","path":"c++/sherpa-onnx/tokens.txt","size":100}
+            ]
+        """.trimIndent()))
+
+        assertEquals(1, listing.listFiles("o/r", "zh Hans/sherpa-onnx").size)
+        assertEquals(1, listing.listFiles("o/r", "c++/sherpa-onnx").size)
     }
 
     @Test
@@ -539,5 +727,101 @@ class HuggingFaceRepoListingTest {
         assertEquals(urlRecord.id, folderRecord.id)
         assertEquals(1, store.records().size)
         assertEquals("$base/entry.json", store.records().single().sourceUrl)
+    }
+
+    // ---- TASK-1181: subpath import end to end ----
+
+    /** Per-language transducer bytes: same shape, different content (the pin
+     *  set is how the proof tells the languages apart). */
+    private fun langEncoder(lang: String) =
+        ByteArray(2048) { if (it == 0) 8 else 1 } +
+            "vocab_size=1024 subsampling_factor=8 model_type=nemo_transducer lang=$lang".toByteArray()
+    private fun langDecoder(lang: String) = ByteArray(2048) { if (it == 0) 8 else 2 } + lang.toByteArray()
+    private fun langJoiner(lang: String) = ByteArray(2048) { if (it == 0) 8 else 3 } + lang.toByteArray()
+
+    /** One language's subtree entries (no array brackets, so callers compose
+     *  multiple languages into ONE JSON array). */
+    private fun langSubtreeEntries(lang: String): String {
+        data class F(val name: String, val bytes: ByteArray)
+        val files = listOf(
+            F("encoder.int8.onnx", langEncoder(lang)),
+            F("decoder.int8.onnx", langDecoder(lang)),
+            F("joiner.int8.onnx", langJoiner(lang)),
+            F("tokens.txt", tokensBytes),
+        )
+        return files.joinToString(",\n") { f ->
+            if (f.name == "tokens.txt") {
+                """{"type":"file","path":"$lang/sherpa-onnx/${f.name}","size":${f.bytes.size}}"""
+            } else {
+                """{"type":"file","path":"$lang/sherpa-onnx/${f.name}","lfs":{"oid":"${sha256(f.bytes)}","size":${f.bytes.size}},"size":${f.bytes.size}}"""
+            }
+        }
+    }
+
+    @Test
+    fun `subpath tree url imports the named subtree, not the alphabetically first`() = runTest {
+        server.enqueue(MockResponse().setBody(
+            "[" + langSubtreeEntries("as") + "," + langSubtreeEntries("ur") + "]"))
+        server.enqueue(MockResponse().setBody(okio.Buffer().write(langEncoder("ur"))))
+        server.enqueue(MockResponse().setBody(okio.Buffer().write(langDecoder("ur"))))
+        server.enqueue(MockResponse().setBody(okio.Buffer().write(langJoiner("ur"))))
+        server.enqueue(MockResponse().setBody(okio.Buffer().write(tokensBytes)))
+
+        val record = importer.importFromHuggingFaceRepo(
+            "https://huggingface.co/udgamlabs/Shruti-ONNX/tree/main/ur/sherpa-onnx")
+
+        // The pins are the URDU files: the pre-fix behavior (files.first{}
+        // over the flattened monorepo) would have imported the as/ set.
+        assertEquals(sha256(langEncoder("ur")), record.files["encoder.int8.onnx"]!!.sha256)
+        assertEquals(sha256(langDecoder("ur")), record.files["decoder.int8.onnx"]!!.sha256)
+        assertEquals(sha256(langJoiner("ur")), record.files["joiner.int8.onnx"]!!.sha256)
+        assertEquals(sha256(tokensBytes), record.files["tokens.txt"]!!.sha256)
+        // The download URLs address the named subtree via the full repoPath.
+        val listingRequest = server.takeRequest()
+        assertEquals("/api/models/udgamlabs/Shruti-ONNX/tree/main?recursive=true", listingRequest.path)
+        val downloadPaths = (1..4).map { server.takeRequest().path!! }
+        assertTrue(downloadPaths.all { it.startsWith("/udgamlabs/Shruti-ONNX/resolve/main/ur/sherpa-onnx/") })
+        assertTrue(downloadPaths.none { it.contains("/as/") })
+    }
+
+    @Test
+    fun `repo root paste of a multi subtree repo answers the typed refusal`() = runTest {
+        server.enqueue(MockResponse().setBody(
+            "[" + langSubtreeEntries("as") + "," + langSubtreeEntries("ur") + "]"))
+
+        val result = runCatching {
+            importer.importFromHuggingFaceRepo(
+                "https://huggingface.co/udgamlabs/Shruti-ONNX",
+                family = ModelFamily.MOONSHINE)
+        }
+
+        val e = result.exceptionOrNull()
+        assertTrue("expected AmbiguousSherpaSubtreeException, got: $e", e is AmbiguousSherpaSubtreeException)
+        assertEquals(2, (e as AmbiguousSherpaSubtreeException).subtreeCount)
+        assertEquals(0, store.records().size)
+    }
+
+    @Test
+    fun `missing roles error lists distinct names and caps the found list`() = runTest {
+        // A flat repo (no sherpa subtree) whose subdirs repeat the same 20
+        // junk names: the pre-fix error dumped every flattened duplicate.
+        val entries = (1..20).flatMap { dir ->
+            (1..20).map { f ->
+                """{"type":"file","path":"d$dir/junk$f.bin","size":1}"""
+            }
+        }.joinToString(",\n", "[", "]")
+        server.enqueue(MockResponse().setBody(entries))
+
+        val result = runCatching {
+            importer.importFromHuggingFaceRepo("https://huggingface.co/o/flat-wide")
+        }
+
+        val message = result.exceptionOrNull()?.message ?: ""
+        assertTrue("expected the missing-roles error, got: $message", message.contains("missing required files"))
+        // Each distinct name appears exactly once (400 flattened entries, 20 names).
+        assertEquals(1, Regex("\\bjunk7\\.bin\\b").findAll(message).count())
+        assertTrue("overflow marker must cap at ${ExternalModelImporter.FOUND_LIST_CAP}: $message",
+            message.contains("(+8 more)"))
+        assertTrue("message stays short: ${message.length} chars", message.length < 700)
     }
 }

@@ -920,6 +920,14 @@
     <string name="external_importing_file">جارٍ استيراد %1$s (%2$d من %3$d)…</string>
     <string name="external_import_cancelled">تم إلغاء التنزيل</string>
     <string name="external_import_failed">فشل الاستيراد: %1$s</string>
+    <plurals name="external_import_ambiguous_sherpa_subtree">
+        <item quantity="zero">لا توجد مجلدات نماذج sherpa-onnx في هذا المستودع.</item>
+        <item quantity="one">يحتوي هذا المستودع على مجلد نماذج sherpa-onnx واحد. افتح على Hugging Face مجلد اللغة التي تريدها، وانسخ عنوانه والصقه هنا.</item>
+        <item quantity="two">يحتوي هذا المستودع على مجلدي نماذج sherpa-onnx. افتح على Hugging Face مجلد اللغة التي تريدها، وانسخ عنوانه والصقه هنا.</item>
+        <item quantity="few">يحتوي هذا المستودع على %1$d مجلدات نماذج sherpa-onnx. افتح على Hugging Face مجلد اللغة التي تريدها، وانسخ عنوانه والصقه هنا.</item>
+        <item quantity="many">يحتوي هذا المستودع على %1$d مجلدًا من نماذج sherpa-onnx. افتح على Hugging Face مجلد اللغة التي تريدها، وانسخ عنوانه والصقه هنا.</item>
+        <item quantity="other">يحتوي هذا المستودع على %1$d مجلد نماذج sherpa-onnx. افتح على Hugging Face مجلد اللغة التي تريدها، وانسخ عنوانه والصقه هنا.</item>
+    </plurals>
     <string name="external_imported">تم استيراد %1$s</string>
     <!-- TASK-924: the builtin-restore arm of the offline bundle transfer -->
     <string name="bundle_restored_builtin">تم استعادة %1$s</string>

@@ -1102,6 +1102,12 @@
     <string name="external_importing_file">Імпортування %1$s (%2$d з %3$d)…</string>
     <string name="external_import_cancelled">Завантаження скасовано</string>
     <string name="external_import_failed">Не вдалося імпортувати: %1$s</string>
+    <plurals name="external_import_ambiguous_sherpa_subtree">
+        <item quantity="one">У цьому репозиторії %1$d папка моделей sherpa-onnx. Відкрийте на Hugging Face папку потрібної мови, скопіюйте її адресу та вставте її тут.</item>
+        <item quantity="few">У цьому репозиторії %1$d папки моделей sherpa-onnx. Відкрийте на Hugging Face папку потрібної мови, скопіюйте її адресу та вставте її тут.</item>
+        <item quantity="many">У цьому репозиторії %1$d папок моделей sherpa-onnx. Відкрийте на Hugging Face папку потрібної мови, скопіюйте її адресу та вставте її тут.</item>
+        <item quantity="other">У цьому репозиторії %1$d папок моделей sherpa-onnx. Відкрийте на Hugging Face папку потрібної мови, скопіюйте її адресу та вставте її тут.</item>
+    </plurals>
     <string name="external_imported">Імпортовано %1$s</string>
     <!-- TASK-924: the builtin-restore arm of the offline bundle transfer -->
     <string name="bundle_restored_builtin">Відновлено %1$s</string>

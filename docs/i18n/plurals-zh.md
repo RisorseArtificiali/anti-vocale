@@ -1,6 +1,6 @@
 # Plural rules for values-zh
 
-Extracted from values/strings.xml (1252 strings, 17 plural keys).
+Extracted from values/strings.xml (1252 strings, 18 plural keys).
 
 CLDR cardinal categories for zh: **other**
 
@@ -18,6 +18,7 @@ Every plural key in the package must supply exactly these quantities:
 - `interrupted_runs_oom_text`: `other`
 - `model_info_languages_count`: `other`
 - `model_info_max_audio_seconds`: `other`
+- `external_import_ambiguous_sherpa_subtree`: `other`
 - `conversation_group_count`: `other`
 - `subtitle_import_skipped_cues`: `other`
 - `folder_watch_period_value`: `other`

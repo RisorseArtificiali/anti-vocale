@@ -925,6 +925,10 @@
     <string name="external_importing_file">Importando %1$s (%2$d de %3$d)…</string>
     <string name="external_import_cancelled">Download cancelado</string>
     <string name="external_import_failed">Falha na importação: %1$s</string>
+    <plurals name="external_import_ambiguous_sherpa_subtree">
+        <item quantity="one">Este repositório contém %1$d pasta de modelos sherpa-onnx. Abra no Hugging Face a pasta do idioma desejado, copie o endereço dela e cole aqui.</item>
+        <item quantity="other">Este repositório contém %1$d pastas de modelos sherpa-onnx. Abra no Hugging Face a pasta do idioma desejado, copie o endereço dela e cole aqui.</item>
+    </plurals>
     <string name="external_imported">%1$s importado</string>
     <!-- TASK-924: the builtin-restore arm of the offline bundle transfer -->
     <string name="bundle_restored_builtin">%1$s restaurado</string>

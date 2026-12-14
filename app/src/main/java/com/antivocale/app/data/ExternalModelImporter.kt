@@ -189,6 +189,10 @@ class ExternalModelImporter(
         private const val TAG = "ExternalModelImporter"
         internal const val COPY_BUFFER = 64 * 1024
 
+        /** Distinct names the missing-roles error lists before the "+N more"
+         *  overflow marker (TASK-1181). */
+        internal const val FOUND_LIST_CAP = 12
+
         /** External-data suffixes a split ONNX references inside its protobuf. */
         val SIDECAR_SUFFIXES = listOf("data", "weights")
         val SIDECAR_MARKERS = SIDECAR_SUFFIXES.map { ".onnx.$it".toByteArray(Charsets.US_ASCII) }
@@ -252,7 +256,10 @@ internal fun buildCopyPlan(files: List<String>, family: ModelFamily = ModelFamil
      *  TRANSDUCER files" with no hint that the family is the wrong knob). The
      *  hint is suppressed when the family the user already picked is among
      *  the detected candidates: there it would only restate their own pick
-     *  (the truncated-set chooser route ends exactly there). */
+     *  (the truncated-set chooser route ends exactly there). The found list
+     *  renders DISTINCT names, capped at [FOUND_LIST_CAP]: a monorepo listing
+     *  flattens to hundreds of duplicated bare names (TASK-1181's 250-entry
+     *  wall), which names nothing a second copy makes clearer. */
     private fun missingRolesError(family: ModelFamily, names: List<String>): IllegalArgumentException {
         val detected = when (val d = ModelFamilyDetector.detect(names)) {
             is ModelFamilyDetector.Result.Ambiguous ->
@@ -262,8 +269,11 @@ internal fun buildCopyPlan(files: List<String>, family: ModelFamily = ModelFamil
             ModelFamilyDetector.Result.Unknown -> null
         }
         val looksLike = detected?.let { " The files look like a $it model: pick the $it family and retry." }.orEmpty()
+        val distinct = names.distinct()
+        val shown = distinct.take(FOUND_LIST_CAP)
+        val overflow = if (distinct.size > shown.size) " (+${distinct.size - shown.size} more)" else ""
         return IllegalArgumentException(
-            "missing required files for ${familyDisplayName(family)} (${ModelFamilySupport.forFamily(family).requiredRolesFor(names).joinToString("/")}); found: $names.$looksLike")
+            "missing required files for ${familyDisplayName(family)} (${ModelFamilySupport.forFamily(family).requiredRolesFor(names).joinToString("/")}); found: ${shown.joinToString()}$overflow.$looksLike")
     }
 
     /**
@@ -410,6 +420,9 @@ internal fun buildCopyPlan(files: List<String>, family: ModelFamily = ModelFamil
      * HuggingFace repo import (plan Task 8): file names map to canonical roles via
      * [buildCopyPlan] so downloads land under canonical names; LFS files carry a
      * server-side sha256 pin, plain files get a computed trust-on-first-use pin.
+     * A pasted /tree/main/<subpath> URL restricts the import to that subtree
+     * (TASK-1181); download URLs are built from each file's full [repoPath],
+     * which the restricted listing preserves.
      */
     suspend fun importFromHuggingFaceRepo(
         repoUrl: String,
@@ -420,23 +433,23 @@ internal fun buildCopyPlan(files: List<String>, family: ModelFamily = ModelFamil
         streaming: Boolean = false,
         onProgress: ExternalImportProgress = NOOP_PROGRESS,
     ): ExternalModelRecord {
-        val repoId = HuggingFaceRepoListing.parseRepoId(repoUrl)
+        val target = HuggingFaceRepoListing.parseRepoTarget(repoUrl)
             ?: throw IllegalArgumentException("not a HuggingFace repository URL: $repoUrl")
-        val files = repoListing.listFiles(repoId)
+        val files = repoListing.listFiles(target.repoId, target.subpath)
         val names = files.map { it.name }
         val plan = withSidecars(
             buildCopyPlan(names, family) ?: throw missingRolesError(family, names),
             names)
         val triples = plan.map { (canonical, sourceName) ->
             val source = files.first { it.name == sourceName }
-            val url = repoListing.resolveUrl(repoId, source.repoPath)
+            val url = repoListing.resolveUrl(target.repoId, source.repoPath)
             when (source) {
                 is HuggingFaceRepoListing.HfFile.Lfs -> DownloadTriple(url, canonical, source.sha256, source.size)
                 is HuggingFaceRepoListing.HfFile.Plain -> DownloadTriple(url, canonical, null, source.size)
             }
         }
         return downloadCore(
-            triples, resolveModelType(modelType, family, streaming), repoId.substringAfter('/'),
+            triples, resolveModelType(modelType, family, streaming), target.repoId.substringAfter('/'),
             ExternalModelSource.URL, repoUrl, family, options, languages, streaming,
             licence = null, onProgress = onProgress,
             probeStreaming = shouldProbeStreaming(modelType, family, streaming))
