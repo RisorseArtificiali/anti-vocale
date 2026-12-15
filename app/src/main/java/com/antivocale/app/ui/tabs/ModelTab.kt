@@ -1716,6 +1716,23 @@ private fun CatalogModelSection(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+                        // TASK-1197 follow-up (maintainer, 2026-12-15): the
+                        // benchmark sheet that explained the award chips is
+                        // gone with the histogram section, so the chips would
+                        // render with no source. One caption states where the
+                        // rankings come from, only when a visible variant of
+                        // this entry actually carries an award.
+                        if (remember(entry, visibleEntryIds) {
+                                visibleVariants.any {
+                                    MetricAwards.forVariant(entry.id, it.variantName, visibleEntryIds).any()
+                                }
+                            }) {
+                            Text(
+                                text = stringResource(R.string.metric_awards_provenance),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                         // GH #49: declare the audio-length capability BEFORE download
                         val entryLimit = remember(entry) { audioLimitForCatalogEntry(entry) }
                         AudioLimitLabel(entryLimit)
