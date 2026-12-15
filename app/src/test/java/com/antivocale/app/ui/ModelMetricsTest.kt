@@ -11,11 +11,13 @@ import org.junit.Before
 import org.junit.Test
 
 /**
- * TASK-1179: the metric comparison block's pure core. Pins the 5-block scale
+ * TASK-1179: the model-card metric pure core. Pins the 5-block scale
  * band edges exactly (the AC's calibrated thresholds), the default-variant
  * display rule, the measured-facts provenance, the catalog-derived language
  * counts (Qwen3 59 not 8, Whistle 7 not 100+), and the badge uniqueness on
- * the real catalog (one winner per category).
+ * the real catalog (one winner per category). TASK-1197 removed the
+ * comparison block and its sheets; these functions still feed the surviving
+ * card lane (the per-variant line, the award chips, the placement).
  */
 class ModelMetricsTest {
 
