@@ -464,7 +464,7 @@ dependencies {
     // #4079), NeMo mel log-zero guard (#3999), omnilingual short-input abort
     // (#4043), JNI BMP strings (#4064), espeak-ng/piper-phonemize removed
     // (#4055; AAR contents change).
-    // SRCLIB PIN: k2-fsa/sherpa-onnx v2.0.2 = commit 5d2bd37de78b223a2e8e00e25483d12c5b164299
+    // SRCLIB PIN: k2-fsa/sherpa-onnx v2.0.4 = commit 4d40f91e0ddedf4bc7937aee5a2ca5862785a745
     // (for the F-Droid recipe; keep in sync with scripts/fetch-sherpa-aar.sh).
     // Stock prebuilt AAR (all 4 ABIs).
     implementation(files("libs/sherpa-onnx.aar"))

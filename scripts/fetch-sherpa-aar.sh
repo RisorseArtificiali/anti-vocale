@@ -12,7 +12,7 @@
 
 set -euo pipefail
 
-SHERPA_ONNX_VERSION="2.0.2"
+SHERPA_ONNX_VERSION="2.0.4"
 # SYNC: when bumping, also update .sherpa-version (repo root) and the
 # SRCLIB PIN comment in app/build.gradle.kts (issue #38).
 
