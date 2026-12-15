@@ -189,6 +189,9 @@ class InferenceServiceTeardownRaceTest {
         // saveAuto reads the format even when the folder is null (both are
         // call arguments); the strict mock must answer.
         every { preferences.transcriptExportFormat } returns flowOf("TXT")
+        // GH #223 (TASK-1195): the save path now also reads the source-name
+        // gate before saveAuto; the strict mock must answer it too.
+        every { preferences.autoSaveSourceNames } returns flowOf(false)
 
         // The orchestrator reports success from inside processRequest, on the
         // task job's coroutine, exactly as production does. isShareRequest is

@@ -32,6 +32,7 @@ import com.antivocale.app.util.ProgressThrottler
 import com.antivocale.app.util.SubtitleFormatter
 import com.antivocale.app.util.MarkdownExport
 import com.antivocale.app.util.TranscriptFileSaver
+import com.antivocale.app.util.ExportFileNamer
 import com.antivocale.app.util.formatProcessingTime
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.*
@@ -1526,7 +1527,9 @@ class InferenceService : Service(), TranscriptionListener {
             // exactly as before.
             val saveResult =
                 if (isShareRequest || !isPartial) {
-                    saveTranscriptToFileIfEnabled(taskId, resultText, sourcePackage, segments, failedChunkCount, request?.originTimestampMs)
+                    saveTranscriptToFileIfEnabled(taskId, resultText, sourcePackage, segments, failedChunkCount,
+                        originTimestampMs = request?.originTimestampMs,
+                        audioFilePath = request?.filePath)
                 } else {
                     TranscriptFileSaver.SaveResult.NotConfigured
                 }
@@ -1696,12 +1699,22 @@ class InferenceService : Service(), TranscriptionListener {
         /** TASK-1040: stamps the auto-save filename with the original
          *  message moment when the source carried one. */
         originTimestampMs: Long? = null,
+        /** GH #223 (TASK-1195): the request's audio path; named after its
+         *  stem only when the source-name preference is on AND the path
+         *  carries a real display name ([ExportFileNamer.realSourceName]
+         *  rejects the app-generated staging shapes). */
+        audioFilePath: String? = null,
     ): TranscriptFileSaver.SaveResult {
         return withContext(Dispatchers.IO) {
             // ONE resolution: two reads could pair a fresh signature text
             // with a stale position when a preference edit lands between them.
             val sig = TranscriptSignature.effectiveSpec(
                 preferencesManager, getString(R.string.signature_default_text))
+            // GH #223: the naming gate rides the same read block; OFF (the
+            // default) keeps today's names byte-for-byte.
+            val sourceFileName = if (preferencesManager.autoSaveSourceNames.first()) {
+                ExportFileNamer.realSourceName(audioFilePath)
+            } else null
             // GH #211: the Markdown spec only materializes when the format
             // is MD; specFor reads the summary column only when a summary
             // can reach the file, so TXT saves cost no database read.
@@ -1717,6 +1730,7 @@ class InferenceService : Service(), TranscriptionListener {
                 signature = sig.text,
                 signaturePosition = sig.position,
                 markdown = markdown,
+                sourceFileName = sourceFileName,
             )
         }
     }

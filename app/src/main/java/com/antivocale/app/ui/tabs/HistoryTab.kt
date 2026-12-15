@@ -420,6 +420,12 @@ private fun shareInFormat(
     segmentsJson: String?,
     failedChunkCount: Int,
     outputFileName: String? = null,
+    /** GH #223 (TASK-1195): the row's audio path; when it carries a REAL
+     *  display name, the timed FILE arms are named after its stem (the
+     *  suffix follows the RESOLVED format, so a degraded TXT_TIMED is not
+     *  named _timed). A plain-txt resolution still shares inline, exactly
+     *  as before. */
+    audioStemSourcePath: String? = null,
 ) {
     scope.launch(kotlinx.coroutines.Dispatchers.IO) {
         // Review F1: parse + render + sign ALL run off-main (a streamed
@@ -438,15 +444,49 @@ private fun shareInFormat(
             val timedFile = decision.format == com.antivocale.app.util.SubtitleFormatter.Format.SRT ||
                 decision.format == com.antivocale.app.util.SubtitleFormatter.Format.SRT_WORD ||
                 decision.format == com.antivocale.app.util.SubtitleFormatter.Format.VTT
-            if (outputFileName == null && !timedFile) {
+            // GH #223: the audio-stem name applies to the RESOLVED timed
+            // SUBTITLE arms only; a degraded plain-txt resolution keeps
+            // today's inline share, and sandbox-named rows keep null here.
+            val stemName = audioStemSourcePath
+                ?.let { com.antivocale.app.util.ExportFileNamer.shareStemFileName(it, decision.format) }
+                ?.takeIf { timedFile }
+            if (outputFileName == null && stemName == null && !timedFile) {
                 return@runCatching ShareOutcome.Inline(signed)
             }
-            val shareDir = java.io.File(context.cacheDir, "share").apply { mkdirs() }
+            // GH #223 (d): every share write stages in its OWN subdirectory,
+            // so a second share can never replace a staged file a receiving
+            // app may still be reading (stem-named files collide by design;
+            // the FileProvider cache-path entry covers subdirectories).
+            // Simplify review: the subdirs are stage-once artifacts, so
+            // prune stale entries at next use (the OS reclaims cacheDir only
+            // under storage pressure, which many OEM setups never trigger).
+            // Seven days: far beyond any live handoff (a chooser or a
+            // deferred client read is minutes-to-hours, never a week), yet
+            // tighter than the old layout only by design; the floor cannot
+            // race a live handoff, the fresh entry is always younger than
+            // the cutoff, and a prune failure never blocks the share. The
+            // sweep takes stale FILES too: SharedAudioHandler's share-out
+            // staging still writes flat files into this same directory, and
+            // pre-subdir leftovers would otherwise never age out.
+            runCatching {
+                val cutoff = System.currentTimeMillis() - 7 * 24 * 60 * 60 * 1000L
+                java.io.File(context.cacheDir, "share").listFiles()
+                    ?.forEach { stale ->
+                        if (stale.lastModified() < cutoff) {
+                            if (stale.isDirectory) stale.deleteRecursively() else stale.delete()
+                        }
+                    }
+            }
+            val shareDir = java.io.File(
+                java.io.File(context.cacheDir, "share"),
+                java.util.UUID.randomUUID().toString()).apply { mkdirs() }
             val file = if (outputFileName != null) {
                 // GH #185: the audio-derived name the user picked; the
-                // receiving app sees exactly it. The share dir is staging:
-                // a re-share of the same name replaces the staged copy.
+                // receiving app sees exactly it.
                 java.io.File(shareDir, outputFileName)
+            } else if (stemName != null) {
+                // GH #223: the audio-stem name (unique per subdirectory).
+                java.io.File(shareDir, stemName)
             } else {
                 // Review F2: real uniqueness (createTempFile), not a
                 // second-granularity stamp two fast shares would share.
@@ -2599,13 +2639,18 @@ fun LogEntryItem(
                                                     // projection keeps log.segments null.
                                                     !(rowSegmentsJson ?: log.segments).isNullOrBlank()
                                                 }
+                                                // GH #223 (TASK-1195): the timed
+                                                // subtitle arms carry the row's
+                                                // audio path so a real-named row
+                                                // shares under the audio stem
+                                                // (no new entries for them).
                                                 listOf(
-                                                    R.string.share_format_txt to com.antivocale.app.util.SubtitleFormatter.Format.TXT,
-                                                    R.string.share_format_timed to com.antivocale.app.util.SubtitleFormatter.Format.TXT_TIMED,
-                                                    R.string.share_format_srt to com.antivocale.app.util.SubtitleFormatter.Format.SRT,
-                                                    R.string.share_format_srt_word to com.antivocale.app.util.SubtitleFormatter.Format.SRT_WORD,
-                                                    R.string.share_format_vtt to com.antivocale.app.util.SubtitleFormatter.Format.VTT,
-                                                ).forEach { (labelRes, fmt) ->
+                                                    Triple(R.string.share_format_txt, com.antivocale.app.util.SubtitleFormatter.Format.TXT, false),
+                                                    Triple(R.string.share_format_timed, com.antivocale.app.util.SubtitleFormatter.Format.TXT_TIMED, false),
+                                                    Triple(R.string.share_format_srt, com.antivocale.app.util.SubtitleFormatter.Format.SRT, true),
+                                                    Triple(R.string.share_format_srt_word, com.antivocale.app.util.SubtitleFormatter.Format.SRT_WORD, true),
+                                                    Triple(R.string.share_format_vtt, com.antivocale.app.util.SubtitleFormatter.Format.VTT, true),
+                                                ).forEach { (labelRes, fmt, stemNaming) ->
                                                     ShareFormatOption(
                                                         label = stringResource(labelRes),
                                                     ) {
@@ -2616,7 +2661,8 @@ fun LogEntryItem(
                                                         shareInFormat(
                                                             rowScope, context, fmt,
                                                             { resolveFullText(null) },
-                                                            rowSegmentsJson ?: log.segments, log.failedChunkCount)
+                                                            rowSegmentsJson ?: log.segments, log.failedChunkCount,
+                                                            audioStemSourcePath = if (stemNaming) log.filePath else null)
                                                     }
                                                 }
                                                 // GH #185: the audio-derived txt file names,
@@ -2647,6 +2693,58 @@ fun LogEntryItem(
                                                                 rowSegmentsJson ?: log.segments, log.failedChunkCount,
                                                                 outputFileName = fileName)
                                                         }
+                                                    }
+                                                }
+                                                // GH #223 (TASK-1195): the timed-text
+                                                // FILE arm the reporter asked for.
+                                                // The preview resolves through
+                                                // SubtitleFormatter.resolvedFormat on
+                                                // the PARSED cue list (the same input
+                                                // the dispatch parses), off-main like
+                                                // the readability probe below: a
+                                                // previewed name and the delivered
+                                                // file cannot disagree about the
+                                                // degradation, and a huge cue list
+                                                // never parses on main. The option
+                                                // stands only where the row's audio
+                                                // has a real name.
+                                                var timedPreviewName by remember { mutableStateOf<String?>(null) }
+                                                LaunchedEffect(
+                                                    shareFormatOpen, log.filePath,
+                                                    rowSegmentsJson, log.segments, log.failedChunkCount
+                                                ) {
+                                                    if (!shareFormatOpen) return@LaunchedEffect
+                                                    timedPreviewName =
+                                                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                                            val segments = com.antivocale.app.data.local.TimedSegmentsConverter.fromJson(
+                                                                rowSegmentsJson ?: log.segments)
+                                                            val resolved = com.antivocale.app.util.SubtitleFormatter.resolvedFormat(
+                                                                com.antivocale.app.util.SubtitleFormatter.Format.TXT_TIMED,
+                                                                segments, log.failedChunkCount)
+                                                            com.antivocale.app.util.ExportFileNamer.shareStemFileName(
+                                                                log.filePath, resolved)
+                                                        }
+                                                }
+                                                timedPreviewName?.let { timedFileName ->
+                                                    ShareFormatOption(
+                                                        label = stringResource(
+                                                            R.string.share_format_txt_timed_file_audio_name,
+                                                            timedFileName),
+                                                    ) {
+                                                        shareFormatOpen = false
+                                                        // The EXPLICIT name arm (like the
+                                                        // GH#185 options above): the user
+                                                        // picked a file, so the previewed
+                                                        // name ships as-is even when the
+                                                        // fail-safe degrades the body to
+                                                        // plain text (the preview already
+                                                        // accounted for that degradation).
+                                                        shareInFormat(
+                                                            rowScope, context,
+                                                            com.antivocale.app.util.SubtitleFormatter.Format.TXT_TIMED,
+                                                            { resolveFullText(null) },
+                                                            rowSegmentsJson ?: log.segments, log.failedChunkCount,
+                                                            outputFileName = timedFileName)
                                                     }
                                                 }
                                                 // TASK-1114 (GH #194): the
