@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.app.Person
 import androidx.core.content.pm.ShortcutInfoCompat
+import android.content.pm.ShortcutManager
+import android.os.Build.VERSION.SDK_INT
 import androidx.core.content.pm.ShortcutManagerCompat
 import com.antivocale.app.MainActivity
 import com.antivocale.app.R
@@ -42,6 +44,9 @@ object BubbleConversations {
 
     /** Our dynamic shortcuts' id prefix; nothing else may use it. */
     internal const val SHORTCUT_PREFIX = "reading-bubble-"
+
+    /** TASK-1204: bound our shortcuts well below the ~15 app-wide cap (share/model need the rest). */
+    internal const val MAX_READING_BUBBLE_SHORTCUTS = 5
 
     /**
      * The conversation for a completed run: the sender when the identity
@@ -90,6 +95,12 @@ object BubbleConversations {
      * Publishes (or refreshes) the conversation shortcut. Re-pushing on a
      * repost is the intended use: it refreshes the ranking so the
      * shortcut outlives the notification that references it.
+     * TASK-1204: per-task shortcuts are bounded to [MAX_READING_BUBBLE_SHORTCUTS]:
+     * Android caps dynamic shortcuts (~15 per app shared with share/model
+     * shortcuts), and unbounded growth silently evicts launcher shortcuts.
+     * pushDynamicShortcut already evicts the lowest-ranked on overflow, but
+     * we bound explicitly so the eviction never lands on a share/model
+     * shortcut: our own oldest reading-bubble shortcuts go first.
      */
     fun publish(context: Context, conversation: BubbleConversation) {
         // A shortcut failure must never eat the notification post: the
@@ -104,6 +115,19 @@ object BubbleConversations {
                     Intent(context, MainActivity::class.java).setAction(Intent.ACTION_VIEW))
                 .build()
             ShortcutManagerCompat.pushDynamicShortcut(context, shortcut)
+            // Bound: remove our oldest reading-bubble shortcuts that exceed
+            // the cap (pushDynamicShortcut's own eviction is rank-based and
+            // could pick a share/model shortcut instead of ours).
+            if (SDK_INT >= 30) {
+                val manager = context.getSystemService(ShortcutManager::class.java) ?: return@runCatching
+                val ours = manager.dynamicShortcuts
+                    .filter { it.id.startsWith(SHORTCUT_PREFIX) }
+                    .sortedByDescending { it.lastChangedTimestamp }
+                if (ours.size > MAX_READING_BUBBLE_SHORTCUTS) {
+                    ours.drop(MAX_READING_BUBBLE_SHORTCUTS)
+                        .forEach { manager.removeDynamicShortcuts(listOf(it.id)) }
+                }
+            }
         }
     }
 

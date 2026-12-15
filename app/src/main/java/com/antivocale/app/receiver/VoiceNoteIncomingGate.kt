@@ -74,10 +74,18 @@ object VoiceNoteIncomingGate {
         }
         // Probe only when a candidate could match: an empty window must
         // not pay a second file read (the label pass already probed once).
-        val wide = if (candidates.isEmpty()) null
-        else VoiceNoteIdentityMatcher.select(
-                candidates,
-                VoiceNoteSenderResolution.probeDurationSeconds(audioPreprocessor, localPath))
+        // TASK-1202: a null duration probe (unreadable file, codec error,
+        // timing race) is a MEASUREMENT GAP, not evidence the note is
+        // outgoing: fail open to Blind, exactly like every other state
+        // where the gate cannot see.
+        val duration = if (candidates.isEmpty()) null
+        else VoiceNoteSenderResolution.probeDurationSeconds(audioPreprocessor, localPath)
+        if (candidates.isNotEmpty() && duration == null) {
+            Log.w(TAG, "incoming gate: duration probe failed, failing open to Blind")
+            return Verdict.Blind
+        }
+        val wide = if (candidates.isEmpty() || duration == null) null
+        else VoiceNoteIdentityMatcher.select(candidates, duration)
         Log.i(
             TAG,
             "incoming gate: sighted, ${candidates.size} unconsumed candidate(s) in window, " +

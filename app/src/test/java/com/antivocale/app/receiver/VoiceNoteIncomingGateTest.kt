@@ -1,5 +1,6 @@
 package com.antivocale.app.receiver
 
+import com.antivocale.app.audio.AudioPreprocessor
 import com.antivocale.app.testing.incomingDurationProbe
 import com.antivocale.app.testing.sightedIdentityCache
 import com.antivocale.app.testing.waIdentityNote
@@ -172,5 +173,19 @@ class VoiceNoteIncomingGateTest {
         val cache = sightedIdentityCache(t0, notes = arrayOf(
             waIdentityNote(postedAtMs = t0 - 30_000, durationSeconds = 42)))
         assertEquals(VoiceNoteIncomingGate.Verdict.SightedSkip, evaluate(cache, t0))
+    }
+
+    @Test
+    fun `TASK-1202 a duration probe failure fails open to Blind, not SightedSkip`() {
+        val t0 = System.currentTimeMillis()
+        val cache = sightedIdentityCache(t0, notes = arrayOf(
+            waIdentityNote(postedAtMs = t0 - 30_000, durationSeconds = 6)))
+        val failingProbe = mockk<AudioPreprocessor> {
+            every { getAudioDuration(any()) } throws java.io.IOException("unreadable")
+        }
+        assertEquals(
+            VoiceNoteIncomingGate.Verdict.Blind,
+            VoiceNoteIncomingGate.evaluate(
+                cache, failingProbe, "com.whatsapp", "/local/n.opus", t0, null, false))
     }
 }
