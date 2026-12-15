@@ -811,7 +811,7 @@ class ResultNotificationFactory(private val context: Context) {
         taskId: String,
         preview: String,
     ) {
-        val conversation = BubbleConversations.forResult(context, spec.senderName, spec.sourcePackage)
+        val conversation = BubbleConversations.forResult(context, spec.senderName, spec.sourcePackage, taskId)
         BubbleConversations.publish(context, conversation)
         val self = androidx.core.app.Person.Builder()
             .setName(context.getString(R.string.app_name))

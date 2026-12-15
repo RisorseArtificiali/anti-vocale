@@ -910,15 +910,10 @@ class LogsViewModel @Inject constructor(
      * runCatching owns the error containment.
      */
     private suspend fun pruneReadingBubbleShortcuts() {
-        // TASK-1201 code-review: the publisher uses the SPEC's senderName
-        // (InferenceService nulls it for non-voice-note origins), while the
-        // row carries the ungated sender from any labeling source. Include
-        // BOTH derivations per row so deleting an unrelated row can never
-        // prune a live bubble's conversation shortcut.
-        val live = mutableSetOf<String>()
-        logDao.distinctConversationKeys().forEach { key ->
-            live += BubbleConversations.shortcutIdFor(key.senderName, key.sourcePackageName)
-            live += BubbleConversations.shortcutIdFor(null, key.sourcePackageName)
+        // TASK-1201 device fix: shortcuts are per-task (each result gets its
+        // own bubble), so the live set is every row's taskId derivation.
+        val live = logDao.allTaskIds().mapTo(mutableSetOf()) { taskId ->
+            BubbleConversations.shortcutIdFor(null, null, taskId)
         }
         BubbleConversations.pruneStale(appContext, live)
     }

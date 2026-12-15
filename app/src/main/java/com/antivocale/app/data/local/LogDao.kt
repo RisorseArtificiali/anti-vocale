@@ -400,6 +400,10 @@ interface LogDao {
         val sourcePackageName: String?,
     )
 
+    /** TASK-1201 device fix: the live task ids for bubble-shortcut pruning. */
+    @Query("SELECT taskId FROM logs")
+    suspend fun allTaskIds(): List<String>
+
     /** Records which model handled a task (GH #45); written as soon as the backend is loaded. */
     @Query("UPDATE logs SET modelName = :modelName WHERE taskId = :taskId")
     suspend fun setModelName(taskId: String, modelName: String)

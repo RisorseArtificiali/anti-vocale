@@ -451,7 +451,8 @@ class ResultNotificationFactoryTest {
         val n = factory.build(spec("ciao come stai"), prefs, ReadingMode.BUBBLE)
         assertEquals(NotificationCompat.CATEGORY_MESSAGE, n.category)
         assertEquals(
-            BubbleConversations.shortcutIdFor(null, "org.telegram.messenger"), n.shortcutId)
+            BubbleConversations.shortcutIdFor(null, "org.telegram.messenger", "task-1"),
+            n.shortcutId)
         assertNotNull(n.bubbleMetadata)
         val messages = n.messagesCompat()
         assertEquals(1, messages.size)

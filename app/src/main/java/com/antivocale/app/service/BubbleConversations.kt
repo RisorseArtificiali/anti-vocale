@@ -54,13 +54,14 @@ object BubbleConversations {
         context: Context,
         senderName: String?,
         sourcePackage: String?,
+        taskId: String? = null,
     ): BubbleConversation {
         val displayName = senderName?.takeIf { it.isNotBlank() }
             ?: AppInfoUtils.getAppName(context, sourcePackage)
                 .takeIf { it.isNotBlank() }
             ?: context.getString(R.string.app_name)
         return BubbleConversation(
-            shortcutId = shortcutIdFor(senderName, sourcePackage),
+            shortcutId = shortcutIdFor(senderName, sourcePackage, taskId),
             person = Person.Builder()
                 .setName(displayName)
                 .setImportant(true)
@@ -69,12 +70,15 @@ object BubbleConversations {
     }
 
     /**
-     * The stable shortcut id for a conversation key (the prune side's
-     * derivation; names never enter it, so a display-name change keeps the
-     * conversation).
+     * The stable shortcut id for a conversation key. TASK-1201 device fix:
+     * the taskId is part of the identity so each transcription result gets
+     * its OWN bubble; a shared shortcut made Android deduplicate subsequent
+     * results into the first bubble's conversation (invisible on ColorOS,
+     * where no collapsed head is drawn, the second result vanished).
      */
-    fun shortcutIdFor(senderName: String?, sourcePackage: String?): String {
+    fun shortcutIdFor(senderName: String?, sourcePackage: String?, taskId: String? = null): String {
         val identity = when {
+            !taskId.isNullOrBlank() -> "t:$taskId"
             !senderName.isNullOrBlank() -> "s:$senderName@${sourcePackage.orEmpty()}"
             !sourcePackage.isNullOrBlank() -> "a:$sourcePackage"
             else -> "self"
