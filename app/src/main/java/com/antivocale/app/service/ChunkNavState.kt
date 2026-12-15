@@ -58,6 +58,21 @@ class ChunkNavState(val totalChunks: Int) {
     }
 
     /**
+     * TASK-1203: the transcript accumulated so far, non-blank chunk texts
+     * joined with the pipeline's single-space seam (the orchestrator's
+     * accumulator appends " " + trimmed for exactly these chunks, so this
+     * derivation cannot drift from what the final text's prefix is). A
+     * hole is a blank chunk: never recorded, never spoken. Deliberately
+     * NOT on [snapshot]: the snapshot feeds the 200ms progress ticks,
+     * which never need the full-text join. Its only caller runs on the
+     * same coroutine as [onChunkCompleted] (the run's chunk callback), so
+     * its read cannot interleave with a write.
+     */
+    @Synchronized
+    fun accumulatedText(): String =
+        texts.filterNotNull().joinToString(" ")
+
+    /**
      * Move one chunk toward the oldest. Pins the view (stops following live). No-op if
      * already at the oldest reachable chunk. Returns the new [viewIndex].
      */

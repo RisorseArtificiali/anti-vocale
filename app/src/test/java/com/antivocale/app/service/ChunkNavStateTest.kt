@@ -106,4 +106,30 @@ class ChunkNavStateTest {
         assertNull(s.textAt(0))
         assertNull(s.textAt(5))
     }
+
+    // ---- TASK-1203: the accumulated transcript derivation ----
+
+    @Test
+    fun `accumulated text joins completed chunks in index order with the pipeline seam`() {
+        val s = ChunkNavState(3)
+        s.onChunkCompleted(0, "primo")
+        s.onChunkCompleted(1, "secondo")
+        s.onChunkCompleted(2, "terzo")
+        assertEquals("primo secondo terzo", s.accumulatedText())
+    }
+
+    @Test
+    fun `accumulated text skips blank-chunk holes exactly like the orchestrator accumulator`() {
+        // A blank chunk is never recorded (no interim carries it), so its
+        // slot stays a hole; the join must not emit a double seam for it.
+        val s = ChunkNavState(3)
+        s.onChunkCompleted(0, "primo")
+        s.onChunkCompleted(2, "terzo")
+        assertEquals("primo terzo", s.accumulatedText())
+    }
+
+    @Test
+    fun `accumulated text is empty before any chunk lands`() {
+        assertEquals("", ChunkNavState(2).accumulatedText())
+    }
 }

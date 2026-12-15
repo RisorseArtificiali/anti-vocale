@@ -12,6 +12,7 @@ import com.antivocale.app.ui.TranscriptSheetActivity
 import com.antivocale.app.receiver.TaskerRequestReceiver
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -501,5 +502,113 @@ class ResultNotificationFactoryTest {
         val n = factory.build(spec(text, page = 1), prefs, ReadingMode.BUBBLE)
         assertEquals(page2, n.messagesCompat().single().text?.toString())
     }
+
+    // ---- TASK-1203: the progressive interim ----
+
+    private val interimCancel: android.app.PendingIntent =
+        android.app.PendingIntent.getBroadcast(
+            context, 0, android.content.Intent("test-cancel"),
+            android.app.PendingIntent.FLAG_IMMUTABLE)
+
+    private fun interim(
+        mode: ReadingMode,
+        partial: String,
+    ): Notification = factory.progressiveReadingNotification(
+        readingMode = mode,
+        partialText = partial,
+        taskId = "task-1",
+        senderName = null,
+        sourcePackage = "org.telegram.messenger",
+        completedChunks = 2,
+        totalChunks = 5,
+        firstPostedAt = 1_000L,
+        cancelIntent = interimCancel,
+    )
+
+    @Test
+    fun `bubble interim carries the conversation skin with the partial as the growing message`() {
+        val n = interim(ReadingMode.BUBBLE, "primo pezzo secondo pezzo")
+        assertEquals(NotificationCompat.CATEGORY_MESSAGE, n.category)
+        assertEquals(
+            BubbleConversations.shortcutIdFor(null, "org.telegram.messenger", "task-1"),
+            n.shortcutId)
+        assertNotNull(n.bubbleMetadata)
+        assertEquals(
+            "primo pezzo secondo pezzo",
+            n.messagesCompat().single().text?.toString())
+        // The interim conversation shortcut is published like the result's.
+        val ids = context.getSystemService(android.content.pm.ShortcutManager::class.java)
+            .dynamicShortcuts.map { it.id }
+        assertTrue(n.shortcutId in ids)
+    }
+
+    @Test
+    fun `sheet interim carries the partial as big text without any bubble skin`() {
+        val n = interim(ReadingMode.SHEET, "primo pezzo secondo pezzo")
+        assertNull(n.bubbleMetadata)
+        assertNull(n.shortcutId)
+        assertEquals(
+            "primo pezzo secondo pezzo",
+            n.extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString())
+        assertEquals(
+            "primo pezzo secondo pezzo",
+            n.contentViewText())
+    }
+
+    @Test
+    fun `every interim post is silent and alert-once so progress never rings`() {
+        listOf(ReadingMode.SHEET, ReadingMode.BUBBLE).forEach { mode ->
+            assertTrue(
+                "mode $mode must set only-alert-once (setSilent sets it too)",
+                interim(mode, "test").flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
+        }
+    }
+
+    @Test
+    fun `interim shade tap during transcription opens the main app`() {
+        // The sheet has nothing to show until the row is terminal, so the
+        // interim keeps the plain launch (the kickoff's routing rule).
+        listOf(ReadingMode.SHEET, ReadingMode.BUBBLE).forEach { mode ->
+            val intent = Shadows.shadowOf(interim(mode, "test").contentIntent).savedIntent
+            assertEquals(
+                android.content.ComponentName(context, MainActivity::class.java),
+                intent.component)
+        }
+    }
+
+    @Test
+    fun `interim chunk progress rides the subtext`() {
+        assertEquals(
+            "Live · chunk 2 of 5",
+            interim(ReadingMode.SHEET, "test").subTextCompat())
+    }
+
+    /**
+     * The cap derivation is pure ([ResultNotificationFactory.tailPreview])
+     * because Robolectric's notification shadow itself truncates stored big
+     * text at 1024 chars (probed: a plain 7000-char BigTextStyle comes back
+     * as 1024), which would pin the shadow's limit instead of ours.
+     */
+    @Test
+    fun `interim preview window shows the tail capped, whole text when it fits`() {
+        // Fits: the whole text, no ellipsis.
+        assertEquals("breve testo", ResultNotificationFactory.tailPreview("breve testo"))
+        // Outgrows the window: the NEWEST words stay, one leading ellipsis.
+        val long = List(100) { "parola" }.joinToString(" ") // 699 chars
+        val window = ResultNotificationFactory.tailPreview(long, limit = 100)
+        assertEquals(101, window.length)
+        assertTrue(window.startsWith("…"))
+        assertEquals(long.takeLast(100), window.drop(1))
+        // The production cap is the binder-safe constant, not the shadow's.
+        assertEquals(4_000, ResultNotificationFactory.INTERIM_PREVIEW_CHAR_LIMIT)
+    }
+
+    @Test
+    fun `interim carries the per-task Cancel action the service built`() {
+        val n = interim(ReadingMode.SHEET, "test")
+        assertEquals(listOf("Cancel"), n.titles())
+        assertSame(interimCancel, n.actions!!.single().actionIntent)
+    }
 }
+
 

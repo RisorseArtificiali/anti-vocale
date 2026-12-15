@@ -21,6 +21,7 @@ import com.antivocale.app.data.ShareShortcutManager
 import com.antivocale.app.data.TranscriptionCalibrator
 import com.antivocale.app.data.local.LogDao
 import com.antivocale.app.receiver.TaskerRequestReceiver
+import com.antivocale.app.ui.ReadingMode
 import com.antivocale.app.transcription.DualRefinementPolicy
 import com.antivocale.app.transcription.RequestOverrides
 import com.antivocale.app.transcription.TimedSegment
@@ -80,6 +81,14 @@ class InferenceService : Service(), TranscriptionListener {
         private const val RC_NAV_PREV = 10
         private const val RC_NAV_NEXT = 11
         private const val RC_PAUSE_TASK = 12
+
+        /** TASK-1203: the progressive interim's per-task Cancel. A FIXED
+         * code is correct, not a band: the drain runs one task at a time,
+         * so at most one progressive interim is ever live, and
+         * FLAG_UPDATE_CURRENT re-points the cached intent at each task's
+         * run. The result notification carries no Cancel, so no other
+         * notification shares this code on this component. */
+        private const val RC_CANCEL_TASK_PROGRESSIVE = 13
 
         // TaskId-hash request codes live above the small-constant band: a raw
         // hash can land on a constant's value, and PendingIntent matching
@@ -298,6 +307,51 @@ class InferenceService : Service(), TranscriptionListener {
     // Null outside a multi-chunk progressive job; created on the first interim chunk result
     // and cleared when the next job starts. Single-chunk jobs never create one (nav is a no-op).
     @Volatile private var chunkNavState: ChunkNavState? = null
+
+    /**
+     * TASK-1203: the current task's progressive-reading context, resolved
+     * ONCE per task in the drain coroutine (a suspend preference read; the
+     * chunk callback below is synchronous and must not block on DataStore).
+     * Null when the reading mode is NOTIFICATION or the request never
+     * posts a result notification, the two shapes with no preview to grow.
+     */
+    @Volatile private var readingInterim: ReadingInterimContext? = null
+
+    /**
+     * TASK-1203: the result notification id the current task's progressive
+     * preview posts on. The FIRST multi-chunk preview draws it from the
+     * same allocator the result uses, so the completed result re-posts
+     * that exact id and the system replaces the growing preview in place.
+     * A single field, not a map: the drain serializes tasks, so at most
+     * one preview is ever live (the same invariant the fixed cancel
+     * request code leans on). Consumed by [onSuccess] (handed to
+     * postResult); every path that ends a task without a result (error,
+     * cancel, the per-task finally's belt) goes through
+     * [cancelProgressiveReading].
+     */
+    @Volatile private var progressivePreviewId: Int? = null
+
+    /** TASK-1203: the per-task facts the progressive preview needs. */
+    private data class ReadingInterimContext(
+        val taskId: String,
+        val readingMode: ReadingMode,
+        /** The conversation identity facts, derived exactly as onSuccess
+         *  derives them so the interim and the result are one conversation. */
+        val senderName: String?,
+        val sourcePackage: String?,
+        /** Built ONCE per task: the cancel action's intent is constant for
+         *  the whole run, and a per-chunk rebuild was one binder round trip
+         *  per chunk for nothing. */
+        val cancelIntent: android.app.PendingIntent,
+    )
+
+    /** TASK-1203/736: the voice-note sender label, ONE derivation shared by
+     *  the progressive preview and the result post so the two surfaces name
+     *  the same person (a labeled note reads like the message it
+     *  transcribes; every other origin has no label). */
+    private fun PendingRequest.voiceNoteSender(): String? =
+        senderName.takeIf { source == SOURCE_VOICE_NOTE }
+
     // Latest progress tick cached so renderChunkNavNotification() can refresh ETA/queue subtext
     // without wiping the user's pinned chunk view on a progress-bar update.
     @Volatile private var latestEtaText = ""
@@ -838,6 +892,15 @@ class InferenceService : Service(), TranscriptionListener {
                         transcriptionStartTime = System.currentTimeMillis()
                         // Reset chunk-nav state for the new job (TASK-242).
                         chunkNavState = null
+                        // TASK-1203: resolve this task's progressive-reading
+                        // context once, on the drain coroutine (the suspend
+                        // read cannot sit in the synchronous chunk callback).
+                        // Null on NOTIFICATION mode, on requests that never
+                        // post a result, and on a preference-read failure (a
+                        // failed resolution must not kill the run: the
+                        // preview is an enhancement, never a requirement).
+                        readingInterim = resolveReadingInterim(request)
+                        progressivePreviewId = null
                         latestEtaText = ""
                         latestDurationSeconds = 0
                         latestQueuedCount = 0
@@ -907,6 +970,13 @@ class InferenceService : Service(), TranscriptionListener {
                     } finally {
                         // Belt for the case where we never launched (notification etc.)
                         inFlightTaskIds.remove(request.taskId)
+                        // TASK-1203: the progressive preview must never
+                        // outlive its task. onSuccess and onError consume
+                        // the id on their own paths; this is the belt for
+                        // every other exit (a cancelled run unwinds past
+                        // the orchestrator's no-Room catch with no listener
+                        // terminal call at all).
+                        cancelProgressiveReading()
                     }
                 }
             } catch (e: CancellationException) {
@@ -937,6 +1007,7 @@ class InferenceService : Service(), TranscriptionListener {
                 // that promotion falls back to the bare notification for the
                 // brief moment before the idle stop.
                 chunkNavState = null
+                readingInterim = null
                 lastNavSignature = null
                 lastForegroundNotification = null
                 drainEntered.set(false)
@@ -1315,6 +1386,11 @@ class InferenceService : Service(), TranscriptionListener {
                 ?: ChunkNavState(totalChunks).also { chunkNavState = it }
             active.onChunkCompleted(chunkIndex, chunkText)
             renderChunkNavNotification()
+            // TASK-1203: the reading-mode preview grows on the same
+            // per-chunk cadence (never per token: this callback IS the
+            // chunk boundary). Single-chunk jobs never reach this arm, so a
+            // short note's first notification stays the result itself.
+            postProgressiveReadingPreview(active)
         } else {
             // Single-chunk / non-chunk interim: legacy behavior, no navigation.
             updateNotification(
@@ -1342,6 +1418,87 @@ class InferenceService : Service(), TranscriptionListener {
             startTimeMillis = transcriptionStartTime
         )
     }
+
+    /**
+     * TASK-1203: resolves the per-task progressive-reading context. The
+     * result-notification predicate is derived from the SAME facts
+     * [onSuccess] derives its own from (the orchestrator's
+     * isShareRequest is exactly source == SOURCE_SHARE), so a preview and
+     * its result can never disagree about whether a result follows. A
+     * preference-read failure degrades to the enum's own default (SHEET):
+     * the preview is an enhancement, and unlike postResult's unprotected
+     * read a failed one must never kill the run. (postResult keeps its
+     * own pre-existing behavior there; an interim orphaned by a failed
+     * result post is retired by the builder's stale timeout, the same
+     * backstop that covers a process death.)
+     */
+    private suspend fun resolveReadingInterim(request: PendingRequest): ReadingInterimContext? {
+        if (!postsResultNotification(
+                isShareRequest = request.source == SOURCE_SHARE,
+                source = request.source,
+                catchup = request.catchup)) {
+            return null
+        }
+        val mode = ReadingMode.fromName(
+            runCatching { preferencesManager.readingMode.first() }.getOrNull())
+        if (mode == ReadingMode.NOTIFICATION) return null
+        return ReadingInterimContext(
+            taskId = request.taskId,
+            readingMode = mode,
+            senderName = request.voiceNoteSender(),
+            sourcePackage = request.sourcePackage,
+            cancelIntent = cancelTaskProgressivePendingIntent(request.taskId),
+        )
+    }
+
+    /**
+     * TASK-1203: one progressive-reading preview post per completed chunk.
+     * The id is allocated from the result allocator on the FIRST preview
+     * and reused for every later post, and the result notification re-posts
+     * the same id at completion: one notification slot from first text to
+     * final text, no flicker, no stacking.
+     */
+    private fun postProgressiveReadingPreview(state: ChunkNavState) {
+        val ctx = readingInterim ?: return
+        val partial = state.accumulatedText()
+        if (partial.isBlank()) return
+        val snap = state.snapshot()
+        val id = progressivePreviewId ?: ResultNotificationFactory.nextNotificationId()
+            .also { progressivePreviewId = it }
+        resultNotificationFactory.postProgressiveReading(
+            id = id,
+            readingMode = ctx.readingMode,
+            partialText = partial,
+            taskId = ctx.taskId,
+            senderName = ctx.senderName,
+            sourcePackage = ctx.sourcePackage,
+            completedChunks = snap.liveIndex + 1,
+            totalChunks = snap.totalChunks,
+            firstPostedAt = transcriptionStartTime,
+            cancelIntent = ctx.cancelIntent,
+        )
+    }
+
+    /** TASK-1203: drops the live progressive preview (error, cancel, and the per-task belt). */
+    private fun cancelProgressiveReading() {
+        progressivePreviewId?.let(notificationManager::cancel)
+        progressivePreviewId = null
+    }
+
+    /**
+     * TASK-1203: the progressive interim's Cancel action, built once per
+     * task (see ReadingInterimContext). The FIXED request code re-uses one
+     * cached PendingIntent across tasks: FLAG_UPDATE_CURRENT re-points it
+     * at each task's run, and at most one preview is ever live; see
+     * RC_CANCEL_TASK_PROGRESSIVE.
+     */
+    private fun cancelTaskProgressivePendingIntent(taskId: String) =
+        android.app.PendingIntent.getService(
+            this,
+            RC_CANCEL_TASK_PROGRESSIVE,
+            AudioRequestIntent.cancelTask(this, taskId),
+            android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+        )
 
     private fun handleChunkNavAction(action: String) {
         val state = chunkNavState ?: return
@@ -1502,6 +1659,12 @@ class InferenceService : Service(), TranscriptionListener {
         val fromVoiceNote = request?.source == SOURCE_VOICE_NOTE
         sendSuccessReply(taskId, annotatedResult)
         forgetRequester(taskId)
+        // TASK-1203: hand the progressive preview's id to the result post.
+        // Consumed HERE, synchronously inside the run, so the per-task
+        // finally's cancel belt (which runs once processRequest returns)
+        // can never race this coroutine's later post.
+        val progressiveNotificationId = progressivePreviewId
+        progressivePreviewId = null
         // Every completed task moves the model-recency source: re-derive the
         // launcher's dynamic share shortcuts. Metadata-only side effect on the
         // service scope (IO), must never reach the result path.
@@ -1567,7 +1730,8 @@ class InferenceService : Service(), TranscriptionListener {
                     repetitionSuspected = repetitionSuspected,
                     originTag = "InferenceService",
                     fromVoiceNote = fromVoiceNote,
-                    senderName = request?.senderName.takeIf { fromVoiceNote },
+                    senderName = request?.voiceNoteSender(),
+                    notificationId = progressiveNotificationId,
                 )
             }
         }
@@ -1586,6 +1750,10 @@ class InferenceService : Service(), TranscriptionListener {
     ) {
         sendErrorReply(taskId, errorCode, errorMessage)
         forgetRequester(taskId)
+        // TASK-1203: the error notification posts on its own id; a failed
+        // run's half-grown preview must not linger beside it (the per-task
+        // finally repeats this; both are cancel-and-clear, so idempotent).
+        cancelProgressiveReading()
         // TASK-307: in-app failures get the same notification as share failures.
         // The Logs row records the error either way, but a user actively waiting on
         // an in-app transcription had no immediate signal unless they expanded the row.

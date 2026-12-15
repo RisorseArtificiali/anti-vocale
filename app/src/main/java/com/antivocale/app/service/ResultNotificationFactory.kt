@@ -432,6 +432,14 @@ class ResultNotificationFactory(private val context: Context) {
         originTag: String,
         fromVoiceNote: Boolean = false,
         senderName: String? = null,
+        /**
+         * TASK-1203: the id a progressive interim already posted on (the
+         * service pre-allocated it from the same allocator at the first
+         * multi-chunk preview). Null (every other caller) allocates as
+         * before; the pre-allocated handoff makes the final notification
+         * replace the growing preview in place, one shade slot end to end.
+         */
+        notificationId: Int? = null,
     ) {
         // TASK-598 F5 + TASK-757 review: the caller passes the ALREADY
         // annotated form (it derives it for the auto-copy arm); re-running
@@ -445,7 +453,7 @@ class ResultNotificationFactory(private val context: Context) {
         // TASK-1200: the reading-mode routing resolves at post time (the
         // sheet only exists for a task the row will name).
         val readingMode = ReadingMode.fromName(preferencesManager.readingMode.first())
-        val id = nextNotificationId()
+        val id = notificationId ?: nextNotificationId()
         val spec = ResultNotificationSpec(
             transcriptionText = text,
             signatureText = sig.text,
@@ -471,6 +479,99 @@ class ResultNotificationFactory(private val context: Context) {
         )
         postIfPermitted(id, build(spec, prefs, readingMode))
         Log.i(originTag, "Showed result notification (${text.length} chars), source=$sourcePackage, showShare=${prefs.showShareAction} (id=$id)")
+    }
+
+    /**
+     * TASK-1203: posts one progressive-reading interim on [id] (the SAME id
+     * the completed result will re-post, so the system replaces the growing
+     * preview with the final text instead of stacking a second slot). The
+     * caller owns the cadence (one post per completed chunk, never per
+     * token) and the id's lifetime (cancel it when no result will follow).
+     *
+     * [readingMode] must not be NOTIFICATION: the plain mode keeps today's
+     * behavior (the interim PROCESSING notification only, no preview).
+     */
+    fun postProgressiveReading(
+        id: Int,
+        readingMode: ReadingMode,
+        partialText: String,
+        taskId: String,
+        senderName: String?,
+        sourcePackage: String?,
+        completedChunks: Int,
+        totalChunks: Int,
+        firstPostedAt: Long,
+        cancelIntent: PendingIntent,
+    ) {
+        postIfPermitted(id, progressiveReadingNotification(
+            readingMode, partialText, taskId, senderName, sourcePackage,
+            completedChunks, totalChunks, firstPostedAt, cancelIntent))
+        Log.i(TAG, "Progressive reading preview: chunk $completedChunks/$totalChunks, ${partialText.length} chars (id=$id, mode=$readingMode)")
+    }
+
+    /**
+     * TASK-1203: the progressive interim's builder. The two reading modes
+     * preview the same accumulated text: SHEET as BigTextStyle (readable
+     * expanded in the shade), BUBBLE as the conversation skin's single
+     * message (each chunk re-post grows the preview the bubble shows).
+     * Every post is silent and alert-once (progress must not ring per
+     * chunk); the completed result keeps its own first-post alert. The
+     * preview shows the TAIL of the accumulated text capped at
+     * [INTERIM_PREVIEW_CHAR_LIMIT]: the newest words are the changing
+     * content, so a saturated head would read as frozen, while any run
+     * short enough to fit shows its whole text.
+     *
+     * The bubble message's OWN timestamp is the post time, deliberately
+     * unlike [ResultNotificationSpec.firstPostedAt] (and setWhen): a
+     * growing preview whose message time ticks forward reads live, while a
+     * frozen run-start time reads stale; the result's static message keeps
+     * firstPostedAt as before.
+     *
+     * Not [android.app.Notification.FLAG_ONGOING] and not auto-cancel: a
+     * swipe mid-run may be overridden by the next chunk's post (the text
+     * grew), but a process death mid-run (the OEM-freezer class this app
+     * documents) must never leave an undismissable notification behind.
+     * The same death class is why the interim carries
+     * [INTERIM_STALE_TIMEOUT_MS]: no finally ever runs for a killed
+     * process, so the timeout is the one backstop that retires an
+     * abandoned preview without a sweep. Every chunk post resets it (a
+     * re-post restarts the clock), and the completed result replaces the
+     * interim long before it can fire on a live run; the bound comfortably
+     * exceeds the longest legal transcription (the 2h streaming ceiling).
+     */
+    fun progressiveReadingNotification(
+        readingMode: ReadingMode,
+        partialText: String,
+        taskId: String,
+        senderName: String?,
+        sourcePackage: String?,
+        completedChunks: Int,
+        totalChunks: Int,
+        firstPostedAt: Long,
+        cancelIntent: PendingIntent,
+    ): Notification {
+        val preview = tailPreview(partialText)
+        val builder = NotificationCompat.Builder(context, AppNotificationChannel.TRANSCRIPTION_RESULT.id)
+            .setContentTitle(context.getString(R.string.app_name))
+            .setContentText(preview)
+            .setSmallIcon(android.R.drawable.ic_menu_manage)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setSilent(true)
+            .setOnlyAlertOnce(true)
+            .setWhen(firstPostedAt)
+            .setSubText(context.getString(R.string.chunk_nav_live_subtext, completedChunks, totalChunks))
+            .setContentIntent(plainLaunchPendingIntent())
+            .setTimeoutAfter(INTERIM_STALE_TIMEOUT_MS)
+        if (readingMode == ReadingMode.BUBBLE) {
+            applyConversationSkin(builder, taskId, senderName, sourcePackage, preview, System.currentTimeMillis())
+        } else {
+            builder.setStyle(NotificationCompat.BigTextStyle().bigText(preview))
+        }
+        builder.addAction(
+            android.R.drawable.ic_menu_close_clear_cancel,
+            context.getString(R.string.action_cancel),
+            cancelIntent)
+        return builder.build()
     }
 
     /**
@@ -810,15 +911,32 @@ class ResultNotificationFactory(private val context: Context) {
         spec: ResultNotificationSpec,
         taskId: String,
         preview: String,
+    ) = applyConversationSkin(
+        builder, taskId, spec.senderName, spec.sourcePackage, preview, spec.firstPostedAt)
+
+    /**
+     * TASK-1203: the skin's minimal parameter set, shared by the result arm
+     * above and the progressive interim below. [senderName] follows the
+     * result derivation (a voice-note label only); the interim MUST derive
+     * the same conversation identity or the system treats the growing
+     * preview and the final result as two conversations.
+     */
+    private fun applyConversationSkin(
+        builder: NotificationCompat.Builder,
+        taskId: String,
+        senderName: String?,
+        sourcePackage: String?,
+        preview: String,
+        timestamp: Long,
     ) {
-        val conversation = BubbleConversations.forResult(context, spec.senderName, spec.sourcePackage, taskId)
+        val conversation = BubbleConversations.forResult(context, senderName, sourcePackage, taskId)
         BubbleConversations.publish(context, conversation)
         val self = androidx.core.app.Person.Builder()
             .setName(context.getString(R.string.app_name))
             .build()
         builder.setStyle(
             NotificationCompat.MessagingStyle(self)
-                .addMessage(preview, spec.firstPostedAt, conversation.person))
+                .addMessage(preview, timestamp, conversation.person))
             .setShortcutId(conversation.shortcutId)
             .addPerson(conversation.person)
             .setBubbleMetadata(bubbleMetadata(taskId, conversation))
@@ -915,6 +1033,30 @@ class ResultNotificationFactory(private val context: Context) {
 
         /** Preview truncation for the non-pageable oversized path, unchanged from the previous implementations. */
         const val CHAR_PREVIEW_LIMIT = 100
+
+        /** TASK-1203: the progressive interim's preview cap (binder-safe by
+         *  two orders of magnitude; the full text still arrives with the
+         *  result, whose own paging handles any length). */
+        const val INTERIM_PREVIEW_CHAR_LIMIT = 4_000
+
+        /**
+         * TASK-1203: how long an un-refreshed interim may live (the
+         * freezer-kill backstop; see progressiveReadingNotification).
+         * Four hours: twice the 2h streaming ceiling, so no live run can
+         * ever see its preview time out between chunks.
+         */
+        const val INTERIM_STALE_TIMEOUT_MS = 4L * 60L * 60L * 1000L
+
+        /**
+         * TASK-1203: the interim's preview window. The newest words are
+         * the changing content, so a saturated HEAD would read as frozen;
+         * the window shows the tail, ellipsized at the head only when the
+         * accumulated text outgrows [limit]. Any run short enough to fit
+         * shows its whole text. Pure: the cap is unit-testable here,
+         * outside the notification shadow's own text handling.
+         */
+        fun tailPreview(text: String, limit: Int = INTERIM_PREVIEW_CHAR_LIMIT): String =
+            if (text.length <= limit) text else "…" + text.takeLast(limit)
 
         private const val CONFIDENCE_MEDIUM_THRESHOLD = 0.5f
 
