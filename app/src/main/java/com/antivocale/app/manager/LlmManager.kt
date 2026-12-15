@@ -426,7 +426,8 @@ open class LlmManager @Inject constructor(
             // runner binary ships in nativeLibraryDir (the debug jniLibs
             // build from the TASK-1160 spike); without the binary the
             // ModelLoadError below still applies.
-            if (e.message?.contains("LlmMetadata not found") == true &&
+            val speech2textBundle = e.message?.contains("LlmMetadata not found") == true
+            if (speech2textBundle &&
                 OmniRunnerExecutor.runnerBinary(context).exists()
             ) {
                 Log.i(TAG, "Speech2Text bundle detected; routing to omni_runner exec lane")
@@ -439,6 +440,17 @@ open class LlmManager @Inject constructor(
                 // timer must see the lane as busy during a runner stint).
                 keepAlive.start()
                 return Result.success(Unit)
+            }
+            // TASK-1199: a Speech2Text bundle on a build WITHOUT the runner
+            // binary used to surface the raw engine error ("LlmMetadata not
+            // found"), which reads as model corruption and misled a full
+            // diagnosis session (2026-12-15, TASK-1198's retracted verdict).
+            // Name the real cause: the model file is fine, the APK is not.
+            if (speech2textBundle) {
+                return Result.failure(TranscriptionException.ModelLoadError(
+                    "Speech2Text bundle on a build without the omni_runner binary: " +
+                        "the model file is fine, this build lacks the runner " +
+                        "(development builds must run scripts/fetch-omni-runner.sh once)", e))
             }
             return Result.failure(TranscriptionException.ModelLoadError(
                 "LiteRT-LM could not load this model: ${e.message}", e))
