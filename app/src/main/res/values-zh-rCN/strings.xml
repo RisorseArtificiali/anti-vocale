@@ -329,6 +329,7 @@
     <!-- TASK-1179: metric card strings; the comparison block itself was removed in TASK-1197 -->
     <string name="metric_accuracy_label">准确度</string>
     <string name="metric_speed_label">速度</string>
+    <string name="metric_awards_provenance">奖项排名来自应用内实测的模型对比。</string>
     <string name="metric_value_accuracy_percent">%1$s%%</string>
     <string name="metric_speed_level_1">很低</string>
     <string name="metric_speed_level_2">低</string>

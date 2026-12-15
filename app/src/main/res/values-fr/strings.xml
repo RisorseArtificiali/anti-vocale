@@ -355,6 +355,7 @@
     <!-- TASK-1179: metric card strings; the comparison block itself was removed in TASK-1197 -->
     <string name="metric_accuracy_label">Précision</string>
     <string name="metric_speed_label">Vitesse</string>
+    <string name="metric_awards_provenance">Les classements des récompenses proviennent de la comparaison de modèles mesurée de l\'app.</string>
     <string name="metric_value_accuracy_percent">%1$s%%</string>
     <string name="metric_speed_level_1">Très faible</string>
     <string name="metric_speed_level_2">Faible</string>

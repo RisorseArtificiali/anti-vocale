@@ -423,6 +423,7 @@
     <!-- TASK-1179: metric card strings; the comparison block itself was removed in TASK-1197 -->
     <string name="metric_accuracy_label">Nauwkeurigheid</string>
     <string name="metric_speed_label">Snelheid</string>
+    <string name="metric_awards_provenance">De rangschikkingen van de onderscheidingen komen uit de gemeten modelvergelijking van de app.</string>
     <string name="metric_value_accuracy_percent">%1$s%%</string>
     <string name="metric_speed_level_1">Zeer laag</string>
     <string name="metric_speed_level_2">Laag</string>
