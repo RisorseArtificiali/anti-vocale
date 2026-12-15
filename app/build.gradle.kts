@@ -455,7 +455,7 @@ dependencies {
     // AppAuth for OAuth authentication (HuggingFace)
     implementation(libs.appauth)
 
-    // sherpa-onnx v2.0.2 for ONNX-based ASR (Parakeet TDT, Whisper, Qwen3-ASR, Nemotron).
+    // sherpa-onnx v2.0.4 for ONNX-based ASR (Parakeet TDT, Whisper, Qwen3-ASR, Nemotron).
     // v2.0.0 (TASK-668): JNI C++ exceptions in recognizer/punctuation
     // constructors now surface as Java exceptions (our #3988; re-audit the
     // TranscriptionException flow), whisper byte-level-BPE character-loss fix
