@@ -185,6 +185,15 @@ class PreferencesManagerImpl(
         // (no watermark twin: that source has no keyed catch-up).
         private val VOICE_NOTE_WATCHED_DETECTION_ENABLED = booleanPreferencesKey("voice_note_watched_detection_enabled")
         private val VOICE_NOTE_WATCHED_TREE_URI = stringPreferencesKey("voice_note_watched_tree_uri")
+        // TASK-1187: the received-only gate, one per WhatsApp client (no
+        // watched-folder twin: that source has no notifications to gate on).
+        private val VOICE_NOTE_INCOMING_ONLY = booleanPreferencesKey("voice_note_incoming_only")
+        private val VOICE_NOTE_BUSINESS_INCOMING_ONLY = booleanPreferencesKey("voice_note_business_incoming_only")
+        // TASK-1187: the per-client skip counters (the Settings-page trace).
+        private val VOICE_NOTE_INCOMING_SKIP_COUNT = intPreferencesKey("voice_note_incoming_skip_count")
+        private val VOICE_NOTE_BUSINESS_INCOMING_SKIP_COUNT = intPreferencesKey("voice_note_business_incoming_skip_count")
+        // TASK-1187: the skip ledger (bounded FIFO of skipped task ids).
+        private val VOICE_NOTE_SKIPPED_LEDGER_JSON = stringPreferencesKey("voice_note_skipped_ledger_json")
         // TASK-778: the persisted voice-note watermark (the durable dedup
         // boundary the cold-start catch-up sweep compares against).
         private val VOICE_NOTE_WATERMARK = stringPreferencesKey("voice_note_watermark")
@@ -278,6 +287,12 @@ class PreferencesManagerImpl(
         val voiceNoteBusinessTreeUri: String? = null,
         val voiceNoteWatchedDetectionEnabled: Boolean = PreferencesManager.DEFAULT_VOICE_NOTE_DETECTION_ENABLED,
         val voiceNoteWatchedTreeUri: String? = null,
+        // TASK-1187: the received-only pair, the counters and the ledger.
+        val voiceNoteIncomingOnly: Boolean = PreferencesManager.DEFAULT_VOICE_NOTE_INCOMING_ONLY,
+        val voiceNoteBusinessIncomingOnly: Boolean = PreferencesManager.DEFAULT_VOICE_NOTE_INCOMING_ONLY,
+        val voiceNoteIncomingSkipCount: Int = 0,
+        val voiceNoteBusinessIncomingSkipCount: Int = 0,
+        val voiceNoteSkippedLedgerJson: String? = null,
         val voiceNoteWatermark: String? = null,
         val voiceNoteBusinessWatermark: String? = null,
         val voiceNoteWatchedWatermark: String? = null,
@@ -361,6 +376,12 @@ class PreferencesManagerImpl(
         voiceNoteBusinessTreeUri = this[VOICE_NOTE_BUSINESS_TREE_URI],
         voiceNoteWatchedDetectionEnabled = this[VOICE_NOTE_WATCHED_DETECTION_ENABLED] ?: PreferencesManager.DEFAULT_VOICE_NOTE_DETECTION_ENABLED,
         voiceNoteWatchedTreeUri = this[VOICE_NOTE_WATCHED_TREE_URI],
+        // TASK-1187: the received-only pair, the counters and the ledger.
+        voiceNoteIncomingOnly = this[VOICE_NOTE_INCOMING_ONLY] ?: PreferencesManager.DEFAULT_VOICE_NOTE_INCOMING_ONLY,
+        voiceNoteBusinessIncomingOnly = this[VOICE_NOTE_BUSINESS_INCOMING_ONLY] ?: PreferencesManager.DEFAULT_VOICE_NOTE_INCOMING_ONLY,
+        voiceNoteIncomingSkipCount = this[VOICE_NOTE_INCOMING_SKIP_COUNT] ?: 0,
+        voiceNoteBusinessIncomingSkipCount = this[VOICE_NOTE_BUSINESS_INCOMING_SKIP_COUNT] ?: 0,
+        voiceNoteSkippedLedgerJson = this[VOICE_NOTE_SKIPPED_LEDGER_JSON],
         voiceNoteWatermark = this[VOICE_NOTE_WATERMARK],
         voiceNoteBusinessWatermark = this[VOICE_NOTE_BUSINESS_WATERMARK],
         voiceNoteWatchedWatermark = this[VOICE_NOTE_WATCHED_WATERMARK],
@@ -1200,6 +1221,60 @@ class PreferencesManagerImpl(
             else preferences[VOICE_NOTE_WATCHED_TREE_URI] = uri
         }
         cache.updateAndGet { it.copy(voiceNoteWatchedTreeUri = uri) }
+    }
+
+    // TASK-1187: the received-only gate's per-client pair, the skip
+    // counters and the ledger, the same shape as the blocks above.
+    override val voiceNoteIncomingOnly: Flow<Boolean> = prefFlow(VOICE_NOTE_INCOMING_ONLY, default = PreferencesManager.DEFAULT_VOICE_NOTE_INCOMING_ONLY,
+            cached = { cache.get().voiceNoteIncomingOnly })
+    override val voiceNoteBusinessIncomingOnly: Flow<Boolean> = prefFlow(VOICE_NOTE_BUSINESS_INCOMING_ONLY, default = PreferencesManager.DEFAULT_VOICE_NOTE_INCOMING_ONLY,
+            cached = { cache.get().voiceNoteBusinessIncomingOnly })
+
+    override suspend fun saveVoiceNoteIncomingOnly(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[VOICE_NOTE_INCOMING_ONLY] = enabled
+        }
+        cache.updateAndGet { it.copy(voiceNoteIncomingOnly = enabled) }
+    }
+
+    override suspend fun saveVoiceNoteBusinessIncomingOnly(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[VOICE_NOTE_BUSINESS_INCOMING_ONLY] = enabled
+        }
+        cache.updateAndGet { it.copy(voiceNoteBusinessIncomingOnly = enabled) }
+    }
+
+    override val voiceNoteIncomingSkipCount: Flow<Int> = prefFlow(VOICE_NOTE_INCOMING_SKIP_COUNT, default = 0,
+            cached = { cache.get().voiceNoteIncomingSkipCount })
+    override val voiceNoteBusinessIncomingSkipCount: Flow<Int> = prefFlow(VOICE_NOTE_BUSINESS_INCOMING_SKIP_COUNT, default = 0,
+            cached = { cache.get().voiceNoteBusinessIncomingSkipCount })
+
+    // TASK-1187: bumpVoiceNoteWatermark's shape (read-modify-write inside
+    // ONE edit, so concurrent skips cannot lose a count).
+    override suspend fun bumpVoiceNoteIncomingSkipCount() {
+        dataStore.edit { preferences ->
+            preferences[VOICE_NOTE_INCOMING_SKIP_COUNT] = (preferences[VOICE_NOTE_INCOMING_SKIP_COUNT] ?: 0) + 1
+        }
+        cache.updateAndGet { it.copy(voiceNoteIncomingSkipCount = it.voiceNoteIncomingSkipCount + 1) }
+    }
+
+    override suspend fun bumpVoiceNoteBusinessIncomingSkipCount() {
+        dataStore.edit { preferences ->
+            preferences[VOICE_NOTE_BUSINESS_INCOMING_SKIP_COUNT] =
+                (preferences[VOICE_NOTE_BUSINESS_INCOMING_SKIP_COUNT] ?: 0) + 1
+        }
+        cache.updateAndGet { it.copy(voiceNoteBusinessIncomingSkipCount = it.voiceNoteBusinessIncomingSkipCount + 1) }
+    }
+
+    override val voiceNoteSkippedLedgerJson: Flow<String?> = prefFlowNullable(VOICE_NOTE_SKIPPED_LEDGER_JSON,
+            cached = { cache.get().voiceNoteSkippedLedgerJson })
+
+    override suspend fun saveVoiceNoteSkippedLedgerJson(json: String?) {
+        dataStore.edit { preferences ->
+            if (json == null) preferences.remove(VOICE_NOTE_SKIPPED_LEDGER_JSON)
+            else preferences[VOICE_NOTE_SKIPPED_LEDGER_JSON] = json
+        }
+        cache.updateAndGet { it.copy(voiceNoteSkippedLedgerJson = json) }
     }
 
     override suspend fun bumpVoiceNoteWatermark(candidate: String) {

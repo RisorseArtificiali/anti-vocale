@@ -1425,6 +1425,11 @@
     <string name="voice_note_watched_folder_card_desc">Om de berichten te lezen, verleen eenmalig toegang tot de map waar je andere app ze opslaat (elke map op de opslag van dit apparaat):</string>
     <string name="voice_note_watched_folder_sheet_step2">Open de map waar je andere app spraakberichten opslaat (bijvoorbeeld Music › Signal):</string>
     <string name="voice_note_watched_folder_sheet_step3">Tik met die map geselecteerd (niet openen) op DEZE MAP GEBRUIKEN en daarna op TOESTAAN.</string>
+    <!-- TASK-1187 (GH #222): the received-only gate, per WhatsApp client. -->
+    <string name="voice_note_incoming_only_title">Alleen ontvangen spraakberichten</string>
+    <string name="voice_note_incoming_only_description">Voor het lezen van transcripties op een horloge: slaat de spraakberichten over die je zelf opneemt en verstuurt, zodat alleen berichten die van anderen zijn ontvangen worden getranscribeerd. Een ontvangen bericht wordt herkend aan zijn melding, dus een bericht dat aankomt met automatische media-download uit, terwijl de chat open op het scherm staat, of uit een gedempte chat, kan worden gemist en overgeslagen; dit werkt het best met automatische media-download van WhatsApp aan. Een overgeslagen bericht wordt alleen gelezen om de lengte te meten en daarna weggegooid. Vereist afzenderherkenning en toegang tot meldingen.</string>
+    <string name="voice_note_incoming_only_disabled_hint">Zet afzenderherkenning voor spraakberichten (hieronder) aan en geef toegang tot meldingen om dit te gebruiken.</string>
+    <string name="voice_note_incoming_only_skipped_count">Overgeslagen verstuurde spraakberichten: %1$d</string>
 
     <!-- Back-up en overdracht (TASK-843/844, GH #158) -->
 

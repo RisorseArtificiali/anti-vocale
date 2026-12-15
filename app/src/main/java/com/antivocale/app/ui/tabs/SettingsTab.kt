@@ -2240,6 +2240,17 @@ internal fun VoiceNoteSettingsScreen(
             // recomposition. Android 10 is excluded (scoped storage blocks
             // the tap path; TASK-777 tracks the content-URI arm that would
             // lift this).
+            // The notification-access probe is a binder IPC; refresh it
+            // exactly when the user comes back from the system screen
+            // (ON_RESUME), not on every recomposition. TASK-1187: hoisted
+            // to ONE page-level probe (the identity card below and each
+            // detection section's received-only toggle read the same
+            // state; N sections cost N renders, not N probes).
+            var notificationAccessGranted by remember { mutableStateOf(false) }
+            RecheckOnResume {
+                notificationAccessGranted = androidx.core.app.NotificationManagerCompat
+                    .getEnabledListenerPackages(context).contains(context.packageName)
+            }
             if (com.antivocale.app.data.VoiceNoteDetectionPermission.detectionAvailable()) {
                 // Review F4: ONE page-level poke on resume (the UNCONDITIONAL
                 // TASK-827 reconcile for every coordinator); each section's
@@ -2260,25 +2271,15 @@ internal fun VoiceNoteSettingsScreen(
                         })
                     // key: each source keeps its own remembered state.
                     androidx.compose.runtime.key(source) {
-                        VoiceNoteDetectionSection(viewModel, source)
+                        VoiceNoteDetectionSection(viewModel, source, notificationAccessGranted)
                     }
                 }
             } // end detectionAvailable() gate
             // TASK-735: the voice-note identity listener's app-level gate.
             // The system's notification access is the outer gate; while this
             // toggle is off the listener reads nothing (the RAM-only privacy
-            // contract is on VoiceNoteIdentityListener). The access probe is
-            // NOT remembered: it must re-read when the user returns from the
-            // system screen.
+            // contract is on VoiceNoteIdentityListener).
             val voiceNoteIdentityEnabled by viewModel.voiceNoteIdentityEnabled.collectAsState()
-            // The access probe is a binder IPC; refresh it exactly when the
-            // user comes back from the system screen (ON_RESUME), not on
-            // every recomposition of the section.
-            var notificationAccessGranted by remember { mutableStateOf(false) }
-            RecheckOnResume {
-                notificationAccessGranted = androidx.core.app.NotificationManagerCompat
-                    .getEnabledListenerPackages(context).contains(context.packageName)
-            }
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 ToggleSettingCard(
                     icon = Icons.Default.RecordVoiceOver,
@@ -2412,6 +2413,9 @@ internal fun DictionarySettingsScreen(
 private fun VoiceNoteDetectionSection(
     viewModel: SettingsViewModel,
     source: com.antivocale.app.data.VoiceNoteSource,
+    /** TASK-1187: the page-level notification-access probe (the
+     *  received-only toggle's disabled state derives from it). */
+    notificationAccessGranted: Boolean,
 ) {
     val context = LocalContext.current
     val voiceNoteDetectionEnabled by viewModel.voiceNoteDetectionEnabled(source).collectAsState()
@@ -2614,6 +2618,43 @@ private fun VoiceNoteDetectionSection(
                     }
                 },
             )
+        }
+        // TASK-1187 (GH #222, the smartwatch workflow): the received-only
+        // toggle. ONE toggle per WhatsApp client inside its detection
+        // section, NEVER on the watched-folder source (no notification
+        // origin exists there; the arm below is keyed on the same
+        // resolvesSenderLabels flag the label pass uses). Disabled with
+        // the explanation while sender recognition or notification access
+        // is missing: the gate cannot see anything without both.
+        if (source.resolvesSenderLabels) {
+            val voiceNoteIncomingOnly by viewModel.voiceNoteIncomingOnly(source).collectAsState()
+            val voiceNoteIncomingSkipCount by viewModel.voiceNoteIncomingSkipCount(source).collectAsState()
+            val voiceNoteIdentityEnabled by viewModel.voiceNoteIdentityEnabled.collectAsState()
+            val prerequisitesMet = voiceNoteIdentityEnabled && notificationAccessGranted
+            ToggleSettingCard(
+                icon = Icons.Default.CallReceived,
+                title = stringResource(R.string.voice_note_incoming_only_title),
+                description = stringResource(R.string.voice_note_incoming_only_description),
+                checked = voiceNoteIncomingOnly,
+                onCheckedChange = { enabled ->
+                    viewModel.saveVoiceNoteIncomingOnly(source, enabled)
+                },
+                enabled = prerequisitesMet,
+                supportingText = if (prerequisitesMet) null
+                else stringResource(R.string.voice_note_incoming_only_disabled_hint),
+            )
+            // The skip trace: a running count replaces every notification
+            // the feature suppressed (the count is the wrist-noise-free
+            // trace the task pinned). Rendered only once something was
+            // actually skipped.
+            if (voiceNoteIncomingSkipCount > 0) {
+                Text(
+                    text = stringResource(
+                        R.string.voice_note_incoming_only_skipped_count, voiceNoteIncomingSkipCount),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }
@@ -4517,7 +4558,11 @@ internal val SETTINGS_SEARCH_CARDS: List<SettingsSearchCard> = listOf(
             R.string.voice_note_business_folder_card_desc,
             R.string.voice_note_source_watched_folder,
             R.string.voice_note_watched_detection_description,
-            R.string.voice_note_watched_folder_card_desc),
+            R.string.voice_note_watched_folder_card_desc,
+            // TASK-1187: the received-only toggle lives in each WhatsApp
+            // client's detection section (never on the watched folder).
+            R.string.voice_note_incoming_only_title,
+            R.string.voice_note_incoming_only_description),
         group = SettingsSearchGroup.INTEGRATIONS,
     ),
     SettingsSearchCard(

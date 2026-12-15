@@ -1115,6 +1115,11 @@
     <string name="voice_note_watched_folder_card_desc">नोट पढ़ने के लिए, उस फ़ोल्डर को एक बार एक्सेस दें जिसमें आपकी दूसरी ऐप उन्हें सहेजती है (इस डिवाइस के स्टोरेज में कोई भी फ़ोल्डर):</string>
     <string name="voice_note_watched_folder_sheet_step2">वह फ़ोल्डर खोलें जिसमें आपकी दूसरी ऐप वॉयेस नोट सहेजती है (जैसे Music › Signal):</string>
     <string name="voice_note_watched_folder_sheet_step3">वह फ़ोल्डर चुनकर (खोले बिना) इस फ़ोल्डर का उपयोग करें पर, फिर अनुमति दें पर टैप करें।</string>
+    <!-- TASK-1187 (GH #222): the received-only gate, per WhatsApp client. -->
+    <string name="voice_note_incoming_only_title">केवल प्राप्त वॉइस नोट्स</string>
+    <string name="voice_note_incoming_only_description">घड़ी पर ट्रांसक्रिप्ट पढ़ने के लिए: आपके द्वारा खुद रिकॉर्ड करके भेजे गए वॉइस नोट्स छोड़ दिए जाते हैं, इसलिए केवल दूसरों से प्राप्त नोट्स की ट्रांसक्रिप्ट बनती है। प्राप्त नोट उसके नोटिफिकेशन से पहचाना जाता है, इसलिए मीडिया ऑटो-डाउनलोड बंद होने पर, उसकी चैट स्क्रीन पर खुली होने पर या म्यूट चैट से आने वाला नोट छूट सकता है और छोड़ा जा सकता है; यह सुविधा WhatsApp का मीडिया ऑटो-डाउनलोड चालू होने पर सबसे अच्छी काम करती है। छोड़ा गया नोट केवल उसकी अवधि मापने के लिए पढ़ा जाता है और फिर हटा दिया जाता है। इसके लिए सेंडर पहचान और नोटिफिकेशन एक्सेस आवश्यक है।</string>
+    <string name="voice_note_incoming_only_disabled_hint">इसका उपयोग करने के लिए वॉइस नोट सेंडर पहचान (नीचे) चालू करें और नोटिफिकेशन एक्सेस दें।</string>
+    <string name="voice_note_incoming_only_skipped_count">छोड़े गए भेजे गए वॉइस नोट्स: %1$d</string>
     <string name="share_targets_description">हर डाउनलोड किया मॉडल सिस्टम मेन्यू में अलग विकल्प के रूप में दिखेगा। ऑडियो चुने गए मॉडल से प्रोसेस होगा।</string>
     <string name="advanced_sharing_toggle">डाउनलोड किए मॉडल दिखाएं</string>
     <string name="share_targets_models_info">हर डाउनलोड किया मॉडल शेयर मेन्यू में अलग एंट्री के रूप में दिखेगा। मॉडल मिटाने पर वह मेन्यू से हट जाएगा।</string>

@@ -29,8 +29,11 @@ import com.antivocale.app.data.ShortcutIconStore
 import com.antivocale.app.transcription.BackendRegistry
 import com.antivocale.app.data.PreferencesManager
 import com.antivocale.app.data.saveVoiceNoteDetectionEnabled
+import com.antivocale.app.data.saveVoiceNoteIncomingOnly
 import com.antivocale.app.data.saveVoiceNoteTreeUri
 import com.antivocale.app.data.voiceNoteDetectionEnabled
+import com.antivocale.app.data.voiceNoteIncomingOnly
+import com.antivocale.app.data.voiceNoteIncomingSkipCount
 import com.antivocale.app.data.voiceNoteTreeUri
 import com.antivocale.app.data.ShareShortcutManager
 import com.antivocale.app.data.ShareTargetManager
@@ -712,33 +715,67 @@ class SettingsViewModel @Inject constructor(
             initialValue = PreferencesManager.DEFAULT_VOICE_NOTE_IDENTITY_ENABLED
         )
 
-    /** TASK-271: the voice-note detection gate, one per source (WhatsApp Business support). */
-    private val voiceNoteDetectionEnabledBySource: Map<com.antivocale.app.data.VoiceNoteSource, StateFlow<Boolean>> =
+    /**
+     * The per-source StateFlow map every voice-note preference rides
+     * (TASK-1187 /simplify: the family reached four members; one builder
+     * keeps the sharing policy in one place). Lazy under
+     * WhileSubscribed(5000) like every Settings flow.
+     */
+    private fun <T> perSourceStateFlow(
+        initial: T,
+        flow: PreferencesManager.(source: com.antivocale.app.data.VoiceNoteSource) -> kotlinx.coroutines.flow.Flow<T>,
+    ): Map<com.antivocale.app.data.VoiceNoteSource, StateFlow<T>> =
         com.antivocale.app.data.VoiceNoteSource.entries.associateWith { source ->
-            preferencesManager.voiceNoteDetectionEnabled(source)
+            preferencesManager.flow(source)
                 .stateIn(
                     scope = viewModelScope,
                     started = SharingStarted.WhileSubscribed(5000),
-                    initialValue = PreferencesManager.DEFAULT_VOICE_NOTE_DETECTION_ENABLED
+                    initialValue = initial,
                 )
+        }
+
+    /** TASK-271: the voice-note detection gate, one per source (WhatsApp Business support). */
+    private val voiceNoteDetectionEnabledBySource =
+        perSourceStateFlow(PreferencesManager.DEFAULT_VOICE_NOTE_DETECTION_ENABLED) {
+            voiceNoteDetectionEnabled(it)
         }
 
     fun voiceNoteDetectionEnabled(source: com.antivocale.app.data.VoiceNoteSource): StateFlow<Boolean> =
         voiceNoteDetectionEnabledBySource.getValue(source)
 
     /**
+     * TASK-1187: the received-only gate, per WhatsApp client (default off
+     * like the impl; the watched-folder arm of the accessor is a constant
+     * false, so this map serves every source uniformly).
+     */
+    private val voiceNoteIncomingOnlyBySource =
+        perSourceStateFlow(PreferencesManager.DEFAULT_VOICE_NOTE_INCOMING_ONLY) {
+            voiceNoteIncomingOnly(it)
+        }
+
+    fun voiceNoteIncomingOnly(source: com.antivocale.app.data.VoiceNoteSource): StateFlow<Boolean> =
+        voiceNoteIncomingOnlyBySource.getValue(source)
+
+    /** TASK-1187: the per-client skip counter (the Settings-page trace). */
+    private val voiceNoteIncomingSkipCountBySource = perSourceStateFlow(0) {
+        voiceNoteIncomingSkipCount(it)
+    }
+
+    fun voiceNoteIncomingSkipCount(source: com.antivocale.app.data.VoiceNoteSource): StateFlow<Int> =
+        voiceNoteIncomingSkipCountBySource.getValue(source)
+
+    /** TASK-1187: see [voiceNoteIncomingOnly]. */
+    fun saveVoiceNoteIncomingOnly(source: com.antivocale.app.data.VoiceNoteSource, enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesManager.saveVoiceNoteIncomingOnly(source, enabled)
+        }
+    }
+
+    /**
      * TASK-271: the persisted SAF tree grant on the source's voice-notes
      * folder (the one read route; the coordinator gates detection on it).
      */
-    private val voiceNoteTreeUriBySource: Map<com.antivocale.app.data.VoiceNoteSource, StateFlow<String?>> =
-        com.antivocale.app.data.VoiceNoteSource.entries.associateWith { source ->
-            preferencesManager.voiceNoteTreeUri(source)
-                .stateIn(
-                    scope = viewModelScope,
-                    started = SharingStarted.WhileSubscribed(5000),
-                    initialValue = null
-                )
-        }
+    private val voiceNoteTreeUriBySource = perSourceStateFlow<String?>(null) { voiceNoteTreeUri(it) }
 
     fun voiceNoteTreeUri(source: com.antivocale.app.data.VoiceNoteSource): StateFlow<String?> =
         voiceNoteTreeUriBySource.getValue(source)

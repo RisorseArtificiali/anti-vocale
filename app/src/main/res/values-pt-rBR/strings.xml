@@ -1014,6 +1014,11 @@
     <string name="voice_note_watched_folder_card_desc">Para ler as mensagens, conceda uma vez acesso à pasta onde o outro app as salva (qualquer pasta no armazenamento do dispositivo):</string>
     <string name="voice_note_watched_folder_sheet_step2">Abra a pasta onde o outro app salva as mensagens de voz (por exemplo Music › Signal):</string>
     <string name="voice_note_watched_folder_sheet_step3">Com essa pasta selecionada (sem abri-la), toque em USAR ESTA PASTA e depois em PERMITIR.</string>
+    <!-- TASK-1187 (GH #222): the received-only gate, per WhatsApp client. -->
+    <string name="voice_note_incoming_only_title">Apenas notas de voz recebidas</string>
+    <string name="voice_note_incoming_only_description">Para ler transcrições no relógio: ignora as notas de voz que você mesmo grava e envia, de modo que apenas as notas recebidas de outras pessoas sejam transcritas. Uma nota recebida é reconhecida pela notificação dela, então uma nota que chega com o download automático de mídia desativado, enquanto a conversa dela está aberta na tela, ou de uma conversa silenciada, pode ser perdida e ignorada; isso funciona melhor com o download automático de mídia do WhatsApp ativado. Uma nota ignorada é lida apenas para medir a duração e depois é descartada. Requer reconhecimento de remetente e acesso às notificações.</string>
+    <string name="voice_note_incoming_only_disabled_hint">Para usar isso, ative o reconhecimento de remetente das notas de voz (abaixo) e conceda acesso às notificações.</string>
+    <string name="voice_note_incoming_only_skipped_count">Notas de voz enviadas e ignoradas: %1$d</string>
     <string name="share_targets_description">Cada modelo baixado aparece como item separado no menu do sistema. O áudio é processado pelo modelo selecionado.</string>
     <string name="advanced_sharing_toggle">Mostrar modelos baixados</string>
     <string name="share_targets_models_info">Cada modelo baixado aparecerá como item no menu Compartilhar. Excluir um modelo remove-o do menu.</string>

@@ -42,6 +42,11 @@ class VoiceNoteIdentityListener : NotificationListenerService() {
     private var prefJob: Job? = null
 
     override fun onListenerConnected() {
+        // TASK-1187: stamp the connect time BEFORE anything else: the
+        // incoming-only gate's blindness check reads it (a listener that
+        // connected moments ago has NOT seen the notifications posted
+        // before the connect, so notes detected now are gated blind).
+        cache.listenerConnectedAtMs = System.currentTimeMillis()
         // The collector keeps the check in onNotificationPosted cheap and
         // current; default false until the first emission says otherwise.
         // One collector at a time: a reconnect cancels the previous one
@@ -139,6 +144,19 @@ class VoiceNoteIdentityCache @Inject constructor() {
     @Volatile internal var accepting = false
 
     /**
+     * TASK-1187: the moment the cache's evidence became CONTINUOUS, null
+     * while it is not. The incoming-only gate reads it for its blindness
+     * rule: a notification posted BEFORE this stamp can be missing from
+     * the cache (process death, a rebind, the off window of an
+     * identity-toggle cycle that emptied it), so a detection whose
+     * lookback reaches past the stamp must fail open. Set by the listener
+     * at connect; [clear] invalidates it (the off window dropped
+     * everything older) and the next onListenerConnected restamps: null
+     * is the conservative answer (blind = transcribe).
+     */
+    @Volatile internal var listenerConnectedAtMs: Long? = null
+
+    /**
      * TASK-736 device debugging: a read-only snapshot for the TEST_SPI
      * dump (debug builds only). No names in logcat; this is an explicit
      * adb-driven inspection surface instead.
@@ -188,6 +206,10 @@ class VoiceNoteIdentityCache @Inject constructor() {
     fun clear() {
         entries.clear()
         consumed.clear()
+        // TASK-1187 (code review): an emptied cache has no continuous
+        // evidence, whatever the listener's connect time says; the gate
+        // must fail open until the next connect restamps.
+        listenerConnectedAtMs = null
     }
 
     private fun keyOf(note: VoiceNoteIdentityExtractor.VoiceNote) = note.packageName to note.postedAtMs

@@ -1007,6 +1007,11 @@
     <string name="voice_note_watched_folder_card_desc">要读取这些消息，请一次性授予对其他应用保存它们的文件夹的访问权限（本设备存储中的任意文件夹）：</string>
     <string name="voice_note_watched_folder_sheet_step2">打开其他应用保存语音消息的文件夹（例如 Music › Signal）：</string>
     <string name="voice_note_watched_folder_sheet_step3">选中该文件夹（不要进入）后，点按使用此文件夹，然后点按允许。</string>
+    <!-- TASK-1187 (GH #222): the received-only gate, per WhatsApp client. -->
+    <string name="voice_note_incoming_only_title">仅接收到的语音消息</string>
+    <string name="voice_note_incoming_only_description">用于在手表上阅读转写文字：跳过您自己录制并发送的语音消息，只转写从其他人收到的消息。收到的消息通过其通知识别，因此在媒体自动下载关闭、其聊天在屏幕上打开或来自静音聊天时到达的消息可能被漏掉并跳过；在 WhatsApp 开启媒体自动下载时效果最佳。被跳过的消息仅为测量时长而读取，随后即被舍弃。需要发件人识别和通知访问权限。</string>
+    <string name="voice_note_incoming_only_disabled_hint">使用此功能需开启下方的语音消息发件人识别，并授予通知访问权限。</string>
+    <string name="voice_note_incoming_only_skipped_count">已跳过的发出语音消息：%1$d</string>
     <string name="share_targets_description">每个已下载的模型都会作为单独的选项出现在系统菜单中。音频由所选模型处理。</string>
     <string name="advanced_sharing_toggle">显示已下载的模型</string>
     <string name="share_targets_models_info">每个已下载的模型都会作为一项出现在分享菜单中。删除模型后即从菜单中移除。</string>

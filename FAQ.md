@@ -122,6 +122,10 @@ Yes, for WhatsApp and WhatsApp Business. In **Settings > Voice notes**, turn on 
 
 Two usual causes. Phones with aggressive battery managers can suspend the app: notes arriving while it is suspended are missed until it wakes, and excluding Anti-Vocale from battery optimization makes the automatic mode reliable. And if WhatsApp's folder was deleted and recreated (a reinstall, a cleanup tool), the stored folder permission can die: open Settings > Voice notes and pick the folder again from the card of that app (WhatsApp and WhatsApp Business each keep their own).
 
+### Can it skip the voice notes I send myself?
+
+Yes. If you read the transcripts on a watch (where playing the audio is impractical), turn on "Only received voice notes" in Settings > Voice notes, in the section of the app you use: notes you record and send yourself are then skipped, and only notes received from other people are transcribed. A received note is recognized by its notification, which is why the setting needs sender recognition and notification access, and why a received note can occasionally be skipped by mistake: with media auto-download off the notification can long precede the file, and WhatsApp posts no notification for a chat that is open on screen or muted. It works best with WhatsApp media auto-download on. A skipped note is read only to measure its length and is then discarded, and the Settings page keeps a running count of the skipped notes. One exception: a note longer than this device can transcribe in a single pass still reports the usual length-limit notice instead of being skipped silently.
+
 ## Automation
 
 ### Can another app use Anti-Vocale as its transcriber?

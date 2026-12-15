@@ -13,7 +13,9 @@ package com.antivocale.app.data
  *   SAF grants are per-install and arrive dead), voice_note_watermark and
  *   voice_note_business_watermark (each names THIS install's note
  *   history for its client; restored elsewhere it would
- *   wrongly suppress that install's catch-up), scheduled_folders_json (carries
+ *   wrongly suppress that install's catch-up), the TASK-1187 skip counters
+ *   and skip ledger (this install's received-only trace and dedup state,
+ *   the same watermark class), scheduled_folders_json (carries
  *   a device-derived file-snapshot dedup memory), external_models_json
  *   (references this device's sandbox dirs; models travel via the bundle),
  *   all *_model_path keys, measured_model_memory and demoted_backends
@@ -63,6 +65,11 @@ object BackupSettingsKeys {
         "voice_note_detection_enabled",
         "voice_note_identity_enabled",
         "voice_note_watched_detection_enabled",
+        // TASK-1187: the received-only gates are user preferences (the
+        // skip counters and the skip ledger stay device-bound: this
+        // install's trace and dedup state, the watermark class).
+        "voice_note_incoming_only",
+        "voice_note_business_incoming_only",
         "word_tap_seek",
     )
 

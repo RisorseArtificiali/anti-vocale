@@ -1375,6 +1375,11 @@
     <string name="voice_note_watched_folder_card_desc">لقراءة الرسائل، امنح مرة واحدة الوصول إلى المجلد الذي يحفظ فيه التطبيق الآخر رسائله (أي مجلد في مساحة تخزين هذا الجهاز):</string>
     <string name="voice_note_watched_folder_sheet_step2">افتح المجلد الذي يحفظ فيه التطبيق الآخر الرسائل الصوتية (مثل Music › Signal):</string>
     <string name="voice_note_watched_folder_sheet_step3">مع تحديد ذلك المجلد (دون فتحه)، انقر استخدام هذا المجلد ثم السماح.</string>
+    <!-- TASK-1187 (GH #222): the received-only gate, per WhatsApp client. -->
+    <string name="voice_note_incoming_only_title">الرسائل الصوتية المستلمة فقط</string>
+    <string name="voice_note_incoming_only_description">لقراءة النصوص على الساعة: يتخطى الرسائل الصوتية التي تسجلها وترسلها بنفسك، فلا تُكتب نصيًا إلا الرسائل المستلمة من الآخرين. يتم التعرف على الرسالة المستلمة من خلال إشعارها، لذا قد تفوت رسالة تصل مع إيقاف التنزيل التلقائي للوسائط، أو أثناء فتح محادثتها على الشاشة، أو من محادثة مكتمتة، فتُتخطى؛ يعمل هذا الخيار على أفضل وجه مع تفعيل التنزيل التلقائي للوسائط في واتساب. تُقرأ الرسالة المتخطاة فقط لقياس مدتها ثم يتم حذفها. يتطلب التعرف على المرسل والوصول إلى الإشعارات.</string>
+    <string name="voice_note_incoming_only_disabled_hint">لاستخدام هذا، فعّل التعرف على مرسلي الرسائل الصوتية (أدناه) وامنح الوصول إلى الإشعارات.</string>
+    <string name="voice_note_incoming_only_skipped_count">الرسائل الصوتية المرسلة التي تم تخطيها: %1$d</string>
     <string name="bundle_restore_download_active">لا يزال تنزيل هذا النموذج قيد التقدم. انتظر انتهاءه أو ألغِه ثم استورد الحزمة مرة أخرى.</string>
     <string name="model_download_restore_active">تتم استعادة هذا النموذج الآن. انتظر انتهاءها ثم نزّله مرة أخرى.</string>
 

@@ -141,8 +141,13 @@ object VoiceNoteSenderResolution {
 
     private const val TAG = "VoiceNoteIdentity"
 
-    /** One re-check; the notification-vs-file race is seconds at most. */
-    private const val RACE_WINDOW_MS = 2_000L
+    /**
+     * One re-check; the notification-vs-file race is seconds at most.
+     * TASK-1187: internal so [VoiceNoteIncomingGate]'s forward window
+     * rides the SAME bound (one owner of the race-window number; the
+     * label pass's own uses are untouched).
+     */
+    internal const val RACE_WINDOW_MS = 2_000L
 
     /**
      * How far a candidate notification may sit from the file event: the

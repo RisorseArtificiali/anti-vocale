@@ -1014,6 +1014,11 @@
     <string name="voice_note_watched_folder_card_desc">Pour lire les notes, accordez une fois l\'accès au dossier où votre autre application les enregistre (n\'importe quel dossier du stockage de cet appareil) :</string>
     <string name="voice_note_watched_folder_sheet_step2">Ouvrez le dossier où votre autre application enregistre les notes vocales (par exemple Music › Signal) :</string>
     <string name="voice_note_watched_folder_sheet_step3">Ce dossier sélectionné (sans l\'ouvrir), touchez UTILISER CE DOSSIER puis AUTORISER.</string>
+    <!-- TASK-1187 (GH #222): the received-only gate, per WhatsApp client. -->
+    <string name="voice_note_incoming_only_title">Seulement les messages vocaux reçus</string>
+    <string name="voice_note_incoming_only_description">Pour lire les transcriptions sur une montre : ignore les messages vocaux que vous enregistrez et envoyez vous-même, de sorte que seuls les messages reçus d\'autres personnes sont transcrits. Un message reçu est reconnu grâce à sa notification : un message qui arrive avec le téléchargement automatique des médias désactivé, pendant que sa conversation est ouverte à l\'écran ou depuis une conversation en sourdine, peut donc être manqué et ignoré ; cela fonctionne mieux avec le téléchargement automatique des médias de WhatsApp activé. Un message ignoré n\'est lu que pour mesurer sa durée, puis il est supprimé. Nécessite la reconnaissance de l\'expéditeur et l\'accès aux notifications.</string>
+    <string name="voice_note_incoming_only_disabled_hint">Pour l\'utiliser, activez la reconnaissance de l\'expéditeur des messages vocaux (ci-dessous) et accordez l\'accès aux notifications.</string>
+    <string name="voice_note_incoming_only_skipped_count">Messages vocaux envoyés ignorés : %1$d</string>
     <string name="share_targets_description">Chaque modèle téléchargé apparaît comme entrée distincte dans le menu système. L\'audio est traité par le modèle sélectionné.</string>
     <string name="advanced_sharing_toggle">Afficher les modèles téléchargés</string>
     <string name="share_targets_models_info">Chaque modèle téléchargé apparaîtra comme entrée dans le menu Partager. Supprimer un modèle le retire du menu.</string>
