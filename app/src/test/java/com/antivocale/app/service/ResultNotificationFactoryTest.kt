@@ -6,6 +6,9 @@ import androidx.core.app.NotificationCompat
 import androidx.test.core.app.ApplicationProvider
 import com.antivocale.app.data.AppNotificationPreferences
 import com.antivocale.app.receiver.NotificationActionReceiver
+import com.antivocale.app.MainActivity
+import com.antivocale.app.ui.ReadingMode
+import com.antivocale.app.ui.TranscriptSheetActivity
 import com.antivocale.app.receiver.TaskerRequestReceiver
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -86,10 +89,46 @@ class ResultNotificationFactoryTest {
     @Test
     fun `short single page text keeps today's layout`() {
         val text = "ciao come stai"
-        val n = factory.build(spec(text), prefs)
+        val n = factory.build(spec(text), prefs, ReadingMode.NOTIFICATION)
         assertEquals(listOf("Copy", "Send to Telegram"), n.titles())
         assertEquals(text, n.contentViewText())
         assertNull(n.subTextCompat())
+    }
+
+    /**
+     * TASK-1200: the content-intent routing. SHEET points the tap at the
+     * translucent TranscriptSheetActivity carrying the task id (its whole
+     * content address); the builder's default (the OFF arm) and the
+     * task-id-less sheet fallback keep the pre-1200 MainActivity launch
+     * byte-identical.
+     */
+    @Test
+    fun `sheet reading mode routes the tap to the transcript sheet with the task id`() {
+        val n = factory.build(spec("ciao"), prefs, ReadingMode.SHEET)
+        val intent = Shadows.shadowOf(n.contentIntent).savedIntent
+        assertEquals(
+            android.content.ComponentName(context, TranscriptSheetActivity::class.java),
+            intent.component)
+        assertEquals("task-1", intent.getStringExtra(TranscriptSheetActivity.EXTRA_TASK_ID))
+    }
+
+    @Test
+    fun `default reading mode keeps the main app launch with the highlight id`() {
+        val n = factory.build(spec("ciao"), prefs, ReadingMode.NOTIFICATION)
+        val intent = Shadows.shadowOf(n.contentIntent).savedIntent
+        assertEquals(
+            android.content.ComponentName(context, MainActivity::class.java),
+            intent.component)
+        assertEquals("task-1", intent.getStringExtra(MainActivity.EXTRA_HIGHLIGHT_TASK_ID))
+    }
+
+    @Test
+    fun `sheet reading mode without a task id keeps the main app launch`() {
+        val n = factory.build(spec("ciao").copy(taskId = null), prefs, ReadingMode.SHEET)
+        val intent = Shadows.shadowOf(n.contentIntent).savedIntent
+        assertEquals(
+            android.content.ComponentName(context, MainActivity::class.java),
+            intent.component)
     }
 
     /**
@@ -105,7 +144,7 @@ class ResultNotificationFactoryTest {
             "org.telegram.messenger.web" to "Telegram"
         )
         forks.forEach { (source, label) ->
-            val n = factory.build(spec("ciao", sourcePackage = source), prefs)
+            val n = factory.build(spec("ciao", sourcePackage = source), prefs, ReadingMode.NOTIFICATION)
             val action = n.actions!!.first { it.title.toString() == "Send to $label" }
             assertEquals(
                 "share-back target for $source",
@@ -119,13 +158,13 @@ class ResultNotificationFactoryTest {
     @Test
     fun `share back target keeps the pre-TASK-433 family mappings`() {
         // WhatsApp family flavors normalize to the canonical client.
-        val w4b = factory.build(spec("ciao", sourcePackage = "com.whatsapp.w4b"), prefs)
+        val w4b = factory.build(spec("ciao", sourcePackage = "com.whatsapp.w4b"), prefs, ReadingMode.NOTIFICATION)
         val w4bAction = w4b.actions!!.first { it.title.toString() == "Send to WhatsApp Business" }
         assertEquals("com.whatsapp", Shadows.shadowOf(w4bAction.actionIntent).savedIntent.`package`)
 
         // Apps outside every family share back to exactly themselves.
         listOf("org.thoughtcrime.securesms", "com.example.unknown").forEach { source ->
-            val n = factory.build(spec("ciao", sourcePackage = source), prefs)
+            val n = factory.build(spec("ciao", sourcePackage = source), prefs, ReadingMode.NOTIFICATION)
             val action = n.actions!!.first { it.title.toString().startsWith("Send to ") }
             assertEquals(source, Shadows.shadowOf(action.actionIntent).savedIntent.`package`)
         }
@@ -134,7 +173,7 @@ class ResultNotificationFactoryTest {
     @Test
     fun `medium text fits one page without truncation or counter`() {
         val text = List(45) { "parola" }.joinToString(" ") // 314 chars (7n - 1)
-        val n = factory.build(spec(text), prefs)
+        val n = factory.build(spec(text), prefs, ReadingMode.NOTIFICATION)
         assertEquals(text, n.contentViewText())
         assertNull(n.subTextCompat())
         assertEquals(listOf("Copy", "Send to Telegram"), n.titles())
@@ -142,38 +181,38 @@ class ResultNotificationFactoryTest {
 
     @Test
     fun `first page shows Copy Share Next in that order`() {
-        val n = factory.build(spec(longText(3)), prefs)
+        val n = factory.build(spec(longText(3)), prefs, ReadingMode.NOTIFICATION)
         assertEquals(listOf("Copy", "Send to Telegram", "Next"), n.titles())
     }
 
     @Test
     fun `middle page drops Share and shows Prev before Next`() {
-        val n = factory.build(spec(longText(3), page = 1), prefs)
+        val n = factory.build(spec(longText(3), page = 1), prefs, ReadingMode.NOTIFICATION)
         assertEquals(listOf("Copy", "Previous", "Next"), n.titles())
     }
 
     @Test
     fun `last page has Prev and no Next`() {
-        val n = factory.build(spec(longText(3), page = 2), prefs)
+        val n = factory.build(spec(longText(3), page = 2), prefs, ReadingMode.NOTIFICATION)
         assertEquals(listOf("Copy", "Send to Telegram", "Previous"), n.titles())
     }
 
     @Test
     fun `copiedToClipboard rides the subText line (TASK-385)`() {
-        val n = factory.build(spec("ciao come stai").copy(copiedToClipboard = true), prefs)
+        val n = factory.build(spec("ciao come stai").copy(copiedToClipboard = true), prefs, ReadingMode.NOTIFICATION)
         assertEquals("Copied to clipboard", n.subTextCompat())
     }
 
     @Test
     fun `an auto-save failure rides the subText, after the repetition warning (TASK-722)`() {
         val n = factory.build(
-            spec("ciao come stai").copy(saveFailureReason = "create_refused"), prefs)
+            spec("ciao come stai").copy(saveFailureReason = "create_refused"), prefs, ReadingMode.NOTIFICATION)
         assertEquals("Auto-save failed (create_refused)", n.subTextCompat())
         // TASK-583 order contract: when both facts are present the repetition
         // warning leads, the save failure follows.
         val both = factory.build(
             spec(longText(3), page = 1).copy(
-                repetitionSuspected = true, saveFailureReason = "not_writable"), prefs)
+                repetitionSuspected = true, saveFailureReason = "not_writable"), prefs, ReadingMode.NOTIFICATION)
         val sub = requireNotNull(both.subTextCompat())
         assertTrue(sub.indexOf("Repetition") < sub.indexOf("Auto-save failed"))
     }
@@ -181,18 +220,18 @@ class ResultNotificationFactoryTest {
     @Test
     fun `a successful auto-save names the destination folder (GH #128)`() {
         val n = factory.build(
-            spec("ciao come stai").copy(savedFolderName = "rec", savedFileName = "a.txt"), prefs)
+            spec("ciao come stai").copy(savedFolderName = "rec", savedFileName = "a.txt"), prefs, ReadingMode.NOTIFICATION)
         assertEquals("Saved a.txt to rec", n.subTextCompat())
         // TASK-798 review: a pre-update repost carries the folder but no
         // file name; the nameless variant must render (not "").
         val nameless = factory.build(
-            spec("ciao come stai").copy(savedFolderName = "rec"), prefs)
+            spec("ciao come stai").copy(savedFolderName = "rec"), prefs, ReadingMode.NOTIFICATION)
         assertEquals("Saved to rec", nameless.subTextCompat())
         // the destination is a SUCCESS fact: a failure, when present, wins the
         // line instead (the two never ride together from one save).
         val failed = factory.build(
             spec("ciao come stai").copy(
-                saveFailureReason = "create_refused", savedFolderName = "rec"), prefs)
+                saveFailureReason = "create_refused", savedFolderName = "rec"), prefs, ReadingMode.NOTIFICATION)
         assertEquals("Auto-save failed (create_refused)", failed.subTextCompat())
     }
 
@@ -206,7 +245,7 @@ class ResultNotificationFactoryTest {
                 refinedFrom = "whisper",
                 notRefined = true,
                 detectedLanguage = "it",
-            ), prefs)
+            ), prefs, ReadingMode.NOTIFICATION)
         val next = n.actions!!.first { it.title == "Next" }.actionIntent
         val saved = Shadows.shadowOf(next).savedIntent
         // TASK-764: assert through the ONE round-trip owner (read side),
@@ -222,14 +261,14 @@ class ResultNotificationFactoryTest {
 
     @Test
     fun `paged subtext shows page counter`() {
-        val n = factory.build(spec(longText(3), page = 1), prefs)
+        val n = factory.build(spec(longText(3), page = 1), prefs, ReadingMode.NOTIFICATION)
         assertEquals("Page 2 of 3", n.subTextCompat())
     }
 
     @Test
     fun `copy action carries the full text even mid paging`() {
         val text = longText(3)
-        val n = factory.build(spec(text, page = 1), prefs)
+        val n = factory.build(spec(text, page = 1), prefs, ReadingMode.NOTIFICATION)
         val intent = Shadows.shadowOf(n.actions!!.first { it.title == "Copy" }.actionIntent).savedIntent
         assertEquals(NotificationActionReceiver.ACTION_COPY_TRANSCRIPTION, intent.action)
         assertEquals(text, intent.getStringExtra(NotificationActionReceiver.EXTRA_TRANSCRIPTION_TEXT))
@@ -238,7 +277,7 @@ class ResultNotificationFactoryTest {
     @Test
     fun `nav intent carries full text page and notification id`() {
         val text = longText(2)
-        val n = factory.build(spec(text), prefs)
+        val n = factory.build(spec(text), prefs, ReadingMode.NOTIFICATION)
         val intent = Shadows.shadowOf(n.actions!!.first { it.title == "Next" }.actionIntent).savedIntent
         assertEquals(NotificationActionReceiver.ACTION_PAGE_NEXT, intent.action)
         // TASK-764: read through the one round-trip owner.
@@ -252,7 +291,7 @@ class ResultNotificationFactoryTest {
     @Test
     fun `prev intent carries full text and page index`() {
         val text = longText(3)
-        val n = factory.build(spec(text, page = 1), prefs)
+        val n = factory.build(spec(text, page = 1), prefs, ReadingMode.NOTIFICATION)
         val intent = Shadows.shadowOf(n.actions!!.first { it.title == "Previous" }.actionIntent).savedIntent
         assertEquals(NotificationActionReceiver.ACTION_PAGE_PREV, intent.action)
         val back = ResultNotificationSpecNav.readFrom(intent)!!
@@ -265,7 +304,7 @@ class ResultNotificationFactoryTest {
     @Test
     fun `oversized text falls back to truncated preview and char counter`() {
         val text = List(9_000) { "parola" }.joinToString(" ")
-        val n = factory.build(spec(text), prefs)
+        val n = factory.build(spec(text), prefs, ReadingMode.NOTIFICATION)
         assertTrue(n.contentViewText()!!.endsWith("…"))
         assertTrue(n.subTextCompat()!!.startsWith("100 of"))
         assertEquals(listOf("Copy", "Send to Telegram"), n.titles())
@@ -273,7 +312,7 @@ class ResultNotificationFactoryTest {
 
     @Test
     fun `repost never re-alerts and keeps firstPostedAt`() {
-        val n = factory.build(spec(longText(2), page = 1, repost = true), prefs)
+        val n = factory.build(spec(longText(2), page = 1, repost = true), prefs, ReadingMode.NOTIFICATION)
         assertTrue(n.flags.toInt() and Notification.FLAG_ONLY_ALERT_ONCE != 0)
         assertEquals(1_000L, n.`when`)
     }
@@ -283,14 +322,14 @@ class ResultNotificationFactoryTest {
         // Native ICU display name for "it" (util/LanguageNames), independent of
         // the app locale. detected_language format: "Detected: %1$s"
         // confidence_low: "Low confidence"
-        val n = factory.build(langSpec(longText(3), page = 1), prefs)
+        val n = factory.build(langSpec(longText(3), page = 1), prefs, ReadingMode.NOTIFICATION)
         assertEquals("Page 2 of 3 · Detected: Italiano · Low confidence", n.subTextCompat())
     }
     /** TASK-647: the copy and share actions carry the signed text; the notification BODY stays raw. */
     @Test
     fun `signature signs the copy action while the body stays raw`() {
         val n = factory.build(
-            spec("ciao", signatureText = "-- AI --", signaturePosition = "append"), prefs)
+            spec("ciao", signatureText = "-- AI --", signaturePosition = "append"), prefs, ReadingMode.NOTIFICATION)
         assertEquals("ciao", n.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
         val copyAction = n.actions.first { it.actionIntent != null }
         val saved = org.robolectric.Shadows.shadowOf(copyAction.actionIntent).savedIntent
@@ -301,7 +340,7 @@ class ResultNotificationFactoryTest {
 
     @Test
     fun `blank signature leaves the copy action raw`() {
-        val n = factory.build(spec("ciao"), prefs)
+        val n = factory.build(spec("ciao"), prefs, ReadingMode.NOTIFICATION)
         assertEquals("ciao", n.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
         val copyAction = n.actions.first { it.actionIntent != null }
         val saved = org.robolectric.Shadows.shadowOf(copyAction.actionIntent).savedIntent
@@ -381,22 +420,22 @@ class ResultNotificationFactoryTest {
         // The sender is the title (an OEM header truncates long subTexts),
         // the app the subText.
         val labeled = factory.build(
-            spec("ciao", sourcePackage = "com.whatsapp.w4b").copy(fromVoiceNote = true, senderName = "Anna"), prefs)
+            spec("ciao", sourcePackage = "com.whatsapp.w4b").copy(fromVoiceNote = true, senderName = "Anna"), prefs, ReadingMode.NOTIFICATION)
         assertEquals("Anna", labeled.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString())
         assertEquals("WhatsApp Business", labeled.subTextCompat())
         // Unlabeled (no confident sender match): the generic title and the
         // app alone, never a guess.
         val unlabeled = factory.build(
-            spec("ciao", sourcePackage = "com.whatsapp").copy(fromVoiceNote = true), prefs)
+            spec("ciao", sourcePackage = "com.whatsapp").copy(fromVoiceNote = true), prefs, ReadingMode.NOTIFICATION)
         assertEquals("Transcription complete", unlabeled.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString())
         assertEquals("WhatsApp", unlabeled.subTextCompat())
         // A partial run keeps its warning title; the sender moves next to the app.
         val partial = factory.build(
             spec("ciao", sourcePackage = "com.whatsapp.w4b")
-                .copy(fromVoiceNote = true, senderName = "Anna", isPartial = true, failedChunkCount = 1), prefs)
+                .copy(fromVoiceNote = true, senderName = "Anna", isPartial = true, failedChunkCount = 1), prefs, ReadingMode.NOTIFICATION)
         assertNotEquals("Anna", partial.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString())
         assertTrue(partial.subTextCompat()!!.startsWith("WhatsApp Business · Anna"))
         // Shares keep their layout: the app is on the Send-to action.
-        assertNull(factory.build(spec("ciao", sourcePackage = "com.whatsapp.w4b"), prefs).subTextCompat())
+        assertNull(factory.build(spec("ciao", sourcePackage = "com.whatsapp.w4b"), prefs, ReadingMode.NOTIFICATION).subTextCompat())
     }
 }

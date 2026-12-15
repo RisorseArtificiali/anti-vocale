@@ -97,6 +97,19 @@
                 <data android:scheme="antivocale" android:host="import" />
             </intent-filter>
         </activity>
+        <!-- TASK-1200 (TASK-1123 in-place reading 1/2): the translucent
+             half-screen transcript sheet. Launched only by the result
+             notification's content PendingIntent; the empty task affinity
+             keeps it out of the app's task so it floats over the source
+             app and a plain finish() returns there. Same
+             ShareReceiverActivity trampoline trio: not exported, not in
+             recents, translucent. -->
+        <activity
+            android:name=".ui.TranscriptSheetActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.AntiVocale.Translucent" />
         <!-- TASK-552: the dynamic model-shortcut trampoline. NoDisplay:
              never visible, never in recents, finishes before drawing; the
              switch itself runs on the application scope (no UI opens). -->

@@ -5,10 +5,13 @@ import android.content.Intent
 import android.util.Log
 import androidx.core.app.NotificationManagerCompat
 import com.antivocale.app.data.PerAppPreferencesManager
+import com.antivocale.app.data.PreferencesManager
 import com.antivocale.app.data.prefsOrDefault
 import com.antivocale.app.service.ResultNotificationFactory
 import com.antivocale.app.service.ResultNotificationSpecNav
 import com.antivocale.app.service.TranscriptPager
+import com.antivocale.app.ui.ReadingMode
+import kotlinx.coroutines.flow.first
 
 /**
  * Recomputes the neighbor page for a prev/next tap and re-posts the result
@@ -22,7 +25,7 @@ object ResultNotificationRefresher {
 
     private const val TAG = "ResultNotificationRefresher"
 
-    suspend fun refresh(appContext: Context, intent: Intent) {
+    suspend fun refresh(appContext: Context, preferences: PreferencesManager, intent: Intent) {
         // TASK-764: the ONE read side of the round trip.
         val baked = ResultNotificationSpecNav.readFrom(intent)
         if (baked == null || baked.transcriptionText.length > TranscriptPager.MAX_PAGED_LENGTH) {
@@ -61,7 +64,14 @@ object ResultNotificationRefresher {
             pageIndex = target,
             repost = true
         )
-        val notification = ResultNotificationFactory(appContext).build(spec, prefs)
+        // TASK-1200: the repost keeps the reading-mode routing live. The
+        // preferences manager MUST be the Hilt-primed singleton the caller
+        // injects: prefFlow serves first() from the instance-local cache,
+        // so a hand-constructed instance would always answer the default
+        // (SHEET) and silently invert a user's Open-the-app choice on
+        // every paged repost (code-review round).
+        val readingMode = ReadingMode.fromName(preferences.readingMode.first())
+        val notification = ResultNotificationFactory(appContext).build(spec, prefs, readingMode)
         // The repost happens outside any Activity, so check POST_NOTIFICATIONS
         // explicitly: the receiver only fires from a notification action tap
         // (implying notifications were deliverable), but lint is right that the

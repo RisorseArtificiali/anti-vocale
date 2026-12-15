@@ -614,6 +614,12 @@
     <string name="auto_copy_title">Auto-Copy</string>
     <string name="auto_copy_description">Copy the finished text to the clipboard. Manual copying from the notification is still available.</string>
 
+    <!-- Settings Tab - Reading mode (TASK-1200: what a notification tap opens) -->
+    <string name="reading_mode_title">Open results from notifications</string>
+    <string name="reading_mode_description">Sheet shows the transcript in a half-screen overlay over the app you were using. App opens the transcription list, as before.</string>
+    <string name="reading_mode_option_sheet">Sheet over the current app</string>
+    <string name="reading_mode_option_notification">Open the app</string>
+
     <!-- Settings Tab - Output Folder -->
     <string name="output_folder_title">Auto-Save to Folder</string>
     <string name="output_folder_description">Each transcription is saved as a separate .txt file in the folder you choose (e.g. Drive or Syncthing).</string>

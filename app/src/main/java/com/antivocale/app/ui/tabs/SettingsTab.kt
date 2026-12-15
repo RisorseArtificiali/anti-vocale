@@ -67,6 +67,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import com.antivocale.app.BuildConfig
 import com.antivocale.app.R
 import com.antivocale.app.ui.AppNavigation
+import com.antivocale.app.ui.ReadingMode
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -1019,6 +1020,28 @@ fun SettingsTab(
                         viewModel.saveAutoCopyEnabled(enabled)
                     }
                 )
+            }
+
+            // TASK-1200: what a tap on the result notification opens.
+            // The dropdown's offered set is ReadingMode's entries: the
+            // bubble joins from TASK-1201 without a vocabulary change.
+            val readingModeTitle = stringResource(R.string.reading_mode_title)
+            val currentReadingMode by viewModel.currentReadingMode.collectAsState()
+            SearchFilterRow(searchQuery, SettingsSearchId.READING_MODE, searchState) {
+                SectionCard(
+                    icon = Icons.Default.ReceiptLong,
+                    title = readingModeTitle,
+                    description = stringResource(R.string.reading_mode_description)
+                ) {
+                    SettingsDropdown(
+                        currentValue = currentReadingMode,
+                        options = ReadingMode.entries.toList(),
+                        currentValueDisplay = stringResource(currentReadingMode.nameRes),
+                        optionDisplay = { stringResource(it.nameRes) },
+                        onOptionSelected = { viewModel.saveReadingMode(it) },
+                        label = readingModeTitle
+                    )
+                }
             }
 
             // TASK-543: the two export cards live on their own sub-page now;
@@ -4068,7 +4091,7 @@ internal enum class SettingsSearchSection { TRANSCRIPTION, APPEARANCE, ADVANCED,
  */
 internal enum class SettingsSearchId {
     // Transcription
-    MODEL_STATUS, ACTIVE_MODEL, TRANSCRIPTION_LANGUAGE, AUTO_COPY, EXPORT_SETTINGS,
+    MODEL_STATUS, ACTIVE_MODEL, TRANSCRIPTION_LANGUAGE, READING_MODE, AUTO_COPY, EXPORT_SETTINGS,
     REFINEMENT, REFINEMENT_MODEL, DIARIZATION_HUB, VAD, PROGRESSIVE, EARLY_PREVIEW,
     INTERRUPTED_RUN_NOTIFICATIONS,
     PUNCTUATION_MODE, PUNCTUATION_PROMPT, SUMMARIZE, SUMMARY_PROMPT, SIGNATURE,
@@ -4381,6 +4404,14 @@ internal val SETTINGS_SEARCH_CARDS: List<SettingsSearchCard> = listOf(
     SettingsSearchCard(
         SettingsSearchId.AUTO_COPY, SettingsSearchSection.TRANSCRIPTION,
         listOf(R.string.auto_copy_title, R.string.auto_copy_description),
+        group = SettingsSearchGroup.OUTPUT,
+    ),
+    SettingsSearchCard(
+        SettingsSearchId.READING_MODE, SettingsSearchSection.TRANSCRIPTION,
+        listOf(
+            R.string.reading_mode_title, R.string.reading_mode_description,
+            R.string.reading_mode_option_notification, R.string.reading_mode_option_sheet,
+        ),
         group = SettingsSearchGroup.OUTPUT,
     ),
     SettingsSearchCard(

@@ -377,6 +377,13 @@ internal class FakePreferencesManager : PreferencesManager {
         _textScale.value = value
     }
 
+    // TASK-1200
+    val _readingMode = MutableStateFlow(PreferencesManager.DEFAULT_READING_MODE)
+    override val readingMode: Flow<String> = _readingMode
+    override suspend fun saveReadingMode(value: String) {
+        _readingMode.value = value
+    }
+
     override suspend fun clearAllBenchmarkResults() {
         _benchmarkResults.value = emptyMap()
     }

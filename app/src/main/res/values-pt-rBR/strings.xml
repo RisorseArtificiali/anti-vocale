@@ -492,6 +492,10 @@
     <string name="save">Salvar</string>
     <string name="auto_copy_title">Cópia automática</string>
     <string name="auto_copy_description">Copia o texto pronto para a área de transferência. A cópia manual pela notificação continua disponível.</string>
+    <string name="reading_mode_title">Abrir resultados das notificações</string>
+    <string name="reading_mode_description">Painel mostra a transcrição em uma sobreposição de meia tela sobre o app que você estava usando. App abre a lista de transcrições, como antes.</string>
+    <string name="reading_mode_option_sheet">Painel sobre o app atual</string>
+    <string name="reading_mode_option_notification">Abrir o app</string>
     <string name="output_folder_title">Salvamento automático em pasta</string>
     <string name="output_folder_description">Cada transcrição é salva como arquivo .txt separado na pasta escolhida (ex. Drive ou Syncthing).</string>
     <string name="output_folder_choose">Escolher pasta</string>

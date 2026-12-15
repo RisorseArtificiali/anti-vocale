@@ -390,7 +390,7 @@ private fun resumeTask(context: Context, taskId: String) {
 private fun shareTranscription(context: Context, text: String) {
     // TASK-650 F5: sharing is an exit surface here too.
     val sig = com.antivocale.app.util.TranscriptSignature.lastResolved
-    sharePlainText(
+    com.antivocale.app.util.ShareText.plainText(
         context,
         com.antivocale.app.util.TranscriptSignature.apply(text, sig.text, sig.position))
 }
@@ -540,16 +540,6 @@ private fun ShareFormatOption(label: String, enabled: Boolean = true, onClick: (
     TextButton(onClick = onClick, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
         Text(label)
     }
-}
-
-private fun sharePlainText(context: Context, content: String) {
-    val sendIntent = Intent().apply {
-        action = Intent.ACTION_SEND
-        putExtra(Intent.EXTRA_TEXT, content)
-        type = "text/plain"
-    }
-    context.startActivity(
-        Intent.createChooser(sendIntent, context.getString(R.string.share_transcription)))
 }
 
 /**

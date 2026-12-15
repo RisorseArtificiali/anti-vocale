@@ -24,6 +24,10 @@ class ResultNotificationRefresherTest {
 
     private val context = ApplicationProvider.getApplicationContext<Context>()
 
+    /** TASK-1200: the reading-mode routing reads this manager (the fake's
+     *  flows hold the value; no DataStore involved). */
+    private val preferences = com.antivocale.app.data.FakePreferencesManager()
+
     /** Whole pages of "parola" words: n words occupy 7n - 1 chars (see plan conventions). */
     private fun longText(pages: Int): String {
         val perPage = (TranscriptPager.PAGE_CHARS + 1) / 7
@@ -68,7 +72,7 @@ class ResultNotificationRefresherTest {
     @Test
     fun `next from page 0 re-posts same id at page 1`() = runBlocking {
         val text = longText(3)
-        ResultNotificationRefresher.refresh(context, pageIntent(NotificationActionReceiver.ACTION_PAGE_NEXT, text, 0))
+        ResultNotificationRefresher.refresh(context, preferences, pageIntent(NotificationActionReceiver.ACTION_PAGE_NEXT, text, 0))
         val n = postedNotification(7)
         assertEquals("Page 2 of 3", subTextOf(n))
         assertTrue(n.actions!!.map { it.title }.contains("Previous"))
@@ -86,7 +90,7 @@ class ResultNotificationRefresherTest {
                 notRefined = true,
             )
         }
-        ResultNotificationRefresher.refresh(context, intent)
+        ResultNotificationRefresher.refresh(context, preferences, intent)
         val sub = requireNotNull(subTextOf(postedNotification(7))).lowercase()
         // Every fact still renders after the page change; the read side of
         // the round-trip is what drops them when a field goes unwired.
@@ -98,21 +102,21 @@ class ResultNotificationRefresherTest {
     @Test
     fun `prev from page 0 stays at page 0`() = runBlocking {
         val text = longText(2)
-        ResultNotificationRefresher.refresh(context, pageIntent(NotificationActionReceiver.ACTION_PAGE_PREV, text, 0))
+        ResultNotificationRefresher.refresh(context, preferences, pageIntent(NotificationActionReceiver.ACTION_PAGE_PREV, text, 0))
         assertEquals("Page 1 of 2", subTextOf(postedNotification(7)))
     }
 
     @Test
     fun `next clamps at the last page`() = runBlocking {
         val text = longText(2)
-        ResultNotificationRefresher.refresh(context, pageIntent(NotificationActionReceiver.ACTION_PAGE_NEXT, text, 1))
+        ResultNotificationRefresher.refresh(context, preferences, pageIntent(NotificationActionReceiver.ACTION_PAGE_NEXT, text, 1))
         assertEquals("Page 2 of 2", subTextOf(postedNotification(7)))
     }
 
     @Test
     fun `missing notification id is a no-op`() = runBlocking {
         val intent = pageIntent(NotificationActionReceiver.ACTION_PAGE_NEXT, longText(2), 0, id = -1)
-        ResultNotificationRefresher.refresh(context, intent)
+        ResultNotificationRefresher.refresh(context, preferences, intent)
         assertEquals(0, shadowNm().allNotifications.size)
     }
 
@@ -123,7 +127,7 @@ class ResultNotificationRefresherTest {
         val intent = pageIntent(NotificationActionReceiver.ACTION_PAGE_NEXT, longText(2), 0).apply {
             removeExtra(NotificationActionReceiver.EXTRA_TRANSCRIPTION_TEXT)
         }
-        ResultNotificationRefresher.refresh(context, intent)
+        ResultNotificationRefresher.refresh(context, preferences, intent)
         assertEquals(0, shadowNm().allNotifications.size)
     }
 
@@ -137,7 +141,7 @@ class ResultNotificationRefresherTest {
             copy(showShareAction = true, quickShareBack = true)
         }
         ResultNotificationRefresher.refresh(
-            context,
+            context, preferences,
             pageIntent(NotificationActionReceiver.ACTION_PAGE_PREV, longText(2), 1)
         )
         val titles = postedNotification(7).actions!!.map { it.title.toString() }
@@ -148,9 +152,38 @@ class ResultNotificationRefresherTest {
     fun `oversized text page action is a no-op`() = runBlocking {
         val text = List(9_000) { "parola" }.joinToString(" ") // 62_999 chars, above MAX_PAGED_LENGTH
         ResultNotificationRefresher.refresh(
-            context,
+            context, preferences,
             pageIntent(NotificationActionReceiver.ACTION_PAGE_NEXT, text, 0)
         )
         assertEquals(0, shadowNm().allNotifications.size)
+    }
+
+    /**
+     * TASK-1200: the repost honors the LIVE reading mode (the refresh
+     * must read the caller's manager, never a hand-constructed one whose
+     * cold cache answers the default for every repost).
+     */
+    @Test
+    fun `page repost routes the content tap per the live reading mode`() = runBlocking {
+        val text = longText(3)
+        preferences._readingMode.value = "NOTIFICATION"
+        ResultNotificationRefresher.refresh(context, preferences,
+            pageIntent(NotificationActionReceiver.ACTION_PAGE_NEXT, text, 0))
+        val intent = Shadows.shadowOf(postedNotification(7).contentIntent).savedIntent
+        assertEquals(
+            android.content.ComponentName(context, com.antivocale.app.MainActivity::class.java),
+            intent.component)
+
+        preferences._readingMode.value = "SHEET"
+        ResultNotificationRefresher.refresh(context, preferences,
+            pageIntent(NotificationActionReceiver.ACTION_PAGE_NEXT, text, 0,
+                // A SHEET arm needs the task id the sheet loads from.
+                configure = { it.copy(taskId = "task-1") }))
+        val sheetIntent = Shadows.shadowOf(postedNotification(7).contentIntent).savedIntent
+        assertEquals(
+            android.content.ComponentName(context, com.antivocale.app.ui.TranscriptSheetActivity::class.java),
+            sheetIntent.component)
+        assertEquals("task-1", sheetIntent.getStringExtra(
+            com.antivocale.app.ui.TranscriptSheetActivity.EXTRA_TASK_ID))
     }
 }

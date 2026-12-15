@@ -540,6 +540,10 @@
     <!-- Settings Tab - Auto-Copy -->
     <string name="auto_copy_title">Automatisches Kopieren</string>
     <string name="auto_copy_description">Kopiert den fertigen Text in die Zwischenablage. Manuelles Kopieren aus der Benachrichtigung bleibt möglich.</string>
+    <string name="reading_mode_title">Ergebnisse aus Benachrichtigungen öffnen</string>
+    <string name="reading_mode_description">Ansicht zeigt das Transkript als halbseitiges Overlay über der App, die du gerade benutzt. App öffnet die Transkriptliste wie bisher.</string>
+    <string name="reading_mode_option_sheet">Ansicht über der aktuellen App</string>
+    <string name="reading_mode_option_notification">App öffnen</string>
 
     <!-- Settings Tab - Output Folder -->
     <string name="output_folder_title">Automatisches Speichern im Ordner</string>

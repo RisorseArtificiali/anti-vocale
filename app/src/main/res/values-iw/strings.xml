@@ -582,6 +582,10 @@
     <!-- Settings Tab - Auto-Copy -->
     <string name="auto_copy_title">העתקה אוטומטית</string>
     <string name="auto_copy_description">מעתיק את הטקסט המוגמן ללוח. העתקה ידנית מההתראה עדיין זמינה.</string>
+    <string name="reading_mode_title">פתיחת תוצאות מההתראות</string>
+    <string name="reading_mode_description">החלונית מציגה את התמליל בשכבת חצי מסך מעל האפליקציה שהשתמשת בה. אפליקציה פותחת את רשימת התמלילים כמו קודם.</string>
+    <string name="reading_mode_option_sheet">חלונית מעל האפליקציה הנוכחית</string>
+    <string name="reading_mode_option_notification">פתיחת האפליקציה</string>
 
     <!-- Settings Tab - Output Folder -->
     <string name="output_folder_title">שמירה אוטומטית לתיקייה</string>

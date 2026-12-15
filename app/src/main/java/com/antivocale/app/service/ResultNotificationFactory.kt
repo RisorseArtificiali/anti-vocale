@@ -24,6 +24,9 @@ import com.antivocale.app.util.TranscriptSignature
 import com.antivocale.app.util.AppNotificationChannel
 import com.antivocale.app.util.LanguageNames
 import com.antivocale.app.ui.AppNavigation
+import com.antivocale.app.ui.ReadingMode
+import com.antivocale.app.ui.TranscriptSheetActivity
+import kotlinx.coroutines.flow.first
 import java.util.concurrent.atomic.AtomicInteger
 
 /** Everything needed to (re)build one result notification (TASK-327). */
@@ -438,6 +441,9 @@ class ResultNotificationFactory(private val context: Context) {
         val prefs = perAppPreferencesManager.prefsOrDefault(sourcePackage)
         val sig = TranscriptSignature.effectiveSpec(
             preferencesManager, context.getString(R.string.signature_default_text))
+        // TASK-1200: the reading-mode routing resolves at post time (the
+        // sheet only exists for a task the row will name).
+        val readingMode = ReadingMode.fromName(preferencesManager.readingMode.first())
         val id = nextNotificationId()
         val spec = ResultNotificationSpec(
             transcriptionText = text,
@@ -462,7 +468,7 @@ class ResultNotificationFactory(private val context: Context) {
             fromVoiceNote = fromVoiceNote,
             senderName = senderName,
         )
-        postIfPermitted(id, build(spec, prefs))
+        postIfPermitted(id, build(spec, prefs, readingMode))
         Log.i(originTag, "Showed result notification (${text.length} chars), source=$sourcePackage, showShare=${prefs.showShareAction} (id=$id)")
     }
 
@@ -495,7 +501,18 @@ class ResultNotificationFactory(private val context: Context) {
         }
     }
 
-    fun build(spec: ResultNotificationSpec, prefs: AppNotificationPreferences): Notification {
+    /**
+     * [readingMode] (TASK-1200) picks the content-intent target: SHEET
+     * routes the tap to the translucent transcript sheet over the source
+     * app, NOTIFICATION keeps the pre-1200 main-app launch. No default:
+     * every builder decides (a forgotten parameter must not silently pin
+     * either arm when the two arms are the whole point of the setting).
+     */
+    fun build(
+        spec: ResultNotificationSpec,
+        prefs: AppNotificationPreferences,
+        readingMode: ReadingMode,
+    ): Notification {
         val text = spec.transcriptionText
         // One split pass: skip it entirely for unpageable oversized texts.
         val oversized = text.length > TranscriptPager.MAX_PAGED_LENGTH
@@ -526,7 +543,7 @@ class ResultNotificationFactory(private val context: Context) {
             .setStyle(NotificationCompat.BigTextStyle().bigText(displayed))
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setContentIntent(buildLaunchPendingIntent(spec.taskId))
+            .setContentIntent(buildLaunchPendingIntent(spec.taskId, readingMode))
             .setWhen(spec.firstPostedAt)
             .setOnlyAlertOnce(spec.repost)
             .setAutoCancel(true)
@@ -715,7 +732,31 @@ class ResultNotificationFactory(private val context: Context) {
         )
     }
 
-    private fun buildLaunchPendingIntent(highlightTaskId: String?): PendingIntent {
+    private fun buildLaunchPendingIntent(highlightTaskId: String?, readingMode: ReadingMode): PendingIntent {
+        // TASK-1200: the sheet arm. The task id is the sheet's whole
+        // content address (it reloads the row from the database); without
+        // one there is nothing to read in place, so the tap keeps the
+        // legacy main-app launch. The request code stays per-taskId like
+        // the main-app arm: the components differ, so the two arms' cached
+        // PendingIntents never collide, while distinct tasks stay distinct.
+        if (readingMode == ReadingMode.SHEET && highlightTaskId != null) {
+            val sheetIntent = Intent(context, TranscriptSheetActivity::class.java).apply {
+                // CLEAR_TOP (code review): standard launchMode would otherwise
+                // STACK a new sheet for every notification tap while one is
+                // showing, and dismissing the newest would reveal a stale
+                // older sheet instead of the source app. With standard mode
+                // CLEAR_TOP destroys and recreates, so onCreate re-reads the
+                // fresh task id.
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                putExtra(TranscriptSheetActivity.EXTRA_TASK_ID, highlightTaskId)
+            }
+            return PendingIntent.getActivity(
+                context,
+                highlightTaskId.hashCode(),
+                sheetIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+        }
         val openIntent = Intent(context, MainActivity::class.java).apply {
             if (highlightTaskId != null) {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)

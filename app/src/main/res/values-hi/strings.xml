@@ -539,6 +539,10 @@
     <!-- Settings Tab - Auto-Copy -->
     <string name="auto_copy_title">ऑटो-कॉपी</string>
     <string name="auto_copy_description">तैयार टेक्स्ट क्लिपबोर्ड पर कॉपी हो जाएगा। सूचना से मैन्युअल कॉपी भी उपलब्ध है।</string>
+    <string name="reading_mode_title">नोटिफ़िकेशन से नतीजे खोलें</string>
+    <string name="reading_mode_description">शीट आपके इस्तेमाल किए ऐप के ऊपर आधी स्क्रीन की परत में प्रतिलेख दिखाती है। ऐप पहले की तरह प्रतिलेख सूची खोलता है।</string>
+    <string name="reading_mode_option_sheet">मौजूदा ऐप के ऊपर शीट</string>
+    <string name="reading_mode_option_notification">ऐप खोलें</string>
 
     <!-- Settings Tab - Output Folder -->
     <string name="output_folder_title">फ़ोल्डर में ऑटो-सेव</string>

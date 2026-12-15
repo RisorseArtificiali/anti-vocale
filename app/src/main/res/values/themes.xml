@@ -11,4 +11,14 @@
              level the theme items used to cover. -->
         <item name="android:windowBackground">@color/background</item>
     </style>
+
+    <!-- TASK-1200: the translucent host of the in-place reading sheet.
+         DayNight parent (via Theme.AntiVocale) follows the system
+         dark/light. Deliberately NO window backgroundDimEnabled: the
+         sheet is a ModalBottomSheet, which draws its own scrim, and a
+         window-level dim would double it. -->
+    <style name="Theme.AntiVocale.Translucent">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+    </style>
 </resources>

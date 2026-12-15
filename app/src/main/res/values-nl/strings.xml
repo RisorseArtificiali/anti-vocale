@@ -597,6 +597,10 @@
     <!-- Settings Tab - Auto-Copy -->
     <string name="auto_copy_title">Automatisch kopiëren</string>
     <string name="auto_copy_description">Kopieert de afgeronde tekst naar het klembord. Handmatig kopiëren vanuit de melding blijft mogelijk.</string>
+    <string name="reading_mode_title">Resultaten uit meldingen openen</string>
+    <string name="reading_mode_description">Venster toont de transcriptie in een halfscherm-overlay boven de app die je gebruikte. App opent de transcriptielijst, zoals voorheen.</string>
+    <string name="reading_mode_option_sheet">Venster boven de huidige app</string>
+    <string name="reading_mode_option_notification">App openen</string>
 
     <!-- Settings Tab - Output Folder -->
     <string name="output_folder_title">Automatisch opslaan in map</string>

@@ -313,6 +313,9 @@ internal class TestSpiOps(
             .put("swipeActionMode", preferences.swipeActionMode.first())
             .put("themePreference", preferences.themePreference.first())
             .put("textScalePreference", preferences.textScalePreference.first())
+            // TASK-1200: the reading-mode routing, readable and settable so
+            // device trials flip it without scraping the Settings tree.
+            .put("readingMode", preferences.readingMode.first())
             .put("refinementEnabled", preferences.refinementEnabled.first())
             .put("speakerLabelsEnabled", preferences.speakerLabelsEnabled.first())
             // TASK-1095: the diarization sensitivity step (a SpeakerSensitivity
@@ -418,6 +421,11 @@ internal class TestSpiOps(
             com.antivocale.app.transcription.diarization.SpeakerSensitivity.entries.map { it.name },
             preferences::saveSpeakerSensitivity),
         "provider" to Pair(InferenceProvider.options, preferences::saveInferenceProvider),
+        // TASK-1200: validated against the enum's names (a typo'd mode must
+        // fail loudly, not silently resolve to SHEET mid trial).
+        "reading_mode" to Pair(
+            com.antivocale.app.ui.ReadingMode.entries.map { it.name },
+            preferences::saveReadingMode),
         "swipe_action" to Pair(PreferencesManager.SWIPE_ACTION_MODES, preferences::saveSwipeActionMode),
         // TASK-993: validated against SummaryPreset's keys (a typo'd preset
         // must fail loudly, not silently normalize and run the wrong pass).
@@ -1896,7 +1904,11 @@ internal class TestSpiOps(
             detectedLanguage = null,
             notificationId = id,
         )
-        factory.postIfPermitted(id, factory.build(spec, prefs))
+        // TASK-1200: the synthetic "spi-notify" task id has no History row,
+        // so the sheet arm would flash and finish on tap; the layout trial
+        // posts the NOTIFICATION arm (notify_row exercises the live routing
+        // for a real row).
+        factory.postIfPermitted(id, factory.build(spec, prefs, com.antivocale.app.ui.ReadingMode.NOTIFICATION))
         return JSONObject().put("op", OP_NOTIFY_TEXT).put("id", id).toString()
     }
 
@@ -1948,7 +1960,8 @@ internal class TestSpiOps(
             savedFileName = row.savedFileName,
             saveFailureReason = row.saveFailureReason,
         )
-        factory.postIfPermitted(notificationId, factory.build(spec, prefs))
+        factory.postIfPermitted(notificationId, factory.build(
+            spec, prefs, com.antivocale.app.ui.ReadingMode.fromName(preferences.readingMode.first())))
         return JSONObject()
             .put("op", OP_NOTIFY_ROW)
             .put("id", notificationId)

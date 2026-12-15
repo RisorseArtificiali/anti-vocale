@@ -591,6 +591,10 @@
     <!-- Settings Tab - Auto-Copy -->
     <string name="auto_copy_title">Автокопіювання розшифровки</string>
     <string name="auto_copy_description">Автоматично копіює результати розшифровки в буфер обміну. Ви все одно можете скопіювати вручну з повідомлення.</string>
+    <string name="reading_mode_title">Відкриття результатів зі сповіщень</string>
+    <string name="reading_mode_description">Панель показує розшифровку у вікні на половині екрана поверх програми, у якій ви перебували. Програма відкриває список розшифровок, як раніше.</string>
+    <string name="reading_mode_option_sheet">Панель поверх поточної програми</string>
+    <string name="reading_mode_option_notification">Відкрити програму</string>
 
     <!-- Settings Tab - Output Folder -->
     <string name="output_folder_title">Зберігати розшифровки в папку</string>

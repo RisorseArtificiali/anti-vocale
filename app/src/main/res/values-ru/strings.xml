@@ -561,6 +561,10 @@
     <!-- Settings Tab - Auto-Copy -->
     <string name="auto_copy_title">Автокопирование</string>
     <string name="auto_copy_description">Копировать готовый текст в буфер обмена. Ручное копирование из уведомления также доступно</string>
+    <string name="reading_mode_title">Открытие результатов из уведомлений</string>
+    <string name="reading_mode_description">Панель показывает расшифровку в окне на половине экрана поверх приложения, в котором вы находились. Приложение открывает список расшифровок, как раньше.</string>
+    <string name="reading_mode_option_sheet">Панель поверх текущего приложения</string>
+    <string name="reading_mode_option_notification">Открыть приложение</string>
 
     <!-- Settings Tab - Output Folder -->
     <string name="output_folder_title">Автосохранение в папку</string>

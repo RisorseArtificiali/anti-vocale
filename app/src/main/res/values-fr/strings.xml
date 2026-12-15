@@ -492,6 +492,10 @@
     <string name="save">Enregistrer</string>
     <string name="auto_copy_title">Copie automatique</string>
     <string name="auto_copy_description">Copie le texte terminé dans le presse-papiers. La copie manuelle depuis la notification reste disponible.</string>
+    <string name="reading_mode_title">Ouvrir les résultats depuis les notifications</string>
+    <string name="reading_mode_description">Le volet affiche la transcription dans une superposition demi-écran au-dessus de l’application que vous utilisiez. App ouvre la liste des transcriptions, comme avant.</string>
+    <string name="reading_mode_option_sheet">Volet au-dessus de l’application actuelle</string>
+    <string name="reading_mode_option_notification">Ouvrir l’application</string>
     <string name="output_folder_title">Enregistrement automatique dans un dossier</string>
     <string name="output_folder_description">Chaque transcription est enregistrée en fichier .txt distinct dans le dossier choisi (ex. Drive ou Syncthing).</string>
     <string name="output_folder_choose">Choisir un dossier</string>

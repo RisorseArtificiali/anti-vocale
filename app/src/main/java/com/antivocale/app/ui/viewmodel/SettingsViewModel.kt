@@ -54,6 +54,7 @@ import com.antivocale.app.transcription.diarization.SpeakerIdentityStore
 import com.antivocale.app.transcription.diarization.SpeakerSensitivity
 import com.antivocale.app.ui.appearance.LauncherIconManager
 import com.antivocale.app.ui.appearance.LauncherIconVariant
+import com.antivocale.app.ui.ReadingMode
 import com.antivocale.app.ui.theme.ThemeMode
 import com.antivocale.app.ui.theme.TextScale
 import com.antivocale.app.ui.theme.fromName
@@ -1034,6 +1035,11 @@ class SettingsViewModel @Inject constructor(
     private val _currentTextScale = MutableStateFlow(TextScale.SYSTEM)
     val currentTextScale: StateFlow<TextScale> = _currentTextScale.asStateFlow()
 
+    // TASK-1200: what a tap on the result notification opens
+    // (ReadingMode; the sheet over the source app is the default).
+    private val _currentReadingMode = MutableStateFlow(ReadingMode.SHEET)
+    val currentReadingMode: StateFlow<ReadingMode> = _currentReadingMode.asStateFlow()
+
     // Launcher icon variants (TASK-392): source of truth is the PackageManager
     // component state (binder calls), read on Dispatchers.Default like
     // BridgeApplication's share-target sync.
@@ -1160,6 +1166,12 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             preferencesManager.textScalePreference.collect { scaleName ->
                 _currentTextScale.value = TextScale.fromName(scaleName)
+            }
+        }
+        // TASK-1200: the reading-mode routing (sheet vs main app).
+        viewModelScope.launch {
+            preferencesManager.readingMode.collect { modeName ->
+                _currentReadingMode.value = ReadingMode.fromName(modeName)
             }
         }
         // Load theme mode from preferences
@@ -1687,6 +1699,23 @@ class SettingsViewModel @Inject constructor(
                 _uiState.update { it.copy(isSaving = false, saveSuccess = null) }
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to save text scale", e)
+                _uiState.update { it.copy(isSaving = false, errorMessage = e.message) }
+            }
+        }
+    }
+
+    /** TASK-1200: saves the reading mode; the saveTextScale round trip. */
+    fun saveReadingMode(mode: ReadingMode) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSaving = true, saveSuccess = null, errorMessage = null) }
+            try {
+                preferencesManager.saveReadingMode(mode.name)
+                _currentReadingMode.value = mode
+                _uiState.update { it.copy(isSaving = false, saveSuccess = true) }
+                kotlinx.coroutines.delay(2000)
+                _uiState.update { it.copy(isSaving = false, saveSuccess = null) }
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to save reading mode", e)
                 _uiState.update { it.copy(isSaving = false, errorMessage = e.message) }
             }
         }

@@ -241,7 +241,14 @@ class NotificationActionReceiver : BroadcastReceiver() {
         val appContext = context.applicationContext
         CoroutineScope(Dispatchers.IO + SupervisorJob() + CrashReporter.handler).launch {
             try {
-                ResultNotificationRefresher.refresh(appContext, intent)
+                // TASK-1200: the primed Hilt singleton is the only
+                // PreferencesManager whose prefFlow cache holds the stored
+                // values (the SubtitlePrefsEntryPoint receiver idiom, the
+                // SubtitleChoice.prefRead shape); a hand-constructed
+                // instance would answer the default on every read.
+                val preferences = dagger.hilt.android.EntryPointAccessors.fromApplication(
+                    appContext, SubtitlePrefsEntryPoint::class.java).preferencesManager
+                ResultNotificationRefresher.refresh(appContext, preferences, intent)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

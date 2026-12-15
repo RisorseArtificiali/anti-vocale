@@ -192,6 +192,9 @@ class InferenceServiceTeardownRaceTest {
         // GH #223 (TASK-1195): the save path now also reads the source-name
         // gate before saveAuto; the strict mock must answer it too.
         every { preferences.autoSaveSourceNames } returns flowOf(false)
+        // TASK-1200: postResult resolves the reading mode before posting;
+        // the strict mock must answer it too.
+        every { preferences.readingMode } returns flowOf("SHEET")
 
         // The orchestrator reports success from inside processRequest, on the
         // task job's coroutine, exactly as production does. isShareRequest is

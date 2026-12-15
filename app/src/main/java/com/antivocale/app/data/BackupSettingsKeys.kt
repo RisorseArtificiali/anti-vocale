@@ -81,6 +81,8 @@ object BackupSettingsKeys {
         "language_preference",
         "model_filter_language",
         "punctuation_mode",
+        // TASK-1200: the reading-mode preference rides with its UI family.
+        "reading_mode",
         "keyword_biasing",
         "punctuation_prompt",
         "signature_position",

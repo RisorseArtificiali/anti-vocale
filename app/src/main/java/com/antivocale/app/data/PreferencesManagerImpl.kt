@@ -97,6 +97,8 @@ class PreferencesManagerImpl(
         // TASK-670 (GH #83): the named-labels privacy gate, default off.
         private val SPEAKER_ID_ENABLED = booleanPreferencesKey("speaker_id_enabled")
         private val THEME_MODE = stringPreferencesKey("theme_mode")
+        // TASK-1200: a ReadingMode name (notification|sheet; bubble joins at 1201).
+        private val READING_MODE = stringPreferencesKey("reading_mode")
         private val TRANSCRIPTION_BACKEND = stringPreferencesKey("transcription_backend")
         private val REFINEMENT_MODEL_BACKEND_ID = stringPreferencesKey("refinement_model_backend_id")
         private val WIPED_REPAIR_CAPTURED_ACTIVE =
@@ -236,6 +238,7 @@ class PreferencesManagerImpl(
         val themePreference: String = PreferencesManager.DEFAULT_THEME,
         val themeMode: String = PreferencesManager.DEFAULT_THEME_MODE,
         val textScale: String = PreferencesManager.DEFAULT_TEXT_SCALE,
+        val readingMode: String = PreferencesManager.DEFAULT_READING_MODE,
         val transcriptionBackend: String = PreferencesManager.DEFAULT_TRANSCRIPTION_BACKEND,
         val refinementModelBackendId: String = "",
         val sherpaModelPaths: Map<String, String?> = emptyMap(),
@@ -321,6 +324,7 @@ class PreferencesManagerImpl(
         themePreference = this[THEME_PREFERENCE] ?: PreferencesManager.DEFAULT_THEME,
         themeMode = this[THEME_MODE] ?: PreferencesManager.DEFAULT_THEME_MODE,
         textScale = this[TEXT_SCALE] ?: PreferencesManager.DEFAULT_TEXT_SCALE,
+        readingMode = this[READING_MODE] ?: PreferencesManager.DEFAULT_READING_MODE,
         transcriptionBackend = this[TRANSCRIPTION_BACKEND] ?: PreferencesManager.DEFAULT_TRANSCRIPTION_BACKEND,
         refinementModelBackendId = this[REFINEMENT_MODEL_BACKEND_ID] ?: "",
         sherpaModelPaths = LEGACY_MODEL_PATH_KEYS.entries.associate { (entryId, legacyKey) ->
@@ -549,6 +553,16 @@ class PreferencesManagerImpl(
             preferences[THEME_MODE] = mode
         }
         cache.updateAndGet { it.copy(themeMode = mode) }
+    }
+
+    override val readingMode: Flow<String> = prefFlow(READING_MODE, default = PreferencesManager.DEFAULT_READING_MODE,
+            cached = { cache.get().readingMode })
+
+    override suspend fun saveReadingMode(value: String) {
+        dataStore.edit { preferences ->
+            preferences[READING_MODE] = value
+        }
+        cache.updateAndGet { it.copy(readingMode = value) }
     }
 
     override val transcriptionBackend: Flow<String> = prefFlow(TRANSCRIPTION_BACKEND, default = PreferencesManager.DEFAULT_TRANSCRIPTION_BACKEND,

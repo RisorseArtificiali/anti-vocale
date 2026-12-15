@@ -150,7 +150,8 @@ class SettingsSearchRegistryTest {
                 SettingsSearchId.SUMMARIZE, SettingsSearchId.SUMMARY_PROMPT,
                 SettingsSearchId.DEFAULT_PROMPT),
             SettingsSearchGroup.OUTPUT to listOf(
-                SettingsSearchId.AUTO_COPY, SettingsSearchId.EXPORT_SETTINGS, SettingsSearchId.SIGNATURE),
+                SettingsSearchId.AUTO_COPY, SettingsSearchId.READING_MODE,
+                SettingsSearchId.EXPORT_SETTINGS, SettingsSearchId.SIGNATURE),
             SettingsSearchGroup.LOOK_AND_FEEL to listOf(
                 SettingsSearchId.THEME, SettingsSearchId.APP_ICON, SettingsSearchId.APP_LANGUAGE),
             SettingsSearchGroup.HISTORY to listOf(
@@ -220,6 +221,7 @@ class SettingsSearchRegistryTest {
                 SettingsSearchId.KEYWORD_BIASING,
                 SettingsSearchId.DIARIZATION_HUB,
                 SettingsSearchId.AUTO_COPY,
+                SettingsSearchId.READING_MODE,
                 SettingsSearchId.EXPORT_SETTINGS,
                 SettingsSearchId.SIGNATURE,
                 SettingsSearchId.INTERRUPTED_RUN_NOTIFICATIONS,
@@ -254,6 +256,7 @@ class SettingsSearchRegistryTest {
                 SettingsSearchId.KEYWORD_BIASING,
                 SettingsSearchId.DIARIZATION_HUB,
                 SettingsSearchId.AUTO_COPY,
+                SettingsSearchId.READING_MODE,
                 SettingsSearchId.EXPORT_SETTINGS,
                 SettingsSearchId.SIGNATURE,
                 SettingsSearchId.INTERRUPTED_RUN_NOTIFICATIONS,
@@ -284,6 +287,7 @@ class SettingsSearchRegistryTest {
                 SettingsSearchId.KEYWORD_BIASING,
                 SettingsSearchId.DIARIZATION_HUB,
                 SettingsSearchId.AUTO_COPY,
+                SettingsSearchId.READING_MODE,
                 SettingsSearchId.EXPORT_SETTINGS,
                 SettingsSearchId.SIGNATURE,
                 SettingsSearchId.INTERRUPTED_RUN_NOTIFICATIONS,
