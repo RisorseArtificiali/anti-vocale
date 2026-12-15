@@ -14,6 +14,7 @@ import com.antivocale.app.transcription.preCopyGateForSelectedBackend
 import com.antivocale.app.data.prefsOrDefault
 import com.antivocale.app.data.resetVoiceNoteWatermark
 import com.antivocale.app.data.voiceNoteDetectionEnabled
+import com.antivocale.app.data.voiceNoteIncomingOnly
 import com.antivocale.app.data.voiceNoteTreeUri
 import com.antivocale.app.transcription.BuiltInBackendIds
 import com.antivocale.app.transcription.InferenceProvider
@@ -259,6 +260,14 @@ internal class TestSpiOps(
             // twin: that source has no keyed catch-up).
             .put("voiceNoteWatchedDetectionEnabled", preferences.voiceNoteWatchedDetectionEnabled.first())
             .put("voiceNoteWatchedTreeUri", preferences.voiceNoteWatchedTreeUri.first() ?: JSONObject.NULL)
+            // TASK-1187: the received-only pair, one per WhatsApp client,
+            // plus the counters (Settings-rendered) and the skip ledger
+            // (read-only diagnostic; the transcriber owns writes).
+            .put("voiceNoteIncomingOnly", preferences.voiceNoteIncomingOnly.first())
+            .put("voiceNoteBusinessIncomingOnly", preferences.voiceNoteBusinessIncomingOnly.first())
+            .put("voiceNoteIncomingSkipCount", preferences.voiceNoteIncomingSkipCount.first())
+            .put("voiceNoteBusinessIncomingSkipCount", preferences.voiceNoteBusinessIncomingSkipCount.first())
+            .put("voiceNoteSkippedLedgerJson", preferences.voiceNoteSkippedLedgerJson.first() ?: JSONObject.NULL)
             // TASK-778: the persisted catch-up watermark (read-only diagnostic;
             // the detector owns writes). TASK-891: one per source.
             .put("voiceNoteWatermark", preferences.voiceNoteWatermark.first() ?: JSONObject.NULL)
@@ -361,6 +370,9 @@ internal class TestSpiOps(
         "voice_note_detection_enabled" to preferences::saveVoiceNoteDetectionEnabled,
         // WhatsApp Business support: the Business client's detection gate.
         "voice_note_business_detection_enabled" to preferences::saveVoiceNoteBusinessDetectionEnabled,
+        // TASK-1187: the received-only gate, one per WhatsApp client.
+        "voice_note_incoming_only" to preferences::saveVoiceNoteIncomingOnly,
+        "voice_note_business_incoming_only" to preferences::saveVoiceNoteBusinessIncomingOnly,
         "auto_copy" to preferences::saveAutoCopyEnabled,
         "vad_advisory" to preferences::saveVadAdvisoryDismissed,
         "onboarding" to preferences::saveOnboardingCompleted,
@@ -1845,7 +1857,10 @@ internal class TestSpiOps(
             null
         }
         val outcome = transcriber.enqueue(
-            path, System.currentTimeMillis(), treeUri, src, preCopyGate = gate)
+            path, System.currentTimeMillis(), treeUri, src, preCopyGate = gate,
+            // TASK-1187: the CURRENT stored gate for that source, exactly
+            // what the coordinator would pass on a live arrival.
+            incomingOnly = preferences.voiceNoteIncomingOnly(src).first())
         return JSONObject()
             .put("op", OP_VOICE_NOTE_SIMULATE)
             .put("path", path)

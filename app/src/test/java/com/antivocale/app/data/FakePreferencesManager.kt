@@ -103,6 +103,22 @@ internal class FakePreferencesManager : PreferencesManager {
     // TASK-966: the watched-folder source's pair, default off like the rest.
     val _voiceNoteWatchedDetectionEnabled = MutableStateFlow(PreferencesManager.DEFAULT_VOICE_NOTE_DETECTION_ENABLED)
     val _voiceNoteWatchedTreeUri = MutableStateFlow<String?>(null)
+    // TASK-1187: the received-only pair, the counters and the ledger.
+    val _voiceNoteIncomingOnly = MutableStateFlow(PreferencesManager.DEFAULT_VOICE_NOTE_INCOMING_ONLY)
+    val _voiceNoteBusinessIncomingOnly = MutableStateFlow(PreferencesManager.DEFAULT_VOICE_NOTE_INCOMING_ONLY)
+    val _voiceNoteIncomingSkipCount = MutableStateFlow(0)
+    val _voiceNoteBusinessIncomingSkipCount = MutableStateFlow(0)
+    val _voiceNoteSkippedLedgerJson = MutableStateFlow<String?>(null)
+    override val voiceNoteIncomingOnly: Flow<Boolean> get() = _voiceNoteIncomingOnly
+    override val voiceNoteBusinessIncomingOnly: Flow<Boolean> get() = _voiceNoteBusinessIncomingOnly
+    override val voiceNoteIncomingSkipCount: Flow<Int> get() = _voiceNoteIncomingSkipCount
+    override val voiceNoteBusinessIncomingSkipCount: Flow<Int> get() = _voiceNoteBusinessIncomingSkipCount
+    override val voiceNoteSkippedLedgerJson: Flow<String?> get() = _voiceNoteSkippedLedgerJson
+    override suspend fun saveVoiceNoteIncomingOnly(enabled: Boolean) { _voiceNoteIncomingOnly.value = enabled }
+    override suspend fun saveVoiceNoteBusinessIncomingOnly(enabled: Boolean) { _voiceNoteBusinessIncomingOnly.value = enabled }
+    override suspend fun bumpVoiceNoteIncomingSkipCount() { _voiceNoteIncomingSkipCount.value += 1 }
+    override suspend fun bumpVoiceNoteBusinessIncomingSkipCount() { _voiceNoteBusinessIncomingSkipCount.value += 1 }
+    override suspend fun saveVoiceNoteSkippedLedgerJson(json: String?) { _voiceNoteSkippedLedgerJson.value = json }
     // TASK-681: the LAN-offload (OmniVoice) gate and its config triple.
     val _remoteOmnivoiceEnabled = MutableStateFlow(PreferencesManager.DEFAULT_REMOTE_OMNIVOICE_ENABLED)
     val _remoteOmnivoiceEndpoint = MutableStateFlow(PreferencesManager.DEFAULT_REMOTE_OMNIVOICE_ENDPOINT)
@@ -194,6 +210,7 @@ internal class FakePreferencesManager : PreferencesManager {
     override val voiceNoteBusinessTreeUri: Flow<String?> get() = _voiceNoteBusinessTreeUri
     override val voiceNoteWatchedDetectionEnabled: Flow<Boolean> get() = _voiceNoteWatchedDetectionEnabled
     override val voiceNoteWatchedTreeUri: Flow<String?> get() = _voiceNoteWatchedTreeUri
+    // (the TASK-1187 members live with their backing fields above)
     override val remoteOmnivoiceEnabled: Flow<Boolean> get() = _remoteOmnivoiceEnabled
     override val remoteOmnivoiceEndpoint: Flow<String> get() = _remoteOmnivoiceEndpoint
     override val remoteOmnivoiceApiKey: Flow<String> get() = _remoteOmnivoiceApiKey

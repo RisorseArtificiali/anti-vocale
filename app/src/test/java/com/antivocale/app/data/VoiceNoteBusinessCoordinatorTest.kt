@@ -38,7 +38,7 @@ class VoiceNoteBusinessCoordinatorTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
     private val enqueued = mutableListOf<Pair<String, VoiceNoteSource>>()
     private val autoTranscriber = mockk<VoiceNoteAutoTranscriber> {
-        coEvery { enqueue(any(), any(), any(), any(), any(), any()) } coAnswers {
+        coEvery { enqueue(any(), any(), any(), any(), any(), any(), any()) } coAnswers {
             synchronized(enqueued) { enqueued += firstArg<String>() to arg<VoiceNoteSource>(3) }
             VoiceNoteAutoTranscriber.EnqueueOutcome.ENQUEUED
         }

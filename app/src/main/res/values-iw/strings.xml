@@ -1178,6 +1178,11 @@
     <string name="voice_note_watched_folder_card_desc">כדי לקרוא את ההודעות, העניקו פעם אחת גישה לתיקייה שבה האפליקציה האחרת שומרת אותן (כל תיקייה באחסון המכשיר):</string>
     <string name="voice_note_watched_folder_sheet_step2">פתחו את התיקייה שבה האפליקציה האחרת שומרת הודעות קוליות (למשל Music › Signal):</string>
     <string name="voice_note_watched_folder_sheet_step3">כשהתיקייה הזו מסומנת (בלי לפתוח אותה), הקישו על השתמש בתיקייה זו ולאחר מכן על אפשר.</string>
+    <!-- TASK-1187 (GH #222): the received-only gate, per WhatsApp client. -->
+    <string name="voice_note_incoming_only_title">רק הודעות קוליות שהתקבלו</string>
+    <string name="voice_note_incoming_only_description">לקריאת תמלילים בשעון: מדלג על הודעות קוליות שאתם מקליטים ושולחים בעצמכם, כך שרק הודעות שהתקבלו מאנשים אחרים מתומללות. הודעה שהתקבלה מזוהה לפי ההתראה שלה, ולכן הודעה שמגיעה כשההורדה האוטומטית של מדיה כבויה, בזמן שהשיחה שלה פתוחה במסך או משיחה מושתקת, עלולה להיפספס ולהיות מדולגת; האפשרות עובדת הכי טוב כשהורדה האוטומטית של מדיה ב-WhatsApp פעילה. הודעה מדולגת נקראת רק כדי למדוד את אורכה ולאחר מכן היא נמחקת. דורש זיהוי שולח וגישה להתראות.</string>
+    <string name="voice_note_incoming_only_disabled_hint">כדי להשתמש בזה, הפעילו זיהוי שולח של הודעות קוליות (למטה) והעניקו גישה להתראות.</string>
+    <string name="voice_note_incoming_only_skipped_count">הודעות קוליות שנשלחו ודולגו: %1$d</string>
     <string name="share_targets_description">כל מודל שהורד מופיע כאפשרות נפרדת בתפריט המערכת. האודיו מעובד על ידי המודל שנבחר.</string>
     <string name="advanced_sharing_toggle">הצגת מודלים שהורדו</string>
     <string name="share_targets_models_info">כל מודל שהורד יופיע כפריט בתפריט השיתוף. מחיקת מודל מסירה אותו מהתפריט.</string>

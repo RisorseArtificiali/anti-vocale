@@ -1111,6 +1111,11 @@
     <string name="voice_note_watched_folder_card_desc">Per leggere le note, concedi una volta l\'accesso alla cartella in cui l\'altra app le salva (qualsiasi cartella nella memoria del dispositivo):</string>
     <string name="voice_note_watched_folder_sheet_step2">Apri la cartella in cui l\'altra app salva le note vocali (per esempio Music › Signal):</string>
     <string name="voice_note_watched_folder_sheet_step3">Con quella cartella selezionata (non entrarci), tocca USA QUESTA CARTELLA e poi CONSENTI.</string>
+    <!-- TASK-1187 (GH #222): the received-only gate, per WhatsApp client. -->
+    <string name="voice_note_incoming_only_title">Solo le note vocali ricevute</string>
+    <string name="voice_note_incoming_only_description">Per leggere le trascrizioni su uno smartwatch: salta le note vocali che registri e invii tu, così vengono trascritte solo le note ricevute da altre persone. Una nota ricevuta viene riconosciuta dalla sua notifica, quindi una nota che arriva con il download automatico dei media disattivato, mentre la sua chat è aperta sullo schermo o da una chat silenziata, può essere mancata e saltata; funziona meglio con il download automatico dei media di WhatsApp attivo. Una nota saltata viene letta solo per misurarne la durata e poi viene eliminata. Richiede il riconoscimento mittente e l\'accesso alle notifiche.</string>
+    <string name="voice_note_incoming_only_disabled_hint">Per usarlo attiva il riconoscimento mittente delle note vocali (sotto) e concedi l\'accesso alle notifiche.</string>
+    <string name="voice_note_incoming_only_skipped_count">Note inviate saltate: %1$d</string>
     <string name="share_targets_description">Ogni modello scaricato appare come voce separata nel menu di sistema. L\'audio è elaborato dal modello selezionato.</string>
     <string name="advanced_sharing_toggle">Mostra modelli scaricati</string>
     <string name="share_targets_models_info">Ogni modello scaricato apparirà come voce nel menu Condividi. Eliminando un modello, questo viene rimosso dal menu.</string>

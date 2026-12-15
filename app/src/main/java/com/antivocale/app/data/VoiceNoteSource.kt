@@ -135,6 +135,43 @@ suspend fun PreferencesManager.saveVoiceNoteDetectionEnabled(source: VoiceNoteSo
         VoiceNoteSource.WATCHED_FOLDER -> saveVoiceNoteWatchedDetectionEnabled(enabled)
     }
 
+/**
+ * TASK-1187 (GH #222): the received-only gate, per WhatsApp client. The
+ * watched-folder arm is a hard false / no-op ON PURPOSE: that source has
+ * no notification origin to gate on, the toggle is never rendered for
+ * it, and a constant false keeps the OFF-path invariant total (the gate
+ * branch cannot arm for it even if a caller passed the wrong source).
+ */
+fun PreferencesManager.voiceNoteIncomingOnly(source: VoiceNoteSource): Flow<Boolean> =
+    when (source) {
+        VoiceNoteSource.WHATSAPP -> voiceNoteIncomingOnly
+        VoiceNoteSource.WHATSAPP_BUSINESS -> voiceNoteBusinessIncomingOnly
+        VoiceNoteSource.WATCHED_FOLDER -> kotlinx.coroutines.flow.flowOf(false)
+    }
+
+suspend fun PreferencesManager.saveVoiceNoteIncomingOnly(source: VoiceNoteSource, enabled: Boolean) =
+    when (source) {
+        VoiceNoteSource.WHATSAPP -> saveVoiceNoteIncomingOnly(enabled)
+        VoiceNoteSource.WHATSAPP_BUSINESS -> saveVoiceNoteBusinessIncomingOnly(enabled)
+        VoiceNoteSource.WATCHED_FOLDER -> Unit
+    }
+
+/** TASK-1187: the per-client skip counter (the Settings-page trace). */
+fun PreferencesManager.voiceNoteIncomingSkipCount(source: VoiceNoteSource): Flow<Int> =
+    when (source) {
+        VoiceNoteSource.WHATSAPP -> voiceNoteIncomingSkipCount
+        VoiceNoteSource.WHATSAPP_BUSINESS -> voiceNoteBusinessIncomingSkipCount
+        VoiceNoteSource.WATCHED_FOLDER -> kotlinx.coroutines.flow.flowOf(0)
+    }
+
+/** TASK-1187: the skip ledger's one bump path (per client, bump-only). */
+suspend fun PreferencesManager.bumpVoiceNoteIncomingSkipCount(source: VoiceNoteSource) =
+    when (source) {
+        VoiceNoteSource.WHATSAPP -> bumpVoiceNoteIncomingSkipCount()
+        VoiceNoteSource.WHATSAPP_BUSINESS -> bumpVoiceNoteBusinessIncomingSkipCount()
+        VoiceNoteSource.WATCHED_FOLDER -> Unit
+    }
+
 /** The per-source SAF tree grant URI (device-bound, never in backups). */
 fun PreferencesManager.voiceNoteTreeUri(source: VoiceNoteSource): Flow<String?> =
     when (source) {

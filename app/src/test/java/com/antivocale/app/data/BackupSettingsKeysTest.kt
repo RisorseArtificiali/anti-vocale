@@ -31,6 +31,12 @@ class BackupSettingsKeysTest {
         "voice_note_watermark" to "device-bound (per-install WhatsApp note history)",
         "voice_note_business_watermark" to "device-bound (per-install Business note history)",
         "voice_note_watched_watermark" to "device-bound (per-install watched-folder note history)",
+        // TASK-1187: the skip trace and the skip ledger describe THIS
+        // install's gated notes (the watermark class); the toggles
+        // themselves ride the backup as portable preferences.
+        "voice_note_incoming_skip_count" to "device-derived (this install's WhatsApp skip trace)",
+        "voice_note_business_incoming_skip_count" to "device-derived (this install's Business skip trace)",
+        "voice_note_skipped_ledger_json" to "device-bound (per-install skip dedup ledger)",
         "scheduled_folders_json" to "device-bound (paths + snapshot dedup memory)",
         "external_models_json" to "device-bound (sandbox dirs; models travel via the bundle)",
         "model_path" to "device-bound (sandbox dir)",

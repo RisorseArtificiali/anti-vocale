@@ -680,10 +680,11 @@ object SharedAudioHandler {
      * non-enqueue arm (duplicate Open, chooser cancel/gone, advisory
      * decline) calls this on an IO coroutine; a failure parks the file for
      * the [cleanupOldFiles] sweep instead of throwing into the arm.
+     * Returns whether the file is gone after the attempt (TASK-1187: the
+     * skip trace logs it); the pre-existing callers ignore it.
      */
-    fun deleteStagedCopy(path: String) {
-        runCatching { File(path).delete() }
-    }
+    fun deleteStagedCopy(path: String): Boolean =
+        runCatching { File(path).delete() }.getOrDefault(false)
 
     /**
      * Cleans up old shared audio files to save storage.

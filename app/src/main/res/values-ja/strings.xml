@@ -1241,6 +1241,11 @@
     <string name="voice_note_watched_folder_card_desc">メモを読むには、他のアプリが保存するフォルダへのアクセスを一度許可してください</string>
     <string name="voice_note_watched_folder_sheet_step2">他のアプリがボイスメモを保存するフォルダを開いてください（例: Music › Signal）</string>
     <string name="voice_note_watched_folder_sheet_step3">そのフォルダを選択した状態で（開かないで）、このフォルダを使用、次に許可をタップしてください。</string>
+    <!-- TASK-1187 (GH #222): the received-only gate, per WhatsApp client. -->
+    <string name="voice_note_incoming_only_title">受信したボイスメモのみ</string>
+    <string name="voice_note_incoming_only_description">時計で文字起こしを読むための設定: 自分で録音して送信したボイスメモをスキップし、他の人から受信したメモだけを文字起こしします。受信したメモは通知で認識されるため、メディアの自動ダウンロードがオフのときや、そのチャットが画面で開いているとき、ミュートされたチャットから届いたメモは見逃されてスキップされることがあります。WhatsAppのメディア自動ダウンロードをオンにすると最もよく機能します。スキップされたメモは長さの測定のためだけに読み込まれ、その後破棄されます。送信者の認識と通知へのアクセスが必要です。</string>
+    <string name="voice_note_incoming_only_disabled_hint">使用するには、下にあるボイスメモの送信者認識をオンにして、通知へのアクセスを許可してください。</string>
+    <string name="voice_note_incoming_only_skipped_count">スキップした送信ボイスメモ: %1$d</string>
     <string name="word_tap_seek_title">単語タップでシーク</string>
     <string name="word_tap_seek_description">展開した文字起こしで、単語をタップすると音声再生がその単語に移動します。オフにするとタップは選択のみになります</string>
     <string name="external_bundles_pick_title">複数のバンドルが見つかりました</string>

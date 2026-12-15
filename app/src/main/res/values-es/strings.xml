@@ -1014,6 +1014,11 @@
     <string name="voice_note_watched_folder_card_desc">Para leer las notas, concede una vez acceso a la carpeta donde las guarda tu otra aplicación (cualquier carpeta del almacenamiento del dispositivo):</string>
     <string name="voice_note_watched_folder_sheet_step2">Abre la carpeta donde tu otra aplicación guarda las notas de voz (por ejemplo Music › Signal):</string>
     <string name="voice_note_watched_folder_sheet_step3">Con esa carpeta seleccionada (sin abrirla), toca USAR ESTA CARPETA y luego PERMITIR.</string>
+    <!-- TASK-1187 (GH #222): the received-only gate, per WhatsApp client. -->
+    <string name="voice_note_incoming_only_title">Solo notas de voz recibidas</string>
+    <string name="voice_note_incoming_only_description">Para leer transcripciones en un reloj: omite las notas de voz que tú mismo grabas y envías, de modo que solo se transcriben las notas recibidas de otras personas. Una nota recibida se reconoce por su notificación, así que una nota que llegue con la descarga automática de medios desactivada, mientras su chat está abierto en pantalla o desde un chat silenciado, puede pasarse por alto y omitirse; funciona mejor con la descarga automática de medios de WhatsApp activada. Una nota omitida se lee solo para medir su duración y luego se descarta. Requiere el reconocimiento de remitentes y el acceso a las notificaciones.</string>
+    <string name="voice_note_incoming_only_disabled_hint">Para usarlo, activa el reconocimiento de remitentes de notas de voz (abajo) y concede el acceso a las notificaciones.</string>
+    <string name="voice_note_incoming_only_skipped_count">Notas de voz enviadas omitidas: %1$d</string>
     <string name="share_targets_description">Cada modelo descargado aparece como opción separada en el menú del sistema. El audio lo procesa el modelo seleccionado.</string>
     <string name="advanced_sharing_toggle">Mostrar modelos descargados</string>
     <string name="share_targets_models_info">Cada modelo descargado aparecerá como opción en el menú Compartir. Al eliminar un modelo, desaparece del menú.</string>

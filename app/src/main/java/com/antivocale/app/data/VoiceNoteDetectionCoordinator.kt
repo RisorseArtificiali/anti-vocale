@@ -159,6 +159,20 @@ class VoiceNoteDetectionCoordinator(
     private var liveTreeUri: String? = null
 
     /**
+     * TASK-1187: the received-only gate's live value, written by its OWN
+     * dedicated collector in [start] (the TASK-832 rule: zero
+     * preference-flow collections per note; a burst reads only this
+     * field). LATEST-WINS like the URI: a mid-burst toggle applies to
+     * the notes still queued behind the collector. Internal + @Volatile
+     * for the same cross-thread reason as [rearmIntervalMs] (the write
+     * is not under the lifecycle mutex; the transcriber reads it on the
+     * collector's IO worker).
+     */
+    @androidx.annotation.VisibleForTesting
+    @Volatile
+    internal var liveIncomingOnly = false
+
+    /**
      * TASK-827: the gate's current state for UI rendering; the Settings
      * card renders this flow and never re-derives the conjunction.
      * Published BEFORE the lifecycle mutex on purpose: the desired-state
@@ -239,6 +253,14 @@ class VoiceNoteDetectionCoordinator(
                 runCatching { reconcile(enabled, uri) }
                     .onFailure { Log.e(TAG, "detection reconcile failed for ${source.name} enabled=$enabled", it) }
             }
+        }
+        // TASK-1187: the received-only gate's OWN collector. It is NOT an
+        // input of the arming combine above (a toggle of this preference
+        // must not re-run the subscribe/dispose machinery; the gate is a
+        // per-note parameter of the enqueue, like the pre-copy gate), and
+        // the typed combine overload tops out at five flows anyway.
+        scope.launch(Dispatchers.Default) {
+            preferencesManager.voiceNoteIncomingOnly(source).collect { liveIncomingOnly = it }
         }
     }
 
@@ -387,7 +409,8 @@ class VoiceNoteDetectionCoordinator(
         val path = entry.path ?: return
         autoTranscriber.enqueue(
             path, entry.detectedAtMs, liveTreeUri, source, entry.catchup,
-            preCopyGate = currentGate)
+            preCopyGate = currentGate,
+            incomingOnly = liveIncomingOnly)
     }
 
     /**

@@ -459,6 +459,10 @@ class SettingsSearchRegistryTest {
         assertTrue(vocab.contains(R.string.voice_note_detection_description))
         assertTrue(vocab.contains(R.string.voice_note_folder_card_title))
         assertTrue(vocab.contains(R.string.voice_note_folder_card_desc))
+        // TASK-1187: the received-only toggle's vocabulary rides the hub
+        // too (it lives inside the detection sections).
+        assertTrue(vocab.contains(R.string.voice_note_incoming_only_title))
+        assertTrue(vocab.contains(R.string.voice_note_incoming_only_description))
     }
 
     @Test

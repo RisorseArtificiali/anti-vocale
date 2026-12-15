@@ -1302,6 +1302,11 @@
     <string name="voice_note_watched_folder_card_desc">Lukeaksesi viestit, myönnä kerran käyttöoikeus kansioon, johon toinen sovellus tallentaa ne (mikä tahansa kansio tämän laitteen tallennustilassa):</string>
     <string name="voice_note_watched_folder_sheet_step2">Avaa kansio, johon toinen sovellus tallentaa ääniviestit (esimerkiksi Music › Signal):</string>
     <string name="voice_note_watched_folder_sheet_step3">Kun tämä kansio on valittuna (älä avaa sitä), napauta KÄYTÄ TÄTÄ KANSIOTA ja sitten SALLI.</string>
+    <!-- TASK-1187 (GH #222): the received-only gate, per WhatsApp client. -->
+    <string name="voice_note_incoming_only_title">Vain vastaanotetut ääniviestit</string>
+    <string name="voice_note_incoming_only_description">Tekstien lukemiseen kellossa: ohittaa itse äänittämäsi ja lähettämäsi ääniviestit, joten vain muilta vastaanotetut viestit transkriboidaan. Vastaanotettu viesti tunnistetaan ilmoituksestaan, joten viesti, joka saapuu median automaattisen latauksen ollessa pois päältä, keskustelun ollessa auki näytöllä tai mykistetystä keskustelusta, voi jäädä huomaamatta ja ohittua; tämä toimii parhaiten, kun WhatsAppin median automaattinen lataus on päällä. Ohitettu viesti luetaan vain pituuden mittaamiseksi, minkä jälkeen se poistetaan. Vaatii lähettäjän tunnistuksen ja ilmoitusoikeuden.</string>
+    <string name="voice_note_incoming_only_disabled_hint">Ota käyttöön ääniviestien lähettäjän tunnistus (alla) ja myönnä ilmoitusoikeus.</string>
+    <string name="voice_note_incoming_only_skipped_count">Ohitetut lähetetyt ääniviestit: %1$d</string>
     <string name="bundle_restore_download_active">Tämän mallin lataus on vielä käynnissä. Odota sen valmistumista tai peruuta se ja tuo paketti sitten uudelleen.</string>
     <string name="model_download_restore_active">Tämän mallin palautus on käynnissä. Odota sen valmistumista ja lataa se sitten uudelleen.</string>
 

@@ -1116,6 +1116,11 @@
     <string name="voice_note_watched_folder_card_desc">Um die Nachrichten zu lesen, erteile einmal Zugriff auf den Ordner, in dem deine andere App sie speichert (ein beliebiger Ordner auf dem Speicher dieses Geräts):</string>
     <string name="voice_note_watched_folder_sheet_step2">Öffne den Ordner, in den deine andere App Sprachnachrichten speichert (z. B. Music › Signal):</string>
     <string name="voice_note_watched_folder_sheet_step3">Mit diesem Ordner ausgewählt (nicht öffnen) tippe auf DIESEN ORDNER VERWENDEN und dann auf ZULASSEN.</string>
+    <!-- TASK-1187 (GH #222): the received-only gate, per WhatsApp client. -->
+    <string name="voice_note_incoming_only_title">Nur empfangene Sprachnachrichten</string>
+    <string name="voice_note_incoming_only_description">Zum Lesen von Transkriptionen auf einer Uhr: überspringt die Sprachnachrichten, die du selbst aufnimmst und sendest, sodass nur von anderen empfangene Nachrichten transkribiert werden. Eine empfangene Nachricht wird über ihre Benachrichtigung erkannt; eine Nachricht, die bei deaktiviertem automatischem Medien-Download ankommt, während ihr Chat auf dem Bildschirm offen ist oder aus einem stummgeschalteten Chat stammt, kann daher verpasst und übersprungen werden; das funktioniert am besten mit aktiviertem automatischem Medien-Download in WhatsApp. Eine übersprungene Nachricht wird nur zum Messen ihrer Länge gelesen und danach verworfen. Erfordert Absendererkennung und Benachrichtigungszugriff.</string>
+    <string name="voice_note_incoming_only_disabled_hint">Aktiviere zur Nutzung die Absendererkennung für Sprachnachrichten (unten) und erlaube den Zugriff auf Benachrichtigungen.</string>
+    <string name="voice_note_incoming_only_skipped_count">Übersprungene gesendete Sprachnachrichten: %1$d</string>
     <string name="share_targets_description">Jedes heruntergeladene Modell erscheint als eigener Eintrag im Systemmenü. Das Audio verarbeitet das ausgewählte Modell.</string>
     <string name="advanced_sharing_toggle">Heruntergeladene Modelle anzeigen</string>
     <string name="share_targets_models_info">Jedes heruntergeladene Modell erscheint als Eintrag im Teilen-Menü. Beim Löschen wird das Modell aus dem Menü entfernt.</string>

@@ -1235,6 +1235,11 @@
     <string name="voice_note_watched_folder_card_desc">To read the notes, grant access once to the folder your other app saves them to (any folder on this device\'s storage):</string>
     <string name="voice_note_watched_folder_sheet_step2">Open the folder your other app saves voice notes to (for example Music › Signal):</string>
     <string name="voice_note_watched_folder_sheet_step3">With that folder selected (don\'t open it), tap USE THIS FOLDER, then ALLOW.</string>
+    <!-- TASK-1187 (GH #222): the received-only gate, per WhatsApp client. -->
+    <string name="voice_note_incoming_only_title">Only received voice notes</string>
+    <string name="voice_note_incoming_only_description">For reading transcripts on a watch: skips the voice notes you record and send yourself, so only notes received from other people are transcribed. A received note is recognized by its notification, so a note that arrives with media auto-download off, while its chat is open on screen, or from a muted chat can be missed and skipped; this works best with WhatsApp media auto-download on. A skipped note is read only to measure its length and is then discarded. Requires sender recognition and notification access.</string>
+    <string name="voice_note_incoming_only_disabled_hint">Turn on voice note sender recognition (below) and grant notification access to use this.</string>
+    <string name="voice_note_incoming_only_skipped_count">Sent voice notes skipped: %1$d</string>
     <string name="share_targets_description">Each downloaded model appears as a separate option in the system menu. Audio is processed by the selected model.</string>
     <string name="advanced_sharing_toggle">Show downloaded models</string>
     <string name="share_targets_models_info">Each downloaded model will appear as an item in the share menu. Deleting a model removes it from the menu.</string>

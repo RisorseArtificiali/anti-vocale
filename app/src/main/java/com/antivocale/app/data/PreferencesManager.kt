@@ -245,6 +245,39 @@ interface PreferencesManager {
     val voiceNoteWatchedDetectionEnabled: Flow<Boolean>
     suspend fun saveVoiceNoteWatchedDetectionEnabled(enabled: Boolean)
 
+    /**
+     * TASK-1187 (GH #222): only transcribe RECEIVED voice notes for this
+     * client. Off by default; while off the whole incoming gate is
+     * unreachable and the pipeline behaves exactly as before. The
+     * watched-folder source has NO arm by design (no notification source
+     * exists there; [VoiceNoteSource]'s accessor answers false for it).
+     */
+    val voiceNoteIncomingOnly: Flow<Boolean>
+    val voiceNoteBusinessIncomingOnly: Flow<Boolean>
+    suspend fun saveVoiceNoteIncomingOnly(enabled: Boolean)
+    suspend fun saveVoiceNoteBusinessIncomingOnly(enabled: Boolean)
+
+    /**
+     * TASK-1187: the settings-page trace for the incoming-only gate, one
+     * cumulative count per client ("how many notes has this skipped").
+     * Bump-only (the watermark precedent): the skip ledger is the one
+     * writer, inside its own serialized record; nothing ever sets an
+     * absolute count.
+     */
+    val voiceNoteIncomingSkipCount: Flow<Int>
+    val voiceNoteBusinessIncomingSkipCount: Flow<Int>
+    suspend fun bumpVoiceNoteIncomingSkipCount()
+    suspend fun bumpVoiceNoteBusinessIncomingSkipCount()
+
+    /**
+     * TASK-1187: the skip ledger's persisted JSON array (a bounded FIFO of
+     * task ids the incoming-only gate skipped; see VoiceNoteSkipLedger).
+     * Raw storage only: read and write go through the ledger, which owns
+     * the shape and the bound.
+     */
+    val voiceNoteSkippedLedgerJson: Flow<String?>
+    suspend fun saveVoiceNoteSkippedLedgerJson(json: String?)
+
     /** TASK-966: the watched-folder source's SAF tree grant URI. */
     val voiceNoteWatchedTreeUri: Flow<String?>
     suspend fun saveVoiceNoteWatchedTreeUri(uri: String?)
@@ -654,6 +687,8 @@ interface PreferencesManager {
 
         /** TASK-271: detection ships off; the runtime permission is the second gate. */
         const val DEFAULT_VOICE_NOTE_DETECTION_ENABLED = false
+        /** TASK-1187: the received-only gate ships off; off means zero pipeline change. */
+        const val DEFAULT_VOICE_NOTE_INCOMING_ONLY = false
         /** TASK-681: LAN offload is opt-in; off, no audio ever leaves the device. */
         const val DEFAULT_REMOTE_OMNIVOICE_ENABLED = false
         /** TASK-670: speaker identities are off until the maintainer signs the

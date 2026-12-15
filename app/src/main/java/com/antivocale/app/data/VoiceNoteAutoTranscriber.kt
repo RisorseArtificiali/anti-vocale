@@ -8,6 +8,7 @@ import com.antivocale.app.R
 import com.antivocale.app.util.SharedAudioHandler
 import com.antivocale.app.audio.AudioPreprocessor
 import com.antivocale.app.receiver.VoiceNoteIdentityCache
+import com.antivocale.app.receiver.VoiceNoteIncomingGate
 import com.antivocale.app.receiver.VoiceNoteSenderResolution
 import com.antivocale.app.service.AudioRequestIntent
 import com.antivocale.app.service.InferenceEnqueue
@@ -42,6 +43,7 @@ class VoiceNoteAutoTranscriber @Inject constructor(
     private val audioPreprocessor: AudioPreprocessor,
     private val identityCache: VoiceNoteIdentityCache,
     private val duplicateGuard: VoiceNoteDuplicateGuard,
+    private val skipLedger: VoiceNoteSkipLedger,
 ) {
     /** The refused-note summary's builder, built once per process on
      *  first refusal (the factory's init creates its channel; per-post
@@ -68,7 +70,7 @@ class VoiceNoteAutoTranscriber @Inject constructor(
      *  worker's summary closed on its own arm). RE-ARM (reviving a
      *  consumed note when the user switches to a streaming-capable
      *  backend) is deliberately NOT here: tracked separately. */
-    enum class EnqueueOutcome { ENQUEUED, DEDUPED, UNRESOLVABLE, REFUSED, FAILED }
+    enum class EnqueueOutcome { ENQUEUED, DEDUPED, UNRESOLVABLE, REFUSED, FAILED, SKIPPED_INCOMING }
 
     suspend fun enqueue(
         whatsappPath: String,
@@ -83,6 +85,12 @@ class VoiceNoteAutoTranscriber @Inject constructor(
          *  default: every caller declares its gate choice (the silent-null
          *  default let the SPI simulate site drift ungated). */
         preCopyGate: SharedAudioHandler.PreCopyDurationGate?,
+        /** TASK-1187: the coordinator's batch-resolved received-only gate
+         *  (GH #222). No default for the same reason as [preCopyGate]:
+         *  every caller declares its stance, so a site can never silently
+         *  drift onto the ungated path. False = the OFF-path invariant
+         *  (zero behavior change: the gate branch below is unreachable). */
+        incomingOnly: Boolean,
     ): EnqueueOutcome {
         // TASK-842: the completed-row silent dedup. The WhatsApp sources'
         // taskId derives from the note's unique PTT name (see
@@ -95,6 +103,14 @@ class VoiceNoteAutoTranscriber @Inject constructor(
         if (duplicateGuard.alreadyTranscribed(taskId)) {
             Log.i(TAG, "note already transcribed, deduped: $whatsappPath")
             return EnqueueOutcome.DEDUPED
+        }
+        // TASK-1187: the skip ledger, BEFORE any new work. The check rides
+        // the incomingOnly flag (the OFF path pays nothing and a note the
+        // gate skipped while ON transcribes again once the user turns the
+        // feature off, which IS the off-behavior contract).
+        if (incomingOnly && skipLedger.hasSkipped(taskId)) {
+            Log.i(TAG, "note already skipped by the received-only gate: $whatsappPath")
+            return EnqueueOutcome.SKIPPED_INCOMING
         }
         // Runs on the coordinator's IO dispatcher; resolve is suspend all
         // the way down (SAF queries + copy), never a blocking bridge.
@@ -122,6 +138,29 @@ class VoiceNoteAutoTranscriber @Inject constructor(
             } else {
                 null
             }
+        // TASK-1187 (GH #222): the received-only gate, ONLY on the toggle's
+        // path and only for sources whose sender labels exist (the watched
+        // folder has no notifications to gate on). Runs POST-copy because
+        // the wide pass's duration probe needs the readable sandbox copy,
+        // and AFTER the untouched label pass above: a non-null senderName
+        // is already the gate's Incoming answer, and the wide read-only
+        // pass below never marks consumed.
+        if (incomingOnly && source.resolvesSenderLabels) {
+            when (VoiceNoteIncomingGate.evaluate(
+                    identityCache, audioPreprocessor, source.packageName, localPath,
+                    detectedAtMs, senderName, catchup)) {
+                VoiceNoteIncomingGate.Verdict.Incoming -> {}
+                VoiceNoteIncomingGate.Verdict.Blind ->
+                    // Documented fail-open: a miss with missing evidence is
+                    // not evidence of outgoing (process death, a recent
+                    // listener rebind, the catch-up sweep).
+                    Log.i(TAG, "received-only gate blind, transcribing: $whatsappPath")
+                VoiceNoteIncomingGate.Verdict.SightedSkip -> {
+                    recordSkip(taskId, source, whatsappPath, localPath)
+                    return EnqueueOutcome.SKIPPED_INCOMING
+                }
+            }
+        }
         // TASK-842 (review F4): the content hash rides the auto row too,
         // so a later manual share of the SAME note matches it in the
         // interactive dialog (the row is otherwise invisible to the guard:
@@ -148,6 +187,29 @@ class VoiceNoteAutoTranscriber @Inject constructor(
                 EnqueueOutcome.FAILED
             }
         }
+    }
+
+    /**
+     * TASK-1187: one skip's full terminal bookkeeping. The LEDGER owns
+     * the durable trace (the entry and the per-source counter, recorded
+     * under one lock; an un-recorded skip would let a redelivery
+     * transcribe the outgoing note, the exact wrist noise this feature
+     * removes); the sandbox reclaim rides the shared_audio sweep's own
+     * helper (a failure parks the file for that 24h sweep, invisible).
+     * No row, no notification: the only trace is this log line and the
+     * Settings-page counter.
+     */
+    private suspend fun recordSkip(
+        taskId: String,
+        source: VoiceNoteSource,
+        whatsappPath: String,
+        localPath: String,
+    ) {
+        skipLedger.record(taskId, source)
+        val deleted = SharedAudioHandler.deleteStagedCopy(localPath)
+        Log.i(
+            TAG,
+            "received-only gate skipped the user's own note (sandbox deleted=$deleted): $whatsappPath")
     }
 
     /**

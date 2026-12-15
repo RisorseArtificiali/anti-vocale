@@ -1169,6 +1169,11 @@
     <string name="voice_note_watched_folder_card_desc">Mesajları okumak için diğer uygulamanın kaydettiği klasöre bir kez erişim verin (bu cihazın deposundaki herhangi bir klasör):</string>
     <string name="voice_note_watched_folder_sheet_step2">Diğer uygulamanın sesli mesajları kaydettiği klasörü açın (örneğin Music › Signal):</string>
     <string name="voice_note_watched_folder_sheet_step3">Bu klasör seçiliyken (açmadan) BU KLASÖRÜ KULLAN\'a, ardından İZİN VER\'e dokunun.</string>
+    <!-- TASK-1187 (GH #222): the received-only gate, per WhatsApp client. -->
+    <string name="voice_note_incoming_only_title">Yalnızca alınan sesli notlar</string>
+    <string name="voice_note_incoming_only_description">Transkriptleri saatte okumak için: kendi kaydedip gönderdiğin sesli notları atlar, böylece yalnızca başkalarından alınan notlar yazıya dökülür. Alınan bir not, bildirimiyle tanınır; bu yüzden medya otomatik indirmesi kapalıyken, sohbeti ekranda açıkken ya da sessize alınmış bir sohbetten gelen bir not kaçabilir ve atlanabilir; bu özellik WhatsApp medya otomatik indirmesi açıkken en iyi çalışır. Atlanan bir nota yalnızca süresini ölçmek için okunur, sonra silinir. Gönderen tanıma ve bildirim erişimi gerektirir.</string>
+    <string name="voice_note_incoming_only_disabled_hint">Bunu kullanmak için aşağıdaki sesli not gönderen tanımayı açın ve bildirim erişimi verin.</string>
+    <string name="voice_note_incoming_only_skipped_count">Atlanan gönderilen sesli notlar: %1$d</string>
     <string name="share_targets_description">İndirilen her model sistem menüsünde ayrı bir seçenek olarak görünür. Sesi seçilen model işler.</string>
     <string name="advanced_sharing_toggle">İndirilen modelleri göster</string>
     <string name="share_targets_models_info">İndirilen her model paylaşım menüsünde ayrı bir öğe olarak görünür. Model silindiğinde menüden kalkar.</string>
