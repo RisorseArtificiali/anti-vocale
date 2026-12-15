@@ -577,9 +577,10 @@
     <string name="auto_copy_title">Copia automatica</string>
     <string name="auto_copy_description">Copia il testo finito negli appunti. La copia manuale dalla notifica resta disponibile.</string>
     <string name="reading_mode_title">Apertura dei risultati dalle notifiche</string>
-    <string name="reading_mode_description">Riquadro mostra la trascrizione in una finestra a mezza schermata sopra l\'app che stai usando. App apre l\'elenco delle trascrizioni, come prima.</string>
+    <string name="reading_mode_description">Riquadro mostra la trascrizione in una finestra a mezza schermata sopra l\'app che stai usando. Bubble mostra la trascrizione in una bubble di chat sopra la conversazione. App apre l\'elenco delle trascrizioni, come prima. Su alcuni telefoni (ColorOS) la bubble si apre espansa una sola volta e non lascia una bolla flottante dopo.</string>
     <string name="reading_mode_option_sheet">Riquadro sopra l\'app corrente</string>
     <string name="reading_mode_option_notification">Apri l\'app</string>
+    <string name="reading_mode_option_bubble">Bubble sopra l\'app corrente</string>
 
     <!-- Settings Tab - VAD -->
     <!-- Settings Tab - Punctuation (TASK-276) -->

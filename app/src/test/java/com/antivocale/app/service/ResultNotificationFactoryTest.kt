@@ -438,4 +438,67 @@ class ResultNotificationFactoryTest {
         // Shares keep their layout: the app is on the Send-to action.
         assertNull(factory.build(spec("ciao", sourcePackage = "com.whatsapp.w4b"), prefs, ReadingMode.NOTIFICATION).subTextCompat())
     }
+
+    // ---- TASK-1201: the bubble arm ----
+
+    private fun Notification.messagesCompat():
+        List<androidx.core.app.NotificationCompat.MessagingStyle.Message> =
+        androidx.core.app.NotificationCompat.MessagingStyle
+            .extractMessagingStyleFromNotification(this)?.messages ?: emptyList()
+
+    @Test
+    fun `bubble reading mode posts a conversation notification with metadata and the preview`() {
+        val n = factory.build(spec("ciao come stai"), prefs, ReadingMode.BUBBLE)
+        assertEquals(NotificationCompat.CATEGORY_MESSAGE, n.category)
+        assertEquals(
+            BubbleConversations.shortcutIdFor(null, "org.telegram.messenger"), n.shortcutId)
+        assertNotNull(n.bubbleMetadata)
+        val messages = n.messagesCompat()
+        assertEquals(1, messages.size)
+        assertEquals("ciao come stai", messages.single().text?.toString())
+        // The proven mechanism's ordering: the conversation shortcut exists
+        // before the notification that references it (publish inside build).
+        val ids = context.getSystemService(android.content.pm.ShortcutManager::class.java)
+            .dynamicShortcuts.map { it.id }
+        assertTrue(n.shortcutId in ids)
+    }
+
+    @Test
+    fun `bubble arm carries the sender as the message person`() {
+        val n = factory.build(
+            spec("ciao", sourcePackage = "com.whatsapp").copy(senderName = "Marco"),
+            prefs, ReadingMode.BUBBLE)
+        assertEquals("Marco", n.messagesCompat().single().person?.name)
+    }
+
+    @Test
+    fun `bubble arm routes the shade tap to the sheet like SHEET`() {
+        val n = factory.build(spec("ciao"), prefs, ReadingMode.BUBBLE)
+        val intent = Shadows.shadowOf(n.contentIntent).savedIntent
+        assertEquals(
+            android.content.ComponentName(context, TranscriptSheetActivity::class.java),
+            intent.component)
+        assertEquals("task-1", intent.getStringExtra(TranscriptSheetActivity.EXTRA_TASK_ID))
+    }
+
+    @Test
+    fun `bubble reading mode without a task id keeps the plain layout`() {
+        val n = factory.build(spec("ciao").copy(taskId = null), prefs, ReadingMode.BUBBLE)
+        assertNull(n.bubbleMetadata)
+        assertNull(n.shortcutId)
+        assertEquals("ciao", n.contentViewText())
+        val intent = Shadows.shadowOf(n.contentIntent).savedIntent
+        assertEquals(
+            android.content.ComponentName(context, MainActivity::class.java),
+            intent.component)
+    }
+
+    @Test
+    fun `paged bubble renders the current page as the message`() {
+        val text = longText(3)
+        val page2 = TranscriptPager.pagesFor(text)[1]
+        val n = factory.build(spec(text, page = 1), prefs, ReadingMode.BUBBLE)
+        assertEquals(page2, n.messagesCompat().single().text?.toString())
+    }
 }
+

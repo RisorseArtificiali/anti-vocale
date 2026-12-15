@@ -590,9 +590,10 @@
     <string name="auto_copy_title">Automatyczne kopiowanie</string>
     <string name="auto_copy_description">Kopiuje gotowy tekst do schowka. Ręczne kopiowanie z powiadomienia nadal dostępne.</string>
     <string name="reading_mode_title">Otwieranie wyników z powiadomień</string>
-    <string name="reading_mode_description">Karta pokazuje transkrypcję w nakładce na pół ekranu nad aplikacją, z której korzystasz. Aplikacja otwiera listę transkrypcji jak wcześniej.</string>
+    <string name="reading_mode_description">Karta pokazuje transkrypcję w nakładce na pół ekranu nad aplikacją, z której korzystasz. Dymek pokazuje transkrypcję jako dymek czatu nad rozmową. Aplikacja otwiera listę transkrypcji jak wcześniej. Na niektórych telefonach (ColorOS) dymek otwiera się raz rozwinięty i nie zostawia po sobie pływającego dymku.</string>
     <string name="reading_mode_option_sheet">Karta nad bieżącą aplikacją</string>
     <string name="reading_mode_option_notification">Otwórz aplikację</string>
+    <string name="reading_mode_option_bubble">Dymek nad bieżącą aplikacją</string>
 
     <!-- Settings Tab - Output Folder -->
     <string name="output_folder_title">Automatyczny zapis do folderu</string>

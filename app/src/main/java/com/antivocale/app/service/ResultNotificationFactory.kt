@@ -24,6 +24,7 @@ import com.antivocale.app.util.TranscriptSignature
 import com.antivocale.app.util.AppNotificationChannel
 import com.antivocale.app.util.LanguageNames
 import com.antivocale.app.ui.AppNavigation
+import com.antivocale.app.ui.BubbleActivity
 import com.antivocale.app.ui.ReadingMode
 import com.antivocale.app.ui.TranscriptSheetActivity
 import kotlinx.coroutines.flow.first
@@ -504,9 +505,12 @@ class ResultNotificationFactory(private val context: Context) {
     /**
      * [readingMode] (TASK-1200) picks the content-intent target: SHEET
      * routes the tap to the translucent transcript sheet over the source
-     * app, NOTIFICATION keeps the pre-1200 main-app launch. No default:
-     * every builder decides (a forgotten parameter must not silently pin
-     * either arm when the two arms are the whole point of the setting).
+     * app, NOTIFICATION keeps the pre-1200 main-app launch. BUBBLE
+     * (TASK-1201) re-skins the notification as a conversation the system
+     * floats as an Android Bubble; below the bubble gates it routes like
+     * SHEET. No default: every builder decides (a forgotten parameter must
+     * not silently pin an arm when the arms are the whole point of the
+     * setting).
      */
     fun build(
         spec: ResultNotificationSpec,
@@ -537,13 +541,24 @@ class ResultNotificationFactory(private val context: Context) {
         val displayed = if (paged) pages[pageIndex] else text
         val contentText = if (!paged && oversized) text.take(CHAR_PREVIEW_LIMIT) + "…" else displayed
 
+        // TASK-1201: the bubble needs a task id (the expanded
+        // BubbleActivity's whole content address). The API gate lives in
+        // ReadingMode.fromName: below it a stored BUBBLE resolves to SHEET
+        // before it ever reaches the builder, and the system-wide bubble
+        // toggle itself just renders the conversation notification in the
+        // shade (no crash, tap still reads in place).
+        val bubble = readingMode == ReadingMode.BUBBLE && spec.taskId != null
+        // The shade tap under BUBBLE keeps the sheet arm: the bubble's own
+        // expansion rides the BubbleMetadata intent, and a bubble-less
+        // render of the conversation notification still reads in place.
+        val routedMode = if (readingMode == ReadingMode.BUBBLE) ReadingMode.SHEET else readingMode
+
         val builder = NotificationCompat.Builder(context, AppNotificationChannel.TRANSCRIPTION_RESULT.id)
             .setContentTitle(title)
             .setContentText(contentText)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(displayed))
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setContentIntent(buildLaunchPendingIntent(spec.taskId, readingMode))
+            .setContentIntent(buildLaunchPendingIntent(spec.taskId, routedMode))
             .setWhen(spec.firstPostedAt)
             .setOnlyAlertOnce(spec.repost)
             .setAutoCancel(true)
@@ -552,6 +567,12 @@ class ResultNotificationFactory(private val context: Context) {
                 context.getString(R.string.copy),
                 copyPendingIntent(text, spec)
             )
+
+        if (bubble) {
+            spec.taskId?.let { applyConversationSkin(builder, spec, it, displayed) }
+        } else {
+            builder.setStyle(NotificationCompat.BigTextStyle().bigText(displayed))
+        }
 
         // On-device finding (TASK-327 Task 8, Realme RMX3853 / Android 16): the shade
         // renders at most three action buttons, collapsed AND expanded. On middle
@@ -772,6 +793,62 @@ class ResultNotificationFactory(private val context: Context) {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
     }
+
+    /**
+     * TASK-1201: the bubble arm's notification skin. The proven mechanism
+     * (OP_BUBBLE_SPIKE, device 2026-12-10): MessagingStyle with a Person,
+     * a published long-lived conversation shortcut the metadata
+     * references, and BubbleMetadata whose expanded activity is
+     * BubbleActivity. The transcript preview rides the style's last (only)
+     * message; everything else about the notification (actions, subtext,
+     * paging) is unchanged. Publishing happens here so every post and
+     * repost path satisfies the shortcut-before-notification ordering by
+     * construction.
+     */
+    private fun applyConversationSkin(
+        builder: NotificationCompat.Builder,
+        spec: ResultNotificationSpec,
+        taskId: String,
+        preview: String,
+    ) {
+        val conversation = BubbleConversations.forResult(context, spec.senderName, spec.sourcePackage)
+        BubbleConversations.publish(context, conversation)
+        val self = androidx.core.app.Person.Builder()
+            .setName(context.getString(R.string.app_name))
+            .build()
+        builder.setStyle(
+            NotificationCompat.MessagingStyle(self)
+                .addMessage(preview, spec.firstPostedAt, conversation.person))
+            .setShortcutId(conversation.shortcutId)
+            .addPerson(conversation.person)
+            .setBubbleMetadata(bubbleMetadata(taskId, conversation))
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+    }
+
+    /**
+     * FLAG_MUTABLE is not optional: the system attaches bubble launch
+     * extras to this PendingIntent and rejects an immutable one with "Not
+     * posted. PendingIntents attached to bubbles must be mutable" (device
+     * evidence, RMX3853, 2026-12-10). desiredHeight is the maintainer's
+     * spike pick (BubbleConversations owns the formula). autoExpandBubble
+     * is set although the system ignores it for background posts (the
+     * docs restrict it to user-action contexts); where honored, the
+     * bubble opens at the chosen height.
+     */
+    private fun bubbleMetadata(taskId: String, conversation: BubbleConversation) =
+        NotificationCompat.BubbleMetadata.Builder(
+            PendingIntent.getActivity(
+                context,
+                taskId.hashCode(),
+                Intent(context, BubbleActivity::class.java)
+                    .putExtra(BubbleActivity.EXTRA_TASK_ID, taskId),
+                PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            ),
+            BubbleConversations.bubbleIcon(context, conversation),
+        )
+            .setDesiredHeight(BubbleConversations.bubbleDesiredHeightDp(context))
+            .setAutoExpandBubble(true)
+            .build()
 
     /** TASK-820: the message cases [saveOutcomeMessage] decides between. */
     sealed interface SaveOutcomeMessage {

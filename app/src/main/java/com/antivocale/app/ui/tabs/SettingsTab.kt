@@ -1023,8 +1023,10 @@ fun SettingsTab(
             }
 
             // TASK-1200: what a tap on the result notification opens.
-            // The dropdown's offered set is ReadingMode's entries: the
-            // bubble joins from TASK-1201 without a vocabulary change.
+            // TASK-1201: the dropdown offers the bubble only where the
+            // proven mechanism's conversation-shortcut chain exists
+            // (API 31+); a stored BUBBLE below the gate still displays
+            // here while the notification builder degrades to the sheet.
             val readingModeTitle = stringResource(R.string.reading_mode_title)
             val currentReadingMode by viewModel.currentReadingMode.collectAsState()
             SearchFilterRow(searchQuery, SettingsSearchId.READING_MODE, searchState) {
@@ -1035,7 +1037,7 @@ fun SettingsTab(
                 ) {
                     SettingsDropdown(
                         currentValue = currentReadingMode,
-                        options = ReadingMode.entries.toList(),
+                        options = ReadingMode.offeredAt(android.os.Build.VERSION.SDK_INT),
                         currentValueDisplay = stringResource(currentReadingMode.nameRes),
                         optionDisplay = { stringResource(it.nameRes) },
                         onOptionSelected = { viewModel.saveReadingMode(it) },
@@ -4411,6 +4413,7 @@ internal val SETTINGS_SEARCH_CARDS: List<SettingsSearchCard> = listOf(
         listOf(
             R.string.reading_mode_title, R.string.reading_mode_description,
             R.string.reading_mode_option_notification, R.string.reading_mode_option_sheet,
+            R.string.reading_mode_option_bubble,
         ),
         group = SettingsSearchGroup.OUTPUT,
     ),

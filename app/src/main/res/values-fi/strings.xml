@@ -524,9 +524,10 @@
     <string name="auto_copy_title">Automaattinen kopiointi</string>
     <string name="auto_copy_description">Kopioi valmis teksti leikepöydälle. Ilmoituksesta voi kopioida edelleen käsin.</string>
     <string name="reading_mode_title">Avaa tulokset ilmoituksista</string>
-    <string name="reading_mode_description">Ikkuna näyttää transkription puolen näytön kokoisena kerroksena sen sovelluksen päällä, jota käytit. Sovellus avaa transkriptilistan kuten ennen.</string>
+    <string name="reading_mode_description">Ikkuna näyttää transkription puolen näytön kokoisena kerroksena sen sovelluksen päällä, jota käytit. Kupla näyttää transkription keskustelun päällä leijuvana chat-kuplana. Sovellus avaa transkriptilistan kuten ennen. Joillakin puhelimilla (ColorOS) kupla avautuu laajennettuna kerran eikä jätä leijuvaa kuplapäätä näkyviin.</string>
     <string name="reading_mode_option_sheet">Ikkuna nykyisen sovelluksen päällä</string>
     <string name="reading_mode_option_notification">Avaa sovellus</string>
+    <string name="reading_mode_option_bubble">Kupla nykyisen sovelluksen päällä</string>
     <string name="output_folder_title">Automaattinen tallennus kansioon</string>
     <string name="output_folder_description">Jokainen transkriptio tallennetaan erilliseen .txt-tiedostoon valitsemaasi kansioon (esim. Drive tai Syncthing).</string>
     <string name="output_folder_choose">Valitse kansio</string>

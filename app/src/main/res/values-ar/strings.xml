@@ -504,9 +504,10 @@
     <string name="auto_copy_title">النسخ التلقائي</string>
     <string name="auto_copy_description">نسخ النص المكتمل إلى الحافظة. ويظل النسخ اليدوي من الإشعار متاحًا.</string>
     <string name="reading_mode_title">فتح النتائج من الإشعارات</string>
-    <string name="reading_mode_description">اللوحة تعرض النص في نافذة تغطي نصف الشاشة فوق التطبيق الذي كنت تستخدمه. التطبيق يفتح قائمة النصوص كما كان من قبل.</string>
+    <string name="reading_mode_description">اللوحة تعرض النص في نافذة تغطي نصف الشاشة فوق التطبيق الذي كنت تستخدمه. الفقاعة تعرض النص في فقاعة دردشة تطفو فوق المحادثة. التطبيق يفتح قائمة النصوص كما كان من قبل. على بعض الهواتف (ColorOS) تُفتح الفقاعة موسّعة مرة واحدة ولا تترك رأساً عائماً بعد ذلك.</string>
     <string name="reading_mode_option_sheet">لوحة فوق التطبيق الحالي</string>
     <string name="reading_mode_option_notification">فتح التطبيق</string>
+    <string name="reading_mode_option_bubble">فقاعة عائمة</string>
     <string name="output_folder_title">الحفظ التلقائي في مجلد</string>
     <string name="output_folder_description">تُحفظ كل عملية نسخ في ملف .txt منفصل في المجلد الذي تختاره (مثل Drive أو Syncthing).</string>
     <string name="output_folder_choose">اختيار مجلد</string>

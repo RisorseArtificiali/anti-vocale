@@ -616,9 +616,10 @@
 
     <!-- Settings Tab - Reading mode (TASK-1200: what a notification tap opens) -->
     <string name="reading_mode_title">Open results from notifications</string>
-    <string name="reading_mode_description">Sheet shows the transcript in a half-screen overlay over the app you were using. App opens the transcription list, as before.</string>
+    <string name="reading_mode_description">Sheet shows the transcript in a half-screen overlay over the app you were using. Bubble floats the transcript in a chat bubble over the conversation. App opens the transcription list, as before. On some phones (ColorOS) the bubble opens expanded once and leaves no floating head afterwards.</string>
     <string name="reading_mode_option_sheet">Sheet over the current app</string>
     <string name="reading_mode_option_notification">Open the app</string>
+    <string name="reading_mode_option_bubble">Floating bubble</string>
 
     <!-- Settings Tab - Output Folder -->
     <string name="output_folder_title">Auto-Save to Folder</string>

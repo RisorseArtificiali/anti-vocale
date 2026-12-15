@@ -493,9 +493,10 @@
     <string name="auto_copy_title">Copia automática</string>
     <string name="auto_copy_description">Copia el texto terminado al portapapeles. La copia manual desde la notificación sigue disponible.</string>
     <string name="reading_mode_title">Abrir resultados desde las notificaciones</string>
-    <string name="reading_mode_description">Panel muestra la transcripción en una superposición de media pantalla sobre la app que estabas usando. App abre la lista de transcripciones, como antes.</string>
+    <string name="reading_mode_description">Panel muestra la transcripción en una superposición de media pantalla sobre la app que estabas usando. Bubble muestra la transcripción en una burbuja de chat sobre la conversación. App abre la lista de transcripciones, como antes. En algunos móviles (ColorOS) la burbuja se abre expandida una vez y no deja burbuja flotante después.</string>
     <string name="reading_mode_option_sheet">Panel sobre la app actual</string>
     <string name="reading_mode_option_notification">Abrir la app</string>
+    <string name="reading_mode_option_bubble">Burbuja sobre la app actual</string>
     <string name="output_folder_title">Autoguardado en carpeta</string>
     <string name="output_folder_description">Cada transcripción se guarda como archivo .txt independiente en la carpeta elegida (p. ej. Drive o Syncthing).</string>
     <string name="output_folder_choose">Elegir carpeta</string>

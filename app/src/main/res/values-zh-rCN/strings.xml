@@ -472,9 +472,10 @@
     <string name="auto_copy_title">自动复制</string>
     <string name="auto_copy_description">把完成的文本复制到剪贴板。仍可从通知手动复制。</string>
     <string name="reading_mode_title">从通知打开结果</string>
-    <string name="reading_mode_description">浮层会在你正在使用的应用上方以半屏形式显示转写内容。应用则会像以前一样打开转写列表。</string>
+    <string name="reading_mode_description">浮层会在你正在使用的应用上方以半屏形式显示转写内容。气泡会在会话上方以聊天气泡形式显示转写内容。应用则会像以前一样打开转写列表。部分手机（ColorOS）上气泡只会以展开状态打开一次，之后不会留下悬浮气泡。</string>
     <string name="reading_mode_option_sheet">在当前应用上方显示浮层</string>
     <string name="reading_mode_option_notification">打开应用</string>
+    <string name="reading_mode_option_bubble">在当前应用上方显示气泡</string>
     <string name="output_folder_title">自动保存到文件夹</string>
     <string name="output_folder_description">每条转写都保存为您所选文件夹中的独立 .txt 文件（例如“下载”）。</string>
     <string name="output_folder_choose">选择文件夹</string>

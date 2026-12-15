@@ -582,9 +582,10 @@
     <string name="auto_copy_title">Otomatik Kopyalama</string>
     <string name="auto_copy_description">Hazır metni panoya kopyalar. Bildirimden manuel kopyalama da mümkündür.</string>
     <string name="reading_mode_title">Bildirimlerden sonuçları açma</string>
-    <string name="reading_mode_description">Pano, transkripti kullandığın uygulamanın üzerinde yarım ekran katman olarak gösterir. Uygulama, eskisi gibi transkript listesini açar.</string>
+    <string name="reading_mode_description">Pano, transkripti kullandığın uygulamanın üzerinde yarım ekran katman olarak gösterir. Baloncuk, transkripti sohbetin üzerinde yüzen bir sohbet baloncuğunda gösterir. Uygulama, eskisi gibi transkript listesini açar. Bazı telefonlarda (ColorOS) baloncuk bir kez genişletilmiş olarak açılır ve sonrasında yüzen bir baloncuk bırakmaz.</string>
     <string name="reading_mode_option_sheet">Geçerli uygulamanın üzerinde pano</string>
     <string name="reading_mode_option_notification">Uygulamayı aç</string>
+    <string name="reading_mode_option_bubble">Geçerli uygulamanın üzerinde baloncuk</string>
 
     <!-- Settings Tab - Output Folder -->
     <string name="output_folder_title">Klasöre otomatik kaydetme</string>

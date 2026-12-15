@@ -221,7 +221,18 @@ class ShareShortcutManager(
                     },
                 )
                 if (signature == lastSignature) return@runCatching
+                // TASK-1201 code-review: setDynamicShortcuts replaces the
+                // whole dynamic set, wiping reading-bubble-* conversation
+                // shortcuts that posted bubbles still reference. Preserve
+                // them: capture foreign dynamic shortcuts before the swap
+                // and re-add after, so a refresh never orphans a live bubble.
+                val foreign = manager.dynamicShortcuts.filter {
+                    it.id.startsWith("reading-bubble-")
+                }
                 manager.setDynamicShortcuts(candidates.map { buildShortcut(it, anchor) })
+                if (foreign.isNotEmpty()) {
+                    runCatching { manager.addDynamicShortcuts(foreign) }
+                }
                 lastSignature = signature
             }.onFailure { Log.w(TAG, "Dynamic share-shortcut sync failed", it) }
         }

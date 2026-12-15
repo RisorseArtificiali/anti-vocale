@@ -30,6 +30,7 @@ import com.antivocale.app.data.TranscriptionCalibrator
 import com.antivocale.app.data.catalog.BundledCatalog
 import com.antivocale.app.receiver.TaskerRequestReceiver
 import com.antivocale.app.service.AudioRequestIntent
+import com.antivocale.app.service.BubbleConversations
 import com.antivocale.app.service.InferenceEnqueue
 import com.antivocale.app.service.InferenceService
 import com.antivocale.app.util.LocaleManager
@@ -882,6 +883,7 @@ class LogsViewModel @Inject constructor(
             // outlive its row (the paused notification would stay posted
             // with nothing behind it).
             entity?.let { orchestrator.discardSession(it.taskId, appContext) }
+            pruneReadingBubbleShortcuts()
         }
     }
 
@@ -896,7 +898,29 @@ class LogsViewModel @Inject constructor(
             logDao.deleteAllWithParts()
             // TASK-1037 phase 4 review: the wipe takes the sessions too.
             orchestrator.discardAllSessions(appContext)
+            pruneReadingBubbleShortcuts()
         }
+    }
+
+    /**
+     * TASK-1201: the reading-bubble conversation shortcuts age out with
+     * their rows. Recomputed from the live row set after every deletion
+     * wave (single row and wipe alike); a prune failure must never break
+     * the deletion that triggered it, so BubbleConversations.pruneStale's
+     * runCatching owns the error containment.
+     */
+    private suspend fun pruneReadingBubbleShortcuts() {
+        // TASK-1201 code-review: the publisher uses the SPEC's senderName
+        // (InferenceService nulls it for non-voice-note origins), while the
+        // row carries the ungated sender from any labeling source. Include
+        // BOTH derivations per row so deleting an unrelated row can never
+        // prune a live bubble's conversation shortcut.
+        val live = mutableSetOf<String>()
+        logDao.distinctConversationKeys().forEach { key ->
+            live += BubbleConversations.shortcutIdFor(key.senderName, key.sourcePackageName)
+            live += BubbleConversations.shortcutIdFor(null, key.sourcePackageName)
+        }
+        BubbleConversations.pruneStale(appContext, live)
     }
 
     fun logRequest(

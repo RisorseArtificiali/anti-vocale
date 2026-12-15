@@ -1,0 +1,148 @@
+package com.antivocale.app.service
+
+import android.content.Context
+import android.content.Intent
+import androidx.core.app.Person
+import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.content.pm.ShortcutManagerCompat
+import com.antivocale.app.MainActivity
+import com.antivocale.app.R
+import com.antivocale.app.data.ShareShortcutIcons
+import com.antivocale.app.ui.ReadingMode
+import com.antivocale.app.util.AppInfoUtils
+
+/**
+ * The conversation one result bubble belongs to (TASK-1201): the
+ * [Person] the conversation notification renders as and the shortcut id
+ * the bubble's metadata references. A pure value the factory derives from
+ * the run's facts and reuses for the shortcut, the style, and the
+ * notification's shortcutId.
+ */
+data class BubbleConversation(
+    val shortcutId: String,
+    val person: Person,
+)
+
+/**
+ * TASK-1201: the conversation-shortcut lifecycle the Android Bubble API
+ * requires. The mechanism was proven on device 2026-12-10 (the
+ * OP_BUBBLE_SPIKE spike): a MessagingStyle notification bubbles only when
+ * it references a published long-lived CONVERSATION shortcut, and the
+ * shortcut must exist BEFORE the notification posts or the metadata
+ * silently does not apply. [publish] runs inside the notification
+ * builder's bubble arm so every post and repost path satisfies that
+ * ordering by construction.
+ *
+ * [pruneStale] closes the lifecycle: when the last row of a conversation
+ * leaves the history, its dynamic shortcut goes too (a stale long-lived
+ * shortcut would linger in the system's conversation surfaces with
+ * nothing behind it).
+ */
+object BubbleConversations {
+
+    /** Our dynamic shortcuts' id prefix; nothing else may use it. */
+    internal const val SHORTCUT_PREFIX = "reading-bubble-"
+
+    /**
+     * The conversation for a completed run: the sender when the identity
+     * match labeled the note (scoped to the source app: a name is a person
+     * in an app, not a global identity), else the source app, else the
+     * app itself (Tasker and similar sources with no conversation of
+     * their own).
+     */
+    fun forResult(
+        context: Context,
+        senderName: String?,
+        sourcePackage: String?,
+    ): BubbleConversation {
+        val displayName = senderName?.takeIf { it.isNotBlank() }
+            ?: AppInfoUtils.getAppName(context, sourcePackage)
+                .takeIf { it.isNotBlank() }
+            ?: context.getString(R.string.app_name)
+        return BubbleConversation(
+            shortcutId = shortcutIdFor(senderName, sourcePackage),
+            person = Person.Builder()
+                .setName(displayName)
+                .setImportant(true)
+                .build(),
+        )
+    }
+
+    /**
+     * The stable shortcut id for a conversation key (the prune side's
+     * derivation; names never enter it, so a display-name change keeps the
+     * conversation).
+     */
+    fun shortcutIdFor(senderName: String?, sourcePackage: String?): String {
+        val identity = when {
+            !senderName.isNullOrBlank() -> "s:$senderName@${sourcePackage.orEmpty()}"
+            !sourcePackage.isNullOrBlank() -> "a:$sourcePackage"
+            else -> "self"
+        }
+        return SHORTCUT_PREFIX + Integer.toHexString(identity.hashCode())
+    }
+
+    /**
+     * Publishes (or refreshes) the conversation shortcut. Re-pushing on a
+     * repost is the intended use: it refreshes the ranking so the
+     * shortcut outlives the notification that references it.
+     */
+    fun publish(context: Context, conversation: BubbleConversation) {
+        // A shortcut failure must never eat the notification post: the
+        // system degrades to a plain conversation notification.
+        runCatching {
+            val shortcut = ShortcutInfoCompat.Builder(context, conversation.shortcutId)
+                .setShortLabel(conversation.person.name ?: context.getString(R.string.app_name))
+                .setLongLived(true)
+                .setPerson(conversation.person)
+                .setIsConversation()
+                .setIntent(
+                    Intent(context, MainActivity::class.java).setAction(Intent.ACTION_VIEW))
+                .build()
+            ShortcutManagerCompat.pushDynamicShortcut(context, shortcut)
+        }
+    }
+
+    /**
+     * Removes our dynamic shortcuts whose ids are not in [liveShortcutIds]
+     * (the history's live conversation set, from the DAO's distinct-key
+     * projection). Foreign shortcuts are never touched. Below the bubble
+     * gate no reading-bubble shortcut can exist ([publish] is unreachable),
+     * so the prune is provably a no-op there.
+     */
+    fun pruneStale(context: Context, liveShortcutIds: Set<String>) {
+        if (!ReadingMode.bubbleAvailableAt(android.os.Build.VERSION.SDK_INT)) return
+        runCatching {
+            val stale = ShortcutManagerCompat.getDynamicShortcuts(context)
+                .map { it.id }
+                .filter { it.startsWith(SHORTCUT_PREFIX) && it !in liveShortcutIds }
+            if (stale.isNotEmpty()) {
+                ShortcutManagerCompat.removeDynamicShortcuts(context, stale)
+            }
+        }
+    }
+
+    /**
+     * The bubble head's collapsed avatar: the conversation's initial on
+     * the app's brand color, the same adaptive-canvas law the share
+     * shortcuts' icons follow (ShareShortcutIcons owns the raster
+     * contract). The seed is the app name for the self conversation.
+     */
+    fun bubbleIcon(context: Context, conversation: BubbleConversation) =
+        androidx.core.graphics.drawable.IconCompat.createWithAdaptiveBitmap(
+            ShareShortcutIcons.createAdaptiveIcon(
+                conversation.person.name?.toString() ?: context.getString(R.string.app_name),
+                androidx.core.content.ContextCompat.getColor(context, R.color.primary),
+            )
+        )
+
+    /**
+     * The expanded bubble's desired height: 62% of the screen height in
+     * dp, the maintainer's spike pick (OP_BUBBLE_SPIKE, 2026-12-10), the
+     * one owner of the formula for the factory and the debug spike.
+     */
+    fun bubbleDesiredHeightDp(context: Context): Int {
+        val metrics = context.resources.displayMetrics
+        return ((metrics.heightPixels / metrics.density) * 0.62f).toInt()
+    }
+}

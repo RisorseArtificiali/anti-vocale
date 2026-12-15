@@ -576,9 +576,10 @@
     <string name="auto_copy_title">کپی خودکار</string>
     <string name="auto_copy_description">متن نهایی را در کلیپ‌بورد کپی می‌کند. کپی دستی از اعلان همچنان در دسترس است.</string>
     <string name="reading_mode_title">باز کردن نتایج از اعلان‌ها</string>
-    <string name="reading_mode_description">برگه، متن را در پنجره‌ای روی نیم صفحه و بالای برنامه‌ای که در آن بودید نشان می‌دهد. برنامه فهرست متن‌ها را مثل قبل باز می‌کند.</string>
+    <string name="reading_mode_description">برگه، متن را در پنجره‌ای روی نیم صفحه و بالای برنامه‌ای که در آن بودید نشان می‌دهد. حباب متن را در حباب چت شناوری روی گفتگو نشان می‌دهد. برنامه فهرست متن‌ها را مثل قبل باز می‌کند. روی برخی گوشی‌ها (ColorOS) حباب فقط یک‌بار بازشده نمایش داده می‌شود و سر شناوری باقی نمی‌گذارد.</string>
     <string name="reading_mode_option_sheet">برگه روی برنامهٔ فعلی</string>
     <string name="reading_mode_option_notification">باز کردن برنامه</string>
+    <string name="reading_mode_option_bubble">حباب روی برنامهٔ فعلی</string>
 
     <!-- Settings Tab - VAD -->
     <!-- Settings Tab - Punctuation (TASK-276) -->

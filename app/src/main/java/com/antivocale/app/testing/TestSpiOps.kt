@@ -2010,8 +2010,10 @@ internal class TestSpiOps(
             .build()
         androidx.core.content.pm.ShortcutManagerCompat.pushDynamicShortcut(context, shortcut)
 
-        val metrics = context.resources.displayMetrics
-        val desiredHeightDp = ((metrics.heightPixels / metrics.density) * 0.62f).toInt()
+        // The formula's one owner is BubbleConversations (the debug spike
+        // and the production factory must not drift).
+        val desiredHeightDp = com.antivocale.app.service.BubbleConversations
+            .bubbleDesiredHeightDp(context)
 
         // FLAG_MUTABLE is not optional here: the system attaches bubble
         // launch extras to this PendingIntent and rejects an immutable one

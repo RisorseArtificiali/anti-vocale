@@ -32,9 +32,10 @@
     <string name="authenticating">HuggingFace に認証中…</string>
     <string name="auto_copy_description">完了したテキストをクリップボードにコピーします。通知からの手動コピーも引き続き利用できます。</string>
     <string name="reading_mode_title">通知から結果を開く</string>
-    <string name="reading_mode_description">シートは、使っていたアプリの上に半画面のオーバーレイで文字起こしを表示します。アプリはこれまでどおり文字起こしの一覧を開きます。</string>
+    <string name="reading_mode_description">シートは、使っていたアプリの上に半画面のオーバーレイで文字起こしを表示します。バブルは会話の上にチャットバブルで文字起こしを表示します。アプリはこれまでどおり文字起こしの一覧を開きます。一部の端末（ColorOS）ではバブルは一度だけ展開状態で開き、その後にふきだしは残りません。</string>
     <string name="reading_mode_option_sheet">現在のアプリの上にシート</string>
     <string name="reading_mode_option_notification">アプリを開く</string>
+    <string name="reading_mode_option_bubble">現在のアプリの上にバブル</string>
     <string name="auto_copy_title">自動コピー</string>
     <string name="auto_save_failed">自動保存に失敗しました (%1$s)</string>
     <string name="auto_unload_in">自動アンロードまで: %1$dm %2$ds</string>

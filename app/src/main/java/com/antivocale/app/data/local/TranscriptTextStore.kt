@@ -83,6 +83,16 @@ class TranscriptTextStore @Inject constructor(
     }
 
     /**
+     * TASK-1201: the row-shaped reader law for callers that already hold a
+     * full [LogEntity] (the in-place reading hosts): a flag-0 row's columns
+     * ARE the payloads, only a spilled row pays the seam's reassembly. The
+     * UI-model twin with the leading annotated arm is
+     * LogsViewModel.fullTextOf.
+     */
+    suspend fun fullTextOfRow(entry: LogEntity): String =
+        if (!entry.resultInParts) entry.result else fullTextOf(entry.taskId)
+
+    /**
      * TASK-1122 increment 2: the row's full cues JSON under the same law.
      * Null when the row is absent or carries no cues (a flag-0 null column
      * passes through; null never reassembles to an empty string, the

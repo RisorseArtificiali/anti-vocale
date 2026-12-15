@@ -110,6 +110,20 @@
             android:excludeFromRecents="true"
             android:taskAffinity=""
             android:theme="@style/Theme.AntiVocale.Translucent" />
+        <!-- TASK-1201 (TASK-1124 in-place reading 2/2): the expanded view of
+             the result bubble. Launched only by the system from the
+             notification's BubbleMetadata; the sheet's task trio (not
+             exported, not in recents, own task) plus the two flags Bubbles
+             require (resizeableActivity + allowEmbedded): without either
+             flag the system silently posts a plain notification instead. -->
+        <activity
+            android:name=".ui.BubbleActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:resizeableActivity="true"
+            android:allowEmbedded="true"
+            android:theme="@style/Theme.AntiVocale.Translucent" />
         <!-- TASK-552: the dynamic model-shortcut trampoline. NoDisplay:
              never visible, never in recents, finishes before drawing; the
              switch itself runs on the application scope (no UI opens). -->

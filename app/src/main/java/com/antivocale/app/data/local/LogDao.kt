@@ -387,6 +387,19 @@ interface LogDao {
     @Query("DELETE FROM logs WHERE modelName = :modelName")
     suspend fun deleteByModelName(modelName: String): Int
 
+    /**
+     * TASK-1201: the live conversation-key set (the reading-bubble
+     * shortcut prune's input). Two nullable columns, no payloads.
+     */
+    @Query("SELECT DISTINCT senderName, sourcePackageName FROM logs")
+    suspend fun distinctConversationKeys(): List<ConversationKeyProjection>
+
+    /** TASK-1201: [distinctConversationKeys]'s row shape. */
+    data class ConversationKeyProjection(
+        val senderName: String?,
+        val sourcePackageName: String?,
+    )
+
     /** Records which model handled a task (GH #45); written as soon as the backend is loaded. */
     @Query("UPDATE logs SET modelName = :modelName WHERE taskId = :taskId")
     suspend fun setModelName(taskId: String, modelName: String)
