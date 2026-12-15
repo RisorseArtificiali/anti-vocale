@@ -277,6 +277,14 @@ class SettingsViewModel @Inject constructor(
             initialValue = PreferencesManager.DEFAULT_MARKDOWN_EXPORT_CONTENT
         )
 
+    // GH #223 (TASK-1195): source-audio-named auto-save file names, opt-in.
+    val autoSaveSourceNames: StateFlow<Boolean> = preferencesManager.autoSaveSourceNames
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = PreferencesManager.DEFAULT_AUTO_SAVE_SOURCE_NAMES
+        )
+
     // VAD silence stripping preference
     val vadEnabled: StateFlow<Boolean> = preferencesManager.vadEnabled
         .stateIn(
@@ -1304,6 +1312,15 @@ class SettingsViewModel @Inject constructor(
     fun saveMarkdownExportContent(content: String) {
         viewModelScope.launch {
             preferencesManager.saveMarkdownExportContent(content)
+        }
+    }
+
+    /**
+     * Saves the source-audio-naming preference (GH #223 / TASK-1195).
+     */
+    fun saveAutoSaveSourceNames(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesManager.saveAutoSaveSourceNames(enabled)
         }
     }
 

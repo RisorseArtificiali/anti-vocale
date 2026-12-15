@@ -111,6 +111,14 @@ interface PreferencesManager {
      *  [com.antivocale.app.util.MarkdownExport.Content] name. Default TRANSCRIPT.
      *  Read only when the export format is MD. */
     val markdownExportContent: Flow<String>
+    /**
+     * GH #223 (TASK-1195): auto-save file names follow the SOURCE AUDIO's
+     * own name when the log row knows it (voice-note PTT names, benchmark
+     * paths). OFF (the default) keeps the legacy
+     * {source}_{date}_{preview} scheme byte-for-byte: folder automations
+     * may key on today's names.
+     */
+    val autoSaveSourceNames: Flow<Boolean>
     val vadEnabled: Flow<Boolean>
 
     /**
@@ -362,6 +370,8 @@ interface PreferencesManager {
     suspend fun saveOutputFolderUri(uri: String?)
     /** GH #92: see [transcriptExportFormat]. */
     suspend fun saveTranscriptExportFormat(format: String)
+    /** GH #223 (TASK-1195): see [autoSaveSourceNames]. */
+    suspend fun saveAutoSaveSourceNames(enabled: Boolean)
     /** GH #211: see [markdownExportContent]. */
     suspend fun saveMarkdownExportContent(content: String)
     suspend fun saveVadEnabled(enabled: Boolean)
@@ -577,6 +587,8 @@ interface PreferencesManager {
 
         /** GH #92: plain .txt is the default; timed formats are strictly opt-in. */
         const val DEFAULT_TRANSCRIPT_EXPORT_FORMAT = "TXT"
+        /** GH #223 (TASK-1195): the source-audio naming is opt-in; see [autoSaveSourceNames]. */
+        const val DEFAULT_AUTO_SAVE_SOURCE_NAMES = false
         /** GH #211: the .md body keeps the .txt behavior until the user chooses otherwise. */
         const val DEFAULT_MARKDOWN_EXPORT_CONTENT = "TRANSCRIPT"
         const val DEFAULT_VAD_ENABLED = false

@@ -689,6 +689,7 @@
     <string name="share_format_no_cues">Dit item heeft geen opgeslagen tijdstempels; de tijdstempelopties delen platte tekst.</string>
     <string name="share_format_txt_file_audio_name">Tekstbestand met de naam van het audiobestand (%1$s)</string>
     <string name="share_format_txt_file_audio_name_date">Tekstbestand met de naam van het audiobestand, met datum (%1$s)</string>
+    <string name="share_format_txt_timed_file_audio_name">Tekstbestand met tijdstempels vernoemd naar de audio (%1$s)</string>
     <string name="share_format_original_audio">Originele audio</string>
     <string name="share_audio">Audio delen</string>
 
@@ -1242,6 +1243,8 @@
     <string name="subtitle_timeout_description">Hoe lang de keuzemelding voor een video met ondertitels wacht voordat de transcriptie uit zichzelf begint.</string>
     <string name="transcript_export_format_title">Bestandsformaat voor automatisch opslaan</string>
     <string name="transcript_export_format_description">Formaat van de bestanden in de map voor automatisch opslaan. Formaten met tijdstempels worden alleen geschreven wanneer de transcriptie timinggegevens opleverde.</string>
+    <string name="auto_save_source_names_title">Bestanden vernoemen naar de bronaudio</string>
+    <string name="auto_save_source_names_description">Automatisch opgeslagen bestanden krijgen de naam van het bronaudiobestand (Voice-Note.opus wordt Voice-Note.txt, Voice-Note_timed.txt, Voice-Note.srt). Uit houdt de huidige naam met datum en de eerste woorden aan.</string>
     <string name="transcript_export_format_txt">Platte tekst</string>
     <string name="transcript_export_format_txt_timed">Tekst met tijdstempels (experimenteel)</string>
     <string name="transcript_export_format_srt">SRT-ondertitels (experimenteel)</string>

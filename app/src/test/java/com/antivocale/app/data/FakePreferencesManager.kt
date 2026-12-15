@@ -149,6 +149,11 @@ internal class FakePreferencesManager : PreferencesManager {
     override val transcriptExportFormat: Flow<String> get() = _transcriptExportFormat
     private val _markdownExportContent = MutableStateFlow(PreferencesManager.DEFAULT_MARKDOWN_EXPORT_CONTENT)
     override val markdownExportContent: Flow<String> get() = _markdownExportContent
+    // GH #223 (TASK-1195): the interface member is abstract like its
+    // siblings, so every implementer must override it; this fake does, for
+    // tests that flip the knob.
+    private val _autoSaveSourceNames = MutableStateFlow(PreferencesManager.DEFAULT_AUTO_SAVE_SOURCE_NAMES)
+    override val autoSaveSourceNames: Flow<Boolean> get() = _autoSaveSourceNames
     override val vadEnabled: Flow<Boolean> get() = _vadEnabled
     override val vadAdvisoryDismissed: Flow<Boolean> get() = _vadAdvisoryDismissed
     private val _onboardingCompleted = MutableStateFlow(false)
@@ -246,6 +251,7 @@ internal class FakePreferencesManager : PreferencesManager {
     override suspend fun saveOutputFolderUri(uri: String?) { _outputFolderUri.value = uri }
     override suspend fun saveTranscriptExportFormat(format: String) { _transcriptExportFormat.value = format }
     override suspend fun saveMarkdownExportContent(content: String) { _markdownExportContent.value = content }
+    override suspend fun saveAutoSaveSourceNames(enabled: Boolean) { _autoSaveSourceNames.value = enabled }
     override suspend fun saveVadEnabled(enabled: Boolean) { _vadEnabled.value = enabled }
     override suspend fun saveVadAdvisoryDismissed(dismissed: Boolean) { _vadAdvisoryDismissed.value = dismissed }
     override suspend fun saveOnboardingCompleted(completed: Boolean) { _onboardingCompleted.value = completed }

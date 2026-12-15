@@ -941,6 +941,8 @@
     <string name="subtitle_timeout_description">带字幕视频的选择通知在自动转写音频前等待的时长。</string>
     <string name="transcript_export_format_title">自动保存文件格式</string>
     <string name="transcript_export_format_description">保存到自动保存文件夹的文件格式。带时间戳的格式每行写入时间。</string>
+    <string name="auto_save_source_names_title">以源音频命名文件</string>
+    <string name="auto_save_source_names_description">自动保存的文件沿用源音频文件的名称（Voice-Note.opus 变为 Voice-Note.txt、Voice-Note_timed.txt、Voice-Note.srt）。关闭时保留当前名称（含日期和开头文字）。</string>
     <string name="transcript_export_format_txt">纯文本</string>
     <string name="transcript_export_format_txt_timed">带时间戳的文本（实验性）</string>
     <string name="transcript_export_format_srt">SRT 字幕（实验性）</string>
@@ -1210,6 +1212,7 @@
     <string name="share_format_srt_word">词级时间轴字幕（.srt）</string>
     <string name="share_format_txt_file_audio_name">以音频命名的文本文件（%1$s）</string>
     <string name="share_format_txt_file_audio_name_date">以音频和日期命名的文本文件（%1$s）</string>
+    <string name="share_format_txt_timed_file_audio_name">以源音频命名的带时间戳文本文件（%1$s）</string>
     <string name="share_format_original_audio">原始录音</string>
     <string name="share_audio">分享录音</string>
     <string name="app_icon_scope_note">此变体仅应用于启动器图标；通知和分享面板保持原样</string>

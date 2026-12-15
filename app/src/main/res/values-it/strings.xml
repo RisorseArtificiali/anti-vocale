@@ -848,6 +848,7 @@
     <string name="share_format_no_cues">Questa voce non ha timestamp salvati; le opzioni con i tempi condivideranno testo semplice.</string>
     <string name="share_format_txt_file_audio_name">File di testo con il nome dell\'audio (%1$s)</string>
     <string name="share_format_txt_file_audio_name_date">File di testo con il nome dell\'audio, con data (%1$s)</string>
+    <string name="share_format_txt_timed_file_audio_name">File di testo con timestamp con il nome dell\'audio (%1$s)</string>
     <string name="share_format_original_audio">Audio originale</string>
     <string name="share_audio">Audio</string>
     <string name="progressive_initial">Preparazione del testo; risultato finale al completamento</string>
@@ -1250,6 +1251,8 @@
     <string name="subtitle_timeout_description">Quanto aspetta la notifica di scelta per un video con sottotitoli prima di trascrivere da sola.</string>
     <string name="transcript_export_format_title">Formato del salvataggio automatico</string>
     <string name="transcript_export_format_description">Formato dei file salvati nella cartella di salvataggio automatico. I formati con indicatori temporali vengono scritti solo se la trascrizione ha prodotto dati temporali.</string>
+    <string name="auto_save_source_names_title">Nomina i file come l\'audio di origine</string>
+    <string name="auto_save_source_names_description">I file salvati automaticamente prendono il nome del file audio di origine (Voice-Note.opus diventa Voice-Note.txt, Voice-Note_timed.txt, Voice-Note.srt). Disattivato mantiene il nome attuale con la data e le prime parole.</string>
     <string name="transcript_export_format_txt">Testo semplice</string>
     <string name="transcript_export_format_txt_timed">Testo con indicatori temporali (sperimentale)</string>
     <string name="transcript_export_format_srt">Sottotitoli SRT (sperimentale)</string>
