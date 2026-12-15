@@ -351,7 +351,7 @@ recommended,Recommended,plain,
 best_italian_badge,Best Italian,plain,
 metric_accuracy_label,Accuracy,plain,
 metric_speed_label,Speed,plain,
-metric_awards_provenance,Award rankings come from the app's measured model comparison.,plain,
+metric_awards_provenance,Award rankings come from the app\'s measured model comparison.,plain,
 metric_value_accuracy_percent,%1$s%%,formatted,"keep verbatim: ['%%', '%1$s']"
 metric_speed_level_1,Very low,plain,
 metric_speed_level_2,Low,plain,
