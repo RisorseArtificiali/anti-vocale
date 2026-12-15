@@ -573,6 +573,7 @@
     <string name="share_format_no_cues">Esta entrada não tem marcações de tempo salvas; as opções com tempo compartilharão texto simples.</string>
     <string name="share_format_txt_file_audio_name">Arquivo de texto com o nome do áudio (%1$s)</string>
     <string name="share_format_txt_file_audio_name_date">Arquivo de texto com o nome do áudio, com data (%1$s)</string>
+    <string name="share_format_txt_timed_file_audio_name">Arquivo de texto com marcações de tempo com o nome do áudio (%1$s)</string>
     <string name="share_format_original_audio">Áudio original</string>
     <string name="share_audio">Compartilhar áudio</string>
     <string name="default_prompt_title">Prompt padrão</string>
@@ -1118,6 +1119,8 @@
     <string name="subtitle_timeout_description">Quanto tempo a notificação de escolha de um vídeo com legendas espera antes de transcrever sozinha.</string>
     <string name="transcript_export_format_title">Formato de salvamento automático</string>
     <string name="transcript_export_format_description">Formato dos arquivos salvos na pasta de salvamento automático. Os formatos com carimbo de tempo só são gravados quando a transcrição gerou dados de tempo.</string>
+    <string name="auto_save_source_names_title">Nomear arquivos pelo áudio de origem</string>
+    <string name="auto_save_source_names_description">Os arquivos salvos automaticamente recebem o nome do arquivo de áudio de origem (Voice-Note.opus vira Voice-Note.txt, Voice-Note_timed.txt, Voice-Note.srt). Desativado mantém o nome atual com a data e as primeiras palavras.</string>
     <string name="transcript_export_format_txt">Texto simples</string>
     <string name="transcript_export_format_txt_timed">Texto com marcações de tempo (experimental)</string>
     <string name="transcript_export_format_srt">Legendas SRT (experimental)</string>

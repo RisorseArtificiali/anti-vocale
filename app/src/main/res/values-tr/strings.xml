@@ -667,6 +667,7 @@
     <string name="share_format_no_cues">Bu kayıtta saklı zaman damgası yok; zaman damgalı seçenekler düz metin paylaşacak.</string>
     <string name="share_format_txt_file_audio_name">Ses dosyasının adını taşıyan metin dosyası (%1$s)</string>
     <string name="share_format_txt_file_audio_name_date">Ses dosyasının adını ve tarihi taşıyan metin dosyası (%1$s)</string>
+    <string name="share_format_txt_timed_file_audio_name">Sese göre adlandırılmış zaman damgalı metin dosyası (%1$s)</string>
     <string name="share_format_original_audio">Orijinal ses</string>
     <string name="share_audio">Sesi paylaş</string>
 
@@ -1250,6 +1251,8 @@
     <string name="subtitle_timeout_description">Altyazılı videonun seçim bildirimi kendi kendine transkript başlamadan ne kadar bekler.</string>
     <string name="transcript_export_format_title">Otomatik kayıt dosyası biçimi</string>
     <string name="transcript_export_format_description">Otomatik kayıt klasörüne kaydedilen dosyaların biçimi. Zaman damgalı biçimler yalnızca transkripsiyon zaman verisi ürettiğinde yazılır.</string>
+    <string name="auto_save_source_names_title">Dosyaları kaynak sese göre adlandır</string>
+    <string name="auto_save_source_names_description">Otomatik kaydedilen dosyalar kaynak ses dosyasının adını alır (Voice-Note.opus, Voice-Note.txt, Voice-Note_timed.txt, Voice-Note.srt olur). Kapalıyken geçerli ad, tarih ve ilk kelimelerle korunur.</string>
     <string name="transcript_export_format_txt">Düz metin</string>
     <string name="transcript_export_format_txt_timed">Zaman damgalı metin (deneysel)</string>
     <string name="transcript_export_format_srt">SRT altyazıları (deneysel)</string>

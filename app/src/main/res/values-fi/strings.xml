@@ -616,6 +616,7 @@
     <string name="share_format_no_cues">Tästä merkinnästä ei ole tallennettu aikaleimoja; aikaleimalliset vaihtoehdot jakavat pelkän tekstin.</string>
     <string name="share_format_txt_file_audio_name">Tekstitiedosto äänen tiedostonimellä (%1$s)</string>
     <string name="share_format_txt_file_audio_name_date">Tekstitiedosto äänen tiedostonimellä ja päivämäärällä (%1$s)</string>
+    <string name="share_format_txt_timed_file_audio_name">Lähdeäänen nimellä tallennettu aikaleimoitettu tekstitiedosto (%1$s)</string>
     <string name="share_format_original_audio">Alkuperäinen ääni</string>
     <string name="share_audio">Jaa ääni</string>
     <string name="saved_to_folder_nameless">Tallennettu kohteeseen %1$s</string>
@@ -1119,6 +1120,8 @@
     <string name="subtitle_timeout_description">Kuinka kauan tekstitytetyn videon valinta-ilmoitus odottaa, ennen kuin transkriptio käynnistyy itsestään.</string>
     <string name="transcript_export_format_title">Automaattitallennuksen tiedostomuoto</string>
     <string name="transcript_export_format_description">Automaattitallennuskansioon tallennettavien tiedostojen muoto. Aikaleimalliset muodot kirjoitetaan vain, kun transkriptio tuotti ajoitustietoja.</string>
+    <string name="auto_save_source_names_title">Nimeä tiedostot lähdeäänen mukaan</string>
+    <string name="auto_save_source_names_description">Automaattisesti tallennettavat tiedostot saavat lähdeäänitiedoston nimen (Voice-Note.opus muuttuu muotoon Voice-Note.txt, Voice-Note_timed.txt, Voice-Note.srt). Pois käytöstä säilyttää nykyisen nimen päiväyksellä ja ensimmäisillä sanoilla.</string>
     <string name="transcript_export_format_txt">Pelkkä teksti</string>
     <string name="transcript_export_format_txt_timed">Aikaleimallinen teksti (kokeellinen)</string>
     <string name="transcript_export_format_srt">SRT-tekstitys (kokeellinen)</string>

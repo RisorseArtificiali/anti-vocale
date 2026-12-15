@@ -596,6 +596,7 @@
     <string name="share_format_no_cues">لا توجد طوابع زمنية محفوظة لهذا العنصر؛ ستستخدم الخيارات الزمنية نصًا عاديًا عند المشاركة.</string>
     <string name="share_format_txt_file_audio_name">ملف نصي باسم الملف الصوتي (%1$s)</string>
     <string name="share_format_txt_file_audio_name_date">ملف نصي باسم الملف الصوتي مع التاريخ (%1$s)</string>
+    <string name="share_format_txt_timed_file_audio_name">ملف نصي بطوابع زمنية باسم الصوت (%1$s)</string>
     <string name="share_format_original_audio">الصوت الأصلي</string>
     <string name="share_audio">مشاركة الصوت</string>
     <string name="saved_to_folder_nameless">تم الحفظ في %1$s</string>
@@ -1063,6 +1064,8 @@
     <string name="subtitle_timeout_description">مدة انتظار إشعار الاختيار الخاص بفيديو يحتوي على نصوص ترجمة قبل بدء النسخ تلقائيًا.</string>
     <string name="transcript_export_format_title">تنسيق ملف الحفظ التلقائي</string>
     <string name="transcript_export_format_description">تنسيق الملفات المحفوظة في مجلد الحفظ التلقائي. لا تُكتب التنسيقات ذات الطوابع الزمنية إلا عندما ينتج عن النسخ بيانات توقيت.</string>
+    <string name="auto_save_source_names_title">تسمية الملفات باسم الصوت الأصلي</string>
+    <string name="auto_save_source_names_description">تحصل الملفات المحفوظة تلقائيًا على اسم ملف الصوت الأصلي (Voice-Note.opus يصبح Voice-Note.txt، Voice-Note_timed.txt، Voice-Note.srt). الإيقاف يحافظ على الاسم الحالي مع التاريخ والكلمات الأولى.</string>
     <string name="transcript_export_format_txt">نص عادي</string>
     <string name="transcript_export_format_txt_timed">نص بطوابع زمنية (تجريبي)</string>
     <string name="transcript_export_format_srt">نصوص ترجمة SRT (تجريبي)</string>

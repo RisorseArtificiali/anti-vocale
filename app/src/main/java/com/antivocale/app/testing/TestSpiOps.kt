@@ -328,6 +328,7 @@ internal class TestSpiOps(
             .put("outputFolderUri", preferences.outputFolderUri.first() ?: JSONObject.NULL)
             .put("transcriptExportFormat", preferences.transcriptExportFormat.first())
             .put("markdownExportContent", preferences.markdownExportContent.first())
+            .put("autoSaveSourceNames", preferences.autoSaveSourceNames.first())
             .put("externalCatalogUrl", preferences.externalCatalogUrl.first())
             .toString()
     }
@@ -374,6 +375,8 @@ internal class TestSpiOps(
         "voice_note_incoming_only" to preferences::saveVoiceNoteIncomingOnly,
         "voice_note_business_incoming_only" to preferences::saveVoiceNoteBusinessIncomingOnly,
         "auto_copy" to preferences::saveAutoCopyEnabled,
+        // GH #223 (TASK-1195): the source-audio naming gate (device trials).
+        "auto_save_source_names" to preferences::saveAutoSaveSourceNames,
         "vad_advisory" to preferences::saveVadAdvisoryDismissed,
         "onboarding" to preferences::saveOnboardingCompleted,
         "group_logs" to preferences::saveGroupLogsByConversation,

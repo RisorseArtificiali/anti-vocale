@@ -47,6 +47,25 @@ object SubtitleFormatter {
     data class ExportDecision(val format: Format, val content: String)
 
     /**
+     * The format half of the fail-safe gate, WITHOUT rendering: a timed
+     * format without usable cues, or with failed chunks (gaps the cues
+     * cannot represent), resolves to plain .txt so no subtitle file is ever
+     * written with bogus timing. [resolveExport] writes with this; the
+     * share picker's name previews resolve with it too (GH #223, so a
+     * previewed name and the delivered file can never disagree about the
+     * degradation).
+     */
+    fun resolvedFormat(
+        selected: Format,
+        segments: List<TimedSegment>,
+        failedChunkCount: Int,
+    ): Format = when {
+        selected == Format.TXT -> Format.TXT
+        segments.isEmpty() || failedChunkCount > 0 -> Format.TXT
+        else -> selected
+    }
+
+    /**
      * The fail-safe gate: a timed format without usable cues, or with failed
      * chunks (gaps the cues cannot represent), degrades to plain .txt so no
      * subtitle file is ever written with bogus timing. TASK-598 F5: both
@@ -61,14 +80,16 @@ object SubtitleFormatter {
         failedChunkCount: Int,
     ): ExportDecision {
         val plainTxt = annotatedOrStored(transcript, segments)
-        if (selected == Format.TXT) return ExportDecision(Format.TXT, plainTxt)
-        if (segments.isEmpty() || failedChunkCount > 0) {
-            val content = if (failedChunkCount > 0) {
+        val resolved = resolvedFormat(selected, segments, failedChunkCount)
+        if (resolved == Format.TXT) {
+            // The failure note rides only a DEGRADED timed request: a
+            // selected TXT never gains the timestamps-omitted line.
+            val content = if (selected != Format.TXT && failedChunkCount > 0) {
                 "$plainTxt\n[$failedChunkCount chunks failed; timestamps omitted]"
             } else plainTxt
             return ExportDecision(Format.TXT, content)
         }
-        return ExportDecision(selected, when (selected) {
+        return ExportDecision(resolved, when (resolved) {
             Format.TXT_TIMED -> timedTxt(segments)
             Format.SRT -> srt(segments)
             Format.SRT_WORD -> srtWordTimed(segments)

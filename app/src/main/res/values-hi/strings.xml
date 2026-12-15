@@ -625,6 +625,7 @@
     <string name="share_format_no_cues">इस प्रविष्टि में कोई टाइमस्टैम्प संग्रहीत नहीं है; समय-संबंधी विकल्प सादा पाठ साझा करेंगे।</string>
     <string name="share_format_txt_file_audio_name">ऑडियो फ़ाइल के नाम वाली टेक्स्ट फ़ाइल (%1$s)</string>
     <string name="share_format_txt_file_audio_name_date">ऑडियो फ़ाइल के नाम और तारीख़ वाली टेक्स्ट फ़ाइल (%1$s)</string>
+    <string name="share_format_txt_timed_file_audio_name">स्रोत ऑडियो के नाम वाली टाइमस्टैम्प वाली टेक्स्ट फ़ाइल (%1$s)</string>
     <string name="share_format_original_audio">मूल ऑडियो</string>
     <string name="share_audio">ऑडियो साझा करें</string>
 
@@ -1249,6 +1250,8 @@
     <string name="subtitle_timeout_description">सबटाइटल वाले वीडियो की चयन सूचना कितनी देर प्रतीक्षा करती है और खुद ट्रांसक्रिप्ट शुरू करती है।</string>
     <string name="transcript_export_format_title">ऑटो-सेव फ़ाइल प्रारूप</string>
     <string name="transcript_export_format_description">ऑटो-सेव फ़ोल्डर में सहेजी गई फ़ाइलों का प्रारूप। टाइमस्टैम्प वाले प्रारूप केवल तभी लिखे जाते हैं जब ट्रांसक्रिप्शन से समय संबंधी डेटा मिला हो।</string>
+    <string name="auto_save_source_names_title">फ़ाइलों को स्रोत ऑडियो के नाम पर रखें</string>
+    <string name="auto_save_source_names_description">स्वतः सहेजी गई फ़ाइलें स्रोत ऑडियो फ़ाइल का नाम लेती हैं (Voice-Note.opus बन जाता है Voice-Note.txt, Voice-Note_timed.txt, Voice-Note.srt)। बंद रखने पर तारीख और पहले शब्दों वाला मौजूदा नाम रहता है।</string>
     <string name="transcript_export_format_txt">सादा टेक्स्ट</string>
     <string name="transcript_export_format_txt_timed">टाइमस्टैम्प वाला टेक्स्ट (प्रायोगिक)</string>
     <string name="transcript_export_format_srt">SRT सबटाइटल (प्रायोगिक)</string>

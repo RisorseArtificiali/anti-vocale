@@ -975,6 +975,8 @@
     <string name="transcript_capped_autosave_hint">全文は自動保存で利用できます: 設定 → フォルダへの自動保存</string>
     <string name="transcript_capped_autosave_saved">全文をフォルダに自動保存しました</string>
     <string name="transcript_export_format_description">自動保存フォルダに保存されるファイルの形式です。タイムスタンプ付き形式は、文字起こしでタイミング情報が生成された場合にのみ書き出されます。</string>
+    <string name="auto_save_source_names_title">ソース音声のファイル名を付ける</string>
+    <string name="auto_save_source_names_description">自動保存されるファイルは、元の音声ファイルの名前を受け継ぎます（Voice-Note.opus は Voice-Note.txt、Voice-Note_timed.txt、Voice-Note.srt になります）。オフの場合は、日付と冒頭の言葉を含む現在の名前のままです。</string>
     <string name="transcript_export_format_srt">SRT 字幕(実験的)</string>
     <string name="transcript_export_format_title">自動保存ファイルの形式</string>
     <string name="transcript_export_format_txt">プレーンテキスト</string>
@@ -1210,6 +1212,7 @@
     <string name="share_format_srt_word">単語タイミング字幕（.srt）</string>
     <string name="share_format_txt_file_audio_name">音声の名前のテキストファイル（%1$s）</string>
     <string name="share_format_txt_file_audio_name_date">音声の名前と日付のテキストファイル（%1$s）</string>
+    <string name="share_format_txt_timed_file_audio_name">音声ファイル名のタイムスタンプ付きテキストファイル（%1$s）</string>
     <string name="share_format_original_audio">元の音声</string>
     <string name="share_audio">音声を共有</string>
     <string name="app_icon_scope_note">このバリアントはランチャーアイコンにのみ適用されます。通知と共有シートは元のままです</string>

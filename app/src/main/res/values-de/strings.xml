@@ -626,6 +626,7 @@
     <string name="share_format_no_cues">Dieser Eintrag hat keine gespeicherten Zeitmarken; die Optionen mit Zeitbezug teilen Klartext.</string>
     <string name="share_format_txt_file_audio_name">Textdatei mit dem Namen der Audiodatei (%1$s)</string>
     <string name="share_format_txt_file_audio_name_date">Textdatei mit dem Namen der Audiodatei, mit Datum (%1$s)</string>
+    <string name="share_format_txt_timed_file_audio_name">Textdatei mit Zeitstempel, benannt nach dem Audio (%1$s)</string>
     <string name="share_format_original_audio">Original-Audio</string>
     <string name="share_audio">Audio teilen</string>
 
@@ -1250,6 +1251,8 @@
     <string name="subtitle_timeout_description">Wie lange die Auswahlbenachrichtigung für ein Video mit Untertiteln wartet, bevor automatisch transkribiert wird.</string>
     <string name="transcript_export_format_title">Dateiformat für Auto-Speichern</string>
     <string name="transcript_export_format_description">Format der Dateien im Auto-Speichern-Ordner. Formate mit Zeitstempel werden nur geschrieben, wenn die Transkription Zeitdaten geliefert hat.</string>
+    <string name="auto_save_source_names_title">Dateien nach der Audioquelldatei benennen</string>
+    <string name="auto_save_source_names_description">Automatisch gespeicherte Dateien erhalten den Namen der Audioquelldatei (Voice-Note.opus wird zu Voice-Note.txt, Voice-Note_timed.txt, Voice-Note.srt). Aus behält den bisherigen Namen mit Datum und den ersten Wörtern bei.</string>
     <string name="transcript_export_format_txt">Einfacher Text</string>
     <string name="transcript_export_format_txt_timed">Text mit Zeitstempeln (experimentell)</string>
     <string name="transcript_export_format_srt">SRT-Untertitel (experimentell)</string>

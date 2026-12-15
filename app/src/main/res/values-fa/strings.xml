@@ -847,6 +847,7 @@
     <string name="share_format_no_cues">این مورد هیچ مهر زمانی ذخیره‌شده ندارد؛ گزینه‌های زمان‌دار متن ساده را به اشتراک می‌گذارند.</string>
     <string name="share_format_txt_file_audio_name">فایل متنی با نام فایل صوتی (%1$s)</string>
     <string name="share_format_txt_file_audio_name_date">فایل متنی با نام فایل صوتی، همراه با تاریخ (%1$s)</string>
+    <string name="share_format_txt_timed_file_audio_name">فایل متنی با مهر زمانی به نام صدای منبع (%1$s)</string>
     <string name="share_format_original_audio">صوت اصلی</string>
     <string name="share_audio">اشتراک‌گذاری صوت</string>
     <string name="progressive_initial">در حال آماده‌سازی متن؛ نتیجه نهایی در پایان</string>
@@ -1254,6 +1255,8 @@
     <string name="subtitle_timeout_description">مدتی که اعلان انتخاب برای ویدیوی دارای زیرنویس منتظر می‌ماند و بعد خودش رونویسی را آغاز می‌کند.</string>
     <string name="transcript_export_format_title">قالب ذخیره خودکار</string>
     <string name="transcript_export_format_description">قالب فایل‌های ذخیره‌شده در پوشه ذخیره خودکار. قالب‌های دارای مهر زمانی فقط وقتی نوشته می‌شوند که رونویسی داده زمانی تولید کرده باشد.</string>
+    <string name="auto_save_source_names_title">نام‌گذاری فایل‌ها بر اساس صدای منبع</string>
+    <string name="auto_save_source_names_description">فایل‌های ذخیره‌شدهٔ خودکار نام فایل صدای منبع را می‌گیرند (Voice-Note.opus به Voice-Note.txt، Voice-Note_timed.txt، Voice-Note.srt تبدیل می‌شود). با خاموش، نام فعلی با تاریخ و کلمات اول حفظ می‌شود.</string>
     <string name="transcript_export_format_txt">متن ساده</string>
     <string name="transcript_export_format_txt_timed">متن با مهر زمانی (آزمایشی)</string>
     <string name="transcript_export_format_srt">زیرنویس SRT (آزمایشی)</string>

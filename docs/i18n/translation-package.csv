@@ -588,6 +588,7 @@ share_format_vtt,WebVTT (.vtt),plain,
 share_format_no_cues,This entry has no timestamps stored; the timed options will share plain text.,plain,
 share_format_txt_file_audio_name,Text file named after the audio (%1$s),formatted,keep verbatim: ['%1$s']
 share_format_txt_file_audio_name_date,"Text file named after the audio, with date (%1$s)",formatted,keep verbatim: ['%1$s']
+share_format_txt_timed_file_audio_name,Timed text file named after the audio (%1$s),formatted,keep verbatim: ['%1$s']
 share_format_original_audio,Original audio,plain,
 share_audio,Share audio,plain,
 saved_to_folder_nameless,Saved to %1$s,formatted,keep verbatim: ['%1$s']
@@ -1068,6 +1069,8 @@ subtitle_timeout_title,Automatic Choice Timeout,plain,
 subtitle_timeout_description,How long the choice notification for a video with subtitles waits before transcription starts on its own.,plain,
 transcript_export_format_title,Auto-Save File Format,plain,
 transcript_export_format_description,Format of the files saved to the auto-save folder. Timestamped formats are written only when the transcription produced timing data.,plain,
+auto_save_source_names_title,Name files after the source audio,plain,
+auto_save_source_names_description,"Auto-saved files take the source audio file\'s name (Voice-Note.opus becomes Voice-Note.txt, Voice-Note_timed.txt, Voice-Note.srt). Off keeps the current name with the date and the first words.",plain,
 transcript_export_format_txt,Plain text,plain,
 transcript_export_format_txt_timed,Timestamped text (experimental),plain,
 transcript_export_format_srt,SRT subtitles (experimental),plain,

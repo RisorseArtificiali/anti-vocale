@@ -366,6 +366,12 @@ interface LogDao {
     @Query("SELECT summary FROM logs WHERE taskId = :taskId LIMIT 1")
     suspend fun summaryByTaskId(taskId: String): String?
 
+    /** GH #223 (TASK-1195): the auto-save's source-audio naming, the worker
+     *  twin's lean read of the same row (the service twin reads the path off
+     *  its in-memory request instead). */
+    @Query("SELECT filePath FROM logs WHERE taskId = :taskId LIMIT 1")
+    suspend fun filePathByTaskId(taskId: String): String?
+
     /** TASK-912: the SPI log_read op reads one row without a run-as DB pull.
      *  Same lean projection as the list queries: the heavy segments,
      *  firstPassTranscript and rawTranscript blobs stay out of the row

@@ -34,6 +34,9 @@ object BackupSettingsKeys {
 
     private val BOOLEAN = setOf(
         "advanced_share_formats",
+        // GH #223 (TASK-1195): a naming-behavior choice, portable like the
+        // export-format key next to it in the STRING set.
+        "auto_save_source_names",
         "advanced_sharing_enabled",
         "benchmark_results",
         "external_catalog_url",

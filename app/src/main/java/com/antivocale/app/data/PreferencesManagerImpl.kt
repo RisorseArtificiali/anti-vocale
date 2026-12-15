@@ -137,6 +137,8 @@ class PreferencesManagerImpl(
         private val OUTPUT_FOLDER_URI = stringPreferencesKey("output_folder_uri")
         private val TRANSCRIPT_EXPORT_FORMAT = stringPreferencesKey("transcript_export_format")
         private val MARKDOWN_EXPORT_CONTENT = stringPreferencesKey("markdown_export_content")
+        // GH #223 (TASK-1195): source-audio-named auto-save file names.
+        private val AUTO_SAVE_SOURCE_NAMES = booleanPreferencesKey("auto_save_source_names")
         private val VAD_ENABLED = booleanPreferencesKey("vad_enabled")
         private val FREEZE_PROTECTION_ENABLED = booleanPreferencesKey("freeze_protection_enabled")
         private val PROGRESSIVE_TRANSCRIPTION = booleanPreferencesKey("progressive_transcription")
@@ -249,6 +251,7 @@ class PreferencesManagerImpl(
         val outputFolderUri: String? = null,
         val transcriptExportFormat: String = PreferencesManager.DEFAULT_TRANSCRIPT_EXPORT_FORMAT,
         val markdownExportContent: String = PreferencesManager.DEFAULT_MARKDOWN_EXPORT_CONTENT,
+        val autoSaveSourceNames: Boolean = PreferencesManager.DEFAULT_AUTO_SAVE_SOURCE_NAMES,
         val vadEnabled: Boolean = PreferencesManager.DEFAULT_VAD_ENABLED,
         val freezeProtectionEnabled: Boolean = PreferencesManager.DEFAULT_FREEZE_PROTECTION_ENABLED,
         val progressiveTranscription: Boolean = PreferencesManager.DEFAULT_PROGRESSIVE_TRANSCRIPTION,
@@ -336,6 +339,7 @@ class PreferencesManagerImpl(
         outputFolderUri = this[OUTPUT_FOLDER_URI],
         transcriptExportFormat = this[TRANSCRIPT_EXPORT_FORMAT] ?: PreferencesManager.DEFAULT_TRANSCRIPT_EXPORT_FORMAT,
         markdownExportContent = this[MARKDOWN_EXPORT_CONTENT] ?: PreferencesManager.DEFAULT_MARKDOWN_EXPORT_CONTENT,
+        autoSaveSourceNames = this[AUTO_SAVE_SOURCE_NAMES] ?: PreferencesManager.DEFAULT_AUTO_SAVE_SOURCE_NAMES,
         vadEnabled = this[VAD_ENABLED] ?: PreferencesManager.DEFAULT_VAD_ENABLED,
         freezeProtectionEnabled = this[FREEZE_PROTECTION_ENABLED] ?: PreferencesManager.DEFAULT_FREEZE_PROTECTION_ENABLED,
         progressiveTranscription = this[PROGRESSIVE_TRANSCRIPTION] ?: PreferencesManager.DEFAULT_PROGRESSIVE_TRANSCRIPTION,
@@ -751,6 +755,15 @@ class PreferencesManagerImpl(
             preferences[MARKDOWN_EXPORT_CONTENT] = content
         }
         cache.updateAndGet { it.copy(markdownExportContent = content) }
+    }
+
+    override val autoSaveSourceNames: Flow<Boolean> = prefFlow(AUTO_SAVE_SOURCE_NAMES,
+            default = PreferencesManager.DEFAULT_AUTO_SAVE_SOURCE_NAMES,
+            cached = { cache.get().autoSaveSourceNames })
+
+    override suspend fun saveAutoSaveSourceNames(enabled: Boolean) {
+        dataStore.edit { it[AUTO_SAVE_SOURCE_NAMES] = enabled }
+        cache.updateAndGet { c -> c.copy(autoSaveSourceNames = enabled) }
     }
 
     override val vadEnabled: Flow<Boolean> = prefFlow(VAD_ENABLED, default = PreferencesManager.DEFAULT_VAD_ENABLED,

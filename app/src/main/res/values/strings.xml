@@ -716,6 +716,7 @@
     <string name="share_format_no_cues">This entry has no timestamps stored; the timed options will share plain text.</string>
     <string name="share_format_txt_file_audio_name">Text file named after the audio (%1$s)</string>
     <string name="share_format_txt_file_audio_name_date">Text file named after the audio, with date (%1$s)</string>
+    <string name="share_format_txt_timed_file_audio_name">Timed text file named after the audio (%1$s)</string>
     <string name="share_format_original_audio">Original audio</string>
     <string name="share_audio">Share audio</string>
     <string name="saved_to_folder_nameless">Saved to %1$s</string>
@@ -1316,6 +1317,8 @@
     <string name="subtitle_timeout_description">How long the choice notification for a video with subtitles waits before transcription starts on its own.</string>
     <string name="transcript_export_format_title">Auto-Save File Format</string>
     <string name="transcript_export_format_description">Format of the files saved to the auto-save folder. Timestamped formats are written only when the transcription produced timing data.</string>
+    <string name="auto_save_source_names_title">Name files after the source audio</string>
+    <string name="auto_save_source_names_description">Auto-saved files take the source audio file\'s name (Voice-Note.opus becomes Voice-Note.txt, Voice-Note_timed.txt, Voice-Note.srt). Off keeps the current name with the date and the first words.</string>
     <string name="transcript_export_format_txt">Plain text</string>
     <string name="transcript_export_format_txt_timed">Timestamped text (experimental)</string>
     <string name="transcript_export_format_srt">SRT subtitles (experimental)</string>

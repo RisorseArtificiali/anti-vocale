@@ -668,6 +668,7 @@
     <string name="share_format_no_cues">לרשומה זו אין חותמות זמן שמורות; אפשרויות התזמון ישתפו טקסט רגיל.</string>
     <string name="share_format_txt_file_audio_name">קובץ טקסט עם שם קובץ האודיו (%1$s)</string>
     <string name="share_format_txt_file_audio_name_date">קובץ טקסט עם שם קובץ האודיו והתאריך (%1$s)</string>
+    <string name="share_format_txt_timed_file_audio_name">קובץ טקסט עם חותמות זמן על שם השמע (%1$s)</string>
     <string name="share_format_original_audio">אודיו מקורי</string>
     <string name="share_audio">שיתוף אודיו</string>
 
@@ -1260,6 +1261,8 @@
     <string name="subtitle_timeout_description">כמה זמן ממתינה התראת הבחירה לסרטון עם כתוביות לפני שהיא מתמללת מעצמה.</string>
     <string name="transcript_export_format_title">פורמט שמירה אוטומטית</string>
     <string name="transcript_export_format_description">הפורמט של הקבצים שנשמרים בתיקיית השמירה האוטומטית. פורמטים עם חותמות זמן נכתבים רק כאשר התמלול הניב נתוני תזמון.</string>
+    <string name="auto_save_source_names_title">לקרוא לקבצים על שם השמע המקורי</string>
+    <string name="auto_save_source_names_description">קבצים שנשמרים באופן אוטומטי מקבלים את שם קובץ השמע המקורי (Voice-Note.opus הופך ל-Voice-Note.txt, Voice-Note_timed.txt, Voice-Note.srt). כיבוי שומר על השם הנוכחי עם התאריך והמילים הראשונות.</string>
     <string name="transcript_export_format_txt">טקסט פשוט</string>
     <string name="transcript_export_format_txt_timed">טקסט עם חותמות זמן (ניסיוני)</string>
     <string name="transcript_export_format_srt">כתוביות SRT (ניסיוני)</string>

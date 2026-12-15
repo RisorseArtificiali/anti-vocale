@@ -677,6 +677,7 @@
     <string name="share_format_no_cues">У цьому записі немає збережених міток часу; параметри з часом поділять звичайний текст.</string>
     <string name="share_format_txt_file_audio_name">Текстовий файл із назвою аудіофайлу (%1$s)</string>
     <string name="share_format_txt_file_audio_name_date">Текстовий файл із назвою аудіофайлу та датою (%1$s)</string>
+    <string name="share_format_txt_timed_file_audio_name">Текстовий файл з часовими мітками, названий за аудіо (%1$s)</string>
     <string name="share_format_original_audio">Оригінальне аудіо</string>
     <string name="share_audio">Поділитися аудіо</string>
 
@@ -1278,6 +1279,8 @@
     <string name="subtitle_timeout_description">Скільки чекає повідомлення з вибором для відео із субтитрами, перш ніж розпочати розшифровку самостійно.</string>
     <string name="transcript_export_format_title">Формат автозбереження</string>
     <string name="transcript_export_format_description">Формат файлів, що зберігаються до папки автозбереження. Формати з мітками часу записуються, лише якщо розшифровка видала дані про час.</string>
+    <string name="auto_save_source_names_title">Називати файли за вихідним аудіо</string>
+    <string name="auto_save_source_names_description">Автозбережені файли отримують ім\'я вихідного аудіофайлу (Voice-Note.opus стає Voice-Note.txt, Voice-Note_timed.txt, Voice-Note.srt). Якщо вимкнено, зберігається поточна назва з датою та першими словами.</string>
     <string name="transcript_export_format_txt">Простий текст</string>
     <string name="transcript_export_format_txt_timed">Текст з мітками часу (експериментально)</string>
     <string name="transcript_export_format_srt">Субтитри SRT (експериментально)</string>

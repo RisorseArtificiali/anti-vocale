@@ -49,6 +49,12 @@ object TranscriptFileSaver {
         /** GH #211: the Markdown assembly spec; read only when the stored
          *  format is MD (null there degrades to a transcript-only .md). */
         markdown: MarkdownExport.Spec? = null,
+        /** GH #223 (TASK-1195): the SOURCE AUDIO's display name, after
+         *  [ExportFileNamer.realSourceName] (the callers gate it behind
+         *  the source-name preference). Non-null names the file
+         *  "{stem}{suffix}.{ext}" via [ExportFileNamer]; null keeps the
+         *  legacy {source}_{timestamp}_{preview} name byte-for-byte. */
+        sourceFileName: String? = null,
     ): SaveResult {
         if (treeUriString.isNullOrBlank()) {
             android.util.Log.w(TAG, "Auto-save skipped: no output folder configured")
@@ -71,7 +77,7 @@ object TranscriptFileSaver {
         // formatted payload opens with timestamps ("WEBVTT", "00:00:01")
         // and names the file after the clock instead of the words.
         return save(context, Uri.parse(treeUriString), decision.format, content, sourcePackage, transcript,
-            originTimestampMs = originTimestampMs)
+            originTimestampMs = originTimestampMs, sourceFileName = sourceFileName)
     }
 
     /**
@@ -166,6 +172,24 @@ object TranscriptFileSaver {
         }
 
     /**
+     * GH #223 (TASK-1195): the auto-save base name, pure and unit-tested.
+     * A known source file name names the file after the audio's stem via
+     * [ExportFileNamer] (the ONE naming owner); null keeps the legacy
+     * name passed in, byte-for-byte (recordings, unnamed uris, the
+     * source-name preference off, or a rejected app-generated shape).
+     * [resolvedFormat] is what [SubtitleFormatter.resolveExport] RETURNED:
+     * the suffix follows the resolution, not the request.
+     */
+    internal fun autoSaveBaseName(
+        sourceFileName: String?,
+        resolvedFormat: SubtitleFormatter.Format,
+        legacyBaseName: String,
+    ): String =
+        sourceFileName
+            ?.let { ExportFileNamer.fileName(it, ExportFileNamer.Scheme.AUDIO_STEM, resolvedFormat) }
+            ?: legacyBaseName
+
+    /**
      * Writes [text] to a new file under [treeUri] in [format]. Taking the
      * RESOLVED [SubtitleFormatter.Format] (not extension/mime strings) keeps
      * the fail-safe un-bypassable: a caller cannot smuggle a timed extension
@@ -182,6 +206,7 @@ object TranscriptFileSaver {
         sourcePackage: String?,
         namePreview: String,
         originTimestampMs: Long? = null,
+        sourceFileName: String? = null,
     ): SaveResult {
         return try {
             val tree = DocumentFile.fromTreeUri(context, treeUri) ?: run {
@@ -198,7 +223,8 @@ object TranscriptFileSaver {
             // Filename: {source}_{date}_{first words}.{ext}, sortable by source then date.
             val preview = namePreview.take(30).replace(Regex("[^\\w -]"), "").trim()
                 .replace(" ", "-").take(20).ifEmpty { "audio" }
-            val baseName = "${source}_${timestamp}_${preview}.${format.extension}"
+            val baseName = autoSaveBaseName(
+                sourceFileName, format, "${source}_${timestamp}_${preview}.${format.extension}")
             val name = uniqueName(tree, baseName)
             val file = tree.createFile(format.mime, name) ?: run {
                 // TASK-722: the prime Android-16/OnePlus suspect, a provider

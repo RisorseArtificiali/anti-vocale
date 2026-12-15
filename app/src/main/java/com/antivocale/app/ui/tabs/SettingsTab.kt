@@ -4990,6 +4990,23 @@ fun ExportSettingsScreen(
                 )
             }
 
+            // GH #223 (TASK-1195): source-audio-named auto-save files,
+            // opt-in; OFF is today's {source}_{date}_{preview} scheme.
+            // The canonical toggle card (the 17 siblings' component), gated
+            // on the folder the same way the format dropdown is: without a
+            // destination the choice is inert.
+            Spacer(modifier = Modifier.height(12.dp))
+
+            val autoSaveSourceNames by viewModel.autoSaveSourceNames.collectAsState()
+            ToggleSettingCard(
+                icon = Icons.Default.Save,
+                title = stringResource(R.string.auto_save_source_names_title),
+                description = stringResource(R.string.auto_save_source_names_description),
+                checked = autoSaveSourceNames,
+                onCheckedChange = { viewModel.saveAutoSaveSourceNames(it) },
+                enabled = outputFolderUri != null
+            )
+
             if (selectedFormat == SubtitleFormatter.Format.MD) {
                 Spacer(modifier = Modifier.height(12.dp))
 
