@@ -1,0 +1,6 @@
+• Nieuw: een doorschijnend leespaneel opent de transcriptie direct boven je chat-app (het nieuwe standaardgedrag bij tikken)
+• Nieuw: optionele instelling om alleen ontvangen WhatsApp-spraakberichten te transcriberen
+• Nieuw: geëxporteerde bestanden heten naar de bronaudio
+• Nieuw: Android-bellen als optionele leesmodus
+• Nieuw: de transcriptie verschijnt geleidelijk tijdens het transcriberen
+• Verbeterd: engine bijgewerkt (sherpa-onnx 2.0.4); modelkaarten herontworpen

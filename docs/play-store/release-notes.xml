@@ -1,4 +1,12 @@
 <en-US>
+What's new in 1.19.0:
+• New: a translucent reading sheet opens the transcript right over your chat app (the new default tap behavior)
+• New: opt-in setting to transcribe only received WhatsApp voice notes
+• New: exported files are named after the source audio
+• New: Android Bubbles as an opt-in reading mode
+• New: the transcript appears progressively while transcribing
+• Improved: engine updated (sherpa-onnx 2.0.4); model cards redesigned
+
 What's new in 1.18.2:
 • Fixed: if you used the old GigaAM v3 Russian engine, updating no longer breaks it or forces a re-download: v3 keeps working and the new v4 stays an optional upgrade
 • Fixed: backups from older versions restore onto the built-in model slot again
@@ -87,6 +95,14 @@ What's new in 1.12.0:
 • Fixed: clearer low-memory and corrupt-model errors</en-US>
 
 <it-IT>
+Novità della versione 1.19.0:
+• Nuovo: un foglio di lettura traslucido apre il trascritto sopra la tua app di chat (nuovo tocco predefinito)
+• Nuovo: opzione per trascrivere solo i vocali WhatsApp ricevuti
+• Nuovo: i file esportati prendono il nome dall'audio di origine
+• Nuovo: le bolle Android come modalità di lettura opzionale
+• Nuovo: il testo appare progressivamente durante la trascrizione
+• Migliorato: motore aggiornato (sherpa-onnx 2.0.4); schede modello ridisegnate
+
 Novità della versione 1.18.2:
 • Corretto: se usavi il vecchio motore russo GigaAM v3, l'aggiornamento non lo rompe più né impone un nuovo download: v3 continua a funzionare e il nuovo v4 resta un upgrade opzionale
 • Corretto: i backup di versioni precedenti si ripristinano di nuovo sullo slot del modello integrato
@@ -377,6 +393,14 @@ Novità dalla versione 1.0.3:
 • Backend LiteRT-LM per inferenza multimodale on-device (modelli Gemma con audio)</it-IT>
 
 <de-DE>
+Neuigkeiten in Version 1.19.0:
+• Neu: ein halbtransparentes Lese-Sheet öffnet das Transkript über deiner Chat-App (neues Standard-Verhalten beim Tippen)
+• Neu: optionale Einstellung, nur empfangene WhatsApp-Sprachnachrichten zu transkribieren
+• Neu: exportierte Dateien tragen den Namen des Quellaudios
+• Neu: Android-Bubbles als optionaler Lesemodus
+• Neu: das Transkript baut sich laufend auf
+• Verbessert: Engine aktualisiert (sherpa-onnx 2.0.4); Modellkarten neu gestaltet
+
 Neuigkeiten in Version 1.18.2:
 • Behoben: Wenn du die alte GigaAM-v3-Engine für Russisch hattest, zerstört das Update sie nicht mehr und erzwingt keinen erneuten Download: v3 funktioniert weiter, v4 bleibt ein optionales Upgrade
 • Behoben: Backups älterer Versionen werden wieder in den integrierten Modell-Slot wiederhergestellt
@@ -432,6 +456,14 @@ Neuigkeiten in Version 1.14.0:
 • Verbessert: kompakter Erweitert-Bereich, Gemma-Downloads auf eigener Seite</de-DE>
 
 <es-ES>
+Novedades de la versión 1.19.0:
+• Nuevo: una hoja de lectura translúcida abre la transcripción sobre tu app de chat (nuevo toque por defecto)
+• Nuevo: opción para transcribir solo los audios de WhatsApp recibidos
+• Nuevo: los archivos exportados llevan el nombre del audio de origen
+• Nuevo: burbujas de Android como modo de lectura opcional
+• Nuevo: el texto aparece progresivamente mientras se transcribe
+• Mejorado: motor actualizado (sherpa-onnx 2.0.4); fichas de modelos rediseñadas
+
 Novedades de la versión 1.18.2:
 • Corregido: si usabas el antiguo motor ruso GigaAM v3, la actualización ya no lo rompe ni obliga a descargar de nuevo: v3 sigue funcionando y el nuevo v4 sigue siendo una mejora opcional
 • Corregido: las copias de seguridad de versiones anteriores se restauran de nuevo en la ranura del modelo integrado
@@ -487,6 +519,14 @@ Novedades de la versión 1.14.0:
 • Mejorado: sección Avanzado compacta, descargas de Gemma en su propia página</es-ES>
 
 <fr-FR>
+Nouveautés de la version 1.19.0 :
+• Nouveau : une feuille translucide ouvre la transcription sur votre appli de chat (nouveau toucher par défaut)
+• Nouveau : option pour ne transcrire que les vocaux WhatsApp reçus
+• Nouveau : les fichiers exportés portent le nom de l'audio source
+• Nouveau : bulles Android comme mode de lecture facultatif
+• Nouveau : le texte s'affiche progressivement pendant la transcription
+• Amélioré : moteur mis à jour (sherpa-onnx 2.0.4) ; fiches modèles repensées
+
 Nouveautés de la version 1.18.2 :
 • Corrigé : si vous utilisiez l'ancien moteur russe GigaAM v3, la mise à jour ne le casse plus et n'impose plus de retéléchargement : v3 continue de fonctionner et le nouveau v4 reste une mise à niveau facultative
 • Corrigé : les sauvegardes des anciennes versions se restaurent à nouveau sur l'emplacement du modèle intégré
@@ -542,6 +582,14 @@ Nouveautés de la version 1.14.0 :
 • Amélioré : section Avancé compacte, téléchargements Gemma sur leur propre page</fr-FR>
 
 <pt-BR>
+Novidades da versão 1.19.0:
+• Novo: uma folha de leitura translúcida abre a transcrição sobre o seu app de conversa (o novo toque padrão)
+• Novo: opção para transcrever apenas os áudios do WhatsApp recebidos
+• Novo: os arquivos exportados recebem o nome do áudio de origem
+• Novo: as bolhas do Android como modo de leitura opcional
+• Novo: a transcrição aparece progressivamente durante a transcrição
+• Melhorado: motor atualizado (sherpa-onnx 2.0.4); cartões de modelos reprojetados
+
 Novidades da versão 1.18.2:
 • Corrigido: se você usava o antigo motor russo GigaAM v3, a atualização não o quebra mais nem força um novo download: o v3 continua funcionando e o novo v4 continua sendo uma atualização opcional
 • Corrigido: backups de versões antigas são restaurados novamente no slot do modelo integrado
@@ -600,6 +648,14 @@ Novidades da versão 1.14.0:
 • Melhorado: seção Avançada compacta, downloads do Gemma em página própria</pt-BR>
 
 <ru-RU>
+Что нового в версии 1.19.0:
+• Новое: полупрозрачная панель открывает расшифровку поверх вашего мессенджера (новое поведение по умолчанию при нажатии)
+• Новое: необязательная настройка: расшифровывать только полученные голосовые WhatsApp
+• Новое: экспортированные файлы называются по исходному аудио
+• Новое: Android-пузыри как необязательный режим
+• Новое: расшифровка появляется постепенно во время работы
+• Улучшено: движок обновлён (sherpa-onnx 2.0.4); карточки моделей переработаны
+
 Что нового в версии 1.18.2:
 • Исправлено: если вы пользовались старым русским движком GigaAM v3, обновление больше его не ломает и не заставляет скачивать заново: v3 продолжает работать, а новый v4 остаётся необязательным обновлением
 • Исправлено: резервные копии старых версий снова восстанавливаются во встроенный слот модели
@@ -655,6 +711,14 @@ Novidades da versão 1.14.0:
 • Улучшено: компактный раздел «Дополнительно», загрузки Gemma на отдельной странице</ru-RU>
 
 <tr-TR>
+Sürüm 1.19.0 yenilikler:
+• Yeni: yarı saydam okuma sayfası deşifreyi sohbet uygulamanızın üzerinde açar (dokunmada yeni varsayılan davranış)
+• Yeni: yalnızca alınan WhatsApp sesli mesajlarını yazıya dökme seçeneği
+• Yeni: dışa aktarılan dosyalar kaynak sesin adını alır
+• Yeni: isteğe bağlı okuma modu olarak Android baloncukları
+• Yeni: yazıya dökme sırasında deşifre kademeli görünür
+• İyileştirildi: motor güncellendi (sherpa-onnx 2.0.4); model kartları yenilendi
+
 Sürüm 1.18.2 yenilikler:
 • Düzeltildi: eski Rus GigaAM v3 motorunu kullanıyorsanız, güncelleme artık onu bozmuyor ve yeniden indirmeye zorlamıyor: v3 çalışmaya devam ediyor ve yeni v4 isteğe bağlı bir yükseltme olarak kalıyor
 • Düzeltildi: eski sürümlerin yedekleri yeniden yerleşik model yuvasına geri yükleniyor
@@ -710,6 +774,14 @@ Sürüm 1.14.0'daki yenilikler:
 • İyileştirildi: kompakt Gelişmiş bölümü, Gemma indirmeleri kendi sayfasında</tr-TR>
 
 <pl-PL>
+Nowości w wersji 1.19.0:
+• Nowość: półprzezroczysty arkusz czytania otwiera transkrypcję na wierzchu Twojego czatu (nowe domyślne dotknięcie)
+• Nowość: opcjonalne ustawienie transkrybowania tylko otrzymanych głosówek WhatsApp
+• Nowość: eksportowane pliki przyjmują nazwę źródłowego audio
+• Nowość: bąbelki Android jako opcjonalny tryb czytania
+• Nowość: transkrypcja pojawia się stopniowo w trakcie pracy
+• Ulepszono: silnik zaktualizowany (sherpa-onnx 2.0.4); karty modeli przeprojektowane
+
 Nowości w wersji 1.18.2:
 • Naprawiono: jeśli używałeś starego rosyjskiego silnika GigaAM v3, aktualizacja już go nie psuje i nie wymusza ponownego pobierania: v3 dalej działa, a nowy v4 pozostaje opcjonalną aktualizacją
 • Naprawiono: kopie zapasowe starszych wersji przywracają się z powrotem na wbudowane miejsce modelu
@@ -765,6 +837,14 @@ Nowości w wersji 1.14.0:
 • Ulepszone: kompaktowa sekcja Zaawansowane, pobieranie Gemma na osobnej stronie</pl-PL>
 
 <hi-IN>
+संस्करण 1.19.0 में नया क्या है:
+• नया: पारभासी रीडिंग शीट ट्रांसक्रिप्शन को आपके चैट ऐप के ठीक ऊपर खोलती है (टैप का नया डिफ़ॉल्ट)
+• नया: केवल प्राप्त WhatsApp वॉइस नोट्स ट्रांसक्राइब करने की वैकल्पिक सेटिंग
+• नया: एक्सपोर्ट फ़ाइलें स्रोत ऑडियो के नाम पर रखी जाती हैं
+• नया: Android बबल्स एक वैकल्पिक रीडिंग मोड के रूप में
+• नया: ट्रांसक्राइब होते समय टेक्स्ट धीरे-धीरे दिखता है
+• बेहतर: इंजन अपडेट (sherpa-onnx 2.0.4); मॉडल कार्ड नए सिरे से बने
+
 संस्करण 1.18.2 में नया क्या है:
 • ठीक किया: अगर आप पुराना रूसी GigaAM v3 इंजन इस्तेमाल करते थे, तो अपडेट अब उसे नहीं तोड़ता और दोबारा डाउनलोड नहीं करवाता: v3 काम करता रहता है और नया v4 वैकल्पिक अपग्रेड रहता है
 • ठीक किया: पुराने वर्शन के बैकअप फिर से बिल्ट-इन मॉडल स्लॉट पर रिस्टोर होते हैं
@@ -820,6 +900,14 @@ Nowości w wersji 1.14.0:
 • बेहतर: कॉम्पैक्ट एडवांस्ड सेक्शन, Gemma डाउनलोड अलग पेज पर</hi-IN>
 
 <uk>
+Новинки версії 1.19.0:
+• Нове: напівпрозора панель читання відкриває розшифровку просто поверх вашого месенджера (нова поведінка дотику за замовчуванням)
+• Нове: необов'язкове налаштування розшифровувати лише отримані голосові WhatsApp
+• Нове: експортовані файли називаються за вихідним аудіо
+• Нове: бульбашки Android як необов'язковий режим читання
+• Нове: розшифровка з'являється поступово під час роботи
+• Краще: рушій оновлено (sherpa-onnx 2.0.4); картки моделей перероблено
+
 Новинки версії 1.18.2:
 • Виправлено: якщо ви користувалися старим російським рушієм GigaAM v3, оновлення більше його не ламає і не змушує завантажувати наново: v3 продовжує працювати, а новий v4 лишається необов'язковим оновленням
 • Виправлено: резервні копії старих версій знову відновлюються у вбудований слот моделі
@@ -867,6 +955,14 @@ Nowości w wersji 1.14.0:
 • Нове: інтерфейс китайською; каталог спільноти понад 30 моделей з фільтром мови
 • Покращено: компактний розділ «Додатково», завантаження Gemma на окремій сторінці</uk>
 <he-IL>
+מה חדש בגרסה 1.19.0:
+• חדש: גיליון קריאה שקוף למחצה פותח את התמליל ממש מעל אפליקציית הצ'אט (התנהגות ההקשה החדשה כברירת מחדל)
+• חדש: הגדרה בבחירה לתמלל רק הודעות קוליות של WhatsApp שהתקבלו
+• חדש: קבצים המיוצאים נקראים על שם האודיו המקורי
+• חדש: בועות Android כמצב קריאה בבחירה
+• חדש: התמליל מופיע בהדרגה בזמן התמלול
+• משופר: המנוע עודכן (sherpa-onnx 2.0.4); כרטיסי המודלים עוצבו מחדש
+
 מה חדש בגרסה 1.18.2:
 • תוקן: אם השתמשתם במנוע הרוסי הישן GigaAM v3, העדכון כבר לא שובר אותו ולא מכריח הורדה מחדש: v3 ממשיך לעבוד וה-v4 החדש נשאר שדרוג אופציונלי
 • תוקן: גיבויים מגרסאות ישנות משוחזרים שוב לחריץ הדגם המובנה
@@ -924,6 +1020,14 @@ Nowości w wersji 1.14.0:
 • חדש: ממשק בסינית; קטלוג הקהילה מעל 30 מודלים, מסונן לפי שפה
 • שופר: מקטע מתקדם קומפקטי, הורדות Gemma בעמוד משלהן</he-IL>
 <fa-IR>
+چه چیز جدید‌های نسخه 1.19.0:
+• جدید: برگه خواندن نیمه‌شفاف رونوشت را درست روی برنامه گفت‌وگوی شما باز می‌کند (رفتار پیش‌فرض جدید ضربه)
+• جدید: تنظیم اختیاری برای رونویسی فقط پیام‌های صوتی دریافتی واتس‌اپ
+• جدید: فایل‌های برون‌بری‌شده به نام صدای منبع نام‌گذاری می‌شوند
+• جدید: حباب‌های اندروید به‌عنوان حالت خواندن اختیاری
+• جدید: رونوشت در حین رونویسی به‌تدریج ظاهر می‌شود
+• بهبود: موتور به‌روزرسانی شد (sherpa-onnx 2.0.4)؛ کارت‌های مدل بازطراحی شدند
+
 چه چیز جدید‌های نسخه 1.18.2:
 • اصلاح شد: اگر از موتور روسی قدیمی GigaAM v3 استفاده می‌کردید، به‌روزرسانی دیگر آن را خراب نمی‌کند و دانلود مجدد را الزامی نمی‌کند: v3 به کار خود ادامه می‌دهد و v4 جدید یک ارتقای اختیاری می‌ماند
 • اصلاح شد: پشتیبان‌گیری‌های نسخه‌های قدیمی دوباره روی جایگاه مدل داخلی بازگردانی می‌شوند
@@ -978,6 +1082,14 @@ Nowości w wersji 1.14.0:
 • جدید: رابط چینی؛ کاتالوگ جامعه بالای 30 مدل، فیلتر زبان
 • بهبود: بخش پیشرفته فشرده، دانلودهای Gemma در صفحه خودشان</fa-IR>
 <zh-CN>
+1.19.0 版本更新:
+• 新增：半透明阅读浮层直接在聊天应用上方打开转录文本（点按通知的新默认行为）
+• 新增：可选设置，仅转写收到的 WhatsApp 语音消息
+• 新增：导出文件以源音频命名
+• 新增：Android 气泡作为可选阅读模式
+• 新增：转写过程中文本逐步显示
+• 改进：引擎更新（sherpa-onnx 2.0.4）；模型卡片重新设计
+
 1.18.2 版本更新:
 • 修复: 如果你使用旧的 GigaAM v3 俄语引擎，更新不再破坏它或强制重新下载: v3 继续工作，新的 v4 仍是可选升级
 • 修复: 旧版本的备份再次恢复到内置模型槽位

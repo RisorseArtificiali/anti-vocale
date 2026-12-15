@@ -1,0 +1,6 @@
+• Uutta: puoliläpinäkyvä lukunäkymä avaa transkription suoraan keskustelusovelluksesi päälle (uusi oletustoiminto napautuksessa)
+• Uutta: valinnainen asetus, jolla transkrioidaan vain vastaanotetut WhatsApp-ääniviestit
+• Uutta: vietävät tiedostot saavat nimensä lähdeäänestä
+• Uutta: Android-kuplat valinnaisena lukutilana
+• Uutta: teksti näkyy vähitellen transkrioinnin aikana
+• Parannettu: moottori päivitetty (sherpa-onnx 2.0.4); mallikortit uusittu

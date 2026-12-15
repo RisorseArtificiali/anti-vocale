@@ -1,0 +1,6 @@
+• Novo: uma folha de leitura translúcida abre a transcrição sobre o seu app de conversa (o novo toque padrão)
+• Novo: opção para transcrever apenas os áudios do WhatsApp recebidos
+• Novo: os arquivos exportados recebem o nome do áudio de origem
+• Novo: as bolhas do Android como modo de leitura opcional
+• Novo: a transcrição aparece progressivamente durante a transcrição
+• Melhorado: motor atualizado (sherpa-onnx 2.0.4); cartões de modelos reprojetados

@@ -1,0 +1,6 @@
+• New: a translucent reading sheet opens the transcript right over your chat app (the new default tap behavior)
+• New: opt-in setting to transcribe only received WhatsApp voice notes
+• New: exported files are named after the source audio
+• New: Android Bubbles as an opt-in reading mode
+• New: the transcript appears progressively while transcribing
+• Improved: engine updated (sherpa-onnx 2.0.4); model cards redesigned

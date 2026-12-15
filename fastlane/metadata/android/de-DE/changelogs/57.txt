@@ -1,0 +1,6 @@
+• Neu: ein halbtransparentes Lese-Sheet öffnet das Transkript über deiner Chat-App (neues Standard-Verhalten beim Tippen)
+• Neu: optionale Einstellung, nur empfangene WhatsApp-Sprachnachrichten zu transkribieren
+• Neu: exportierte Dateien tragen den Namen des Quellaudios
+• Neu: Android-Bubbles als optionaler Lesemodus
+• Neu: das Transkript baut sich laufend auf
+• Verbessert: Engine aktualisiert (sherpa-onnx 2.0.4); Modellkarten neu gestaltet

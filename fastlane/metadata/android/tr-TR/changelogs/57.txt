@@ -1,0 +1,6 @@
+• Yeni: yarı saydam okuma sayfası deşifreyi sohbet uygulamanızın üzerinde açar (dokunmada yeni varsayılan davranış)
+• Yeni: yalnızca alınan WhatsApp sesli mesajlarını yazıya dökme seçeneği
+• Yeni: dışa aktarılan dosyalar kaynak sesin adını alır
+• Yeni: isteğe bağlı okuma modu olarak Android baloncukları
+• Yeni: yazıya dökme sırasında deşifre kademeli görünür
+• İyileştirildi: motor güncellendi (sherpa-onnx 2.0.4); model kartları yenilendi

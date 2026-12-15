@@ -1,0 +1,6 @@
+• Nowość: półprzezroczysty arkusz czytania otwiera transkrypcję na wierzchu Twojego czatu (nowe domyślne dotknięcie)
+• Nowość: opcjonalne ustawienie transkrybowania tylko otrzymanych głosówek WhatsApp
+• Nowość: eksportowane pliki przyjmują nazwę źródłowego audio
+• Nowość: bąbelki Android jako opcjonalny tryb czytania
+• Nowość: transkrypcja pojawia się stopniowo w trakcie pracy
+• Ulepszono: silnik zaktualizowany (sherpa-onnx 2.0.4); karty modeli przeprojektowane

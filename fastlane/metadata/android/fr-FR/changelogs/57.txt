@@ -1,0 +1,6 @@
+• Nouveau : une feuille translucide ouvre la transcription sur votre appli de chat (nouveau toucher par défaut)
+• Nouveau : option pour ne transcrire que les vocaux WhatsApp reçus
+• Nouveau : les fichiers exportés portent le nom de l'audio source
+• Nouveau : bulles Android comme mode de lecture facultatif
+• Nouveau : le texte s'affiche progressivement pendant la transcription
+• Amélioré : moteur mis à jour (sherpa-onnx 2.0.4) ; fiches modèles repensées

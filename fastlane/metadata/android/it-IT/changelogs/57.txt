@@ -1,0 +1,6 @@
+• Nuovo: un foglio di lettura traslucido apre il trascritto sopra la tua app di chat (nuovo tocco predefinito)
+• Nuovo: opzione per trascrivere solo i vocali WhatsApp ricevuti
+• Nuovo: i file esportati prendono il nome dall'audio di origine
+• Nuovo: le bolle Android come modalità di lettura opzionale
+• Nuovo: il testo appare progressivamente durante la trascrizione
+• Migliorato: motore aggiornato (sherpa-onnx 2.0.4); schede modello ridisegnate
