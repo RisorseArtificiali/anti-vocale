@@ -75,18 +75,16 @@ import com.antivocale.app.data.ExternalModelImporter
 import com.antivocale.app.data.ExternalModelRecord
 import com.antivocale.app.data.ModelFamily
 import com.antivocale.app.data.catalog.BundledCatalog
+import com.antivocale.app.data.catalog.CatalogDisplay
 import com.antivocale.app.data.catalog.CatalogEntry
 import com.antivocale.app.data.catalog.CatalogStringKeys
 import com.antivocale.app.ui.components.MetricAwardChip
-import com.antivocale.app.ui.components.MetricSheetHost
-import com.antivocale.app.ui.components.ModelMetricComparisonBlock
-import com.antivocale.app.ui.components.ModelMetricSheet
 import com.antivocale.app.ui.components.VariantMetricLine
 import com.antivocale.app.data.download.DownloadState
 import com.antivocale.app.service.InferenceService
 import com.antivocale.app.transcription.BuiltInBackendIds
 import com.antivocale.app.transcription.CatalogVariantUi
-import com.antivocale.app.transcription.titleFormatArgs
+import com.antivocale.app.transcription.descriptionFormatArgs
 import com.antivocale.app.transcription.resourceTitlePair
 import com.antivocale.app.transcription.Language
 import androidx.compose.ui.graphics.Color
@@ -1637,6 +1635,9 @@ private fun CatalogModelSection(
             ?: CatalogVariantUi.of(entry.id).let { it.titleResId to it.titleFormatArgs }
     }
     val entryTitleResId = entryTitleResolved.first
+    val entryDescriptionResId = remember(entry) {
+        (entry.description as? CatalogDisplay.Resource)?.key?.let { CatalogStringKeys.resolve(it) }
+    }
     // TASK-946: catalog displays may format catalog-derived values (the
     // language count; a variant's download size) in their declared slot
     // order (see PlaceholderSlot); the args DERIVE from the catalog here
@@ -1645,25 +1646,14 @@ private fun CatalogModelSection(
     val entryTitleFormatArgs = entryTitleResolved.second
     // The render site consumes this pair through placeholderAwareStringResource
     // (titleResId + args in one resolve), never as a bare getString.
-    // TASK-1179: the entry-level marketing claim text is GONE from the card;
-    // the metric comparison block below the header replaces it (the
-    // description displays stay the per-variant rows' own).
-    // TASK-949 note: the former sibling DESCRIPTION resolve had no fallback
-    // tier on purpose; the contract-forbidden non-Resource shape is defended
-    // where a slot-bearing title can actually exist (whistle_name).
-    var metricSheet by remember(entry.id) { mutableStateOf<ModelMetricSheet?>(null) }
-    // Review round 1: the block describes the variant this card SHOWS. A
-    // curated per-language card renders ONE variant (the Italian profile:
-    // distil-IT, not the whisper default) and must not display the default's
-    // numbers or link the default's repo; the main tab's family card falls
-    // back to the default (also when a filter narrows to one variant, the
-    // shown one wins).
-    val shownCatalogVariant = remember(entry, visibleVariants) {
-        visibleVariants.singleOrNull()?.let { shown -> entry.variant(shown.variantName) }
-            ?: entry.defaultVariant
-    }
-    // Round 3: where the metrics draw, the pure function of the SHOWN
-    // variants (single / identical tuples / per-variant strips).
+    // TASK-949 note: the sibling DESCRIPTION resolve has no fallback tier on
+    // purpose; the contract-forbidden non-Resource shape is defended where a
+    // slot-bearing title can actually exist (whistle_name), and the
+    // description path renders plain when its resId is null.
+    val entryDescriptionFormatArgs = remember(entry) { entry.descriptionFormatArgs() }
+    // Round 3: a pure function of the SHOWN variants; since TASK-1197 the
+    // placement gates only the per-variant metric line (the header
+    // comparison block and the chip placement gate are gone).
     val metricPlacement = remember(entry, visibleVariants) {
         variantMetricPlacementFor(entry, visibleVariants.mapNotNull { entry.variant(it.variantName) })
     }
@@ -1718,6 +1708,14 @@ private fun CatalogModelSection(
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
+                        if (entryDescriptionResId != null) {
+                            Text(
+                                text = placeholderAwareStringResource(
+                                    entryDescriptionResId, entryDescriptionFormatArgs),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                         // GH #49: declare the audio-length capability BEFORE download
                         val entryLimit = remember(entry) { audioLimitForCatalogEntry(entry) }
                         AudioLimitLabel(entryLimit)
@@ -1743,23 +1741,6 @@ private fun CatalogModelSection(
                     entry.noteKey != null -> InfoIconButton(onClick = { onInfoClick(CatalogVariantUi.of(entry.id)) })
                 }
             }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // TASK-1179: the metric comparison block replaces the entry's
-            // marketing claim text. Numbers: the shown variant
-            // (ModelCardMetrics.forShownVariant); unmeasured WER/RTF render
-            // the not-available marker with zero blocks; badges are the
-            // category winners on the real catalog (MetricAwards).
-            ModelMetricComparisonBlock(
-                entry = entry,
-                shownVariant = shownCatalogVariant,
-                placement = metricPlacement,
-                onOpenLanguages = { metricSheet = ModelMetricSheet.Languages },
-                onOpenBenchmark = { detail -> metricSheet = ModelMetricSheet.Benchmark(listOf(detail)) },
-                onOpenModelCard = { metricSheet = ModelMetricSheet.ModelCard },
-                visibleEntryIds = visibleEntryIds,
-            )
 
             Spacer(modifier = Modifier.height(8.dp))
 
@@ -1816,23 +1797,24 @@ private fun CatalogModelSection(
                     // lambda nullability would leave the line's padding as a
                     // stray gap when nothing renders).
                     badgesPresent =
-                        (metricPlacement != VariantMetricPlacement.SINGLE_VARIANT &&
-                            MetricAwards.forVariant(entry.id, variant.variantName, visibleEntryIds)
-                                .isNotEmpty()) ||
+                        MetricAwards.forVariant(entry.id, variant.variantName, visibleEntryIds)
+                            .isNotEmpty() ||
                             !DeviceFitSuggestion.fits(variant.estimatedSizeMB, heavyFitBudgetMb) ||
                             variant.badgeKey != null ||
                             fitBadgeWillRender(context, variant.estimatedSizeMB),
                     extraBadges = {
                         // TASK-1179 round 3: the variant's award chips ride
                         // the badges line under the title (round 7: off the
-                        // title row, which the chips starved), on every
-                        // multi-variant card (single-variant cards keep them
-                        // in the header block).
-                        if (metricPlacement != VariantMetricPlacement.SINGLE_VARIANT) {
-                            MetricAwards.forVariant(
-                                entry.id, variant.variantName, visibleEntryIds,
-                            ).forEach { award -> MetricAwardChip(award) }
-                        }
+                        // title row, which the chips starved), whenever the
+                        // variant carries an award. TASK-1197 removed the
+                        // header block that used to carry the single-variant
+                        // cards' chips, so this row is now their only home;
+                        // the placement gate is gone with it (a language or
+                        // device filter that narrows a family to one variant
+                        // used to lose the chips entirely).
+                        MetricAwards.forVariant(
+                            entry.id, variant.variantName, visibleEntryIds,
+                        ).forEach { award -> MetricAwardChip(award) }
                         // TASK-1021: the advisory heavy-model badge, only when
                         // the suggestion filter is OFF (with the filter on the
                         // out-of-band card is simply not shown) and a real
@@ -2009,24 +1991,6 @@ private fun CatalogModelSection(
     if (showSpeedComparison) {
         SpeedComparisonDialog(onDismiss = { showSpeedComparison = false })
     }
-
-    // TASK-1179: ONE ModalBottomSheet hosts every metric sheet; swapping
-    // between them changes the content in place (no hide-then-show). On a
-    // single-variant card (the curated per-language profiles) the sheet is
-    // titled by THAT variant, since its content describes it.
-    MetricSheetHost(
-        sheet = metricSheet,
-        entry = entry,
-        shownVariant = shownCatalogVariant,
-        titleResId = visibleVariants.singleOrNull()
-            ?.let { shown -> CatalogVariantUi.of(entry.id, shown.variantName).titleResId }
-            ?: entryTitleResId,
-        titleFormatArgs = visibleVariants.singleOrNull()
-            ?.let { shown -> CatalogVariantUi.of(entry.id, shown.variantName).titleFormatArgs }
-            ?: entryTitleFormatArgs,
-        onDismiss = { metricSheet = null },
-        onOpenSheet = { metricSheet = it },
-    )
 }
 
 /** TASK-427: verdict to (hint string, color) for the download dialogs; a

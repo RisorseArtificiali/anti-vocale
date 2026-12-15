@@ -7,10 +7,9 @@ import android.content.Context
  * pipeline (TASK-946/947), relocated beside [CatalogVariantUi] so the
  * transcription layer no longer imports from ui.components (the composable
  * twins stay there: they need Compose). The argument list comes from the
- * policy owners in CatalogVariantUi.kt ([CatalogEntry.titleFormatArgs],
- * [ModelVariant.titleFormatArgs] / [ModelVariant.descriptionFormatArgs];
- * the entry-level description resolver went with the TASK-1179 claim-text
- * removal) and is empty when the display
+ * policy owners in CatalogVariantUi.kt ([CatalogEntry.titleFormatArgs] /
+ * [CatalogEntry.descriptionFormatArgs], [ModelVariant.titleFormatArgs] /
+ * [ModelVariant.descriptionFormatArgs]) and is empty when the display
  * declares no slots, so a site resolving through these wrappers always
  * formats every slot the string carries. The correct form is this
  * greppable call, never a bare getString(titleResId) (the qwen3 leak

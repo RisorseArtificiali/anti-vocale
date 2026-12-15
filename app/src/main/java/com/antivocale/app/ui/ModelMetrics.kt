@@ -5,7 +5,10 @@ import com.antivocale.app.data.catalog.CatalogEntry
 import com.antivocale.app.data.catalog.CatalogVariant
 
 /**
- * TASK-1179: the 5-block scale behind the Models tab metric comparison block.
+ * TASK-1179: the 5-block scale behind the Models tab metric cards. The
+ * comparison block itself was removed in TASK-1197; the scale still feeds the
+ * surviving card lane (the per-variant speed-level word via [rtfBlocks] and
+ * [wordAccuracyPercent], the award competition, the placement tuples).
  *
  * Every metric maps to 1..5 blocks with MORE BLOCKS ALWAYS MEANING BETTER
  * (WER and RTF are inverted by their thresholds, size by MB bands). The
@@ -116,10 +119,10 @@ data class ModelQualityFacts(
 }
 
 /**
- * The four numbers the metric block on one entry card shows. All describe the
- * SAME variant (the entry's default), so a badge can never contradict a
- * number rendered next to it; the variant rows below the block carry their
- * own sizes and language counts as before.
+ * The metric numbers one (entry, variant) pair shows on the Models tab. All
+ * describe the SAME variant, so a badge can never contradict a number
+ * rendered next to it; the variant rows carry their own sizes and language
+ * counts.
  */
 data class ModelCardMetrics(
     val entryId: String,
@@ -128,12 +131,15 @@ data class ModelCardMetrics(
     val sizeMb: Long,
     val languageCount: Int,
 ) {
-    /** False = the outlined-segment treatment (unmeasured metrics render border-only blocks). */
+    /** False when no harness measurement exists for this variant. */
     val measured: Boolean get() = facts != null
 
     /** The award-competition identity of this (entry, variant) pair. */
     val key: VariantKey get() = VariantKey(entryId, variantName)
 
+    // The band properties are pinned JVM surface since TASK-1179; after the
+    // TASK-1197 block removal only rtfBlocks has a production consumer (the
+    // per-variant speed-level word), the rest are kept with their tests.
     val werBlocks: Int get() = facts?.let { ModelMetricScale.werBlocks(it.werPercent) } ?: 0
     val rtfBlocks: Int get() = facts?.let { ModelMetricScale.rtfBlocks(it.medianRtf) } ?: 0
     val compactnessBlocks: Int get() = ModelMetricScale.compactnessBlocks(sizeMb)
@@ -141,14 +147,15 @@ data class ModelCardMetrics(
 
     companion object {
         /**
-         * The default-variant form [MetricAwards] competes on (the stable,
-         * catalog-wide statement of what the family offers).
+         * The default-variant form: the stable, catalog-wide statement of
+         * what the family offers. Pinned in ModelMetricsTest; production
+         * sites resolve the SHOWN variant through [forShownVariant].
          */
         fun forEntry(entry: CatalogEntry): ModelCardMetrics =
             forShownVariant(entry, entry.defaultVariant)
 
         /**
-         * The block's display rule: the card describes the variant it SHOWS.
+         * The card describes the variant it SHOWS.
          * The main tab shows a family (the default variant decides, stable
          * across the language/device-fit filters, which only hide variant
          * rows); a curated per-language card renders ONE variant and must
@@ -177,15 +184,16 @@ enum class MetricAward { SPEED, ACCURACY, COMPACTNESS, MULTILINGUAL }
 data class VariantKey(val entryId: String, val variantName: String)
 
 /**
- * TASK-1179 round 3: where the metrics draw, a PURE FUNCTION of the shown
- * variants' metric tuples (facts + size + language count), JVM-pinned.
- *  - [SINGLE_VARIANT]: one shown variant (or a curated single-variant card):
- *    the full header block describes it (round-1 behavior).
+ * TASK-1179 round 3: a PURE FUNCTION of the shown variants' metric tuples
+ * (facts + size + language count), JVM-pinned. Since TASK-1197 removed the
+ * header comparison block, the remaining consumer is the per-variant metric
+ * line (the award chips render wherever a variant carries an award):
+ *  - [SINGLE_VARIANT]: one shown variant (or a curated single-variant card).
  *  - [IDENTICAL_TUPLES]: several shown variants whose tuples are all equal
- *    (cohere: 14 x 431 MB, unmeasured, 1 language): ONE full header block,
- *    no per-variant strips (14 identical strips are noise).
- *  - [PER_VARIANT]: several variants with differing tuples: the header keeps
- *    only the languages row; each variant row carries its own compact strip.
+ *    (cohere: 14 x 431 MB, unmeasured, 1 language): no per-variant line
+ *    (14 identical lines are noise).
+ *  - [PER_VARIANT]: several variants with differing tuples: each variant
+ *    row carries its own metric line.
  */
 enum class VariantMetricPlacement { SINGLE_VARIANT, IDENTICAL_TUPLES, PER_VARIANT }
 
