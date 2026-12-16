@@ -7,8 +7,11 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -78,6 +81,11 @@ private fun SheetScaffold(content: TranscriptReadingContent?, onDismiss: () -> U
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        // TASK-1207: ColorOS renders the default container/scrim opaque;
+        // set both explicitly to semi-transparent values so the sheet
+        // shows the app behind it on every OEM.
+        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+        scrimColor = Color.Black.copy(alpha = 0.3f),
     ) {
         TranscriptReadingBody(
             content,
