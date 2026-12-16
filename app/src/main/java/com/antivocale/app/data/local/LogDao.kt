@@ -360,6 +360,19 @@ interface LogDao {
         "senderName, modelName, summary, summarySkipReason, speakerSkipReason, failureContext, processingContext, detectedLanguage, languagePin, savedFolderName, savedFileName, saveFailureReason, contentHash, switchedToSibling, originTimestampMs, resultInParts, segmentsInParts FROM logs WHERE taskId = :taskId LIMIT 1")
     suspend fun getByTaskId(taskId: String): LogEntity?
 
+    /** TASK-1207: the reading hosts' refresh probe needs only the state
+     *  columns (a marathon row's result prefix reaches ~900KB and a live
+     *  poll must not drag it; length(result) is the text-change signal the
+     *  preview landing writes, capped with the preview itself so it tracks
+     *  exactly what the reading surface can render). First-match LIMIT 1
+     *  semantics as [getByTaskId]; the status maps through
+     *  [parseLogStatus]. */
+    @Query("SELECT status, length(result) AS resultLength FROM logs WHERE taskId = :taskId LIMIT 1")
+    suspend fun probeRefreshStateByTaskId(taskId: String): RefreshProbe?
+
+/** TASK-1207: the refresh probe's two columns, no payload. */
+data class RefreshProbe(val status: String, val resultLength: Long)
+
     /** GH #211: the Markdown auto-save needs exactly one column of the row
      *  the completion just wrote; the entity projection above would drag the
      *  whole transcript along for it. */

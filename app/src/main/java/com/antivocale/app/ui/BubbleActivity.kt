@@ -13,7 +13,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.antivocale.app.data.PreferencesManager
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
@@ -61,8 +63,18 @@ class BubbleActivity : ComponentActivity() {
             }
         }
         lifecycleScope.launch {
-            val loaded = readingLoader.load(taskId)
-            if (loaded == null) finish() else content = loaded
+            // TASK-1207: the same live-refresh law as the sheet (the bubble
+            // is a reading surface too; a frozen snapshot showed the launch
+            // text forever). The bubble just vanishes when the row is gone.
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                refreshReadingWhileActive(
+                    taskId = taskId,
+                    load = readingLoader::load,
+                    probe = readingLoader::probeRefreshState,
+                    onUpdate = { content = it },
+                    onRowMissing = { finish() },
+                )
+            }
         }
     }
 }

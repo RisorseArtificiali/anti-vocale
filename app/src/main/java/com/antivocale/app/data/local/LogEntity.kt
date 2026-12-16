@@ -127,15 +127,22 @@ data class LogEntity(
     val segmentsInParts: Boolean = false,
 )
 
+/**
+ * The ONE owner of the raw-status-column mapping (TASK-1207: the reading
+ * hosts' lean probe and [LogEntity.toLogEntry] share it). Explicit legacy
+ * alias: rows written before the QUEUED/PROCESSING split (GH #51) stored
+ * "PENDING" for both meanings. Anything else unknown fails loudly rather
+ * than silently rendering as in-progress forever.
+ */
+fun parseLogStatus(raw: String): LogEntry.Status =
+    if (raw == "PENDING") LogEntry.Status.PROCESSING else LogEntry.Status.valueOf(raw)
+
 fun LogEntity.toLogEntry(): LogEntry = LogEntry(
     id = id,
     timestamp = timestamp,
     taskId = taskId,
     type = LogEntry.Type.valueOf(type),
-    // Explicit legacy alias: rows written before the QUEUED/PROCESSING split (GH #51)
-    // stored "PENDING" for both meanings. Anything else unknown fails loudly rather
-    // than silently rendering as in-progress forever.
-    status = if (status == "PENDING") LogEntry.Status.PROCESSING else LogEntry.Status.valueOf(status),
+    status = parseLogStatus(status),
     prompt = prompt,
     result = result,
     errorMessage = errorMessage,

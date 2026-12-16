@@ -1,6 +1,7 @@
 package com.antivocale.app.ui
 
 import android.content.Context
+import android.util.Log
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
@@ -16,15 +17,19 @@ import com.antivocale.app.data.PreferencesManager
 import com.antivocale.app.data.local.LogDao
 import com.antivocale.app.data.local.TimedSegmentsConverter
 import com.antivocale.app.data.local.TranscriptTextStore
+import com.antivocale.app.data.local.parseLogStatus
 import com.antivocale.app.ui.components.TranscriptSheetContent
 import com.antivocale.app.ui.theme.AntiVocaleTheme
 import com.antivocale.app.ui.theme.TextScale
 import com.antivocale.app.ui.theme.ThemeMode
 import com.antivocale.app.ui.theme.fromName
+import com.antivocale.app.ui.viewmodel.LogEntry
 import com.antivocale.app.util.SubtitleFormatter
 import com.antivocale.app.util.TranscriptSignature
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
@@ -32,7 +37,9 @@ import javax.inject.Inject
  * TASK-1201: everything an in-place reading host ([TranscriptSheetActivity],
  * [BubbleActivity]) renders for one row. The row is the source of truth
  * (the notification's baked text would drift from edits and the TASK-598
- * annotation needs the cues anyway).
+ * annotation needs the cues anyway). [status] is the row's live state
+ * (TASK-1207): while non-terminal the hosts keep refreshing and the body
+ * marks the text partial.
  */
 data class TranscriptReadingContent(
     val transcript: String,
@@ -40,6 +47,7 @@ data class TranscriptReadingContent(
     val audioDurationSeconds: Double,
     val senderName: String?,
     val signature: TranscriptSignature.Spec,
+    val status: LogEntry.Status,
 )
 
 /**
@@ -74,8 +82,117 @@ class TranscriptReadingLoader @Inject constructor(
                 senderName = row.senderName,
                 signature = TranscriptSignature.effectiveSpec(
                     preferencesManager, context.getString(R.string.signature_default_text)),
+                status = parseLogStatus(row.status),
             )
         }
+
+    /**
+     * TASK-1207: the refresh loop's lean probe. A marathon row's text can
+     * reach megabytes, so the live poll must not re-derive the whole
+     * content every tick: the probe reads only the state columns (status +
+     * result length) and the loop re-runs [load] only when one of them
+     * moves. Null when no row carries [taskId].
+     */
+    suspend fun probeRefreshState(taskId: String): Pair<LogEntry.Status, Long>? =
+        withContext(Dispatchers.Default) {
+            logDao.probeRefreshStateByTaskId(taskId)?.let {
+                parseLogStatus(it.status) to it.resultLength
+            }
+        }
+}
+
+/**
+ * The reading hosts' terminal-state law: only SUCCESS/ERROR end the refresh.
+ * A DIFFERENT law from LogDao's sweep IN-lists (those decide which rows the
+ * cold-start sweep may promote, and they include PAUSED); this one decides
+ * when a reading surface stops refreshing.
+ */
+internal fun isReadingTerminal(status: LogEntry.Status): Boolean =
+    status == LogEntry.Status.SUCCESS || status == LogEntry.Status.ERROR
+
+/** TASK-1207: live-refresh cadence while the run is active. */
+internal const val READING_ACTIVE_POLL_MS = 2_000L
+
+/** TASK-1207: a paused run can sit for hours; poll it slowly (lean probe). */
+internal const val READING_PAUSED_POLL_MS = 10_000L
+
+internal fun readingRefreshIntervalMs(status: LogEntry.Status): Long =
+    if (status == LogEntry.Status.PAUSED) READING_PAUSED_POLL_MS else READING_ACTIVE_POLL_MS
+
+/**
+ * TASK-1207: the ONE live-refresh law both reading hosts run. The stop
+ * condition is the row's STATE, never text stagnation: chunks arrive
+ * every 20-50 seconds, so "text unchanged for two polls" fires in every
+ * normal run and froze the sheet after ~4 seconds. Refresh while the row
+ * is QUEUED, PROCESSING or PAUSED; the poll that first sees a terminal
+ * state renders the final text and stops. The wait between renders is the
+ * LEAN probe ([probe]: status + result length only, no payload) on both
+ * the active and the paused cadence, and [load] re-derives the content
+ * only when one of the probed signals moves: a marathon row's text can
+ * reach megabytes and a full re-derivation every 2s would contend with
+ * the progressive saves for hours.
+ *
+ * A transient storage failure degrades to a retry on the same cadence
+ * (logged), never a crash; cancellation still propagates.
+ *
+ * [load] and [probe] are injected (not the loader class) so the JVM suite
+ * can script a state sequence against the real loop under virtual time.
+ */
+internal suspend fun refreshReadingWhileActive(
+    taskId: String,
+    load: suspend (String) -> TranscriptReadingContent?,
+    probe: suspend (String) -> Pair<LogEntry.Status, Long>?,
+    onUpdate: (TranscriptReadingContent) -> Unit,
+    onRowMissing: () -> Unit,
+) {
+    while (true) {
+        val loaded = try {
+            load(taskId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("TranscriptReading", "refresh load failed, retrying", e)
+            delay(READING_ACTIVE_POLL_MS)
+            continue
+        }
+        if (loaded == null) {
+            Log.i("TranscriptReading", "refresh stopped: row missing for $taskId")
+            onRowMissing()
+            return
+        }
+        onUpdate(loaded)
+        if (isReadingTerminal(loaded.status)) {
+            Log.i("TranscriptReading", "refresh stopped: terminal ${loaded.status}, " +
+                "${loaded.transcript.length} chars for $taskId")
+            return
+        }
+        // Lean wait: probe the state columns until either the status moves
+        // or the stored text grows; the load at the top of the loop then
+        // re-derives the content once. During the live window the stored
+        // head and the annotated transcript agree in length (no cues yet),
+        // so the comparison is exact.
+        val base = loaded.status to loaded.transcript.length.toLong()
+        while (true) {
+            delay(readingRefreshIntervalMs(loaded.status))
+            val state = try {
+                probe(taskId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("TranscriptReading", "refresh probe failed, retrying", e)
+                continue
+            }
+            when (state) {
+                null -> {
+                    Log.i("TranscriptReading", "refresh stopped: row missing for $taskId")
+                    onRowMissing()
+                    return
+                }
+                base -> Unit
+                else -> break
+            }
+        }
+    }
 }
 
 /**
@@ -100,6 +217,7 @@ fun TranscriptReadingBody(content: TranscriptReadingContent?, modifier: Modifier
             audioDurationSeconds = loaded.audioDurationSeconds,
             senderName = loaded.senderName,
             signature = loaded.signature,
+            status = loaded.status,
             modifier = modifier,
         )
     }

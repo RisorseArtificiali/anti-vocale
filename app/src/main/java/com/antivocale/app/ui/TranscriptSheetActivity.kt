@@ -23,7 +23,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.antivocale.app.data.PreferencesManager
 import dagger.hilt.android.AndroidEntryPoint
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -66,24 +68,23 @@ class TranscriptSheetActivity : ComponentActivity() {
             }
         }
         lifecycleScope.launch {
-            // Fable review: the sheet must show the text GROWING during a
-            // transcription, not a frozen snapshot. Poll while the text
-            // keeps changing; stop when it stops growing (terminal state).
-            var lastText = ""
-            var stagnantPolls = 0
-            while (stagnantPolls < 2) {
-                val loaded = readingLoader.load(taskId)
-                if (loaded == null) {
-                    Log.w(TAG, "Sheet row not found (deleted mid-run?), opening the main app")
-                    startActivity(Intent(this@TranscriptSheetActivity, MainActivity::class.java)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                    finish()
-                    break
-                }
-                content = loaded
-                if (loaded.transcript == lastText) stagnantPolls++ else stagnantPolls = 0
-                lastText = loaded.transcript
-                if (stagnantPolls < 2) kotlinx.coroutines.delay(2_000)
+            // TASK-1207: the live refresh is state-driven (fable refuted the
+            // text-stagnation stop: chunks arrive every 20-50s, so the old
+            // loop froze the sheet after ~4s). repeatOnLifecycle(STARTED):
+            // a backgrounded sheet stops reading the database entirely.
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                refreshReadingWhileActive(
+                    taskId = taskId,
+                    load = readingLoader::load,
+                    probe = readingLoader::probeRefreshState,
+                    onUpdate = { content = it },
+                    onRowMissing = {
+                        Log.w(TAG, "Sheet row not found (deleted mid-run?), opening the main app")
+                        startActivity(Intent(this@TranscriptSheetActivity, MainActivity::class.java)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        finish()
+                    },
+                )
             }
         }
     }

@@ -4,11 +4,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -21,6 +23,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.antivocale.app.R
+import com.antivocale.app.ui.isReadingTerminal
+import com.antivocale.app.ui.viewmodel.LogEntry
+import com.antivocale.app.ui.viewmodel.hasCompletedResult
+import com.antivocale.app.ui.viewmodel.hasCopyableResult
 import com.antivocale.app.util.AudioDurationFormat
 import com.antivocale.app.util.ClipboardWriter
 import com.antivocale.app.util.ShareText
@@ -41,6 +47,12 @@ import com.antivocale.app.util.TranscriptSignature
  * wrapper no surface may bypass. [signature] rides the copy/share exits
  * (the TASK-647 exit-surface law); the host resolves it, the same
  * resolution the sheet performs, so no default exists to forget.
+ *
+ * [status] (TASK-1207) keeps the partial state honest: while the run is
+ * non-terminal the body shows the processing marker and Share stays off
+ * (the History Share gate law, hasCompletedResult). Copy follows the
+ * TASK-711 interim-copy law the History card already ships: it delivers
+ * exactly the text on screen, partial included.
  */
 @Composable
 fun TranscriptSheetContent(
@@ -49,6 +61,7 @@ fun TranscriptSheetContent(
     audioDurationSeconds: Double,
     senderName: String?,
     signature: TranscriptSignature.Spec,
+    status: LogEntry.Status,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -95,6 +108,37 @@ fun TranscriptSheetContent(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        // TASK-1207: while the run is live the text on screen is partial;
+        // say so with the History row's per-status vocabulary (QUEUED /
+        // PROCESSING / PAUSED each keep their own label there).
+        if (!isReadingTerminal(status)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(14.dp),
+                    strokeWidth = 2.dp,
+                )
+                Text(
+                    text = stringResource(
+                        when (status) {
+                            LogEntry.Status.QUEUED -> R.string.logs_status_queued
+                            LogEntry.Status.PAUSED -> R.string.session_paused_label
+                            LogEntry.Status.PROCESSING -> R.string.logs_status_processing
+                            // Terminal states never reach this branch (the
+                            // marker renders only while !isReadingTerminal);
+                            // a future enum value is a compile error HERE so
+                            // it must pick its label explicitly.
+                            LogEntry.Status.SUCCESS, LogEntry.Status.ERROR ->
+                                R.string.logs_status_processing
+                        }
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
         // The reading region takes the height the host leaves and scrolls
         // inside it, so the action row stays reachable on any transcript
         // length (CappedTranscriptText's own panel adds the >30K-char
@@ -119,6 +163,9 @@ fun TranscriptSheetContent(
                     ClipboardWriter.copy(context, clipboardLabel, exitText())
                     ToastCompat.show(context, copiedToast)
                 },
+                // The TASK-711 copy law: interim PROCESSING copy is allowed,
+                // ERROR salvage is not (the History gates' shared predicate).
+                enabled = hasCopyableResult(status, transcript),
             ) {
                 Icon(
                     imageVector = Icons.Default.ContentCopy,
@@ -128,6 +175,9 @@ fun TranscriptSheetContent(
             }
             TextButton(
                 onClick = { ShareText.plainText(context, exitText()) },
+                // The History Share gate law, the shared predicate: sharing
+                // is a final-transcript exit, never a partial one.
+                enabled = hasCompletedResult(status, transcript),
             ) {
                 Icon(
                     imageVector = Icons.Default.Share,

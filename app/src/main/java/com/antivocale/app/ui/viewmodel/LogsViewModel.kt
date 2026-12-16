@@ -170,7 +170,7 @@ data class LogEntry(
 
     /** A final transcript (the collapsed preview and Share gate on it). */
     val hasCompletedResult: Boolean
-        get() = status == Status.SUCCESS && result.isNotEmpty()
+        get() = hasCompletedResult(status, result)
 
     /**
      * TASK-711 (GH #123): a transcript exists and Copy delivers it, final or
@@ -183,9 +183,23 @@ data class LogEntry(
      * affordance; the menu/swipe gates key on delivery, not salvage).
      */
     val hasCopyableResult: Boolean
-        get() = result.isNotEmpty() &&
-            (status == Status.SUCCESS || status == Status.PROCESSING || status == Status.PAUSED)
+        get() = hasCopyableResult(status, result)
 }
+
+/**
+ * The Share-gate law over (status, text): a final, non-empty transcript.
+ * TASK-1207: the reading surfaces (sheet/bubble) share this with the
+ * History gates instead of re-expressing it inline; the text operand is
+ * whatever rendered form the caller holds (raw result or the TASK-598
+ * annotated transcript; the annotation preserves non-emptiness).
+ */
+fun hasCompletedResult(status: LogEntry.Status, text: String): Boolean =
+    status == LogEntry.Status.SUCCESS && text.isNotEmpty()
+
+/** The TASK-711 copy law over (status, text); see [LogEntry.hasCopyableResult]. */
+fun hasCopyableResult(status: LogEntry.Status, text: String): Boolean =
+    text.isNotEmpty() && (status == LogEntry.Status.SUCCESS ||
+        status == LogEntry.Status.PROCESSING || status == LogEntry.Status.PAUSED)
 
 /**
  * A partial-transcription state younger than this is treated as an IN-FLIGHT transcription
