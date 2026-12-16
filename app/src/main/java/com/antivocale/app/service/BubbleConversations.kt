@@ -113,16 +113,22 @@ object BubbleConversations {
                     Intent(context, MainActivity::class.java).setAction(Intent.ACTION_VIEW))
                 .build()
             ShortcutManagerCompat.pushDynamicShortcut(context, shortcut)
-            // TASK-1204 bound: the raw ShortcutManager removal silently
-            // failed on device (emulator-proven: 9 shortcuts after 7
-            // results with the bound at 5). Use the COMPAT API for the
-            // removal, which routes through the same path as the push.
-            val ours = ShortcutManagerCompat.getDynamicShortcuts(context)
-                .filter { it.id.startsWith(SHORTCUT_PREFIX) }
-                .sortedByDescending { it.lastChangedTimestamp }
-            if (ours.size > MAX_READING_BUBBLE_SHORTCUTS) {
+            // TASK-1204 bound, fable-withdrawal fix: lastChangedTimestamp is
+            // REWRITTEN for every dynamic shortcut when ranks shift (all
+            // carry the same value), so sortedByDescending on it is a stable
+            // tie that preserves insertion order: drop(MAX) removed the
+            // NEWEST shortcuts, breaking every result after the fifth.
+            // Fix: never prune the shortcut just pushed (the notification
+            // references it), and order the rest by rank descending (higher
+            // rank = pushed earlier = older): the oldest go first.
+            val others = ShortcutManagerCompat.getDynamicShortcuts(context)
+                .filter { it.id.startsWith(SHORTCUT_PREFIX) && it.id != conversation.shortcutId }
+            val total = others.size + 1 // + the one just pushed
+            if (total > MAX_READING_BUBBLE_SHORTCUTS) {
+                val excess = total - MAX_READING_BUBBLE_SHORTCUTS
                 ShortcutManagerCompat.removeDynamicShortcuts(
-                    context, ours.drop(MAX_READING_BUBBLE_SHORTCUTS).map { it.id })
+                    context,
+                    others.sortedByDescending { it.rank }.take(excess).map { it.id })
             }
         }
     }

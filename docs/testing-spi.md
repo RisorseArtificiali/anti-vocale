@@ -140,7 +140,7 @@ Set keys and value formats:
 | `theme` | `saveThemePreference` | `DEFAULT`, `WHATSAPP`, or `TELEGRAM` (ThemeType names) |
 | `theme_mode` | `saveThemeMode` | `SYSTEM`, `DARK`, or `LIGHT` (ThemeMode names) |
 | `text_scale` | `saveTextScale` | `SYSTEM`, `SMALL`, `LARGE`, or `XLARGE` (TextScale names) |
-| `reading_mode` | `saveReadingMode` | `SHEET` or `NOTIFICATION` (ReadingMode names); TASK-1200: what a tap on the result notification opens (the sheet over the source app, or the main app as before) |
+| `reading_mode` | `saveReadingMode` | `SHEET`, `BUBBLE`, or `NOTIFICATION` (ReadingMode names); TASK-1200/1201: what a tap on the result notification opens (the sheet over the source app, an Android Bubble, or the main app as before) |
 | `onboarding` | `saveOnboardingCompleted` | `true` or `false` (strict); TASK-491: `false` re-arms the welcome tour |
 | `vad_advisory` | `saveVadAdvisoryDismissed` | `true` or `false` (strict); polarity is inverted: `true` = dismissed |
 | `transcript_export_format` | `saveTranscriptExportFormat` | `TXT`, `TXT_TIMED`, `SRT`, `SRT_WORD`, `VTT`, or `MD` (GH #92; the settings dropdown's exact set, anything else rejected) |
