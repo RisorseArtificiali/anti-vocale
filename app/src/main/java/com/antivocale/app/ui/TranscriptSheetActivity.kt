@@ -84,8 +84,8 @@ private fun SheetScaffold(content: TranscriptReadingContent?, onDismiss: () -> U
         // TASK-1207: ColorOS renders the default container/scrim opaque;
         // set both explicitly to semi-transparent values so the sheet
         // shows the app behind it on every OEM.
-        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-        scrimColor = Color.Black.copy(alpha = 0.3f),
+        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = SHEET_CONTAINER_ALPHA),
+        scrimColor = Color.Black.copy(alpha = SHEET_SCRIM_ALPHA),
     ) {
         TranscriptReadingBody(
             content,
@@ -99,3 +99,7 @@ private fun SheetScaffold(content: TranscriptReadingContent?, onDismiss: () -> U
 
 /** Half the screen: the task's own "translucent half-screen" contract. */
 private const val SHEET_HEIGHT_FRACTION = 0.5f
+
+/** TASK-1207: explicit translucent values, extracted for JVM testability. */
+internal const val SHEET_CONTAINER_ALPHA = 0.92f
+internal const val SHEET_SCRIM_ALPHA = 0.3f
