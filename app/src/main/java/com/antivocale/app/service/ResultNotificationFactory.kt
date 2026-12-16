@@ -560,7 +560,8 @@ class ResultNotificationFactory(private val context: Context) {
             .setOnlyAlertOnce(true)
             .setWhen(firstPostedAt)
             .setSubText(context.getString(R.string.chunk_nav_live_subtext, completedChunks, totalChunks))
-            .setContentIntent(plainLaunchPendingIntent())
+            .setContentIntent(buildLaunchPendingIntent(taskId,
+                if (readingMode == ReadingMode.BUBBLE) ReadingMode.SHEET else readingMode))
             .setTimeoutAfter(INTERIM_STALE_TIMEOUT_MS)
         if (readingMode == ReadingMode.BUBBLE) {
             applyConversationSkin(builder, taskId, senderName, sourcePackage, preview, System.currentTimeMillis())

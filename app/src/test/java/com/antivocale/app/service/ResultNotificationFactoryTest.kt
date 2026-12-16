@@ -565,13 +565,14 @@ class ResultNotificationFactoryTest {
     }
 
     @Test
-    fun `interim shade tap during transcription opens the main app`() {
-        // The sheet has nothing to show until the row is terminal, so the
-        // interim keeps the plain launch (the kickoff's routing rule).
+    fun `interim shade tap during transcription routes to the reading mode`() {
+        // TASK-1203 maintainer feedback: the interim tap must open the SAME
+        // surface the result tap opens (the sheet for SHEET, the bubble's
+        // shade entry for BUBBLE), showing the partial text growing live.
         listOf(ReadingMode.SHEET, ReadingMode.BUBBLE).forEach { mode ->
             val intent = Shadows.shadowOf(interim(mode, "test").contentIntent).savedIntent
             assertEquals(
-                android.content.ComponentName(context, MainActivity::class.java),
+                android.content.ComponentName(context, TranscriptSheetActivity::class.java),
                 intent.component)
         }
     }
