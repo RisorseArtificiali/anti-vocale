@@ -4,8 +4,6 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.app.Person
 import androidx.core.content.pm.ShortcutInfoCompat
-import android.content.pm.ShortcutManager
-import android.os.Build.VERSION.SDK_INT
 import androidx.core.content.pm.ShortcutManagerCompat
 import com.antivocale.app.MainActivity
 import com.antivocale.app.R
@@ -115,18 +113,16 @@ object BubbleConversations {
                     Intent(context, MainActivity::class.java).setAction(Intent.ACTION_VIEW))
                 .build()
             ShortcutManagerCompat.pushDynamicShortcut(context, shortcut)
-            // Bound: remove our oldest reading-bubble shortcuts that exceed
-            // the cap (pushDynamicShortcut's own eviction is rank-based and
-            // could pick a share/model shortcut instead of ours).
-            if (SDK_INT >= 30) {
-                val manager = context.getSystemService(ShortcutManager::class.java) ?: return@runCatching
-                val ours = manager.dynamicShortcuts
-                    .filter { it.id.startsWith(SHORTCUT_PREFIX) }
-                    .sortedByDescending { it.lastChangedTimestamp }
-                if (ours.size > MAX_READING_BUBBLE_SHORTCUTS) {
-                    ours.drop(MAX_READING_BUBBLE_SHORTCUTS)
-                        .forEach { manager.removeDynamicShortcuts(listOf(it.id)) }
-                }
+            // TASK-1204 bound: the raw ShortcutManager removal silently
+            // failed on device (emulator-proven: 9 shortcuts after 7
+            // results with the bound at 5). Use the COMPAT API for the
+            // removal, which routes through the same path as the push.
+            val ours = ShortcutManagerCompat.getDynamicShortcuts(context)
+                .filter { it.id.startsWith(SHORTCUT_PREFIX) }
+                .sortedByDescending { it.lastChangedTimestamp }
+            if (ours.size > MAX_READING_BUBBLE_SHORTCUTS) {
+                ShortcutManagerCompat.removeDynamicShortcuts(
+                    context, ours.drop(MAX_READING_BUBBLE_SHORTCUTS).map { it.id })
             }
         }
     }
