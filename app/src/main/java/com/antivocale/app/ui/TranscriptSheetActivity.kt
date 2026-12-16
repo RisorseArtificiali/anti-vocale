@@ -1,6 +1,9 @@
 package com.antivocale.app.ui
 
+import android.content.Intent
 import android.os.Bundle
+import android.util.Log
+import com.antivocale.app.MainActivity
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -26,8 +29,9 @@ import javax.inject.Inject
 
 /**
  * TASK-1200 (TASK-1123 in-place reading 1/2): the translucent half-screen
- * transcript sheet. Launched ONLY by the result notification's content
- * PendingIntent (never the nav graph): the empty task affinity keeps it
+ * transcript sheet. Launched by the result notification's content
+ * PendingIntent AND the progressive interim's content PendingIntent
+ * (never the nav graph): the empty task affinity keeps it
  * out of the app's task, so it floats over whatever app the user was
  * reading and the sheet's dismissal (back, scrim tap, swipe-down: all
  * [ModalBottomSheet]'s onDismissRequest) plain [finish]es, returning to
@@ -62,8 +66,25 @@ class TranscriptSheetActivity : ComponentActivity() {
             }
         }
         lifecycleScope.launch {
-            val loaded = readingLoader.load(taskId)
-            if (loaded == null) finish() else content = loaded
+            // Fable review: the sheet must show the text GROWING during a
+            // transcription, not a frozen snapshot. Poll while the text
+            // keeps changing; stop when it stops growing (terminal state).
+            var lastText = ""
+            var stagnantPolls = 0
+            while (stagnantPolls < 2) {
+                val loaded = readingLoader.load(taskId)
+                if (loaded == null) {
+                    Log.w(TAG, "Sheet row not found (deleted mid-run?), opening the main app")
+                    startActivity(Intent(this@TranscriptSheetActivity, MainActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    finish()
+                    break
+                }
+                content = loaded
+                if (loaded.transcript == lastText) stagnantPolls++ else stagnantPolls = 0
+                lastText = loaded.transcript
+                if (stagnantPolls < 2) kotlinx.coroutines.delay(2_000)
+            }
         }
     }
 }
@@ -103,3 +124,5 @@ private const val SHEET_HEIGHT_FRACTION = 0.5f
 /** TASK-1207: explicit translucent values, extracted for JVM testability. */
 internal const val SHEET_CONTAINER_ALPHA = 0.92f
 internal const val SHEET_SCRIM_ALPHA = 0.3f
+
+private const val TAG = "TranscriptSheet"

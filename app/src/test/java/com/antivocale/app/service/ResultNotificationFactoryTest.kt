@@ -567,13 +567,17 @@ class ResultNotificationFactoryTest {
     @Test
     fun `interim shade tap during transcription routes to the reading mode`() {
         // TASK-1203 maintainer feedback: the interim tap must open the SAME
-        // surface the result tap opens (the sheet for SHEET, the bubble's
-        // shade entry for BUBBLE), showing the partial text growing live.
+        // surface the result tap opens (the sheet for both SHEET and BUBBLE,
+        // since the bubble's shade tap also routes to the sheet).
+        // Note: the sheet shows the row's current snapshot, not the
+        // notification's tail preview, and does not live-refresh (a
+        // follow-up could add a Flow-based loader for PROCESSING rows).
         listOf(ReadingMode.SHEET, ReadingMode.BUBBLE).forEach { mode ->
             val intent = Shadows.shadowOf(interim(mode, "test").contentIntent).savedIntent
             assertEquals(
                 android.content.ComponentName(context, TranscriptSheetActivity::class.java),
                 intent.component)
+            assertEquals("task-1", intent.getStringExtra(TranscriptSheetActivity.EXTRA_TASK_ID))
         }
     }
 
