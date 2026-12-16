@@ -15,8 +15,12 @@ import org.junit.Test
  * arrive every 20-50s, so the sheet froze after ~4s). These tests pin the
  * replacement law: the refresh renders the row's live state, waits on the
  * LEAN probe (status + stored length only, never a payload re-read), and
- * re-derives the content only when a probed signal moves; a transient
- * storage failure retries instead of crashing the host.
+ * re-derives the content only when a probed signal moves; the baseline is
+ * PROBE TO PROBE (fable's follow-up: the loaded transcript's length is the
+ * annotated reassembled text and legitimately disagrees with
+ * length(result) on cued or spilled rows, which must NOT trigger a
+ * re-derive every cycle); a transient storage failure retries instead of
+ * crashing the host.
  */
 class TranscriptReadingRefreshTest {
 
@@ -37,23 +41,25 @@ class TranscriptReadingRefreshTest {
     fun `stagnant text does not stop the refresh while processing`() = runTest {
         val states = listOf(
             content("chunk 1", LogEntry.Status.PROCESSING),
-            content("chunk 1", LogEntry.Status.PROCESSING), // unchanged text
-            content("chunk 1", LogEntry.Status.PROCESSING), // still unchanged
-            content("chunk 1 chunk 2", LogEntry.Status.PROCESSING), // arrives LATE
+            content("chunk 1 chunk 2", LogEntry.Status.PROCESSING),
             content("chunk 1 chunk 2 final", LogEntry.Status.SUCCESS),
         )
         val seen = mutableListOf<String>()
         var i = 0
-        // Between loads the probe answers the row's CURRENT snapshot: only
-        // when the stored head grows does the loop re-derive. Stagnant
-        // stretches of probes, then growth, then the terminal render.
+        // One baseline probe per cycle, then wait probes that answer the
+        // row's CURRENT snapshot: only growth breaks a wait. Three stagnant
+        // probes (the old loop died after two) then growth, twice.
         val probeAnswers = listOf(
+            signal(LogEntry.Status.PROCESSING, 7), // cycle 1 baseline
             signal(LogEntry.Status.PROCESSING, 7),
             signal(LogEntry.Status.PROCESSING, 7),
+            signal(LogEntry.Status.PROCESSING, 7),
+            signal(LogEntry.Status.PROCESSING, 15), // growth breaks the wait
+            signal(LogEntry.Status.PROCESSING, 15), // cycle 2 baseline
             signal(LogEntry.Status.PROCESSING, 15),
             signal(LogEntry.Status.PROCESSING, 15),
-            signal(LogEntry.Status.PROCESSING, 15),
-            signal(LogEntry.Status.PROCESSING, 21),
+            signal(LogEntry.Status.PROCESSING, 21), // growth breaks the wait
+            signal(LogEntry.Status.PROCESSING, 21), // cycle 3 baseline
         )
         var p = 0
         refreshReadingWhileActive(
@@ -63,9 +69,10 @@ class TranscriptReadingRefreshTest {
             onUpdate = { seen.add(it.transcript) },
             onRowMissing = { error("row never goes missing in this scenario") },
         )
-        // Every state was rendered, including the one that arrived after
-        // two stagnant polls (the old loop stopped before it).
+        // Every state was rendered, including the ones that arrived after
+        // stagnant probes (the old loop stopped before it).
         assertEquals(states.map { it.transcript }, seen)
+        assertEquals(10, p)
     }
 
     @Test
@@ -74,7 +81,7 @@ class TranscriptReadingRefreshTest {
         refreshReadingWhileActive(
             taskId = "t",
             load = { loads++; content("done", LogEntry.Status.SUCCESS) },
-            probe = { error("the probe is never read on a terminal render") },
+            probe = { signal(LogEntry.Status.SUCCESS, 4) },
             onUpdate = { },
             onRowMissing = { },
         )
@@ -87,7 +94,7 @@ class TranscriptReadingRefreshTest {
         refreshReadingWhileActive(
             taskId = "t",
             load = { loads++; content("", LogEntry.Status.ERROR) },
-            probe = { error("the probe is never read on a terminal render") },
+            probe = { signal(LogEntry.Status.ERROR, 0) },
             onUpdate = { },
             onRowMissing = { },
         )
@@ -101,7 +108,7 @@ class TranscriptReadingRefreshTest {
         refreshReadingWhileActive(
             taskId = "t",
             load = { null },
-            probe = { error("the probe is never reached without a row") },
+            probe = { signal(LogEntry.Status.PROCESSING, 0) },
             onUpdate = { updates++ },
             onRowMissing = { missing++ },
         )
@@ -110,12 +117,17 @@ class TranscriptReadingRefreshTest {
     }
 
     @Test
-    fun `row disappearing during the probe routes to onRowMissing`() = runTest {
+    fun `row disappearing during the probe wait routes to onRowMissing`() = runTest {
         var missing = 0
+        val probeAnswers = listOf(
+            signal(LogEntry.Status.PROCESSING, 4), // baseline
+            null, // row gone
+        )
+        var p = 0
         refreshReadingWhileActive(
             taskId = "t",
             load = { content("live", LogEntry.Status.PROCESSING) },
-            probe = { null },
+            probe = { probeAnswers[p++] },
             onUpdate = { },
             onRowMissing = { missing++ },
         )
@@ -127,11 +139,16 @@ class TranscriptReadingRefreshTest {
         // A queued row promotes to PROCESSING with the same stored length:
         // the status signal alone must trigger the re-derive.
         var loads = 0
+        var probeReads2 = 0
         refreshReadingWhileActive(
             taskId = "t",
             load = { loads++; if (loads == 1) content("queued text", LogEntry.Status.QUEUED)
                 else content("queued text", LogEntry.Status.SUCCESS) },
-            probe = { signal(LogEntry.Status.PROCESSING, 11) },
+            probe = { listOf(
+                signal(LogEntry.Status.QUEUED, 11), // baseline
+                signal(LogEntry.Status.PROCESSING, 11), // status-only move
+                signal(LogEntry.Status.PROCESSING, 11), // post-move baseline
+            )[probeReads2++] },
             onUpdate = { },
             onRowMissing = { },
         )
@@ -140,13 +157,48 @@ class TranscriptReadingRefreshTest {
 
     @Test
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    fun `length disagreement between probe and transcript never forces a re-derive`() = runTest {
+        // Fable's follow-up finding: on a cued or spilled row the ANNOTATED
+        // transcript's length (25) disagrees with length(result) (20). The
+        // probe-to-probe baseline must keep waiting; only real growth (30)
+        // breaks it. The pre-fix probe-vs-load baseline broke on the first
+        // tick and re-derived every cycle.
+        var loads = 0
+        var probeReads = 0
+        val probeAnswers = listOf(
+            signal(LogEntry.Status.PROCESSING, 20), // baseline
+            signal(LogEntry.Status.PROCESSING, 20),
+            signal(LogEntry.Status.PROCESSING, 20),
+            signal(LogEntry.Status.PROCESSING, 30), // real growth
+            signal(LogEntry.Status.SUCCESS, 30), // post-move baseline
+        )
+        refreshReadingWhileActive(
+            taskId = "t",
+            load = { loads++; if (loads == 1)
+                content("annotated text of 25 chars", LogEntry.Status.PROCESSING)
+                else content("grown to 30", LogEntry.Status.SUCCESS) },
+            probe = { probeAnswers[probeReads++] },
+            onUpdate = { },
+            onRowMissing = { },
+        )
+        // Three lean ticks survived the length mismatch before real growth;
+        // the old baseline would have re-derived on the very first one.
+        assertEquals(5, probeReads)
+        assertEquals(2, loads)
+        assertEquals(3 * READING_ACTIVE_POLL_MS, currentTime)
+    }
+
+    @Test
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     fun `paused row re-derives only when the probe moves`() = runTest {
         var loads = 0
         val probeAnswers = listOf(
+            signal(LogEntry.Status.PAUSED, 6), // baseline
             signal(LogEntry.Status.PAUSED, 6),
             signal(LogEntry.Status.PAUSED, 6),
             signal(LogEntry.Status.PAUSED, 6),
             signal(LogEntry.Status.SUCCESS, 12),
+            signal(LogEntry.Status.SUCCESS, 12), // post-move baseline
         )
         var p = 0
         refreshReadingWhileActive(
@@ -158,7 +210,7 @@ class TranscriptReadingRefreshTest {
             onRowMissing = { },
         )
         assertEquals(2, loads)
-        assertEquals(4, p)
+        assertEquals(6, p)
         assertEquals(4 * READING_PAUSED_POLL_MS, currentTime)
     }
 
@@ -167,11 +219,16 @@ class TranscriptReadingRefreshTest {
     fun `virtual clock proves the paused probe ticks at 10s`() = runTest {
         var probeReads = 0
         var loads = 0
+        val probeAnswers = listOf(
+            signal(LogEntry.Status.PAUSED, 1), // baseline
+            signal(LogEntry.Status.PROCESSING, 1), // move
+            signal(LogEntry.Status.PROCESSING, 1), // post-move baseline
+        )
         refreshReadingWhileActive(
             taskId = "t",
             load = { loads++; if (loads == 1) content("a", LogEntry.Status.PAUSED)
                 else content("b", LogEntry.Status.SUCCESS) },
-            probe = { probeReads++; signal(LogEntry.Status.PROCESSING, 1) },
+            probe = { probeAnswers[probeReads++] },
             onUpdate = { },
             onRowMissing = { },
         )
@@ -183,11 +240,17 @@ class TranscriptReadingRefreshTest {
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     fun `active probe interval is 2s`() = runTest {
         var loads = 0
+        val probeAnswers = listOf(
+            signal(LogEntry.Status.PROCESSING, 1), // baseline
+            signal(LogEntry.Status.SUCCESS, 1), // move
+            signal(LogEntry.Status.SUCCESS, 1), // post-move baseline
+        )
+        var p = 0
         refreshReadingWhileActive(
             taskId = "t",
             load = { loads++; if (loads == 1) content("a", LogEntry.Status.PROCESSING)
                 else content("b", LogEntry.Status.SUCCESS) },
-            probe = { signal(LogEntry.Status.SUCCESS, 1) },
+            probe = { probeAnswers[p++] },
             onUpdate = { },
             onRowMissing = { },
         )
@@ -206,7 +269,7 @@ class TranscriptReadingRefreshTest {
                 if (loads == 1) throw IllegalStateException("transient SQLiteBusy")
                 content("recovered", LogEntry.Status.SUCCESS)
             },
-            probe = { error("the probe is never reached without a row") },
+            probe = { signal(LogEntry.Status.PROCESSING, 0) },
             onUpdate = { },
             onRowMissing = { },
         )
@@ -214,7 +277,7 @@ class TranscriptReadingRefreshTest {
     }
 
     @Test
-    fun `transient probe failure retries instead of crashing`() = runTest {
+    fun `transient baseline probe failure retries instead of crashing`() = runTest {
         var probeReads = 0
         var loads = 0
         refreshReadingWhileActive(
@@ -223,13 +286,20 @@ class TranscriptReadingRefreshTest {
                 else content("b", LogEntry.Status.SUCCESS) },
             probe = {
                 probeReads++
-                if (probeReads == 1) throw IllegalStateException("transient IO")
-                signal(LogEntry.Status.SUCCESS, 1)
+                when (probeReads) {
+                    1 -> throw IllegalStateException("transient IO")
+                    2 -> signal(LogEntry.Status.PROCESSING, 1) // baseline sticks
+                    3 -> signal(LogEntry.Status.SUCCESS, 1) // move
+                    else -> signal(LogEntry.Status.SUCCESS, 1) // post-move baseline
+                }
             },
             onUpdate = { },
             onRowMissing = { },
         )
-        assertEquals(2, probeReads)
+        // Baseline throw -> retry; second baseline sticks; the live load
+        // runs; the wait probe moves to terminal; the post-move baseline
+        // rides the terminal load's cycle.
+        assertEquals(4, probeReads)
         assertEquals(2, loads)
     }
 

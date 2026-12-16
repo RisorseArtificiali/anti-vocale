@@ -146,6 +146,28 @@ internal suspend fun refreshReadingWhileActive(
     onRowMissing: () -> Unit,
 ) {
     while (true) {
+        // The wait compares PROBE TO PROBE (fable review of 51a7d633): the
+        // probe's length(result) is the inline column's code-point count,
+        // while the loaded content's length is the ANNOTATED, parts-
+        // reassembled transcript; on cued or spilled rows the two disagree,
+        // and a probe-vs-load baseline would break the wait on its first
+        // tick and re-derive the full content every cycle, defeating the
+        // probe. A row change between the baseline and the load itself
+        // costs at most one extra re-derive, never a missed one.
+        val baseline = try {
+            probe(taskId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("TranscriptReading", "refresh probe failed, retrying", e)
+            delay(READING_ACTIVE_POLL_MS)
+            continue
+        }
+        if (baseline == null) {
+            Log.i("TranscriptReading", "refresh stopped: row missing for $taskId")
+            onRowMissing()
+            return
+        }
         val loaded = try {
             load(taskId)
         } catch (e: CancellationException) {
@@ -166,12 +188,6 @@ internal suspend fun refreshReadingWhileActive(
                 "${loaded.transcript.length} chars for $taskId")
             return
         }
-        // Lean wait: probe the state columns until either the status moves
-        // or the stored text grows; the load at the top of the loop then
-        // re-derives the content once. During the live window the stored
-        // head and the annotated transcript agree in length (no cues yet),
-        // so the comparison is exact.
-        val base = loaded.status to loaded.transcript.length.toLong()
         while (true) {
             delay(readingRefreshIntervalMs(loaded.status))
             val state = try {
@@ -188,7 +204,7 @@ internal suspend fun refreshReadingWhileActive(
                     onRowMissing()
                     return
                 }
-                base -> Unit
+                baseline -> Unit
                 else -> break
             }
         }
