@@ -524,7 +524,7 @@ interface LogDao {
      * count, 0 means the row is gone and stays gone.
      */
     @Query("UPDATE logs SET result = :result, isPartial = 1, resultInParts = :resultInParts " +
-        "WHERE taskId = :taskId AND id = (SELECT id FROM logs WHERE taskId = :taskId LIMIT 1)")
+        "WHERE taskId = :taskId AND id = (SELECT id FROM logs WHERE taskId = :taskId ORDER BY id LIMIT 1)")
     suspend fun updateInterimResultFlagged(taskId: String, result: String, resultInParts: Boolean): Int
 
     /**
@@ -585,7 +585,7 @@ interface LogDao {
         "segmentsInParts = :segmentsInParts, " +
         "processingContext = :processingContext, firstPassTranscript = :firstPassTranscript, " +
         "detectedLanguage = :detectedLanguage, languagePin = :languagePin " +
-        "WHERE taskId = :taskId AND id = (SELECT id FROM logs WHERE taskId = :taskId LIMIT 1)")
+        "WHERE taskId = :taskId AND id = (SELECT id FROM logs WHERE taskId = :taskId ORDER BY id LIMIT 1)")
     suspend fun updateRunTerminalRaw(
         taskId: String,
         status: String,

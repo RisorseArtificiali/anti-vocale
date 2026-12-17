@@ -260,6 +260,79 @@ class TranscriptReadingRefreshTest {
     }
 
     @Test
+    fun `persistent probe failures are bounded, not retried forever`() = runTest {
+        // Code review: a corrupted row (unknown status string) must not spin
+        // the loading state with Log.w spam every 2s; after the bound the
+        // host is routed to the visible exit. The probe fails first in the
+        // cycle, so the load never runs.
+        var loads = 0
+        var missing = 0
+        refreshReadingWhileActive(
+            taskId = "t",
+            load = { loads++; content("never", LogEntry.Status.PROCESSING) },
+            probe = { throw IllegalArgumentException("unknown status FINISHED") },
+            onUpdate = { },
+            onRowMissing = { missing++ },
+        )
+        assertEquals(0, loads)
+        assertEquals(1, missing)
+    }
+
+    @Test
+    fun `persistent load failures are bounded even with a healthy probe`() = runTest {
+        // Code review round 2: the baseline probe SUCCEEDS every cycle, so a
+        // reset keyed on it would restart the load's failure streak forever;
+        // the reset must key on real progress (a successful load) only.
+        var loads = 0
+        var missing = 0
+        refreshReadingWhileActive(
+            taskId = "t",
+            load = { loads++; throw IllegalStateException("storage gone") },
+            probe = { signal(LogEntry.Status.PROCESSING, 4) },
+            onUpdate = { },
+            onRowMissing = { missing++ },
+        )
+        assertEquals(READING_MAX_CONSECUTIVE_FAILURES, loads)
+        assertEquals(1, missing)
+    }
+
+    @Test
+    fun `a successful load between failures resets the consecutive-failure count`() = runTest {
+        // Four load failures, one successful render, then a clean terminal:
+        // the streak never reaches the bound and the loop ends normally.
+        var loads = 0
+        var missing = 0
+        // Positional answers: each failed load's retry re-probes its own
+        // baseline, so the four failures consume five identical baselines
+        // before the successful render's wait sees the terminal move.
+        val probeAnswers = listOf(
+            signal(LogEntry.Status.PROCESSING, 1), // cycle-1 baseline
+            signal(LogEntry.Status.PROCESSING, 1), // retry baselines x4
+            signal(LogEntry.Status.PROCESSING, 1),
+            signal(LogEntry.Status.PROCESSING, 1),
+            signal(LogEntry.Status.PROCESSING, 1),
+            signal(LogEntry.Status.SUCCESS, 1), // the move that breaks the wait
+            signal(LogEntry.Status.SUCCESS, 1), // terminal cycle baseline
+        )
+        var p = 0
+        refreshReadingWhileActive(
+            taskId = "t",
+            load = {
+                loads++
+                if (loads <= 4) throw IllegalStateException("transient")
+                if (loads == 5) content("live", LogEntry.Status.PROCESSING)
+                else content("done", LogEntry.Status.SUCCESS)
+            },
+            probe = { probeAnswers[p++] },
+            onUpdate = { },
+            onRowMissing = { missing++ },
+        )
+        assertEquals(0, missing)
+        assertEquals(6, loads)
+        assertEquals(7, p)
+    }
+
+    @Test
     fun `transient load failure retries instead of crashing`() = runTest {
         var loads = 0
         refreshReadingWhileActive(

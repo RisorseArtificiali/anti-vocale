@@ -131,8 +131,10 @@ data class LogEntity(
  * The ONE owner of the raw-status-column mapping (TASK-1207: the reading
  * hosts' lean probe and [LogEntity.toLogEntry] share it). Explicit legacy
  * alias: rows written before the QUEUED/PROCESSING split (GH #51) stored
- * "PENDING" for both meanings. Anything else unknown fails loudly rather
- * than silently rendering as in-progress forever.
+ * "PENDING" for both meanings. Anything else unknown throws
+ * IllegalArgumentException (code review: inside the reading refresh that
+ * throw is a retried-then-bounded failure, never an immediate loud crash;
+ * other callers still see the exception surface).
  */
 fun parseLogStatus(raw: String): LogEntry.Status =
     if (raw == "PENDING") LogEntry.Status.PROCESSING else LogEntry.Status.valueOf(raw)

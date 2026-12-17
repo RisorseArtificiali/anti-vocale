@@ -116,6 +116,11 @@ internal const val READING_ACTIVE_POLL_MS = 2_000L
 /** TASK-1207: a paused run can sit for hours; poll it slowly (lean probe). */
 internal const val READING_PAUSED_POLL_MS = 10_000L
 
+/** Code review: the bound on consecutive probe/load failures before the
+ *  refresh gives up and routes to the visible exit (a corrupted row must
+ *  not spin the loading state forever). */
+internal const val READING_MAX_CONSECUTIVE_FAILURES = 5
+
 internal fun readingRefreshIntervalMs(status: LogEntry.Status): Long =
     if (status == LogEntry.Status.PAUSED) READING_PAUSED_POLL_MS else READING_ACTIVE_POLL_MS
 
@@ -132,8 +137,13 @@ internal fun readingRefreshIntervalMs(status: LogEntry.Status): Long =
  * reach megabytes and a full re-derivation every 2s would contend with
  * the progressive saves for hours.
  *
- * A transient storage failure degrades to a retry on the same cadence
- * (logged), never a crash; cancellation still propagates.
+ * A transient storage failure degrades to a retry (logged, at the ACTIVE
+ * cadence even on a paused row: a failed probe has no status to key the
+ * interval on), never a crash; cancellation still propagates. A PERSISTENT
+ * failure (corrupted status string, storage gone) is bounded: after
+ * READING_MAX_CONSECUTIVE_FAILURES consecutive failed probes/loads the
+ * host is routed to onRowMissing (the visible exit), never left on the
+ * loading spinner forever.
  *
  * [load] and [probe] are injected (not the loader class) so the JVM suite
  * can script a state sequence against the real loop under virtual time.
@@ -145,6 +155,7 @@ internal suspend fun refreshReadingWhileActive(
     onUpdate: (TranscriptReadingContent) -> Unit,
     onRowMissing: () -> Unit,
 ) {
+    var consecutiveFailures = 0
     while (true) {
         // The wait compares PROBE TO PROBE (fable review of 51a7d633): the
         // probe's length(result) is the inline column's code-point count,
@@ -159,10 +170,19 @@ internal suspend fun refreshReadingWhileActive(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            if (++consecutiveFailures >= READING_MAX_CONSECUTIVE_FAILURES) {
+                Log.e("TranscriptReading",
+                    "refresh giving up after $consecutiveFailures consecutive probe failures for $taskId", e)
+                onRowMissing()
+                return
+            }
             Log.w("TranscriptReading", "refresh probe failed, retrying", e)
             delay(READING_ACTIVE_POLL_MS)
             continue
         }
+        // No reset here (code review round 2): a successful baseline probe
+        // is not progress evidence; resetting on it let a persistent LOAD
+        // failure restart its streak every cycle and retry forever.
         if (baseline == null) {
             Log.i("TranscriptReading", "refresh stopped: row missing for $taskId")
             onRowMissing()
@@ -173,10 +193,17 @@ internal suspend fun refreshReadingWhileActive(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            if (++consecutiveFailures >= READING_MAX_CONSECUTIVE_FAILURES) {
+                Log.e("TranscriptReading",
+                    "refresh giving up after $consecutiveFailures consecutive load failures for $taskId", e)
+                onRowMissing()
+                return
+            }
             Log.w("TranscriptReading", "refresh load failed, retrying", e)
             delay(READING_ACTIVE_POLL_MS)
             continue
         }
+        consecutiveFailures = 0
         if (loaded == null) {
             Log.i("TranscriptReading", "refresh stopped: row missing for $taskId")
             onRowMissing()
@@ -195,9 +222,16 @@ internal suspend fun refreshReadingWhileActive(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (++consecutiveFailures >= READING_MAX_CONSECUTIVE_FAILURES) {
+                    Log.e("TranscriptReading",
+                        "refresh giving up after $consecutiveFailures consecutive wait-probe failures for $taskId", e)
+                    onRowMissing()
+                    return
+                }
                 Log.w("TranscriptReading", "refresh probe failed, retrying", e)
                 continue
             }
+            consecutiveFailures = 0
             when (state) {
                 null -> {
                     Log.i("TranscriptReading", "refresh stopped: row missing for $taskId")
