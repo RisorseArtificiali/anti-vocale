@@ -119,10 +119,15 @@ fun TranscriptSheetContent(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(14.dp),
-                    strokeWidth = 2.dp,
-                )
+                // Code review: the spinner says WORK IN PROGRESS, so a parked
+                // run must not wear it (History pairs the same label with a
+                // pause glyph, distinct from the in-flight hourglass).
+                if (status != LogEntry.Status.PAUSED) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(14.dp),
+                        strokeWidth = 2.dp,
+                    )
+                }
                 Text(
                     text = stringResource(
                         when (status) {
@@ -166,6 +171,18 @@ fun TranscriptSheetContent(
             CappedTranscriptText(
                 text = transcript,
                 searchQuery = "",
+                // TASK-1207 (maintainer dark-mode trial, device-measured
+                // ~1:1): CappedTranscriptText's default textColor is
+                // Unspecified, which falls through to LocalContentColor, and
+                // M3's ModalBottomSheet derives that from the containerColor
+                // by exact equality: the sheet's 0.92-alpha surface does not match,
+                // the resolution lands Unspecified, and the text paints
+                // BLACK. In light mode that accident looked fine (black on
+                // light); in dark mode it was black on dark, illegible. The
+                // reading body owns its color explicitly, so neither the
+                // sheet's translucent container nor any future host's
+                // content-color derivation can decide it again.
+                textColor = MaterialTheme.colorScheme.onSurface,
             )
         }
         Row(

@@ -863,16 +863,10 @@ class ResultNotificationFactory(private val context: Context) {
         // the main-app arm: the components differ, so the two arms' cached
         // PendingIntents never collide, while distinct tasks stay distinct.
         if (readingMode == ReadingMode.SHEET && highlightTaskId != null) {
-            val sheetIntent = Intent(context, TranscriptSheetActivity::class.java).apply {
-                // CLEAR_TOP (code review): standard launchMode would otherwise
-                // STACK a new sheet for every notification tap while one is
-                // showing, and dismissing the newest would reveal a stale
-                // older sheet instead of the source app. With standard mode
-                // CLEAR_TOP destroys and recreates, so onCreate re-reads the
-                // fresh task id.
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                putExtra(TranscriptSheetActivity.EXTRA_TASK_ID, highlightTaskId)
-            }
+            // The ONE builder (TASK-1207 reuse review): the sheet arm and the
+            // debug SPI's op=sheet_open share launchIntent, so the flags (the
+            // CLEAR_TOP anti-stacking fix) and extras have one owner.
+            val sheetIntent = TranscriptSheetActivity.launchIntent(context, highlightTaskId)
             return PendingIntent.getActivity(
                 context,
                 highlightTaskId.hashCode(),

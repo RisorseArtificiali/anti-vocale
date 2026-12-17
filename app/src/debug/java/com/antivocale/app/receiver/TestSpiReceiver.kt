@@ -116,6 +116,12 @@ class TestSpiReceiver : BroadcastReceiver() {
          *  audio/ogg> starts the share-target flow on a staged file. */
         const val OP_SHARE_OPEN = "share_open"
 
+        /** TASK-912 (TASK-1207 trial loop): op=sheet_open value=<task id>
+         *  starts the reading sheet for a history row, the same activity the
+         *  result notification's content intent launches. Receiver-side like
+         *  nav: an activity start is beyond the JVM-pure ops engine. */
+        const val OP_SHEET_OPEN = "sheet_open"
+
         /**
          * The receiver-side ops' one JSON envelope builder (the ops engine
          * builds its own per op): every outcome, startActivity failures
@@ -253,6 +259,37 @@ class TestSpiReceiver : BroadcastReceiver() {
         }
 
     /**
+     * TASK-1207 trial loop (TASK-912 family): op=sheet_open value=<task id>
+     * starts [com.antivocale.app.ui.TranscriptSheetActivity] with the same
+     * EXTRA_TASK_ID the result notification's content PendingIntent bakes,
+     * so a scripted contrast trial opens the reading sheet without a
+     * notification-shade tap. The sheet is not exported (production
+     * discipline; nothing outside the app may address it), which is exactly
+     * why this op exists: the shell cannot am-start it. Receiver-side like
+     * nav: an activity start is beyond the JVM-pure ops engine. The
+     * launched=true ack means the startActivity call ran, the same honesty
+     * contract share_open carries (a background-activity-launch refusal on
+     * a locked/idle ColorOS shows launched=true with no sheet: fire nav
+     * first when in doubt). A task id with no row reproduces the
+     * production missing-row path: the sheet opens the main app and
+     * finishes.
+     */
+    private fun handleSheetOpen(context: Context, taskId: String?): String =
+        runCatching {
+            if (taskId.isNullOrBlank()) {
+                return ack(OP_SHEET_OPEN) { put("error", "missing 'value' extra (the task id)") }
+            }
+            context.startActivity(
+                com.antivocale.app.ui.TranscriptSheetActivity.launchIntent(context, taskId)
+            )
+            ack(OP_SHEET_OPEN) { put("launched", true); put("taskId", taskId) }
+        }.getOrElse { e ->
+            ack(OP_SHEET_OPEN) {
+                put("error", "sheet open failed: ${e.message ?: e.javaClass.simpleName}")
+            }
+        }
+
+    /**
      * TASK-486: op=nav dest=<token>. Starts MainActivity (singleTop) with the
      * debug-gated navigation extra; MainActivity routes the token to the tab
      * bar, a Settings sub-page, or a Settings section (expand + scroll).
@@ -380,6 +417,8 @@ class TestSpiReceiver : BroadcastReceiver() {
                     handleNotifyAction(context, intent)
                 } else if (op == OP_SHARE_OPEN) {
                     handleShareOpen(context, intent.getStringExtra(EXTRA_VALUE), intent.getStringExtra(EXTRA_MODE))
+                } else if (op == OP_SHEET_OPEN) {
+                    handleSheetOpen(context, intent.getStringExtra(EXTRA_VALUE))
                 } else {
                     // handle() answers every request with JSON, errors included.
                     ops.handle(

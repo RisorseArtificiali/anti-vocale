@@ -1,5 +1,6 @@
 package com.antivocale.app.ui
 
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -52,6 +53,22 @@ class TranscriptSheetActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_TASK_ID = "task_id"
+
+        /**
+         * TASK-1207 (reuse review): the ONE sheet-launch intent builder,
+         * shared by the result notification's content PendingIntent and the
+         * debug SPI's op=sheet_open, so the scripted trial fires exactly the
+         * intent a notification tap fires. CLEAR_TOP (the code-review
+         * anti-stacking fix): standard launchMode would otherwise STACK a
+         * new sheet for every launch while one is showing, and dismissing
+         * the newest would reveal a stale older sheet instead of the source
+         * app; with standard mode CLEAR_TOP destroys and recreates, so
+         * onCreate re-reads the fresh task id.
+         */
+        fun launchIntent(context: Context, taskId: String): Intent =
+            Intent(context, TranscriptSheetActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                .putExtra(EXTRA_TASK_ID, taskId)
     }
 
     private var content by mutableStateOf<TranscriptReadingContent?>(null)
@@ -102,6 +119,10 @@ class TranscriptSheetActivity : ComponentActivity() {
      * background).
      */
     private fun applyBackgroundBlur() {
+        // Code review: the API-31 property read must sit BEHIND the SDK
+        // gate; evaluated as shouldBlurBehind's argument it ran on every
+        // onCreate and crashed with NoSuchMethodError on minSdk..30.
+        if (Build.VERSION.SDK_INT < 31) return
         if (!shouldBlurBehind(
                 Build.VERSION.SDK_INT,
                 windowManager.isCrossWindowBlurEnabled,
@@ -140,6 +161,12 @@ private fun SheetScaffold(content: TranscriptReadingContent?, onDismiss: () -> U
         // set both explicitly to semi-transparent values so the sheet
         // shows the app behind it on every OEM.
         containerColor = MaterialTheme.colorScheme.surface.copy(alpha = SHEET_CONTAINER_ALPHA),
+        // TASK-1207 (altitude review): the 0.92-alpha container defeats M3's
+        // contentColorFor exact-equality match, so LocalContentColor lands
+        // Unspecified for the whole sheet subtree and any future text node
+        // without an explicit color would paint black in dark mode (the
+        // body's explicit textColor is the belt; this is the braces).
+        contentColor = MaterialTheme.colorScheme.onSurface,
         scrimColor = Color.Black.copy(alpha = SHEET_SCRIM_ALPHA),
     ) {
         TranscriptReadingBody(
