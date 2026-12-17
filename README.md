@@ -79,6 +79,8 @@ Measured by us, not declared by vendors: the per-language error rates of every m
 
 ### Results & history
 
+- **Reading sheet** - Tap a result and a translucent half-screen sheet opens right over the app you were using: read, copy, or share without leaving your chat. While a transcription is still running the sheet shows the text as it grows, with a live status marker; Share unlocks when the transcript is complete
+- **Bubbles (opt-in)** - Prefer the floating conversation style? Enable Android Bubbles as your reading mode in Settings and results expand into bubbles you can keep open while you use other apps
 - **Smart notifications** - Read long transcripts page-by-page without leaving the shade, copy the full result, or send it back to the source app with one tap
 - **In-row playback** - Play a result's original audio right from its history row: speed control, a position bar, and an optional skip-silences mode for gapped recordings ([#157](https://github.com/RisorseArtificiali/anti-vocale/issues/157))
 - **Duplicate guard** - Share a file that is already transcribed with the same model and the app offers to open the existing result instead of running it again ([#157](https://github.com/RisorseArtificiali/anti-vocale/issues/157))
@@ -142,7 +144,7 @@ Measured by us, not declared by vendors: the per-language error rates of every m
 
 ### Notification with Paged Transcription Result
 
-Long transcripts are split into pages you can read without leaving the notification shade: the arrows move back and forward, Copy always grabs the full text, and one-tap send-back to the source app stays one page away.
+Tapping a notification is where reading starts: by default a translucent half-screen sheet opens over the app you were using, and while the transcription is still running the text arrives there progressively, marked as live until it completes. The expanded notification keeps its paged form too: the arrows move back and forward, Copy always grabs the full text, and one-tap send-back to the source app stays one page away. Readers who prefer floating windows can switch the reading mode to Android Bubbles in Settings.
 
 <p align="center">
   <img src="docs/screenshots/notification_page1.jpg" width="300" alt="Result notification on page 1 of 3 with Copy, Send to Telegram and next-page actions">
