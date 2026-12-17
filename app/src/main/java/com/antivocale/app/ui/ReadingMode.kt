@@ -28,7 +28,10 @@ enum class ReadingMode(val nameRes: Int) {
          * layer re-deriving the degrade.
          */
         fun fromName(name: String?, sdkInt: Int = Build.VERSION.SDK_INT): ReadingMode {
-            val resolved = entries.firstOrNull { it.name == name } ?: SHEET
+            // Unknown/absent = the preference default (maintainer decision
+            // 2026-12-17: NOTIFICATION; a corrupted or pre-choice value must
+            // resolve the same way an unset one does).
+            val resolved = entries.firstOrNull { it.name == name } ?: NOTIFICATION
             return if (resolved == BUBBLE && !bubbleAvailableAt(sdkInt)) SHEET else resolved
         }
 

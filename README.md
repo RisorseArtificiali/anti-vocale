@@ -79,7 +79,7 @@ Measured by us, not declared by vendors: the per-language error rates of every m
 
 ### Results & history
 
-- **Reading sheet** - Tap a result and a translucent half-screen sheet opens right over the app you were using: read, copy, or share without leaving your chat. While a transcription is still running the sheet shows the text as it grows, with a live status marker; Share unlocks when the transcript is complete
+- **Reading sheet (opt-in)** - Enable "Sheet over the current app" in Settings and a tap on a result opens a translucent half-screen sheet right over the app you were using: read, copy, or share without leaving your chat. While a transcription is still running the sheet shows the text as it grows, with a live status marker; Share unlocks when the transcript is complete
 - **Bubbles (opt-in)** - Prefer the floating conversation style? Enable Android Bubbles as your reading mode in Settings and results expand into bubbles you can keep open while you use other apps
 - **Smart notifications** - Read long transcripts page-by-page without leaving the shade, copy the full result, or send it back to the source app with one tap
 - **In-row playback** - Play a result's original audio right from its history row: speed control, a position bar, and an optional skip-silences mode for gapped recordings ([#157](https://github.com/RisorseArtificiali/anti-vocale/issues/157))

@@ -11,10 +11,12 @@ import org.junit.Test
 class ReadingModeTest {
 
     @Test
-    fun `unknown names resolve to the sheet default`() {
-        assertEquals(ReadingMode.SHEET, ReadingMode.fromName(null))
-        assertEquals(ReadingMode.SHEET, ReadingMode.fromName(""))
-        assertEquals(ReadingMode.SHEET, ReadingMode.fromName("HISTORICAL"))
+    fun `unknown names resolve to the notification default`() {
+        // Maintainer decision 2026-12-17: the reading surfaces are opt-in,
+        // so unset/corrupted values resolve to the pre-1200 app launch.
+        assertEquals(ReadingMode.NOTIFICATION, ReadingMode.fromName(null))
+        assertEquals(ReadingMode.NOTIFICATION, ReadingMode.fromName(""))
+        assertEquals(ReadingMode.NOTIFICATION, ReadingMode.fromName("HISTORICAL"))
     }
 
     @Test

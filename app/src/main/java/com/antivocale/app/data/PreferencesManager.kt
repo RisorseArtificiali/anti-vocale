@@ -28,9 +28,11 @@ interface PreferencesManager {
 
     /**
      * TASK-1200 (TASK-1123 1/2): what a tap on the result notification
-     * opens (a [com.antivocale.app.ui.ReadingMode] name). Default SHEET:
-     * the translucent transcript sheet over the source app. NOTIFICATION
-     * keeps the pre-1200 main-app launch.
+     * opens (a [com.antivocale.app.ui.ReadingMode] name). Default
+     * NOTIFICATION (maintainer decision 2026-12-17: the new reading
+     * surfaces are opt-in, the settings-guard philosophy; 1.19.0 shipped
+     * SHEET as the default): the main-app History launch. SHEET is the
+     * translucent transcript sheet over the source app.
      */
     val readingMode: Flow<String>
     suspend fun saveReadingMode(value: String)
@@ -663,7 +665,7 @@ interface PreferencesManager {
         const val DEFAULT_THEME_MODE = "SYSTEM"
         const val DEFAULT_TEXT_SCALE = "SYSTEM"
         /** TASK-1200: the in-place reading sheet is the shipped default. */
-        const val DEFAULT_READING_MODE = "SHEET"
+        const val DEFAULT_READING_MODE = "NOTIFICATION"
         const val DEFAULT_TRANSCRIPTION_BACKEND = "sherpa-onnx"
 
         // Backend id for user-imported sherpa-onnx transducer models (Strada B sideload).
