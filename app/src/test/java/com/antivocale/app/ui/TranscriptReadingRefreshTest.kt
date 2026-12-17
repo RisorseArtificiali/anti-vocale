@@ -323,6 +323,11 @@ class TranscriptReadingRefreshTest {
     }
 
     @Test
+    fun `reading surface is fully opaque, immune to skin translucency`() {
+        assertEquals(1.0f, com.antivocale.app.ui.components.READING_SURFACE_ALPHA)
+    }
+
+    @Test
     fun `sheet gates ride the shared History laws`() {
         // Share: final only (the hasCompletedResult law over the annotated text).
         assertTrue(hasCompletedResult(LogEntry.Status.SUCCESS, "text"))

@@ -1,11 +1,13 @@
 package com.antivocale.app.ui.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
@@ -19,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -142,11 +145,22 @@ fun TranscriptSheetContent(
         // The reading region takes the height the host leaves and scrolls
         // inside it, so the action row stays reachable on any transcript
         // length (CappedTranscriptText's own panel adds the >30K-char
-        // render-cap safety under this scroll).
+        // render-cap safety under this scroll). TASK-1207 contrast fix
+        // (maintainer ColorOS trial: black text over the bleed-darkened
+        // panel): the region carries its OWN full-opacity surface. OEM
+        // skins can render the panel's translucency far stronger than the
+        // alpha spec, so a backing that no skin can thin out is the only
+        // device-independent guarantee; the sheet chrome around it stays
+        // translucent.
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
+                .clip(RoundedCornerShape(READING_SURFACE_CORNER_DP.dp))
+                .background(
+                    MaterialTheme.colorScheme.surface
+                        .copy(alpha = READING_SURFACE_ALPHA)
+                )
                 .verticalScroll(rememberScrollState()),
         ) {
             CappedTranscriptText(
@@ -188,3 +202,10 @@ fun TranscriptSheetContent(
         }
     }
 }
+
+/** TASK-1207: the reading region's own backing is FULL surface (no skin
+ *  can thin it out); the sheet chrome around it keeps its translucency. */
+internal const val READING_SURFACE_ALPHA = 1.0f
+
+/** Corner radius of the reading region's opaque backing. */
+internal const val READING_SURFACE_CORNER_DP = 16
