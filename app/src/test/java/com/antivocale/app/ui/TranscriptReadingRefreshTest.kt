@@ -315,6 +315,14 @@ class TranscriptReadingRefreshTest {
     }
 
     @Test
+    fun `blur gate needs api 31 and device blur support`() {
+        assertEquals(false, shouldBlurBehind(30, true))
+        assertEquals(false, shouldBlurBehind(31, false))
+        assertEquals(true, shouldBlurBehind(31, true))
+        assertEquals(true, shouldBlurBehind(36, true))
+    }
+
+    @Test
     fun `sheet gates ride the shared History laws`() {
         // Share: final only (the hasCompletedResult law over the annotated text).
         assertTrue(hasCompletedResult(LogEntry.Status.SUCCESS, "text"))

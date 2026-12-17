@@ -1,8 +1,10 @@
 package com.antivocale.app.ui
 
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.util.Log
+import android.view.WindowManager
 import com.antivocale.app.MainActivity
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -57,6 +59,7 @@ class TranscriptSheetActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        applyBackgroundBlur()
         val taskId = intent.getStringExtra(EXTRA_TASK_ID)
         if (taskId.isNullOrBlank()) {
             finish()
@@ -88,7 +91,37 @@ class TranscriptSheetActivity : ComponentActivity() {
             }
         }
     }
+    /**
+     * TASK-1207 contrast fix (maintainer trial: with the bleed now visible,
+     * the transcript competed with the underlying app's colors). Blur what
+     * is behind this window (frosted glass): the background stays
+     * perceptibly there but stops carrying readable structure under the
+     * transcript. API 31+ (the blur API floor) and only when the device
+     * actually renders cross-window blurs; below 31, or with blurs
+     * disabled, the window stays as shipped (the 0.92 panel over a crisp
+     * background).
+     */
+    private fun applyBackgroundBlur() {
+        if (!shouldBlurBehind(
+                Build.VERSION.SDK_INT,
+                windowManager.isCrossWindowBlurEnabled,
+            )
+        ) {
+            return
+        }
+        window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+        window.attributes = window.attributes.apply {
+            blurBehindRadius = (BLUR_BEHIND_RADIUS_DP * resources.displayMetrics.density).toInt()
+        }
+    }
 }
+
+/** The blur gate: API floor + the device's own cross-window blur support. */
+internal fun shouldBlurBehind(sdkInt: Int, crossWindowBlurEnabled: Boolean): Boolean =
+    sdkInt >= 31 && crossWindowBlurEnabled
+
+/** Frosted-glass radius; large enough to erase text-sized structure. */
+internal const val BLUR_BEHIND_RADIUS_DP = 48
 
 /**
  * The sheet itself: the codebase's [ModalBottomSheet] (the
