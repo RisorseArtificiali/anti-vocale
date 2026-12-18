@@ -54,7 +54,13 @@ fun ReadingModeTourCard(
     onDone: (ReadingMode) -> Unit,
     onSkip: () -> Unit,
 ) {
-    var picked by remember { mutableStateOf(preselected) }
+    // Keyed on preselected (review round on TASK-1212): the flow's first
+    // frame carries the default seed and the stored value arrives from the
+    // async DataStore collector; without the key, Done could save the
+    // stale default over a stored choice. A pick made before the emission
+    // lands would be re-seeded, but the emission is milliseconds after
+    // composition while the card asks the user to look at miniatures first.
+    var picked by remember(preselected) { mutableStateOf(preselected) }
     TourCardScaffold(
         step = TourStep.ReadingMode,
         primaryLabelRes = R.string.tour_done,
