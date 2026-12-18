@@ -37,7 +37,14 @@ fun UnloadModelButton(
             enabled = !isTranscribing,
             colors = ButtonDefaults.outlinedButtonColors(
                 contentColor = MaterialTheme.colorScheme.error,
-                disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                disabledContentColor = disabledContentColor()
+            ),
+            // Same trial: the default neutral outline hid the destructive
+            // affordance entirely; an error border names it at a glance.
+            border = androidx.compose.foundation.BorderStroke(
+                1.dp,
+                if (isTranscribing) MaterialTheme.colorScheme.outline
+                else MaterialTheme.colorScheme.error
             )
         ) {
             Icon(

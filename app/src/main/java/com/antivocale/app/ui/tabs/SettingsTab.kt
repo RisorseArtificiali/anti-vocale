@@ -2758,6 +2758,9 @@ internal fun BackupTransferScreen(
                 onClick = { showExportDisclosure = true },
                 enabled = backupState !is SettingsViewModel.BackupState.Exporting &&
                     backupState !is SettingsViewModel.BackupState.Importing,
+                // 2026-12-18 sweep: both actions stay disabled through a
+                // whole archive run.
+                colors = com.antivocale.app.ui.components.accessibleButtonColors(),
             ) { Text(stringResource(R.string.backup_export_action)) }
             BackupOutcomeRow(backupState, export = true)
         }
@@ -2771,6 +2774,8 @@ internal fun BackupTransferScreen(
                 onClick = { launchDocumentPick(context, importPicker, arrayOf("*/*")) },
                 enabled = backupState !is SettingsViewModel.BackupState.Exporting &&
                     backupState !is SettingsViewModel.BackupState.Importing,
+                // 2026-12-18 sweep: same mutual gate as the export arm.
+                colors = com.antivocale.app.ui.components.accessibleButtonColors(),
             ) { Text(stringResource(R.string.backup_import_action)) }
             BackupOutcomeRow(backupState, export = false)
         }
@@ -3777,6 +3782,9 @@ internal fun SpeakerIdentitiesCard(viewModel: SettingsViewModel) {
                 launchDocumentPick(context, picker, arrayOf("audio/*"))
             },
             enabled = !busy,
+            // 2026-12-18 sweep: enrollment decode+embed keeps this off for
+            // the whole enrollment window.
+            colors = com.antivocale.app.ui.components.accessibleOutlinedButtonColors(),
         ) {
             Icon(Icons.Default.Add, contentDescription = null)
             Spacer(Modifier.width(8.dp))
@@ -3834,6 +3842,10 @@ private fun SpeakerIdentityRow(
         IconButton(
             onClick = { playback.toggle(taskId, samplePath) },
             enabled = filePresent,
+            // 2026-12-18 sweep: a swept sample file leaves this off
+            // indefinitely (the honest-affordance rule); keep the glyph
+            // readable at 3:1+, not M3's 0.38.
+            colors = com.antivocale.app.ui.components.accessibleIconButtonColors(),
         ) {
             Icon(
                 if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,

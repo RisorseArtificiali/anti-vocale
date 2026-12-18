@@ -255,6 +255,29 @@ class InferenceService : Service(), TranscriptionListener {
 
         private val _isTranscribing = MutableStateFlow(false)
         val isTranscribing: kotlinx.coroutines.flow.StateFlow<Boolean> = _isTranscribing.asStateFlow()
+
+        /** Maintainer decision 2026-12-18: the PiP-eligible fact, distinct
+         *  from [isTranscribing] (which keeps meaning "a model is busy"
+         *  for the unload gate and friends). Only a run the LOCAL user
+         *  started from a foreground gesture may take the screen when they
+         *  leave the app; automation origins transcribe silently in the
+         *  background and must never hijack the screen the user moved to
+         *  (the WhatsApp-detection cadence keeps a voice-note run in
+         *  flight almost continuously, so the old global flag popped the
+         *  Transcribing window on nearly every app switch). */
+        private val _pipEligibleTranscribing = MutableStateFlow(false)
+        val pipEligibleTranscribing: kotlinx.coroutines.flow.StateFlow<Boolean> =
+            _pipEligibleTranscribing.asStateFlow()
+
+        /** The PiP gate's source truth table: the user-gesture origins
+         *  only. null is the Tasker/broadcast shape, voice_note and
+         *  folder_watch are automations, opentranscribe serves another
+         *  app's user (their reading happens in their app). */
+        private val PIP_ELIGIBLE_SOURCES = setOf(
+            SOURCE_SHARE, SOURCE_BROWSE, SOURCE_RETRANSCRIBE, SOURCE_BENCHMARK,
+        )
+
+        internal fun mayPip(source: String?): Boolean = source in PIP_ELIGIBLE_SOURCES
     }
 
     private val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob() + CrashReporter.handler)
@@ -879,6 +902,7 @@ class InferenceService : Service(), TranscriptionListener {
 
                     currentIndex++
                     currentTaskId = request.taskId
+                    _pipEligibleTranscribing.value = mayPip(request.source)
 
                     try {
                         // Show queue-aware initial notification
@@ -1000,6 +1024,7 @@ class InferenceService : Service(), TranscriptionListener {
                 currentTaskId = null
                 currentTaskJob = null
                 _isTranscribing.value = false
+                _pipEligibleTranscribing.value = false
                 // Code-review round (TASK-978 F6): retire the chunk-nav view
                 // when the BATCH ends, not only when the next task starts.
                 // Between the two, a delivery promoting with the nav shape

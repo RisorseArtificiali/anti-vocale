@@ -456,7 +456,10 @@ fun ModelTab(
                         viewModel.listLitertLmModels(uiState.litertLmUrlInput)
                         showLitertLmUrlDialog = false
                     },
-                    enabled = uiState.litertLmUrlInput.isNotBlank() && !uiState.litertLmImporting
+                    enabled = uiState.litertLmUrlInput.isNotBlank() && !uiState.litertLmImporting,
+                    // 2026-12-18 sweep: the busy gate holds this disabled
+                    // through a multi-GB import.
+                    colors = com.antivocale.app.ui.components.accessibleTextButtonColors(),
                 ) {
                     Text(stringResource(android.R.string.ok))
                 }
@@ -897,7 +900,9 @@ fun ModelTab(
                 OutlinedButton(
             onClick = { showLitertLmUrlDialog = true },
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-            enabled = !uiState.litertLmImporting
+            enabled = !uiState.litertLmImporting,
+            // 2026-12-18 sweep: a multi-GB import disables this for minutes.
+            colors = com.antivocale.app.ui.components.accessibleOutlinedButtonColors(),
                 ) {
             ImportActionLabel(Icons.Default.CloudDownload, R.string.litertlm_import_from_url)
                 }
@@ -1497,6 +1502,8 @@ private fun CuratedCommunityCard(
                 // schema-1 name/licence/streaming transport) rides the import.
                 onClick = { viewModel.importExternalFromCatalogEntry(entry) },
                 enabled = importState !is ModelViewModel.ExternalImportState.Importing,
+                // 2026-12-18 sweep: whole-import disabled window.
+                colors = com.antivocale.app.ui.components.accessibleButtonColors(),
             ) {
                 Icon(Icons.Default.CloudDownload, contentDescription = null)
                 Spacer(modifier = Modifier.width(8.dp))
@@ -1575,6 +1582,8 @@ private fun RemoteOmnivoiceServiceCard(
                     onClick = onUse,
                     enabled = !isTranscribing,
                     modifier = Modifier.align(Alignment.End),
+                    // 2026-12-18 sweep: disabled through whole live runs.
+                    colors = com.antivocale.app.ui.components.accessibleOutlinedButtonColors(),
                 ) {
                     Text(stringResource(R.string.use_model))
                 }
@@ -2440,6 +2449,8 @@ private fun ExternalModelsSection(
                 },
                 enabled = importState !is ModelViewModel.ExternalImportState.Importing,
                 modifier = Modifier.fillMaxWidth(),
+                // 2026-12-18 sweep: whole-import disabled window.
+                colors = com.antivocale.app.ui.components.accessibleButtonColors(),
             ) {
                 ImportActionLabel(Icons.Default.Link, R.string.external_import_catalog)
             }
@@ -2451,6 +2462,8 @@ private fun ExternalModelsSection(
                 onClick = folderPicker,
                 enabled = importState !is ModelViewModel.ExternalImportState.Importing,
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                // 2026-12-18 sweep: whole-import disabled window.
+                colors = com.antivocale.app.ui.components.accessibleOutlinedButtonColors(),
             ) {
                 ImportActionLabel(Icons.Default.FolderOpen, R.string.external_import_device)
             }
@@ -2740,6 +2753,10 @@ private fun ExternalModelsSection(
                     // deep link may open this dialog while an import runs.
                     enabled = (selectedEntry != null || (linkMode && linkUrl.isNotBlank())) &&
                         importState !is ModelViewModel.ExternalImportState.Importing,
+                    // 2026-12-18 sweep: TASK-995 deep links open this dialog
+                    // mid-import; the busy gate can hold it disabled for the
+                    // whole import.
+                    colors = com.antivocale.app.ui.components.accessibleTextButtonColors(),
                     onClick = {
                         val entry = selectedEntry
                         val manual = if (linkMode) linkUrl.trim().isNotBlank() else false

@@ -208,8 +208,8 @@ class MainActivity : AppCompatActivity() {
 
             // Observe transcription state and update PiP auto-enter params
             LaunchedEffect(Unit) {
-                InferenceService.isTranscribing.collect { isTranscribing ->
-                    updatePipParams(isTranscribing)
+                InferenceService.pipEligibleTranscribing.collect { pipEligible ->
+                    updatePipParams(pipEligible)
                 }
             }
 
@@ -288,7 +288,7 @@ class MainActivity : AppCompatActivity() {
         // On API 26-30 (before setAutoEnterEnabled), manually enter PiP during transcription
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
             Build.VERSION.SDK_INT < Build.VERSION_CODES.S &&
-            InferenceService.isTranscribing.value
+            InferenceService.pipEligibleTranscribing.value
         ) {
             enterPipMode()
         }

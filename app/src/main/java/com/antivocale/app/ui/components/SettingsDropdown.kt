@@ -88,9 +88,13 @@ fun <T> SettingsDropdown(
                 unfocusedContainerColor = lerp(
                     MaterialTheme.colorScheme.surfaceContainerHighest,
                     MaterialTheme.colorScheme.onSurface, 0.10f),
-                disabledContainerColor = lerp(
-                    MaterialTheme.colorScheme.surfaceContainerHighest,
-                    MaterialTheme.colorScheme.onSurface, 0.10f),
+                // Code review: the disabled container drops the on-surface
+                // lerp the resting state carries. The lerp darkens light
+                // containers and lightens dark ones, BOTH the wrong
+                // direction for the 0.72-alpha disabled text; the flat
+                // tone passes the contract on both families and reads
+                // flatter, which sells the disabled state.
+                disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                 focusedIndicatorColor = MaterialTheme.colorScheme.primary,
                 unfocusedIndicatorColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 // The default label/trailing colors sit on primary (violet),
@@ -100,6 +104,17 @@ fun <T> SettingsDropdown(
                 unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 focusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 unfocusedTrailingIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                // 2026-12-18 sweep: a capability gate (the transcription-
+                // language select on non-conditioning models) can hold a
+                // dropdown disabled until the user switches models; the
+                // value text is read there, so it holds the same 4.5:1
+                // bar as enabled text. The label and trailing icon ride
+                // the same strength as their enabled counterparts; the
+                // disabled reading comes from the flat container and the
+                // muted bottom indicator.
+                disabledTextColor = com.antivocale.app.ui.components.disabledContentColor(),
+                disabledLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                disabledTrailingIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         )
         ExposedDropdownMenu(

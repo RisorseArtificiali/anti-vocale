@@ -187,8 +187,21 @@ fun TranscriptSheetContent(
         }
         Row(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                // Code review: the exits sit on the sheet's translucent
+                // chrome, which OEM skins thin past spec (the ColorOS
+                // lesson behind the reading region's opaque backing); the
+                // disabled labels are the one text class that cannot
+                // afford the bleed, so the strip carries the same
+                // full-opacity surface.
+                .clip(RoundedCornerShape(READING_SURFACE_CORNER_DP.dp))
+                .background(
+                    MaterialTheme.colorScheme.surface.copy(alpha = READING_SURFACE_ALPHA)),
         ) {
+            // The 2026-12-18 accessibility sweep: Share sits disabled for a
+            // whole live run and Copy for empty/ERROR rows, so their labels
+            // are read, not glanced; M3's 0.38 disabled alpha fails 4.5:1.
             TextButton(
                 onClick = {
                     ClipboardWriter.copy(context, clipboardLabel, exitText())
@@ -197,6 +210,7 @@ fun TranscriptSheetContent(
                 // The TASK-711 copy law: interim PROCESSING copy is allowed,
                 // ERROR salvage is not (the History gates' shared predicate).
                 enabled = hasCopyableResult(status, transcript),
+                colors = accessibleTextButtonColors(),
             ) {
                 Icon(
                     imageVector = Icons.Default.ContentCopy,
@@ -209,6 +223,7 @@ fun TranscriptSheetContent(
                 // The History Share gate law, the shared predicate: sharing
                 // is a final-transcript exit, never a partial one.
                 enabled = hasCompletedResult(status, transcript),
+                colors = accessibleTextButtonColors(),
             ) {
                 Icon(
                     imageVector = Icons.Default.Share,

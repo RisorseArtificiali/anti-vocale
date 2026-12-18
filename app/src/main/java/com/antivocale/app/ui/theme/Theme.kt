@@ -37,7 +37,7 @@ enum class ThemeMode(val displayName: String) {
 // carry darker reds (DefaultLight #C62222, WhatsApp/Telegram light
 // #B32828) and the dark schemes use the material3 dark baseline #F2B8B5;
 // docs/accessibility-audit.md is the tracking table.
-private val DefaultDarkColorScheme = darkColorScheme(
+internal val DefaultDarkColorScheme = darkColorScheme(
     // TASK-1182: pinned to the material3 1.5.0 baseline (extracted from
     // ColorLightTokens/ColorDarkTokens bytecode) so the accessibility
     // audit owns these roles instead of guessing library defaults.
@@ -75,7 +75,7 @@ private val DefaultDarkColorScheme = darkColorScheme(
     surfaceContainerHighest = Color(0xFF334155)
 )
 
-private val DefaultLightColorScheme = lightColorScheme(
+internal val DefaultLightColorScheme = lightColorScheme(
     // TASK-1182: pinned to the material3 1.5.0 baseline (extracted from
     // ColorLightTokens/ColorDarkTokens bytecode) so the accessibility
     // audit owns these roles instead of guessing library defaults.
@@ -109,7 +109,7 @@ private val DefaultLightColorScheme = lightColorScheme(
 )
 
 // ---------------- WhatsApp (green) ----------------
-private val WhatsAppDarkColorScheme = darkColorScheme(
+internal val WhatsAppDarkColorScheme = darkColorScheme(
     // TASK-1182: pinned to the material3 1.5.0 baseline (extracted from
     // ColorLightTokens/ColorDarkTokens bytecode) so the accessibility
     // audit owns these roles instead of guessing library defaults.
@@ -142,7 +142,7 @@ private val WhatsAppDarkColorScheme = darkColorScheme(
     surfaceContainerHighest = Color(0xFF243646)
 )
 
-private val WhatsAppLightColorScheme = lightColorScheme(
+internal val WhatsAppLightColorScheme = lightColorScheme(
     // TASK-1182: pinned to the material3 1.5.0 baseline (extracted from
     // ColorLightTokens/ColorDarkTokens bytecode) so the accessibility
     // audit owns these roles instead of guessing library defaults.
@@ -176,7 +176,7 @@ private val WhatsAppLightColorScheme = lightColorScheme(
 )
 
 // ---------------- Telegram (blue) ----------------
-private val TelegramDarkColorScheme = darkColorScheme(
+internal val TelegramDarkColorScheme = darkColorScheme(
     // TASK-1182: pinned to the material3 1.5.0 baseline (extracted from
     // ColorLightTokens/ColorDarkTokens bytecode) so the accessibility
     // audit owns these roles instead of guessing library defaults.
@@ -209,7 +209,7 @@ private val TelegramDarkColorScheme = darkColorScheme(
     surfaceContainerHighest = Color(0xFF232F3D)
 )
 
-private val TelegramLightColorScheme = lightColorScheme(
+internal val TelegramLightColorScheme = lightColorScheme(
     // TASK-1182: pinned to the material3 1.5.0 baseline (extracted from
     // ColorLightTokens/ColorDarkTokens bytecode) so the accessibility
     // audit owns these roles instead of guessing library defaults.
@@ -240,6 +240,18 @@ private val TelegramLightColorScheme = lightColorScheme(
     surfaceContainer = Color(0xFFEFF5FB),
     surfaceContainerHigh = Color(0xFFE3EEF8),
     surfaceContainerHighest = Color(0xFFBBDEFB)
+)
+
+/** The shipped-scheme catalog, colocated with the declarations: a new
+ *  theme adds itself HERE too, which is what the contrast contract test
+ *  iterates (a scheme outside this list escapes the 4.5:1 contract). */
+internal val ALL_SHIPPED_COLOR_SCHEMES: List<Pair<String, androidx.compose.material3.ColorScheme>> = listOf(
+    "DefaultDark" to DefaultDarkColorScheme,
+    "DefaultLight" to DefaultLightColorScheme,
+    "WhatsAppDark" to WhatsAppDarkColorScheme,
+    "WhatsAppLight" to WhatsAppLightColorScheme,
+    "TelegramDark" to TelegramDarkColorScheme,
+    "TelegramLight" to TelegramLightColorScheme,
 )
 
 /**
