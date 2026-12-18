@@ -159,13 +159,6 @@ fun MainScreen(
         )
         if (notes.isNotEmpty()) whatsNewNotes = notes
     }
-    whatsNewNotes?.let { notes ->
-        WhatsNewDialog(notes = notes, onDismiss = {
-            whatsNewNotes = null
-            settingsViewModel.saveWhatsNewLastShownVersion(BuildConfig.VERSION_CODE)
-        })
-    }
-
     // Force Logs tab when a highlight signal arrives
     LaunchedEffect(highlightTaskId) {
         if (highlightTaskId != null) {
@@ -212,6 +205,25 @@ fun MainScreen(
     fun openSettings(destination: AppNavigation.Destination, scroll: AppNavigation.ScrollDirective? = null) {
         navigateToTab(AppNavigation.TAB_INDEX_SETTINGS)
         settingsNavRequest = AppNavigation.NavRequest.next(destination, scroll)
+    }
+
+    // TASK-929/1212: the What's-New popup (composed here, after
+    // [openSettings]: a link tap IS a dismissal that records the shown
+    // version, then routes through the ONE settings rule).
+    whatsNewNotes?.let { notes ->
+        val recordShownAndDismiss = {
+            whatsNewNotes = null
+            settingsViewModel.saveWhatsNewLastShownVersion(BuildConfig.VERSION_CODE)
+        }
+        WhatsNewDialog(
+            notes = notes,
+            onDismiss = recordShownAndDismiss,
+            links = WhatsNewLinks.forVersion(BuildConfig.VERSION_NAME),
+            onOpenLink = { destination ->
+                recordShownAndDismiss()
+                openSettings(destination)
+            },
+        )
     }
     // TASK-625/632: an intent-derived destination (today: the settings-row
     // deep link) routes through the ONE openSettings rule, which switches

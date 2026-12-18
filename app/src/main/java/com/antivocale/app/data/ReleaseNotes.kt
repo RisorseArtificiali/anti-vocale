@@ -34,7 +34,10 @@ object ReleaseNotes {
      *  absent (the UI treats empty as "no notes"). The blank-language
      *  fallback to the system locale is OWNED here, not at the call sites:
      *  one rule, one entry point (the simplify review found three inline
-     *  copies of the ifBlank expression otherwise). */
+     *  copies of the ifBlank expression otherwise). A -SNAPSHOT dev build
+     *  matches its base version (the trial build shows the notes and the
+     *  deep links the release will; TASK-1212 review: notes and links must
+     *  never disagree on which version they describe). */
     fun notesFor(inAppLanguage: String, versionName: String, assets: AssetManager): List<String> {
         // The preference's untouched default is the sentinel "system", not
         // blank: both spellings mean "use the device locale" (review R1;
@@ -50,7 +53,7 @@ object ReleaseNotes {
             localeBlocks(text).also { cachedBlocks = it }
         }
         val tag = resolveTag(locale, blocks.keys) ?: FALLBACK_TAG
-        return bulletsFor(blocks[tag] ?: emptyList(), versionName)
+        return bulletsFor(blocks[tag] ?: emptyList(), baseVersion(versionName))
     }
 
     /** Pure core (JVM-tested): resolve the locale block, extract the
@@ -58,8 +61,15 @@ object ReleaseNotes {
     fun parse(text: String, locale: String, versionName: String): List<String> {
         val blocks = localeBlocks(text)
         val tag = resolveTag(locale, blocks.keys) ?: FALLBACK_TAG
-        return bulletsFor(blocks[tag] ?: emptyList(), versionName)
+        return bulletsFor(blocks[tag] ?: emptyList(), baseVersion(versionName))
     }
+
+    /** The version a section header names: a dev -SNAPSHOT suffix never
+     *  appears in the notes file, so it is stripped before matching (the
+     *  ONE normalization; [com.antivocale.app.ui.WhatsNewLinks] strips the
+     *  same way for the link map, and both must keep agreeing). */
+    private fun baseVersion(versionName: String): String =
+        versionName.substringBefore("-SNAPSHOT")
 
     /** Tag lines split the file; content before the first tag is dropped
      *  and lines are trimmed (the bullets carry no leading whitespace). */

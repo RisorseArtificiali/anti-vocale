@@ -2202,8 +2202,10 @@ fun SettingsTab(
         // About entry. The notes are the store listing's bullets for the
         // running version, resolved with the same locale rule the feedback
         // body uses (in-app language first, blank = system locale).
-        // TASK-936: a version without notes (a SNAPSHOT build) hides the
-        // row instead of leaving a visible no-op behind the empty guard.
+        // TASK-936: a version without notes hides the row instead of
+        // leaving a visible no-op behind the empty guard. (TASK-1212
+        // review: ReleaseNotes normalizes a -SNAPSHOT build to its base
+        // version, so a trial build shows the base version's notes too.)
         val whatsNewNotes = remember(currentLanguage) {
             ReleaseNotes.notesFor(currentLanguage, BuildConfig.VERSION_NAME, context.assets)
         }
@@ -2221,7 +2223,14 @@ fun SettingsTab(
                 }
             }
             showWhatsNewNotes?.let { notes ->
-                WhatsNewDialog(notes = notes) { showWhatsNewNotes = null }
+                // TASK-1212: the hub card keeps the plain dialog (the
+                // deep links serve the update moment, not the permanent
+                // About surface); explicit, not defaulted.
+                WhatsNewDialog(
+                    notes = notes,
+                    links = emptyList(),
+                    onOpenLink = {},
+                ) { showWhatsNewNotes = null }
             }
         }
 

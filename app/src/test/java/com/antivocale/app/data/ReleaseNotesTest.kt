@@ -58,6 +58,17 @@ class ReleaseNotesTest {
     }
 
     @Test
+    fun `a snapshot dev build matches its base version's section`() {
+        // TASK-1212 review: the notes and the deep-link map must never
+        // disagree on which version they describe; a trial build shows
+        // the base version's notes (and therefore its links).
+        assertEquals(
+            listOf("• first bullet", "- dash bullet"),
+            ReleaseNotes.parse(sample, "en-US", "2.0.0-SNAPSHOT"),
+        )
+    }
+
+    @Test
     fun `the section stops at the next version's header`() {
         assertEquals(
             listOf("• older bullet"),
