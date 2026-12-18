@@ -1037,7 +1037,7 @@ fun SettingsTab(
                 ) {
                     SettingsDropdown(
                         currentValue = currentReadingMode,
-                        options = ReadingMode.offeredAt(android.os.Build.VERSION.SDK_INT),
+                        options = ReadingMode.offeredAt(),
                         currentValueDisplay = stringResource(currentReadingMode.nameRes),
                         optionDisplay = { stringResource(it.nameRes) },
                         onOptionSelected = { viewModel.saveReadingMode(it) },

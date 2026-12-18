@@ -127,6 +127,9 @@
     <string name="tour_title_models">Bir model indirin</string>
     <string name="tour_body_welcome">Transkripsiyon tamamen bu telefonda çalışır; sesiniz asla telefonu terk etmez. Başlamadan önce üç kısa işaret.</string>
     <string name="tour_title_welcome">Anti-Vocale\'e hoş geldiniz</string>
+    <string name="tour_title_reading_mode">Sonuçlar nasıl açılsın?</string>
+    <string name="tour_body_reading_mode">Bir transkript bittiğinde, bildirimine dokunmak metni kullandığın uygulamanın üzerinde yarım ekran bir panoda, yüzen bir baloncukta ya da eskisi gibi uygulamanın listesinde açabilir. Ne istediğini seç; bunu istediğin zaman ayarlardan değiştirebilirsin.</string>
+    <string name="tour_bubble_caveat">Bazı telefonlarda (ColorOS) baloncuk bir kez genişletilmiş olarak açılır ve sonrasında yüzen bir baloncuk bırakmaz.</string>
     <string name="voice_message_duration">sesli mesaj</string>
     <string name="source_was_video">Kaynak: video dosyası</string>
     <string name="processed_in">%1$s içinde işlendi</string>

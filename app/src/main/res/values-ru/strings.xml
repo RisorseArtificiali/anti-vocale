@@ -104,6 +104,9 @@
     <string name="tour_title_models">Скачайте модель</string>
     <string name="tour_body_welcome">Расшифровка выполняется полностью на этом телефоне; ваше аудио его никогда не покидает. Три короткие подсказки перед началом.</string>
     <string name="tour_title_welcome">Добро пожаловать в Anti-Vocale</string>
+    <string name="tour_title_reading_mode">Как открывать результаты?</string>
+    <string name="tour_body_reading_mode">Когда расшифровка готова, нажатие на уведомление может открыть текст в панели на половине экрана поверх приложения, в котором вы находились, в плавающем пузыре или как раньше в списке приложения. Выберите, что вам удобнее; это можно изменить в любой момент в настройках.</string>
+    <string name="tour_bubble_caveat">На некоторых телефонах (ColorOS) пузырь один раз открывается развёрнутым и не оставляет плавающего пузыря.</string>
     <string name="voice_message_duration">голосовое сообщение</string>
     <string name="source_was_video">Источник: видеофайл</string>
     <string name="processed_in">Обработано за %1$s</string>

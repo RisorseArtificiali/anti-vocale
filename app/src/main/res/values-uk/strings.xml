@@ -131,6 +131,9 @@
     <string name="tour_title_models">Завантажте модель</string>
     <string name="tour_body_welcome">Розшифрування працює цілком на цьому телефоні; ваше аудіо ніколи його не покидає. Три короткі підказки перед початком.</string>
     <string name="tour_title_welcome">Вітаємо в Anti-Vocale</string>
+    <string name="tour_title_reading_mode">Як відкривати результати?</string>
+    <string name="tour_body_reading_mode">Коли розшифровка готова, дотик до сповіщення може відкрити текст у панелі на половині екрана поверх програми, у якій ви перебували, у плаваючій бульбашці або як раніше у списку програми. Виберіть, що вам зручніше; це можна змінити будь-коли в налаштуваннях.</string>
+    <string name="tour_bubble_caveat">На деяких телефонах (ColorOS) бульбашка один раз відкривається розгорнутою і не залишає плаваючої бульбашки.</string>
     <string name="voice_message_duration">голосове повідомлення</string>
     <string name="source_was_video">Джерело: відеофайл</string>
     <string name="processed_in">Оброблено за %1$s</string>

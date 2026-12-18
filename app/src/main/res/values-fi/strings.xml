@@ -117,6 +117,9 @@
     <string name="tour_title_models">Hanki malli</string>
     <string name="tour_body_welcome">Transkriptio tapahtuu kokonaan tässä puhelimessa; äänitesi ei koskaan lähde siitä mihinkään. Kolme pikavinkkiä ennen kuin aloitat.</string>
     <string name="tour_title_welcome">Tervetuloa Anti-Vocaleen</string>
+    <string name="tour_title_reading_mode">Miten tulokset avataan?</string>
+    <string name="tour_body_reading_mode">Kun transkriptio valmistuu, ilmoitusta napauttamalla tekstin voi avata puolen näytön ikkunana sen sovelluksen päällä, jota käytit, leijuvana kuplana tai kuten ennen sovelluksen listassa. Valitse oma suosikkisi; voit vaihtaa sen milloin tahansa asetuksista.</string>
+    <string name="tour_bubble_caveat">Joillakin puhelimilla (ColorOS) kupla avautuu laajennettuna kerran eikä jätä leijuvaa kuplapäätä näkyviin.</string>
     <string name="voice_message_duration">ääniviesti</string>
     <string name="source_was_video">Lähde: videotiedosto</string>
     <string name="processed_in">Käsitelty ajassa %1$s</string>

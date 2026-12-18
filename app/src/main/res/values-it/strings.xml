@@ -124,6 +124,9 @@
     <string name="tour_title_models">Scarica un modello</string>
     <string name="tour_body_welcome">La trascrizione avviene interamente su questo telefono; l\'audio non lo lascia mai. Tre indicazioni prima di iniziare.</string>
     <string name="tour_title_welcome">Benvenuto in Anti-Vocale</string>
+    <string name="tour_title_reading_mode">Come si aprono i risultati?</string>
+    <string name="tour_body_reading_mode">Quando una trascrizione è pronta, toccare la notifica può aprire il testo in un riquadro a mezza schermata sopra l\'app che stai usando, in una bubble, oppure nell\'elenco dell\'app, come prima. Scegli cosa preferisci; puoi cambiarlo quando vuoi nelle impostazioni.</string>
+    <string name="tour_bubble_caveat">Su alcuni telefoni (ColorOS) la bubble si apre espansa una sola volta e non lascia una bolla flottante dopo.</string>
     <string name="voice_message_duration">messaggio vocale</string>
     <string name="source_was_video">Origine: file video</string>
     <string name="processed_in">Elaborato in %1$s</string>

@@ -124,6 +124,9 @@
     <string name="tour_title_models">دانلود یک مدل</string>
     <string name="tour_body_welcome">رونویسی کاملاً روی همین گوشی انجام می‌شود؛ صدای شما هرگز از آن خارج نمی‌شود. سه نکته کوتاه پیش از شروع.</string>
     <string name="tour_title_welcome">به Anti-Vocale خوش آمدید</string>
+    <string name="tour_title_reading_mode">نتایج چطور باز شوند؟</string>
+    <string name="tour_body_reading_mode">وقتی متن آماده شد، با لمس اعلان می‌توانید متن را در برگه‌ای روی نیم صفحه بالای برنامه‌ای که در آن بودید، در حبابی شناور، یا مثل قبل در فهرست برنامه باز کنید. هر کدام را ترجیح می‌دهید انتخاب کنید؛ هر وقت خواستید می‌توانید در تنظیمات تغییرش دهید.</string>
+    <string name="tour_bubble_caveat">روی برخی گوشی‌ها (ColorOS) حباب فقط یک‌بار بازشده نمایش داده می‌شود و سر شناوری باقی نمی‌گذارد.</string>
     <string name="voice_message_duration">پیام صوتی</string>
     <string name="source_was_video">منبع: فایل ویدیویی</string>
     <string name="processed_in">در %1$s پردازش شد</string>

@@ -17,6 +17,7 @@ import androidx.compose.ui.res.stringResource
 import com.antivocale.app.R
 import com.antivocale.app.ui.components.PipTranscriptionView
 import com.antivocale.app.ui.onboarding.TourStep
+import com.antivocale.app.ui.onboarding.ReadingModeTourCard
 import com.antivocale.app.ui.onboarding.tourCardModifier
 import com.antivocale.app.ui.onboarding.TourOverlayCard
 import com.antivocale.app.ui.onboarding.revealWhenRegistered
@@ -126,6 +127,10 @@ fun MainScreen(
                 selectedTabIndex = AppNavigation.TAB_INDEX_HISTORY
                 revealState.revealWhenRegistered(step.key)
             }
+            // TASK-1210: the picker reveals its OWN cutout (chained on the
+            // tab row): the overlay card renders by the revealed key.
+            TourStep.ReadingMode ->
+                revealState.revealWhenRegistered(TourStep.ReadingMode.key)
         }
     }
 
@@ -300,6 +305,23 @@ fun MainScreen(
             overlayContent = { key ->
                 val step = TourStep.entries.firstOrNull { it.key == key }
                 if (step != null) {
+                    if (step == TourStep.ReadingMode) {
+                        // TASK-1210: the final step is a picker, not a text
+                        // card; Done saves the picked mode through the
+                        // tour-quiet setter (no Settings uiState theater),
+                        // Skip keeps the shipped default (NOTIFICATION).
+                        ReadingModeTourCard(
+                            preselected = settingsViewModel.currentReadingMode
+                                .collectAsState().value,
+                            modifier = tourCardModifier(this, step),
+                            onDone = { mode ->
+                                settingsViewModel.saveReadingModeFromTour(mode)
+                                finishTour()
+                            },
+                            onSkip = { finishTour() },
+                        )
+                        return@Reveal
+                    }
                     val isLast = step == TourStep.entries.last()
                     val nextStep = TourStep.entries.getOrNull(TourStep.entries.indexOf(step) + 1)
                     TourOverlayCard(
@@ -338,7 +360,15 @@ fun MainScreen(
                 // puts the card safely below them.
                 TabRow(
                     selectedTabIndex = selectedTabIndex,
-                    modifier = Modifier.tourRevealable(TourStep.Welcome.key, revealState),
+                    // Two cutouts on the same row: the Welcome step's and
+                    // the final picker's. The overlay card renders BY THE
+                    // REVEALED KEY, so the ReadingMode step must reveal its
+                    // OWN key or the Welcome card re-renders and the tour
+                    // walks backward (found in the emulator trial: the walk
+                    // cycled through the last four steps forever).
+                    modifier = Modifier
+                        .tourRevealable(TourStep.Welcome.key, revealState)
+                        .tourRevealable(TourStep.ReadingMode.key, revealState),
                     containerColor = MaterialTheme.colorScheme.surface,
                     contentColor = MaterialTheme.colorScheme.onSurface
                 ) {

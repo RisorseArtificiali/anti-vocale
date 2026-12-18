@@ -109,6 +109,9 @@
     <string name="tour_title_models">احصل على نموذج</string>
     <string name="tour_body_welcome">تتم عملية النسخ بالكامل على هذا الهاتف، ولا يخرج الصوت منه أبدًا. ثلاث نصائح سريعة قبل أن تبدأ.</string>
     <string name="tour_title_welcome">مرحبًا بك في Anti-Vocale</string>
+    <string name="tour_title_reading_mode">كيف تُفتح النتائج؟</string>
+    <string name="tour_body_reading_mode">عند اكتمال النص، يمكن أن يفتح النقر على الإشعار النص في لوحة تغطي نصف الشاشة فوق التطبيق الذي كنت تستخدمه، أو في فقاعة عائمة، أو في قائمة التطبيق كما كان من قبل. اختر ما تفضله؛ يمكنك تغييره في أي وقت من الإعدادات.</string>
+    <string name="tour_bubble_caveat">على بعض الهواتف (ColorOS) تُفتح الفقاعة موسّعة مرة واحدة ولا تترك رأساً عائماً بعد ذلك.</string>
     <string name="voice_message_duration">رسالة صوتية</string>
     <string name="source_was_video">المصدر: ملف فيديو</string>
     <string name="processed_in">تمت المعالجة خلال %1$s</string>

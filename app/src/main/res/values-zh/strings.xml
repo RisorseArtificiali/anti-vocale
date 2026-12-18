@@ -109,6 +109,9 @@
     <string name="tour_title_models">获取模型</string>
     <string name="tour_body_welcome">转写完全在这部手机上进行，你的音频绝不会离开手机。开始前先看三点提示。</string>
     <string name="tour_title_welcome">欢迎使用 Anti-Vocale</string>
+    <string name="tour_title_reading_mode">转写结果要如何打开？</string>
+    <string name="tour_body_reading_mode">转写完成后，点按通知可以在你正在使用的应用上方以半屏浮层打开文字，也可以用悬浮气泡，或者像以前一样在应用的列表中打开。选择你偏好的方式；之后随时可以在设置中更改。</string>
+    <string name="tour_bubble_caveat">部分手机（ColorOS）上气泡只会以展开状态打开一次，之后不会留下悬浮气泡。</string>
     <string name="voice_message_duration">语音消息</string>
     <string name="source_was_video">来源：视频文件</string>
     <string name="processed_in">处理用时 %1$s</string>

@@ -125,6 +125,9 @@
     <string name="tour_title_models">הורדת מודל</string>
     <string name="tour_body_welcome">התמלול מתבצע כולו בטלפון הזה; האודיו שלך לא עוזב אותו לעולם. שלוש נקודות קצרות לפני שמתחילים.</string>
     <string name="tour_title_welcome">ברוכים הבאים ל-Anti-Vocale</string>
+    <string name="tour_title_reading_mode">איך לפתוח את התוצאות?</string>
+    <string name="tour_body_reading_mode">כשתמליל מוכן, נגיעה בהתראה יכולה לפתוח את הטקסט בחלונית חצי מסך מעל האפליקציה שהשתמשת בה, בבועה צפה, או כמו קודם ברשימת האפליקציה. בחרו מה שנוח לכם; אפשר לשנות זאת בכל עת בהגדרות.</string>
+    <string name="tour_bubble_caveat">בחלק מהמכשירים (ColorOS) הבועה נפתחת פעם אחת בתצוגה מורחבת ולא משאירה בועה צפה לאחר מכן.</string>
     <string name="voice_message_duration">הודעה קולית</string>
     <string name="source_was_video">מקור: קובץ וידאו</string>
     <string name="processed_in">עובד בתוך %1$s</string>

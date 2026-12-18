@@ -86,6 +86,9 @@
     <string name="tour_title_models">Baixe um modelo</string>
     <string name="tour_body_welcome">A transcrição acontece inteiramente neste telefone; seu áudio nunca sai dele. Três dicas rápidas antes de começar.</string>
     <string name="tour_title_welcome">Boas-vindas ao Anti-Vocale</string>
+    <string name="tour_title_reading_mode">Como os resultados devem abrir?</string>
+    <string name="tour_body_reading_mode">Quando uma transcrição termina, tocar a notificação pode abrir o texto em um painel de meia tela sobre o app que você estava usando, em um balão flutuante, ou na lista do app, como antes. Escolha o que preferir; você pode mudar isso a qualquer momento nas configurações.</string>
+    <string name="tour_bubble_caveat">Em alguns aparelhos (ColorOS), o balão abre expandido uma vez e não deixa um balão flutuante depois.</string>
     <string name="voice_message_duration">mensagem de voz</string>
     <string name="source_was_video">Origem: arquivo de vídeo</string>
     <string name="processed_in">Processado em %1$s</string>

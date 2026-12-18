@@ -955,6 +955,9 @@
     <string name="tour_title_history">音声メッセージを送信</string>
     <string name="tour_title_models">モデルを取得</string>
     <string name="tour_title_welcome">Anti-Vocale へようこそ</string>
+    <string name="tour_title_reading_mode">結果をどう開きますか？</string>
+    <string name="tour_body_reading_mode">文字起こしが終わると、通知をタップして、使っていたアプリの上に半画面のシートで、浮遊バブルで、あるいはこれまでどおりアプリの一覧で文字起こしを開けます。好みのものを選んでください。設定からいつでも変更できます。</string>
+    <string name="tour_bubble_caveat">一部の端末（ColorOS）ではバブルは一度だけ展開状態で開き、その後にふきだしは残りません。</string>
     <string name="transcribe_low_memory">このモデルで文字起こしを行うには空きメモリが不足しています(空き約 %1$s、必要 %2$s)。メモリ保護が有効です。他のアプリを閉じて再試行するか、設定でメモリ保護をオフにして強制的に実行してください。</string>
     <string name="transcript_capped_autosave_hint">全文は自動保存で利用できます: 設定 → フォルダへの自動保存</string>
     <string name="transcript_capped_autosave_saved">全文をフォルダに自動保存しました</string>

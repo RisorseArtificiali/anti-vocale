@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.material3.Button
@@ -30,22 +32,44 @@ import kotlinx.coroutines.withTimeoutOrNull
 /**
  * The welcome tour's step table (TASK-491, reveal-based coach marks over the
  * real UI): each step names the actual element it explains, in the order a
- * first-time user needs it - model first, then the share flow, then the
- * browse alternative. The tour is shown ONCE per install
+ * first-time user needs it (model first, then the share flow, then the
+ * browse alternative) and carries its card's title/body strings (every
+ * entry's strings are real: the text steps render them in
+ * [TourOverlayCard], the picker step in [ReadingModeTourCard], both through
+ * [TourCardScaffold]). The tour is shown ONCE per install
  * (PreferencesManager.onboardingCompleted, never version-keyed).
  */
-enum class TourStep(val key: String) {
+enum class TourStep(val key: String, val titleRes: Int, val bodyRes: Int) {
     /** Overlay-only welcome: what the app is and the privacy stance. */
-    Welcome("tour_welcome"),
+    Welcome(
+        "tour_welcome",
+        R.string.tour_title_welcome, R.string.tour_body_welcome,
+    ),
 
     /** The Models tab: download a model first. */
-    ModelsTab("tour_models_tab"),
+    ModelsTab(
+        "tour_models_tab",
+        R.string.tour_title_models, R.string.tour_body_models,
+    ),
 
     /** The History tab: share a voice message from any messenger. */
-    HistoryTab("tour_history_tab"),
+    HistoryTab(
+        "tour_history_tab",
+        R.string.tour_title_history, R.string.tour_body_history,
+    ),
 
     /** The browse FAB on History: pick a local file instead. */
-    BrowseFab("tour_browse_fab"),
+    BrowseFab(
+        "tour_browse_fab",
+        R.string.tour_title_browse, R.string.tour_body_browse,
+    ),
+
+    /** TASK-1210: the reading-mode picker (drawn miniatures, in-tour
+     *  choice; the card is [ReadingModeTourCard], not the text card). */
+    ReadingMode(
+        "tour_reading_mode",
+        R.string.tour_title_reading_mode, R.string.tour_body_reading_mode,
+    ),
 }
 
 /** TASK-1029: the bound on waiting for a step's revealable to register.
@@ -79,21 +103,21 @@ internal suspend fun RevealState.revealWhenRegistered(key: String) {
     reveal(key)
 }
 
-/** The coach-mark card for one step: title, body, Next/Done + Skip. */
+/**
+ * The tour card chrome (TASK-1210, extracted from [TourOverlayCard] so the
+ * reading-mode picker card wears the SAME maintained surface, title/body
+ * pair, and action row instead of a drifting copy): title, body, the
+ * step-specific [content] slot, then the action row.
+ */
 @Composable
-fun TourOverlayCard(
+internal fun TourCardScaffold(
     step: TourStep,
-    isLast: Boolean,
+    primaryLabelRes: Int,
     modifier: Modifier = Modifier,
-    onNext: () -> Unit,
+    onPrimary: () -> Unit,
     onSkip: () -> Unit,
+    content: @Composable () -> Unit = {},
 ) {
-    val (titleRes, bodyRes) = when (step) {
-        TourStep.Welcome -> R.string.tour_title_welcome to R.string.tour_body_welcome
-        TourStep.ModelsTab -> R.string.tour_title_models to R.string.tour_body_models
-        TourStep.HistoryTab -> R.string.tour_title_history to R.string.tour_body_history
-        TourStep.BrowseFab -> R.string.tour_title_browse to R.string.tour_body_browse
-    }
     Surface(
         modifier = modifier.padding(16.dp),
         shape = MaterialTheme.shapes.medium,
@@ -101,19 +125,26 @@ fun TourOverlayCard(
         tonalElevation = 6.dp,
     ) {
         Column(
-            modifier = Modifier.padding(20.dp),
+            // Review round on TASK-1210: scrollable so a tall card (the
+            // picker with its miniatures) stays operable in split-screen
+            // and small-height viewports instead of clipping Done/Skip
+            // below the fold; inert for the short text cards.
+            modifier = Modifier
+                .padding(20.dp)
+                .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
-                text = stringResource(titleRes),
+                text = stringResource(step.titleRes),
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
             Text(
-                text = stringResource(bodyRes),
+                text = stringResource(step.bodyRes),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
+            content()
             // Same row, deliberately different aspect: the filled primary
             // button advances the tour flow, the outlined one exits it
             // (maintainer request 2026-09-14 - the old Skip was a small text
@@ -124,18 +155,14 @@ fun TourOverlayCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Button(
-                    onClick = onNext,
+                    onClick = onPrimary,
                     colors = androidx.compose.material3.ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary,
                     ),
                     modifier = Modifier.weight(1f),
                 ) {
-                    Text(
-                        stringResource(
-                            if (isLast) R.string.tour_done else R.string.tour_next
-                        )
-                    )
+                    Text(stringResource(primaryLabelRes))
                 }
                 OutlinedButton(onClick = onSkip) {
                     Text(
@@ -146,6 +173,24 @@ fun TourOverlayCard(
             }
         }
     }
+}
+
+/** The coach-mark card for one step: title, body, Next/Done + Skip. */
+@Composable
+fun TourOverlayCard(
+    step: TourStep,
+    isLast: Boolean,
+    modifier: Modifier = Modifier,
+    onNext: () -> Unit,
+    onSkip: () -> Unit,
+) {
+    TourCardScaffold(
+        step = step,
+        primaryLabelRes = if (isLast) R.string.tour_done else R.string.tour_next,
+        modifier = modifier,
+        onPrimary = onNext,
+        onSkip = onSkip,
+    )
 }
 
 /**
@@ -164,7 +209,8 @@ fun tourCardModifier(scope: RevealOverlayScope, step: TourStep): Modifier = with
         // on top of the tabs). Horizontal centering keeps the card readable;
         // confineWidth=false lets it span the screen width instead of the
         // cutout's width.
-        TourStep.Welcome, TourStep.ModelsTab, TourStep.HistoryTab ->
+        TourStep.Welcome, TourStep.ModelsTab, TourStep.HistoryTab,
+        TourStep.ReadingMode ->
             Modifier.align(verticalArrangement = RevealOverlayArrangement.Bottom, confineWidth = false)
         // Top = the card's bottom edge lands at the revealable's top: above
         // the bottom-right FAB cutout, in the lower-center content area.

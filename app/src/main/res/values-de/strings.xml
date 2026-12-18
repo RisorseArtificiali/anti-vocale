@@ -97,6 +97,9 @@
     <string name="tour_title_models">Modell laden</string>
     <string name="tour_body_welcome">Die Transkription läuft vollständig auf diesem Telefon; deine Audios verlassen es nie. Drei kurze Hinweise vor dem Start.</string>
     <string name="tour_title_welcome">Willkommen bei Anti-Vocale</string>
+    <string name="tour_title_reading_mode">Wie sollen Ergebnisse geöffnet werden?</string>
+    <string name="tour_body_reading_mode">Wenn eine Transkription fertig ist, öffnet ein Tipp auf die Benachrichtigung das Transkript als Ansicht über der App, die du gerade benutzt, als Bubble oder wie bisher in der Transkriptliste der App. Wähle, was dir passt; du kannst es jederzeit in den Einstellungen ändern.</string>
+    <string name="tour_bubble_caveat">Auf manchen Handys (ColorOS) öffnet sich die Bubble einmal ausgeklappt und hinterlässt keine schwebende Bubble.</string>
     <string name="voice_message_duration">Sprachnachricht</string>
     <string name="source_was_video">Quelle: Videodatei</string>
     <string name="processed_in">Verarbeitet in %1$s</string>

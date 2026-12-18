@@ -130,6 +130,9 @@
     <string name="tour_title_models">Haal een model op</string>
     <string name="tour_body_welcome">Transcriptie draait volledig op deze telefoon; je audio verlaat hem nooit. Drie korte aanwijzingen voordat je begint.</string>
     <string name="tour_title_welcome">Welkom bij Anti-Vocale</string>
+    <string name="tour_title_reading_mode">Hoe moeten resultaten worden geopend?</string>
+    <string name="tour_body_reading_mode">Als een transcriptie klaar is, kun je door op de melding te tikken de tekst openen in een venster op een half scherm boven de app die je gebruikte, in een zwevende bubble, of zoals voorheen in de lijst van de app. Kies wat je voorkeur heeft; je kunt het altijd wijzigen in de instellingen.</string>
+    <string name="tour_bubble_caveat">Op sommige telefoons (ColorOS) opent de bubble één keer uitgeklapt en laat daarna geen zwevende bubble achter.</string>
     <string name="voice_message_duration">spraakbericht</string>
     <string name="source_was_video">Bron: videobestand</string>
     <string name="processed_in">Verwerkt in %1$s</string>

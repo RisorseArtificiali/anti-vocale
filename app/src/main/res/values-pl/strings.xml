@@ -129,6 +129,9 @@
     <string name="tour_title_models">Pobierz model</string>
     <string name="tour_body_welcome">Transkrypcja działa w całości na tym telefonie; audio nigdy go nie opuszcza. Trzy krótkie wskazówki na start.</string>
     <string name="tour_title_welcome">Witamy w Anti-Vocale</string>
+    <string name="tour_title_reading_mode">Jak mają otwierać się wyniki?</string>
+    <string name="tour_body_reading_mode">Gdy transkrypcja się skończy, dotknięcie powiadomienia może otworzyć tekst w karcie na pół ekranu nad aplikacją, z której korzystasz, w pływającym dymku albo jak wcześniej na liście w aplikacji. Wybierz, co wolisz; możesz to zmienić w każdej chwili w ustawieniach.</string>
+    <string name="tour_bubble_caveat">Na niektórych telefonach (ColorOS) dymek otwiera się raz rozwinięty i nie zostawia po sobie pływającego dymku.</string>
     <string name="voice_message_duration">wiadomość głosowa</string>
     <string name="source_was_video">Źródło: plik wideo</string>
     <string name="processed_in">Przetworzono w %1$s</string>

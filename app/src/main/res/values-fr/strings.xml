@@ -86,6 +86,9 @@
     <string name="tour_title_models">Téléchargez un modèle</string>
     <string name="tour_body_welcome">La transcription tourne entièrement sur ce téléphone; votre audio ne le quitte jamais. Trois repères rapides avant de commencer.</string>
     <string name="tour_title_welcome">Bienvenue dans Anti-Vocale</string>
+    <string name="tour_title_reading_mode">Comment ouvrir les résultats ?</string>
+    <string name="tour_body_reading_mode">Quand une transcription est prête, toucher la notification peut ouvrir le texte dans un volet demi-écran au-dessus de l’application que vous utilisiez, dans une bulle flottante, ou dans la liste de l’application, comme avant. Choisissez ce que vous préférez ; vous pourrez le changer à tout moment dans les réglages.</string>
+    <string name="tour_bubble_caveat">Sur certains téléphones (ColorOS), la bulle s’ouvre une fois en grand et ne laisse pas de bulle flottante ensuite.</string>
     <string name="voice_message_duration">message vocal</string>
     <string name="source_was_video">Source : fichier vidéo</string>
     <string name="processed_in">Traité en %1$s</string>

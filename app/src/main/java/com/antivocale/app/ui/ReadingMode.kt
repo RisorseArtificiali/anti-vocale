@@ -5,11 +5,12 @@ import com.antivocale.app.R
 
 /**
  * TASK-1200 (TASK-1123 in-place reading 1/2): what a tap on the result
- * notification opens. SHEET, the default, shows the transcript in the
- * translucent half-screen [TranscriptSheetActivity] over the app the
- * user was reading; NOTIFICATION keeps the pre-1200 behavior (the main
- * app's History with the row highlighted). BUBBLE (TASK-1201) floats the
- * result as an Android Bubble whose expanded view renders the same
+ * notification opens. SHEET shows the transcript in the translucent
+ * half-screen [TranscriptSheetActivity] over the app the user was
+ * reading; NOTIFICATION, the default since 2026-12-17, keeps the pre-1200
+ * behavior (the main app's History with the row highlighted). BUBBLE
+ * (TASK-1201) floats the result as an Android Bubble whose expanded view
+ * renders the same
  * [com.antivocale.app.ui.components.TranscriptSheetContent] through
  * [BubbleActivity].
  */
@@ -45,10 +46,11 @@ enum class ReadingMode(val nameRes: Int) {
             sdkInt >= Build.VERSION_CODES.S
 
         /**
-         * TASK-1201: the settings dropdown's offered set. Below the gate
-         * only the sheet and the plain notification exist.
+         * TASK-1201: the settings dropdown's offered set (and the tour
+         * picker's). Below the gate only the sheet and the plain
+         * notification exist.
          */
-        fun offeredAt(sdkInt: Int): List<ReadingMode> =
+        fun offeredAt(sdkInt: Int = Build.VERSION.SDK_INT): List<ReadingMode> =
             if (bubbleAvailableAt(sdkInt)) entries
             else entries.filter { it != BUBBLE }
     }

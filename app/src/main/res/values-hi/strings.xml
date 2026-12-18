@@ -96,6 +96,9 @@
     <string name="tour_title_models">एक मॉडल डाउनलोड करें</string>
     <string name="tour_body_welcome">ट्रांसक्रिप्शन पूरी तरह इस फ़ोन पर होती है; आपका ऑडियो कभी इसे नहीं छोड़ता। शुरू करने से पहले तीन त्वरित संकेत।</string>
     <string name="tour_title_welcome">Anti-Vocale में आपका स्वागत है</string>
+    <string name="tour_title_reading_mode">नतीजे कैसे खुलें?</string>
+    <string name="tour_body_reading_mode">जब प्रतिलेख तैयार हो जाए, तो उसकी सूचना पर टैप करके प्रतिलेख को आपके इस्तेमाल किए ऐप के ऊपर आधी स्क्रीन की शीट में, तैरती बबल में, या पहले की तरह ऐप की सूची में खोला जा सकता है। अपनी पसंद चुनें; आप इसे कभी भी सेटिंस में बदल सकते हैं।</string>
+    <string name="tour_bubble_caveat">कुछ फ़ोन (ColorOS) पर बबल एक बार खुले रूप में खुलती है और बाद में कोई तैरती बबल नहीं छोड़ती।</string>
     <string name="voice_message_duration">वॉइस मैसेज</string>
     <string name="source_was_video">स्रोत: वीडियो फ़ाइल</string>
     <string name="processed_in">%1$s में प्रोसेस हुआ</string>

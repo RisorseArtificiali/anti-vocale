@@ -86,6 +86,9 @@
     <string name="tour_title_models">Descarga un modelo</string>
     <string name="tour_body_welcome">La transcripción ocurre por completo en este teléfono; tu audio nunca sale de él. Tres apuntes rápidos antes de empezar.</string>
     <string name="tour_title_welcome">Bienvenido a Anti-Vocale</string>
+    <string name="tour_title_reading_mode">¿Cómo se abren los resultados?</string>
+    <string name="tour_body_reading_mode">Cuando termina una transcripción, tocar su notificación puede abrir el texto en un panel de media pantalla sobre la app que estabas usando, en una burbuja flotante, o en la lista de la app, como antes. Elige lo que prefieras; puedes cambiarlo cuando quieras en los ajustes.</string>
+    <string name="tour_bubble_caveat">En algunos móviles (ColorOS) la burbuja se abre expandida una vez y no deja burbuja flotante después.</string>
     <string name="voice_message_duration">mensaje de voz</string>
     <string name="source_was_video">Origen: archivo de video</string>
     <string name="processed_in">Procesado en %1$s</string>

@@ -1035,9 +1035,11 @@ class SettingsViewModel @Inject constructor(
     private val _currentTextScale = MutableStateFlow(TextScale.SYSTEM)
     val currentTextScale: StateFlow<TextScale> = _currentTextScale.asStateFlow()
 
-    // TASK-1200: what a tap on the result notification opens
-    // (ReadingMode; the sheet over the source app is the default).
-    private val _currentReadingMode = MutableStateFlow(ReadingMode.SHEET)
+    // TASK-1200: what a tap on the result notification opens (ReadingMode;
+    // NOTIFICATION is the default since 2026-12-17, so the first-frame seed
+    // resolves the preference default rather than the pre-1200 sheet).
+    private val _currentReadingMode = MutableStateFlow(
+        ReadingMode.fromName(PreferencesManager.DEFAULT_READING_MODE))
     val currentReadingMode: StateFlow<ReadingMode> = _currentReadingMode.asStateFlow()
 
     // Launcher icon variants (TASK-392): source of truth is the PackageManager
@@ -1717,6 +1719,24 @@ class SettingsViewModel @Inject constructor(
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to save reading mode", e)
                 _uiState.update { it.copy(isSaving = false, errorMessage = e.message) }
+            }
+        }
+    }
+
+    /**
+     * TASK-1210: the tour picker's Done. The same write as
+     * [saveReadingMode] WITHOUT the Settings uiState theater: that uiState
+     * belongs to SettingsTab rows (isSaving disables them, saveSuccess
+     * flashes the keep-alive indicator), and a save no Settings row
+     * initiated must not borrow it.
+     */
+    fun saveReadingModeFromTour(mode: ReadingMode) {
+        viewModelScope.launch {
+            try {
+                preferencesManager.saveReadingMode(mode.name)
+                _currentReadingMode.value = mode
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to save reading mode (tour)", e)
             }
         }
     }
