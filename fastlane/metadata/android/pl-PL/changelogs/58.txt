@@ -1,0 +1,7 @@
+• Nowość: wybierz, gdzie otwiera się wynik: aplikacja, arkusz albo dymek
+• Nowość: tour powitalny kończy się wyborem
+• Nowość: opcja transkrybowania tylko otrzymanych głosówek WhatsApp
+• Nowość: eksporty z nazwą źródłowego audio; tekst pojawia się stopniowo
+• Naprawiono: tekst arkusza czytelny w trybie ciemnym; szerszy kontrast
+• Naprawiono: automatyczne zadania nie przejmują ekranu
+• Ulepszono: silnik zaktualizowany (sherpa-onnx 2.0.4); karty odświeżone

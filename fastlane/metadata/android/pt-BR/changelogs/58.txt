@@ -1,0 +1,7 @@
+• Novo: escolha como um resultado abre: app, folha ou balão
+• Novo: o tour de boas-vindas termina com a escolha
+• Novo: opção de transcrever só os áudios do WhatsApp recebidos
+• Novo: exportações com o nome do áudio de origem; texto progressivo
+• Corrigido: texto da folha legível no modo escuro; contraste melhorado
+• Corrigido: execuções automáticas não ocupam mais a tela
+• Melhorado: motor atualizado (sherpa-onnx 2.0.4); cartões reprojetados

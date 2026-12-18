@@ -1,0 +1,7 @@
+• Nuovo: scegli come aprire i risultati: app, foglio o bolla
+• Nuovo: il tour di benvenuto si chiude con questa scelta
+• Nuovo: opzione per trascrivere solo i vocali WhatsApp ricevuti
+• Nuovo: esportazioni col nome dell'origine; testo progressivo
+• Corretto: testo del foglio leggibile in scuro; contrasto migliorato
+• Corretto: le elaborazioni automatiche non occupano più lo schermo
+• Migliorato: motore aggiornato (sherpa-onnx 2.0.4); schede ridisegnate

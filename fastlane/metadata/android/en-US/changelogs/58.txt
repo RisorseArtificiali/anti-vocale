@@ -1,0 +1,7 @@
+• New: choose how a result opens: the app, a sheet over your chat, or a bubble
+• New: the welcome tour ends with that choice
+• New: opt-in: transcribe only received WhatsApp voice notes
+• New: exports named after the source audio; text appears progressively
+• Fixed: sheet text readable in dark mode; broader contrast pass
+• Fixed: runs started by automation no longer take over the screen
+• Improved: engine updated (sherpa-onnx 2.0.4); model cards redesigned

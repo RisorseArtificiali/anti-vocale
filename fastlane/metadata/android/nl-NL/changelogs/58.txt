@@ -1,0 +1,7 @@
+• Nieuw: kies waar een resultaat opent: app, venster boven de chat of bubble
+• Nieuw: de welkomsttour eindigt met die keuze
+• Nieuw: optie om alleen ontvangen spraakberichten te transcriberen
+• Nieuw: export onder de naam van de bronaudio; tekst verschijnt geleidelijk
+• Opgelost: tekst in het venster leesbaar in donkere modus; bredere contrasteronde
+• Opgelost: automatisch gestarte taken nemen het scherm niet meer over
+• Verbeterd: engine bijgewerkt (sherpa-onnx 2.0.4); kaarten herzien

@@ -1,0 +1,7 @@
+• Neu: wähle, wo Ergebnisse öffnen: App, Sheet oder Bubble
+• Neu: die Einführungstour endet mit der Auswahl
+• Neu: optional nur empfangene WhatsApp-Sprachnachrichten transkribieren
+• Neu: Exporte nach Quellaudio benannt; Text erscheint laufend
+• Behoben: Sheet-Text im Dunkelmodus lesbar; breiter Kontrast-Durchgang
+• Behoben: automatische Läufe übernehmen den Bildschirm nicht mehr
+• Verbessert: Engine aktualisiert (sherpa-onnx 2.0.4); Karten erneuert

@@ -1,0 +1,7 @@
+• Yeni: sonucun nasıl açılacağını seçin: uygulama, sohbet üstünde sayfa ya da baloncuk
+• Yeni: karşılama turu bu seçimle bitiyor
+• Yeni: yalnızca alınan WhatsApp seslilerini yazıya dökme seçeneği
+• Yeni: dışa aktarmalar kaynak adıyla; metin kademeli görünür
+• Düzeltildi: sayfa metni karanlık modda okunur; geniş kontrast geçişi
+• Düzeltildi: otomatik başlayan işler ekranı ele geçirmiyor
+• İyileştirildi: motor güncellendi (sherpa-onnx 2.0.4); kartlar yenilendi

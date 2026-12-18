@@ -1,0 +1,7 @@
+• Nouveau : choisissez l'ouverture : l'appli, une feuille ou une bulle
+• Nouveau : le tour de bienvenue finit par ce choix
+• Nouveau : option : ne transcrire que les vocaux WhatsApp reçus
+• Nouveau : exports au nom de l'audio ; texte progressif
+• Corrigé : texte de la feuille lisible en mode sombre ; contraste amélioré
+• Corrigé : les exécutions automatiques n'occupent plus l'écran
+• Amélioré : moteur mis à jour (sherpa-onnx 2.0.4) ; fiches repensées

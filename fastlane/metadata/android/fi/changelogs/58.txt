@@ -1,0 +1,7 @@
+• Uutta: valitse, missä tulos avautuu: sovelluksessa, ikkunana chatin päällä tai kuplana
+• Uutta: tervetulokierros päättyy tähän valintaan
+• Uutta: vaihtoehto vain vastaanotettujen ääniviestien tekstitykseen
+• Uutta: viennit lähdeäänen nimellä; teksti ilmestyy vaiheittain
+• Korjattu: ikkunan teksti luettavissa tummassa; laajempi kontrastitarkistus
+• Korjattu: automaattisesti käynnistetyt työt eivät valtaa näyttöä
+• Parannettu: moottori päivitetty (sherpa-onnx 2.0.4); mallikortit uudistettu

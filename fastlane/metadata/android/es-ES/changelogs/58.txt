@@ -1,0 +1,7 @@
+• Nuevo: elige cómo abrir un resultado: app, hoja o burbuja
+• Nuevo: el tour de bienvenida termina con esa elección
+• Nuevo: opción de transcribir solo audios de WhatsApp recibidos
+• Nuevo: exportaciones con el nombre del audio; texto progresivo
+• Corregido: texto de la hoja legible en modo oscuro; contraste mejorado
+• Corregido: las ejecuciones automáticas ya no ocupan la pantalla
+• Mejorado: motor actualizado (sherpa-onnx 2.0.4); fichas rediseñadas
