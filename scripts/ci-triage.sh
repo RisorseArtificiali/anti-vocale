@@ -140,6 +140,14 @@ classify() {
   # every declaration shape (with version, without, with apply).
   elif grep -qE 'Plugin .id:.*was not found in any of the following sources' "$log"; then
     echo NETWORK
+  # TASK-1213 follow-up: dependency-artifact resolution blips (Maven Central
+  # unreachable without a fetch-error line; the 2026-12-19 junit:junit:4.13.2
+  # instance on run 50528772919, healed on the second rerun's dependency pass).
+  # Same class: the code is innocent, a rerun heals it. The discriminator
+  # (a genuinely missing artifact) gets one bounded rerun then stays red.
+  elif grep -qE "Could not resolve [a-zA-Z0-9:._-]+:[0-9]" "$log" \
+     && ! grep -qE "> Task :app:test[^ ]* FAILED" "$log"; then
+    echo NETWORK
   else
     echo BUILD
   fi
