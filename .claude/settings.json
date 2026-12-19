@@ -86,6 +86,15 @@
             "timeout": 15
           }
         ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 $CLAUDE_PROJECT_DIR/.claude/hooks/main-thread-io-guard.py"
+          }
+        ]
       }
     ]
   }

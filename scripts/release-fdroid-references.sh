@@ -213,13 +213,13 @@ if [ "$PHASE" = "prepare" ]; then
     status="${newest%% *}"
     started="$(sed 's/\.[0-9]*Z$/Z/' <<<"$(cut -d' ' -f2- <<<"$newest")")"
     started_s="$(run_age_epoch "$started")"
-    if [ "$status" = "in_progress" ] && [ -n "$started_s" ]; then
+    if { [ "$status" = "in_progress" ] || [ "$status" = "queued" ]; } && [ -n "$started_s" ]; then
       age_min=$(( ( $(date +%s) - started_s ) / 60 ))
       if [ "$age_min" -lt 12 ]; then
-        if [ -n "$DRY_RUN" ]; then
+        if [ "${DRY_RUN:-0}" = "1" ]; then
           say "DRY: would wait out the Maven 429 stagger window (run is ${age_min}min old)"
-        elif true; then
-        say "stagger: newest main run is ${age_min}min old and in_progress; waiting out the Maven 429 window"
+        else
+          say "stagger: newest main run is ${age_min}min old and in_progress; waiting out the Maven 429 window"
         polls=0
         while [ "$age_min" -lt 12 ] && [ "$polls" -lt 15 ]; do
           polls=$((polls + 1))
@@ -230,7 +230,7 @@ if [ "$PHASE" = "prepare" ]; then
           started_s="$(run_age_epoch "$started")"
           # An empty poll (gh outage mid-wait) breaks, not spins: a stale
           # age_min must not loop forever on a failed read.
-          [ "$status" != "in_progress" ] && break
+          { [ "$status" != "in_progress" ] && [ "$status" != "queued" ]; } && break
           [ -z "$started_s" ] && break
           age_min=$(( ( $(date +%s) - started_s ) / 60 ))
         done

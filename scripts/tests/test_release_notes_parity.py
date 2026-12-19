@@ -51,11 +51,13 @@ def test_fastlane_changelogs_match_their_xml_sections():
         encoding="utf-8")
     sections = extractor.parse_locale_sections(xml)
     checked = 0
+    # The fastlane dir uses the bare form where one exists. This is the
+    # XML-to-DIR mapping, NOT the Play whatsnew alias map (which only
+    # covers ar-SA: ar; reusing it silently skipped fi entirely - the
+    # 1.17.0 hand-merge incident this test exists to catch, reborn).
+    DIR_MAP = {"ar-SA": "ar", "fi-FI": "fi"}
     for locale, content in sections.items():
-        # The fastlane dir uses the bare form where one exists (ar from
-        # ar-SA, fi from fi-FI): the same alias the whatsnew emission
-        # and the listing uploader use.
-        dlocale = extractor.PLAY_LOCALE_ALIASES.get(locale, locale)
+        dlocale = DIR_MAP.get(locale, locale)
         changelog = (
             REPO / "fastlane" / "metadata" / "android" / dlocale
             / "changelogs" / f"{code}.txt")
@@ -76,7 +78,7 @@ def test_fastlane_changelogs_match_their_xml_sections():
             f"{locale}: changelog {code}.txt is {len(actual)} chars, over "
             f"the F-Droid 500 cap")
         checked += 1
-    assert checked >= 16, f"only {checked} changelogs compared; parser regression?"
+    assert checked >= 17, f"only {checked} changelogs compared; parser regression?"
     # uk is invisible to parse_locale_sections (PLAY_UNSUPPORTED skips
     # it at parse), so the loop above never compares its changelog; the
     # fastlane dir exists and the hand-merge rule applies all the same.

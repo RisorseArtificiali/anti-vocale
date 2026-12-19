@@ -995,42 +995,54 @@ class ModelViewModel @Inject constructor(
 
     fun onModelSelected(context: Context, uri: Uri) {
         viewModelScope.launch {
-            // TASK-304: cheap import-time gate before the copy work: only the
-            // LiteRT-LM container formats load here, and anything under the
-            // 1 MB floor the engine also enforces at load time is a stub or a
-            // truncated download. Rejecting in milliseconds beats failing
-            // deep in the native stack (LlmManager.kt's "model is null").
-            // moveToFirst + isNull discipline (code review): without
-            // moveToFirst every pick crashes at position -1, and SIZE is
-            // null-when-unknown (getLong would coerce it to 0 and falsely
-            // reject a valid model from a size-unknown provider).
-            val size = context.contentResolver.query(uri, null, null, null, null)?.use { c ->
-                if (!c.moveToFirst()) return@use -1L
-                val sizeIdx = c.getColumnIndex(android.provider.OpenableColumns.SIZE)
-                when {
-                    sizeIdx < 0 -> -1L
-                    c.isNull(sizeIdx) -> -1L
-                    else -> c.getLong(sizeIdx)
+            // Crashlytics (1.18.2 field sample, Samsung A73/Android 16):
+            // viewModelScope.launch defaults to Main, and every resolver
+            // touch below is I/O (the query is a cross-process round trip
+            // for a cloud provider; the copy streams hundreds of MB), so
+            // the whole import body runs on Dispatchers.IO and only the
+            // uiState updates hop back to Main.
+            val result: Pair<String?, String?> = withContext(Dispatchers.IO) {
+                // TASK-304: cheap import-time gate before the copy work: only
+                // the LiteRT-LM container formats load here, and anything
+                // under the 1 MB floor the engine also enforces at load time
+                // is a stub or a truncated download. Rejecting fast beats
+                // failing deep in the native stack (LlmManager.kt's "model
+                // is null"). moveToFirst + isNull discipline (code review):
+                // without moveToFirst every pick crashes at position -1, and
+                // SIZE is null-when-unknown (getLong would coerce it to 0 and
+                // falsely reject a valid model from a size-unknown provider).
+                val size = context.contentResolver.query(uri, null, null, null, null)?.use { c ->
+                    if (!c.moveToFirst()) return@use -1L
+                    val sizeIdx = c.getColumnIndex(android.provider.OpenableColumns.SIZE)
+                    when {
+                        sizeIdx < 0 -> -1L
+                        c.isNull(sizeIdx) -> -1L
+                        else -> c.getLong(sizeIdx)
+                    }
+                } ?: -1L
+                if (size in 0 until 1L * 1024 * 1024) {
+                    return@withContext null to ctx.getString(
+                        R.string.model_import_invalid_file, "under 1 MB")
                 }
-            } ?: -1L
-            if (size in 0 until 1L * 1024 * 1024) {
+                // Copy file to app-specific storage for reliable access.
+                copyModelToAppStorage(context, uri) to null
+            }
+            val (path, reject) = result
+            if (reject != null) {
                 _uiState.update { it.copy(
                     status = ModelStatus.ERROR,
-                    statusMessage = ctx.getString(R.string.model_import_invalid_file, "under 1 MB")
+                    statusMessage = reject
                 )}
                 return@launch
             }
-            // Copy file to app-specific storage for reliable access
-            val copiedPath = copyModelToAppStorage(context, uri)
-
-            if (copiedPath != null) {
+            if (path != null) {
                 // TASK-552: path + backend persist together (the GH #23
                 // rationale lives in ModelActivator.activateLlm now).
-                modelActivator.activateLlm(File(copiedPath))
+                modelActivator.activateLlm(File(path))
 
-                val fileName = extractFileName(copiedPath)
+                val fileName = extractFileName(path)
                 _uiState.update { it.copy(
-                    modelPath = copiedPath,
+                    modelPath = path,
                     modelName = fileName,
                     status = ModelStatus.UNLOADED,
                     statusMessage = ctx.getString(R.string.model_selected, fileName)
