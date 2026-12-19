@@ -1255,3 +1255,44 @@ Nowości w wersji 1.14.0:
 • 新增：已下载模型可导出为离线包
 • 新增：中文界面；社区目录超 30 个模型，可按语言筛选
 • 改进：高级区更紧凑，Gemma 下载独立成页</zh-CN>
+
+<ar-SA>
+ما الجديد في الإصدار 1.19.1:
+• جديد: اختر كيف تُفتح النتيجة: في التطبيق أو لوحة فوق المحادثة أو فقاعة
+• جديد: جولة الترحيب تنتهي بهذا الاختيار
+• جديد: خيار لنقل فقط الرسائل الصوتية المستلمة في واتساب
+• جديد: التصدير باسم الصوت الأصلي؛ يظهر النص تدريجياً
+• إصلاح: نص اللوحة مقروء في الوضع الداكن؛ مراجعة تباين أوسع
+• إصلاح: المهام التلقائية لم تعد تحتل الشاشة
+• تحسين: تحديث المحرك (sherpa-onnx 2.0.4)؛ إعادة تصميم بطاقات الطرازات
+</ar-SA>
+<fi-FI>
+Uutta versiossa 1.19.1:
+• Uutta: valitse, missä tulos avautuu: sovelluksessa, ikkunassa tai kuplana
+• Uutta: tervetulokierros päättyy tähän valintaan
+• Uutta: vaihtoehto vain vastaanotettujen ääniviestien tekstitykseen
+• Uutta: viennit lähdeäänen nimellä; teksti ilmestyy vaiheittain
+• Korjattu: ikkunan teksti luettavissa tummassa; laajempi kontrastitarkistus
+• Korjattu: automaattiset työt eivät valtaa näyttöä
+• Parannettu: moottori päivitetty (sherpa-onnx 2.0.4); kortit uudistettu
+</fi-FI>
+<nl-NL>
+Nieuw in versie 1.19.1:
+• Nieuw: kies waar een resultaat opent: app, venster boven de chat of bubble
+• Nieuw: de welkomsttour eindigt met die keuze
+• Nieuw: optie: alleen ontvangen spraakberichten transcriberen
+• Nieuw: export met de bronaudio-naam; tekst verschijnt geleidelijk
+• Opgelost: tekst in het venster leesbaar in donkere modus; contrastronde
+• Opgelost: automatische taken nemen het scherm niet meer over
+• Verbeterd: engine bijgewerkt (sherpa-onnx 2.0.4); kaarten herzien
+</nl-NL>
+<ja-JP>
+バージョン 1.19.1 の新機能：
+• 新規：結果の開き方を選べます：アプリ内、チャット上のシート、バブル
+• 新規：ウェルカムツアーがこの選択で終わります
+• 新規：受信したWhatsAppボイスメッセージのみの書き起こし設定
+• 新規：書き出しは元の音声の名前に；テキストは段階的に表示
+• 修正：シートの文字がダークモードで読めるように；コントラスト全面確認
+• 修正：自動開始された処理が画面を占有しなくなりました
+• 改善：エンジン更新（sherpa-onnx 2.0.4）；モデルカード再デザイン
+</ja-JP>

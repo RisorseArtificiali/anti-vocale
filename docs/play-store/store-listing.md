@@ -736,3 +736,53 @@ Anti-Vocale WhatsApp, Telegram और किसी भी ऐप के वॉ�
 
 ओपन सोर्स
 मुफ़्त और ओपन सोर्स। तकनीकी विवरण, मॉडल सूची, प्रति भाषा मापी गई गुणवत्ता और योगदान कैसे दें चाहते हैं? सब कुछ GitHub पर: https://github.com/RisorseArtificiali/anti-vocale
+
+---
+
+### fi-FI (Finnish)
+```
+Ilmainen ääniviestien tekstitys. Ei mainoksia, ei internetiä.
+```
+
+Liian moni ääniviesti eikä aikaa kuunnella? Muuta ne tekstiksi ja lue silloin kun sinulle sopii.
+
+Anti-Vocale muuttaa WhatsAppin, Telegramin ja muiden sovellusten ääniviestit tekstiksi suoraan puhelimessasi. Se toimii myös nauhoitetuilla puheluilla ja äänitiedostoilla. Kaikki tapahtuu laitteellasi: ääni ei koskaan jätä puhelintasi.
+
+Se on täysin ilmaista. Ei mainoksia, ei tilauksia, ei piilokustannuksia.
+
+NÄIN SE TOIMII
+1. Paina ääniviestiä pitkään ja jaa se Anti-Vocalelle
+2. Lue tekstitys, joka saapuu ilmoituksena
+3. Kopioi se tai lähetä takaisin chatiin yhdellä napautuksella
+
+TOIMII OMALLA KIELELLÄSI
+- Suomi, italia, englanti, espanja, ranska, saksa, portugali, hollanti, puola ja 20+ muuta eurooppalaista kieltä heti asennuksen jälkeen
+- Hindi, arabia, kiina, japani, korea, turkki ja venäjä sisältyvät
+- Reaaliaikainen tila: sanat ilmestyvät puhumisen aikana, 45 kielellä
+- Venäjä, persia, heprea, ukraina ja muut ilmaisilla yhteisömalleilla, jotka asentuvat kahdella napautuksella
+- Puuttuuko omasi? Selaa sisäänrakennettua luetteloa ja lisää se
+
+MUUTA KUIN PELKKÄÄ TEKSTIÄ
+- Tekoäly-yhteenvedot: pitkät tekstitykset tiivistyvät lyhyeksi, luettavaksi katsaukseksi
+- Kuka sanoi mitä: keskustelut saavat puhujamerkinnät, joita on helppo seurata
+- Mikä tahansa pituus toimii: tunnin kokous muuttuu dokumentiksi, ei ongelmaksi
+- Vie tekstitystiedostoina tai aikaleimattuna tekstinä videoille
+
+ARJEN MUKAVUUDET
+- Lue avaamatta sovellusta: pitkät tekstitykset selataan suoraan ilmoituksessa, yhden napautuksen kopioinnilla ja palautuksella
+- Löydä kaikki uudelleen: kokotekstihaku kaiken tekstittämäsi läpi
+- Kuuntele uudelleen: toista alkuperäinen ääni mistä tahansa tuloksesta, nopeudensäädöllä
+- Automaattinen: uudet WhatsApp-ääniviestit muuttuvat tekstityksiksi itsestään, lähettäjän nimellä
+- Aseta ja unohda: automaattinen kopiointi leikepöydälle tai tallennus valitsemaasi kansioon
+- Myös videotiedostot: jaa tai valitse mikä tahansa video ja saat sanat esiin
+
+RAKENNETTU KESTÄMÄÄN
+- Internetiä ei tarvita ensimmäisen mallilatauksen jälkeen
+- Kestää aggressiivisia virransäästäjiä (yleisiä Realmen, Oppon, OnePlusin ja Vivon laitteissa)
+- Toipuu itse kaatumisista ja vioittuneista latauksista
+
+YKSITYISYYS OIKEASTI
+Ei tiliä, ei mainoksia, ei seurantaa, ei datankeruuta. Äänesi pysyy puhelimessasi, aina.
+
+AVOIN LÄHDEKOODI
+Ilmainen ja avoin lähdekoodi. Haluatko tekniset yksityiskohdat, malliluettelon, mitatun laadun per kieli ja tavan osallistua? Kaikki on GitHubissa: https://github.com/RisorseArtificiali/anti-vocale

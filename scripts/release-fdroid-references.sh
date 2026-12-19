@@ -185,6 +185,61 @@ if [ "$PHASE" = "prepare" ]; then
     fi
   fi
 
+  # TASK-1214: the Maven 429 stagger (v1.17.0, run 44831005775) made
+  # mechanical. Two runs resolving the full dependency graph from one
+  # runner IP inside the same minute get 429'd by Maven Central, and the
+  # reference dispatch is exactly the second such run when a fresh main
+  # push is still mid-resolution. Wait for the newest main run to clear
+  # dependency resolution (bounded: the window is the first 12 minutes
+  # of an in_progress run) before dispatching.
+  newest_main_run() {
+    gh run list -R "$REPO" --branch main --workflow android-release.yml \
+      --limit 1 --json status,createdAt \
+      --jq '.[0] | "\(.status) \(.createdAt)"' 2>/dev/null || true
+  }
+  # gh emits fractional seconds ("...T08:07:20.6764200Z") the strict date
+  # parses choke on; strip them. BSD/GNU date pair (ci-triage's shape):
+  # prepare can run on bird (GNU), where date -j does not exist.
+  run_age_epoch() {
+    local started_s
+    started_s="$(date -ju -f "%Y-%m-%dT%H:%M:%SZ" "$1" +%s 2>/dev/null || true)"
+    if [ -z "$started_s" ]; then
+      started_s="$(date -d "$1" +%s 2>/dev/null || true)"
+    fi
+    echo "$started_s"
+  }
+  newest="$(newest_main_run)"
+  if [ -n "$newest" ]; then
+    status="${newest%% *}"
+    started="$(sed 's/\.[0-9]*Z$/Z/' <<<"$(cut -d' ' -f2- <<<"$newest")")"
+    started_s="$(run_age_epoch "$started")"
+    if [ "$status" = "in_progress" ] && [ -n "$started_s" ]; then
+      age_min=$(( ( $(date +%s) - started_s ) / 60 ))
+      if [ "$age_min" -lt 12 ]; then
+        if [ -n "$DRY_RUN" ]; then
+          say "DRY: would wait out the Maven 429 stagger window (run is ${age_min}min old)"
+        elif true; then
+        say "stagger: newest main run is ${age_min}min old and in_progress; waiting out the Maven 429 window"
+        polls=0
+        while [ "$age_min" -lt 12 ] && [ "$polls" -lt 15 ]; do
+          polls=$((polls + 1))
+          sleep 60
+          newest="$(newest_main_run)"
+          status="${newest%% *}"
+          started="$(sed 's/\.[0-9]*Z$/Z/' <<<"$(cut -d' ' -f2- <<<"$newest")")"
+          started_s="$(run_age_epoch "$started")"
+          # An empty poll (gh outage mid-wait) breaks, not spins: a stale
+          # age_min must not loop forever on a failed read.
+          [ "$status" != "in_progress" ] && break
+          [ -z "$started_s" ] && break
+          age_min=$(( ( $(date +%s) - started_s ) / 60 ))
+        done
+        say "stagger window cleared (status: $status)"
+        fi
+      fi
+    fi
+  fi
+
   say "phase 4/4: dispatch reference build"
   if [ -n "$COMMIT" ]; then
     run gh workflow run android-release.yml -f commit="$COMMIT" -R "$REPO"

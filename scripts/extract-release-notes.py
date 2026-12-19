@@ -24,13 +24,30 @@ from pathlib import Path
 MAX_LENGTH = 490
 
 
+# Play release-notes languages the XML deliberately does not ship.
+PLAY_UNSUPPORTED = {"uk"}
+
+# XML tags that must be ALIASED for the emitted whatsnew-<locale> file:
+# the listing uploader does the same (ar-SA is the XML/listing form, the
+# Play language code is bare ar).
+PLAY_LOCALE_ALIASES = {"ar-SA": "ar"}
+
 def parse_locale_sections(xml: str) -> dict[str, str]:
     """Extract locale tag content from pseudo-XML.
 
     Returns {locale: raw_content} for each <locale>...</locale> block.
+    TASK-1214: bare two-letter tags (<uk> today, any future one) parse
+    too; the PLAY_UNSUPPORTED skip keeps the uk exclusion intact (Play
+    has no uk-UA what's-new; shipping one fails the whole publish,
+    v1.11.0). fi ships as the full <fi-FI> tag (Play's Finnish code).
     """
-    pattern = re.compile(r"<([a-z]{2}-[A-Z]{2})>\n?(.*?)\n?</\1>", re.DOTALL)
-    return {m.group(1): m.group(2).strip() for m in pattern.finditer(xml)}
+    pattern = re.compile(r"<([a-z]{2}(?:-[A-Z]{2})?)>\n?(.*?)\n?</\1>", re.DOTALL)
+    return {
+        m.group(1): m.group(2).strip()
+        for m in pattern.finditer(xml)
+        if m.group(1) not in PLAY_UNSUPPORTED
+    }
+
 
 
 # The version-heading table, module-level so the recognition check below can
@@ -42,7 +59,9 @@ VERSION_HEADING = re.compile(
     r"Neuigkeiten in Version|Novedades de la versión|Nouveautés de la version|"
     r"Novidades da versão|Что нового в версии|Sürüm \S+ yenilikler|"
     r"Nowości w wersji|Новинки версії|संस्करण \S+ में नया क्या है|"
-    r"چه چیز جدید‌های نسخه \S+|\S+ 版本更新|מה חדש בגרסה \S+)[：:]?\s",
+    r"چه چیز جدید‌های نسخه \S+|\S+ 版本更新|מה חדש בגרסה \S+|"
+    r"Uutta versiossa|Nieuw in versie|バージョン \S+ の新機能|"
+    r"ما الجديد في الإصدار)[：:]?\s",
     re.MULTILINE,
 )
 
@@ -134,7 +153,8 @@ def extract_notes(
         elif not latest:
             print(f"Warning: No content for locale {locale}", file=sys.stderr)
         latest = truncate(latest)
-        (out / f"whatsnew-{locale}").write_text(latest, encoding="utf-8")
+        emit = PLAY_LOCALE_ALIASES.get(locale, locale)
+        (out / f"whatsnew-{emit}").write_text(latest, encoding="utf-8")
 
     return 0
 

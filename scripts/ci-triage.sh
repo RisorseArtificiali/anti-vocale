@@ -6,7 +6,21 @@
 #             GET/HEAD <url>" on a repo host, or a network exception inside
 #             the resolution chain). The code is innocent; a rerun heals it
 #             (Nightly run 48356382522 and run 48318392684, both Maven
-#             Central fetch blips).
+#             Central fetch blips). TASK-1213: the plugin-resolution blip
+#             joins this class ("Plugin [id: '...', ...] was not found in
+#             any of the following sources" with no fetch error line: the
+#             runner could not reach the plugin portal and the resolution
+#             error swallows the cause). Evidence: the 2026-12-19
+#             release-commit run (50463309986) carried the signature at
+#             attempt 1 and went green on its rerun with the same
+#             coordinates; runs 49867834908 and 49695530679 (2026-12-16)
+#             carry the same signature and are STILL RED; nobody reran
+#             them, which is exactly the gap this class closes (they now
+#             sit outside the 24h lookback; the newest-run state is what
+#             release-preflight reads). Discriminator trade-off, accepted:
+#             a genuinely nonexistent plugin coordinate produces the same
+#             signature, gets ONE bounded rerun, then stays red and
+#             reported.
 #             Discriminator: "Could not find" is NOT this class. A missing
 #             artifact (typo'd coordinate, vanished dependency) is a real
 #             red and a rerun cannot fix it.
@@ -120,6 +134,11 @@ classify() {
     echo NETWORK
   elif grep -qE "SocketTimeoutException|Connection reset|Read timed out|Connection refused" "$log" \
      && grep -qE "Could not resolve|Could not get resource" "$log"; then
+    echo NETWORK
+  # TASK-1213: the plugin-resolution blip. Brackets and quotes are
+  # wildcarded to keep the ERE quotable; the id:-anchored head admits
+  # every declaration shape (with version, without, with apply).
+  elif grep -qE 'Plugin .id:.*was not found in any of the following sources' "$log"; then
     echo NETWORK
   else
     echo BUILD
