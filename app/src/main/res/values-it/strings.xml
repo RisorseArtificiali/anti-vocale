@@ -1202,6 +1202,7 @@
     <string name="benchmark_init_failed">Inizializzazione di %1$s non riuscita</string>
     <string name="benchmark_unknown_backend">Backend sconosciuto: %1$s</string>
     <string name="benchmark_model_folder_missing">Cartella del modello mancante per %1$s</string>
+    <string name="benchmark_backend_unavailable">Motore di trascrizione non disponibile per %1$s</string>
     <string name="benchmark_failed">Benchmark non riuscito</string>
 
     <!-- Azioni -->

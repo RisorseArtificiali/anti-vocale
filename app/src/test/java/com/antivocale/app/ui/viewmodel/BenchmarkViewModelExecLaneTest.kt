@@ -36,10 +36,16 @@ import java.io.File
  * TASK-1176: the Cohere card's benchmark drives the exec lane. The VM must
  * route the cohere-transcribe entry id to the llm backend instance with a
  * LiteRTConfig over the resolved litertlm bundle FILE (not the variant dir
- * the click passes), key the result under the ENTRY id (never the shared
+ * the click passes) and key the result under the ENTRY id (never the shared
  * llm backend id, or a Cohere run would overwrite the Gemma card's cached
- * result), and cancel through LlmManager.cancelRunner (the runner's
- * blocking waitFor only unblocks when the PROCESS is destroyed).
+ * result).
+ *
+ * TASK-1178: cancel rides JOB cancellation into OmniRunnerExecutor's
+ * per-call watchdog (the cancelled call's own subprocess dies); the
+ * coordinator must NEVER kill the shared runner lane itself (the tail race:
+ * a user transcription that took the lane after the benchmark's own decode
+ * finished would die to a coordinator-side cancelRunner). The llmManager
+ * mock stays only to pin that zero-lane rule.
  *
  * TASK-912: the engine now lives in BenchmarkCoordinator (the VM is a thin
  * relay so the test SPI's benchmark op drives the same run). These tests
@@ -85,7 +91,7 @@ class BenchmarkViewModelExecLaneTest : ViewModelTeardownTest() {
     private fun coordinator(): com.antivocale.app.benchmark.BenchmarkCoordinator =
         com.antivocale.app.benchmark.BenchmarkCoordinator(
             benchmarkManager, backendManager, preferencesManager,
-            externalModelStore, appContext, llmManager)
+            externalModelStore, appContext)
 
     private fun vm(): BenchmarkViewModel = register(BenchmarkViewModel(coordinator()))
 
@@ -132,16 +138,44 @@ class BenchmarkViewModelExecLaneTest : ViewModelTeardownTest() {
     }
 
     /**
-     * Code-review round: cancelRunner fires only while the benchmark's own
-     * run is genuinely in flight, so this test HOLDS the run open (the
-     * manager answer blocks on a latch) and cancels mid-flight; a completed
-     * run must answer cancel without touching the lane (the next test).
+     * TASK-1178 finding 4: a missing llm BACKEND is an engine-availability
+     * problem, not a model-files problem; it must report the distinct
+     * benchmark_backend_unavailable message, never the folder-missing one
+     * that points the user at a pointless re-download.
+     */
+    @Test
+    fun `a missing llm backend reports the distinct unavailable state`() = kotlinx.coroutines.test.runTest {
+        val dir = tmp.newFolder("cohere-transcribe-no-backend")
+        File(dir, "cohere.litertlm").writeText("x")
+        every { backendManager.getBackend("llm") } returns null
+        every {
+            appContext.getString(com.antivocale.app.R.string.benchmark_backend_unavailable,
+                "cohere-transcribe")
+        } returns "unavailable cohere-transcribe"
+
+        val vm = vm()
+        vm.startBenchmark("cohere-transcribe", dir.absolutePath, "Cohere")
+        val state = kotlinx.coroutines.withTimeout(10_000) {
+            vm.benchmarkState.first {
+                it is com.antivocale.app.benchmark.BenchmarkState.Error
+            } as com.antivocale.app.benchmark.BenchmarkState.Error
+        }
+        assertEquals("unavailable cohere-transcribe", state.message)
+        assertNull(capturedConfigs.peek())
+    }
+
+    /**
+     * TASK-1178: a mid-flight cancel stops the run through JOB cancellation
+     * (the executor's per-call watchdog destroys the subprocess); the
+     * coordinator never touches the shared runner lane itself. This test
+     * HOLDS the run open (the manager answer blocks on a latch) and cancels
+     * mid-flight.
      */
     @Test
     @kotlinx.coroutines.ExperimentalCoroutinesApi
     // Review F5: the real-time latches below race runTest's default 10s
     // dispatch timeout, so this test carries its own generous timeout.
-    fun `cancel destroys the runner subprocess through cancelRunner`() = kotlinx.coroutines.test.runTest(timeout = 60.seconds) {
+    fun `cancel stops the run without touching the shared runner lane`() = kotlinx.coroutines.test.runTest(timeout = 60.seconds) {
         val dir = tmp.newFolder("cohere-transcribe-nano-en")
         File(dir, "cohere.litertlm").writeText("x")
 
@@ -164,12 +198,14 @@ class BenchmarkViewModelExecLaneTest : ViewModelTeardownTest() {
         assertTrue(vm.cancelBenchmark())
         runHold.countDown()
 
-        verify(exactly = 1) { llmManager.cancelRunner() }
+        // TASK-1178: the runner teardown is the executor watchdog's job now;
+        // the coordinator-side kill is the tail-race bug this task closes.
+        verify(exactly = 0) { llmManager.cancelRunner() }
     }
 
     /**
-     * Code-review round: cancelRunner fires ONLY while the benchmark's own
-     * run is in flight, so an idle dialog must not touch the lane.
+     * TASK-1178: an idle dialog must not touch the shared runner lane (the
+     * zero-lane rule in the class KDoc).
      */
     @Test
     fun `cancel with no run in flight never touches the runner`() {
@@ -194,8 +230,9 @@ class BenchmarkViewModelExecLaneTest : ViewModelTeardownTest() {
 
     /**
      * TASK-912: a cleared owner (the dialog's ViewModel going away) cancels
-     * ONLY its own scope's run and kills the exec-lane runner for it; an
-     * async-lane run the SPI started must survive the tab navigation.
+     * ONLY its own scope's run; an async-lane run the SPI started must
+     * survive the tab navigation. TASK-1178: the subprocess teardown is the
+     * executor watchdog's, never this class's (the zero-lane rule).
      */
     @Test
     // Review F5's timeout rationale: real-time latches race runTest's
@@ -228,10 +265,11 @@ class BenchmarkViewModelExecLaneTest : ViewModelTeardownTest() {
         coordinator.ownerCleared(dialogScope)
         verify(exactly = 0) { llmManager.cancelRunner() }
 
-        // The run's own owner clearing cancels it and destroys the runner.
+        // The run's own owner clearing cancels it; the subprocess teardown is
+        // the executor watchdog's job, never this class (TASK-1178).
         coordinator.ownerCleared(asyncLane)
         runHold.countDown()
-        verify(exactly = 1) { llmManager.cancelRunner() }
+        verify(exactly = 0) { llmManager.cancelRunner() }
     }
 
     /**

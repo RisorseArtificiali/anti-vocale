@@ -148,7 +148,10 @@ class LlmTranscriptionBackend @Inject constructor(
      * TASK-1161: the omni_runner exec lane. The samples are written to a
      * temp WAV file (the runner is file-based, the backend interface is
      * PCM-based) and the file goes to [LlmManager.transcribeViaRunner].
-     * The temp file is always cleaned up.
+     * The temp file is always cleaned up. TASK-1178: cancellation needs no
+     * handling here; the executor's per-call watchdog destroys exactly the
+     * cancelled call's own subprocess (a request queued behind another
+     * decode never started a process, so it has nothing to kill).
      */
     private suspend fun transcribeViaRunner(samples: FloatArray, sampleRate: Int): Result<TranscriptionResult> {
         val context = appContext ?: return Result.failure(
@@ -162,13 +165,6 @@ class LlmTranscriptionBackend @Inject constructor(
             tempWav.writeBytes(WavUtils.floatSamplesToWav(samples, sampleRate))
             llmManager.transcribeViaRunner(context, tempWav.absolutePath, durationMs)
                 .map { text -> TranscriptionResult(text = text) }
-        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
-            // TASK-1161 review: the service's cancellation path reaches here
-            // as a coroutine cancel; the blocking waitFor in the executor
-            // does not respond to it, so the subprocess must be killed
-            // explicitly before the cancellation propagates.
-            llmManager.cancelRunner()
-            throw e
         } finally {
             tempWav.delete()
         }

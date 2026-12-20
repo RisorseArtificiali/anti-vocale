@@ -882,6 +882,7 @@
     <string name="benchmark_init_failed">初始化 %1$s 失败</string>
     <string name="benchmark_unknown_backend">未知后端：%1$s</string>
     <string name="benchmark_model_folder_missing">%1$s 的模型文件夹缺失</string>
+    <string name="benchmark_backend_unavailable">%1$s 的转写引擎不可用</string>
     <string name="benchmark_failed">基准测试失败</string>
     <string name="model_info_relative_speed">速度：%s</string>
     <string name="model_info_close">关闭</string>

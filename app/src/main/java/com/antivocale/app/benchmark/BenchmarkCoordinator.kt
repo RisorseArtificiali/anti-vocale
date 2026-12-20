@@ -5,7 +5,6 @@ import com.antivocale.app.R
 import com.antivocale.app.data.ExternalModelStore
 import com.antivocale.app.data.PreferencesManager
 import com.antivocale.app.data.catalog.BundledCatalog
-import com.antivocale.app.manager.LlmManager
 import com.antivocale.app.transcription.BackendConfig
 import com.antivocale.app.transcription.BuiltInBackendIds
 import com.antivocale.app.transcription.InferenceProvider
@@ -29,8 +28,10 @@ import kotlinx.coroutines.launch
  * button AND the test SPI's benchmark op. Extracted verbatim from
  * [com.antivocale.app.ui.viewmodel.BenchmarkViewModel] (which had been the
  * only starter): the gates, the config assembly (prefs + language policy +
- * provider resolution), the Cohere exec-lane routing with its ENTRY-keyed
- * result id, and the cancel race that kills the omni_runner subprocess.
+ * provider resolution), and the Cohere exec-lane routing with its
+ * ENTRY-keyed result id. TASK-1178: cancellation is JOB cancellation only;
+ * the omni_runner subprocess teardown belongs to OmniRunnerExecutor's
+ * per-call watchdog, so this class never kills the shared runner lane.
  * The honesty rule this protects: whatever starts a benchmark, the button
  * or a script, it measures the same thing through the same assembly (no
  * parallel SPI-side config builder can drift from the dialog's).
@@ -52,21 +53,12 @@ class BenchmarkCoordinator @Inject constructor(
     // TASK-547: the phone-locale pin needs the DEVICE locale; the benchmark
     // must resolve it exactly like the orchestrator load path does.
     @ApplicationContext private val appContext: Context,
-    // TASK-1176: the Cohere exec lane drives the SAME llm backend instance
-    // the orchestrator uses (a speech2text bundle routes initialize to the
-    // OMNI_RUNNER lane, transcribeAudio dispatches the omni_runner
-    // subprocess); cancel must destroy that runner's PROCESS, not just the
-    // coroutine, so cancelRunner rides here.
-    private val llmManager: LlmManager,
 ) {
 
     private data class BenchmarkTarget(
         val backendId: String,
         val modelPath: String,
         val displayName: String,
-        // TASK-1176 review F3: the runner kill rides this flag (only an
-        // in-flight EXEC-LANE run owns the omni_runner subprocess).
-        val execLane: Boolean = false,
     )
 
     /** /simplify: the run's resolved pieces, named instead of a Triple whose slots only line up by position. */
@@ -100,16 +92,11 @@ class BenchmarkCoordinator @Inject constructor(
     private var ownerScope: CoroutineScope? = null
 
     fun startBenchmark(backendId: String, modelPath: String, displayName: String, scope: CoroutineScope) = synchronized(lock) {
-        // Review F3: the runner kill rides the PREVIOUS target's lane and
-        // only while that run is genuinely in flight; the kill must happen
-        // BEFORE the job cancel (cancel flips isActive, and a cancelled job
-        // waiting in the executor's blocking waitFor still owns the process).
-        val previousTarget = lastTarget
-        val previousInFlight = runJob?.isActive == true
+        // TASK-1178: cancelling the previous run's JOB is the whole teardown
+        // (the per-call watchdog inside OmniRunnerExecutor destroys exactly
+        // the cancelled run's own subprocess; the zero-lane rule in the
+        // class KDoc).
         runJob?.cancel()
-        if (previousInFlight && previousTarget?.execLane == true) {
-            llmManager.cancelRunner()
-        }
         ownerScope = scope
         _targetName.value = displayName
         _state.value = BenchmarkState.Idle
@@ -130,9 +117,7 @@ class BenchmarkCoordinator @Inject constructor(
 
         // Review F6: the rerun target is set only AFTER the gates, so a
         // rejected engine never becomes a rerunnable error loop.
-        lastTarget = BenchmarkTarget(
-            backendId, modelPath, displayName,
-            execLane = BuiltInBackendIds.isCohereTranscribe(backendId))
+        lastTarget = BenchmarkTarget(backendId, modelPath, displayName)
 
         // TASK-1176: the Cohere exec lane. The llm backend instance IS the
         // exec lane once initialized on a speech2text bundle (the LiteRT
@@ -145,24 +130,39 @@ class BenchmarkCoordinator @Inject constructor(
         // Resolved on IO (a directory walk), inside the ONE launch block
         // below so both arms share the run/fold tail.
         // TASK-1176 lead review F3: a cancelled run must not speak AFTER the
-        // user's cancel. Killing the runner subprocess (cancelBenchmark)
-        // unblocks the executor's waitFor with a non-zero exit, so the run
-        // tail below RESUMES and its fold would overwrite the Idle the
-        // cancel just wrote. The job reference is published through the
-        // holder so the tail (and the onProgress callbacks, which run
-        // synchronously inside runBenchmark in THIS coroutine) can check the
-        // cancel state before every write. Same race exists pre-branch on
-        // the sherpa lanes (pre-existing; recorded in the task notes).
+        // user's cancel. TASK-1178: the job cancel unblocks the executor's
+        // blocking waitFor by way of OmniRunnerExecutor's per-call watchdog
+        // (it destroys the cancelled call's own subprocess, the waitFor
+        // returns, and the run tail below RESUMES), so the tail and every
+        // error arm must check the cancel state before writing. The job
+        // reference is published through the holder so the tail (and the
+        // onProgress callbacks, which run synchronously inside runBenchmark
+        // in THIS coroutine) can check the cancel state before every write.
         val jobRef = java.util.concurrent.atomic.AtomicReference<Job>()
         runJob = scope.launch(Dispatchers.IO) {
             jobRef.set(currentCoroutineContext()[Job])
+            val cancelled = { jobRef.get()?.isActive == false }
             val target = if (BuiltInBackendIds.isCohereTranscribe(backendId)) {
+                // TASK-1178 finding 4: the two failure causes are distinct
+                // user problems and must not share a message. A missing
+                // bundle FILE is a model-files problem (re-download can fix
+                // it); a missing llm BACKEND is an engine-availability
+                // problem no re-download ever fixes.
                 val bundleFile = resolveBundleFile(modelPath)
+                if (bundleFile == null) {
+                    if (!cancelled()) {
+                        _state.value = BenchmarkState.Error(
+                            appContext.getString(R.string.benchmark_model_folder_missing, backendId))
+                    }
+                    return@launch
+                }
                 val llmBackend = backendManager.getBackend(
                     com.antivocale.app.transcription.LlmTranscriptionBackend.BACKEND_ID)
-                if (bundleFile == null || llmBackend == null) {
-                    _state.value = BenchmarkState.Error(
-                        appContext.getString(R.string.benchmark_model_folder_missing, backendId))
+                if (llmBackend == null) {
+                    if (!cancelled()) {
+                        _state.value = BenchmarkState.Error(
+                            appContext.getString(R.string.benchmark_backend_unavailable, backendId))
+                    }
                     return@launch
                 }
                 // The result must be keyed by the ENTRY id, never the llm
@@ -172,11 +172,10 @@ class BenchmarkCoordinator @Inject constructor(
                     BackendConfig.LiteRTConfig(modelPath = bundleFile.absolutePath),
                     backendId)
             } else {
-                val cfg = buildConfig(backendId, modelPath) ?: return@launch
+                val cfg = buildConfig(backendId, modelPath, cancelled) ?: return@launch
                 RunTarget(backend, cfg, backendId)
             }
 
-            val cancelled = { jobRef.get()?.isActive == false }
             val result = benchmarkManager.runBenchmark(
                 backend = target.runBackend,
                 config = target.config,
@@ -203,7 +202,11 @@ class BenchmarkCoordinator @Inject constructor(
      * the only per-id differences between the two routes. Returns null after
      * reporting the error state (missing record, unsupported engine).
      */
-    private suspend fun buildConfig(backendId: String, modelPath: String): BackendConfig? {
+    private suspend fun buildConfig(
+        backendId: String,
+        modelPath: String,
+        cancelled: () -> Boolean,
+    ): BackendConfig? {
         val threadCount = preferencesManager.threadCount.first()
         val providerPref = preferencesManager.inferenceProvider.first()
         val resolvedProvider = InferenceProvider.resolve(providerPref)
@@ -220,8 +223,13 @@ class BenchmarkCoordinator @Inject constructor(
             val record = externalModelStore.byId(
                 backendId.removePrefix(com.antivocale.app.data.ExternalModelRecord.BACKEND_ID_PREFIX))
                 ?: run {
-                    _state.value = BenchmarkState.Error(
-                        appContext.getString(R.string.benchmark_model_folder_missing, backendId))
+                    // Review round (TASK-1178): every error write in the run
+                    // coroutine checks the cancel state, so a superseded run
+                    // cannot land its Error over the next run's state.
+                    if (!cancelled()) {
+                        _state.value = BenchmarkState.Error(
+                            appContext.getString(R.string.benchmark_model_folder_missing, backendId))
+                    }
                     return null
                 }
             // KEEP IN SYNC with the orchestrator's loadExternalBackend
@@ -240,8 +248,10 @@ class BenchmarkCoordinator @Inject constructor(
             )
         } else {
             val entry = BundledCatalog.byId(backendId) ?: run {
-                _state.value = BenchmarkState.Error(
-                    appContext.getString(R.string.benchmark_unsupported_engine))
+                if (!cancelled()) {
+                    _state.value = BenchmarkState.Error(
+                        appContext.getString(R.string.benchmark_unsupported_engine))
+                }
                 return null
             }
             BackendConfig.SherpaOnnxConfig(
@@ -271,17 +281,12 @@ class BenchmarkCoordinator @Inject constructor(
     fun cancelBenchmark(): Boolean = synchronized(lock) {
         val job = runJob ?: return false
         val inFlight = job.isActive
-        val execLane = lastTarget?.execLane == true
-        // Review F1: cancel the job TOO (the fold must not overwrite the
-        // cancelled state or persist a result the user cancelled); the
-        // runner kill (review F3: only for an in-flight EXEC-LANE run)
-        // unblocks the blocking waitFor so the cancelled job actually
-        // stops.
+        // Review F1: the job cancel is required, not just the state reset
+        // (the fold must not overwrite the cancelled state or persist a
+        // result the user cancelled); the executor watchdog unblocks the
+        // blocking waitFor so the job actually stops.
         job.cancel()
         runJob = null
-        if (inFlight && execLane) {
-            llmManager.cancelRunner()
-        }
         _state.value = BenchmarkState.Idle
         inFlight
     }
@@ -323,12 +328,6 @@ class BenchmarkCoordinator @Inject constructor(
     fun ownerCleared(scope: CoroutineScope) = synchronized(lock) {
         val mine = ownerScope === scope
         if (mine && runJob?.isActive == true) {
-            // Same gap as cancelBenchmark: a VM cleared mid-exec-lane run
-            // leaves the subprocess decoding to completion with the result
-            // discarded.
-            if (lastTarget?.execLane == true) {
-                llmManager.cancelRunner()
-            }
             runJob?.cancel()
         }
         if (mine && runJob?.isActive != true) {

@@ -991,6 +991,7 @@
     <string name="benchmark_init_failed">%1$s आरंभ नहीं हो सका</string>
     <string name="benchmark_unknown_backend">अज्ञात बैकएंड: %1$s</string>
     <string name="benchmark_model_folder_missing">%1$s के लिए मॉडल फ़ोल्डर गुम है</string>
+    <string name="benchmark_backend_unavailable">%1$s के लिए ट्रांसक्रिप्शन इंजन अनुपलब्ध है</string>
     <string name="benchmark_failed">बेंचमार्क विफल</string>
     <string name="model_info_relative_speed">गति: %s</string>
     <string name="model_info_close">बंद करें</string>

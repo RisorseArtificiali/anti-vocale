@@ -1039,6 +1039,7 @@
     <string name="benchmark_init_failed">Не удалось инициализировать %1$s</string>
     <string name="benchmark_unknown_backend">Неизвестный движок: %1$s</string>
     <string name="benchmark_model_folder_missing">Отсутствует папка модели для %1$s</string>
+    <string name="benchmark_backend_unavailable">Механизм транскрипции недоступен для %1$s</string>
     <string name="benchmark_failed">Не удалось выполнить тест</string>
     <string name="model_info_relative_speed">Скорость: %s</string>
     <string name="model_info_close">Закрыть</string>

@@ -7,6 +7,7 @@ import com.antivocale.app.R
 import com.antivocale.app.data.PreferencesManager
 import com.antivocale.app.transcription.BackendConfig
 import com.antivocale.app.transcription.BackendRegistry
+import com.antivocale.app.transcription.InferenceProvider
 import com.antivocale.app.transcription.TranscriptionBackend
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -177,7 +178,20 @@ class BenchmarkManager @Inject constructor(
                     inferenceTimeMs = inferenceTimeMs,
                     audioDurationSeconds = SAMPLE_DURATION_SECONDS,
                     peakMemoryMb = peakMemoryMb,
-                    provider = (config as? BackendConfig.SherpaOnnxConfig)?.provider ?: ""
+                    provider = when (config) {
+                        is BackendConfig.SherpaOnnxConfig -> config.provider
+                        // Review round (TASK-1178): external configs carry the
+                        // resolved provider the external engine actually
+                        // applies, so persist it like the sherpa arm.
+                        is BackendConfig.ExternalConfig -> config.provider
+                        // TASK-1178 finding 3: the exec-lane run persists the
+                        // provider the runner itself runs with; the executor
+                        // hardcodes cpu, so persisting the user's sherpa
+                        // provider preference here would lie about the lane
+                        // and leave the Cohere card's cached row empty.
+                        is BackendConfig.LiteRTConfig -> InferenceProvider.CPU
+                        else -> ""
+                    }
                 )
 
                 saveResult(result)

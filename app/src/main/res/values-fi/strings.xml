@@ -938,6 +938,7 @@
     <string name="benchmark_init_failed">Kohteen %1$s alustus epäonnistui</string>
     <string name="benchmark_unknown_backend">Tuntematon taustajärjestelmä: %1$s</string>
     <string name="benchmark_model_folder_missing">Mallikansio puuttuu kohteelle %1$s</string>
+    <string name="benchmark_backend_unavailable">Transkriptiomoottori ei ole käytettävissä kohteelle %1$s</string>
     <string name="benchmark_failed">Suorituskykytesti epäonnistui</string>
     <string name="model_info_relative_speed">Nopeus: %s</string>
     <string name="model_info_close">Sulje</string>

@@ -1067,6 +1067,7 @@
     <string name="benchmark_init_failed">Nie udało się zainicjować %1$s</string>
     <string name="benchmark_unknown_backend">Nieznany backend: %1$s</string>
     <string name="benchmark_model_folder_missing">Brak folderu modelu dla %1$s</string>
+    <string name="benchmark_backend_unavailable">Silnik transkrypcji niedostępny dla %1$s</string>
     <string name="benchmark_failed">Benchmark nie powiódł się</string>
     <string name="model_info_relative_speed">Szybkość: %s</string>
     <string name="model_info_close">Zamknij</string>

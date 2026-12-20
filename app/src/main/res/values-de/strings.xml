@@ -992,6 +992,7 @@
     <string name="benchmark_init_failed">Initialisierung von %1$s fehlgeschlagen</string>
     <string name="benchmark_unknown_backend">Unbekanntes Backend: %1$s</string>
     <string name="benchmark_model_folder_missing">Modellordner fehlt für %1$s</string>
+    <string name="benchmark_backend_unavailable">Transkriptions-Engine für %1$s nicht verfügbar</string>
     <string name="benchmark_failed">Benchmark fehlgeschlagen</string>
     <string name="model_info_relative_speed">Geschwindigkeit: %s</string>
     <string name="model_info_close">Schließen</string>

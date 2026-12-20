@@ -876,9 +876,10 @@ open class LlmManager @Inject constructor(
      * in nativeLibraryDir; the transcription flow calls THIS method on
      * that backend (the runner does its own 30s window segmentation).
      *
-     * Cancelling the caller does not stop the subprocess: the flow-side
-     * wiring must call [OmniRunnerExecutor.cancel] on its cancellation
-     * path (the accepted no-partial-text cost lives there).
+     * TASK-1178: cancelling the caller stops THIS call's subprocess through
+     * the executor's per-call cancellation watchdog (the accepted
+     * no-partial-text cost lives there). [cancelRunner] remains only for
+     * the authoritative teardown in [unload].
      *
      * @param audioDurationMs the source duration when the caller knows it;
      *   scales the subprocess watchdog for long files.
@@ -1103,10 +1104,11 @@ open class LlmManager @Inject constructor(
     }
 
     /**
-     * TASK-1161 review: kills the in-flight omni_runner subprocess (if any).
-     * Called from the service's cancellation path (via the backend's
-     * CancellationException handler) and from unload(). The accepted cost:
-     * no partial text (the runner writes only at completion).
+     * TASK-1161 review / TASK-1178: kills the in-flight omni_runner subprocess
+     * (if any). UNLOAD-ONLY now: [unload]'s authoritative teardown calls this
+     * on a backend switch or model change; per-call cancellation destroys each
+     * call's own subprocess inside OmniRunnerExecutor's guard. The accepted
+     * cost: no partial text (the runner writes only at completion).
      */
     fun cancelRunner() {
         omniRunnerExecutor?.let { executor ->

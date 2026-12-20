@@ -1053,6 +1053,7 @@
     <string name="benchmark_init_failed">אתחול %1$s נכשל</string>
     <string name="benchmark_unknown_backend">מנוע לא מוכר: %1$s</string>
     <string name="benchmark_model_folder_missing">תיקיית המודל חסרה עבור %1$s</string>
+    <string name="benchmark_backend_unavailable">מנוע התמלול אינו זמין עבור %1$s</string>
     <string name="benchmark_failed">מדידת הביצועים נכשלה</string>
     <string name="model_info_relative_speed">מהירות: %s</string>
     <string name="model_info_close">סגירה</string>

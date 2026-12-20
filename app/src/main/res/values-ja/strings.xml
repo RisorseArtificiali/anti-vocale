@@ -1207,6 +1207,7 @@
     <string name="benchmark_init_failed">%1$s の初期化に失敗しました</string>
     <string name="benchmark_unknown_backend">不明なバックエンド: %1$s</string>
     <string name="benchmark_model_folder_missing">%1$s のモデルフォルダが見つかりません</string>
+    <string name="benchmark_backend_unavailable">%1$s の文字起こしエンジンは利用できません</string>
     <string name="benchmark_failed">ベンチマークに失敗しました</string>
     <string name="session_paused_notification_text">%2$s 中 %1$s で一時停止</string>
     <string name="session_resume_action">再開</string>

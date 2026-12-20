@@ -5,8 +5,14 @@ import android.content.pm.ApplicationInfo
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -145,7 +151,10 @@ class OmniRunnerExecutorTest {
         assertTrue(
             "expected the timeout cause, got: ${result.exceptionOrNull()?.message}",
             result.exceptionOrNull()?.message?.contains("did not finish") == true)
-        verify(exactly = 1) { process.destroyForcibly() }
+        // TASK-1178: the deadline arm and the cancelled guard may both fire;
+        // destroyForcibly on an exited process is a no-op, so the count is
+        // at-least, not exact.
+        verify(atLeast = 1) { process.destroyForcibly() }
     }
 
     @Test
@@ -191,6 +200,92 @@ class OmniRunnerExecutorTest {
 
         assertTrue(result.isSuccess)
         assertEquals("trascrizione di prova", result.getOrNull())
+    }
+
+    /**
+     * TASK-1178: cancelling the CALLING coroutine must destroy that call's
+     * own subprocess PROMPTLY (not at the waitFor deadline) and never a
+     * process another call owns: the tail-race rule, where a benchmark
+     * cancel must not reach a transcription that took the lane after the
+     * benchmark's own decode finished. Two overlapping executes on one
+     * executor; cancel caller 1; only process 1 dies; caller 2's process
+     * survives until ITS cancel.
+     *
+     * PRECONDITION NOTE: production NEVER runs two executes concurrently;
+     * LlmManager.transcribeViaRunner serializes every caller behind
+     * audioMutex (the single-slot [OmniRunnerExecutor.process] field and
+     * the unload-only [OmniRunnerExecutor.cancel] assume it). The overlap
+     * here exists solely to prove the watchdog's PER-CALL ownership with
+     * two live handles; it is not a sanctioned calling pattern, and the
+     * guard works exactly because each call destroys only its own handle.
+     */
+    @Test
+    fun `cancelling the caller destroys only that call's process`() = runBlocking {
+        fun heldProcess(started: CountDownLatch, release: CountDownLatch): Process {
+            val process = mockk<Process>(relaxed = true)
+            every { process.waitFor(any(), any<TimeUnit>()) } answers {
+                started.countDown()
+                release.await(10, TimeUnit.SECONDS)
+                false
+            }
+            every { process.destroyForcibly() } answers {
+                release.countDown()
+                process
+            }
+            return process
+        }
+
+        val started1 = CountDownLatch(1)
+        val started2 = CountDownLatch(1)
+        val release1 = CountDownLatch(1)
+        val release2 = CountDownLatch(1)
+        val p1 = heldProcess(started1, release1)
+        val p2 = heldProcess(started2, release2)
+        // Bind each process to ITS CALL, not to start order: the two IO
+        // coroutines may start in any order, and ownership assertions must
+        // key on the caller. The audio path is the per-call discriminator the
+        // builderFactory can see.
+        val audio1 = tmp.newFile("call1.wav").apply { writeText("a1") }
+        val audio2 = tmp.newFile("call2.wav").apply { writeText("a2") }
+        val processByAudio = mapOf(audio1.absolutePath to p1, audio2.absolutePath to p2)
+        val executor = OmniRunnerExecutor().apply {
+            builderFactory = { command ->
+                val audio = command.first { it.startsWith("--audio_path=") }
+                    .removePrefix("--audio_path=")
+                val builder = mockk<ProcessBuilder>()
+                every { builder.environment() } returns mutableMapOf()
+                every { builder.redirectOutput(any<File>()) } returns builder
+                every { builder.redirectError(any<File>()) } returns builder
+                every { builder.start() } answers { processByAudio.getValue(audio) }
+                builder
+            }
+        }
+
+        val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+        val jobs = listOf(
+            scope.launch {
+                try { executor.execute(context, modelFile.absolutePath, audio1.absolutePath) }
+                catch (_: CancellationException) { }
+            },
+            scope.launch {
+                try { executor.execute(context, modelFile.absolutePath, audio2.absolutePath) }
+                catch (_: CancellationException) { }
+            },
+        )
+        assertTrue("process 1 never started", started1.await(5, TimeUnit.SECONDS))
+        assertTrue("process 2 never started", started2.await(5, TimeUnit.SECONDS))
+
+        jobs[0].cancel()
+        // Promptness is the ownership proof: without the per-call watchdog the
+        // destroy only lands when the 10-minute waitFor deadline path fires.
+        verify(timeout = 2_000, atLeast = 1) { p1.destroyForcibly() }
+        verify(exactly = 0) { p2.destroyForcibly() }
+        jobs[0].cancelAndJoin()
+
+        jobs[1].cancel()
+        verify(timeout = 2_000, atLeast = 1) { p2.destroyForcibly() }
+        jobs[1].cancelAndJoin()
+        scope.cancel()
     }
 
     @Test

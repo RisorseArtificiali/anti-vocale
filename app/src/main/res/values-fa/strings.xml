@@ -1201,6 +1201,7 @@
     <string name="benchmark_init_failed">راه‌اندازی %1$s ناموفق بود</string>
     <string name="benchmark_unknown_backend">بک‌اند ناشناخته: %1$s</string>
     <string name="benchmark_model_folder_missing">پوشه مدل برای %1$s وجود ندارد</string>
+    <string name="benchmark_backend_unavailable">موتور تبدیل گفتار برای %1$s در دسترس نیست</string>
     <string name="benchmark_failed">بنچمارک ناموفق بود</string>
 
     <!-- Actions -->

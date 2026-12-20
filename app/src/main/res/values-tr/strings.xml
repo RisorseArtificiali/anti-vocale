@@ -1045,6 +1045,7 @@
     <string name="benchmark_init_failed">%1$s başlatılamadı</string>
     <string name="benchmark_unknown_backend">Bilinmeyen arka uç: %1$s</string>
     <string name="benchmark_model_folder_missing">%1$s için model klasörü eksik</string>
+    <string name="benchmark_backend_unavailable">%1$s için transkripsiyon motoru kullanılamıyor</string>
     <string name="benchmark_failed">Kıyaslama başarısız oldu</string>
     <string name="model_info_relative_speed">Hız: %s</string>
     <string name="model_info_close">Kapat</string>

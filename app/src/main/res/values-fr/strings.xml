@@ -896,6 +896,7 @@
     <string name="benchmark_init_failed">Échec de l\'initialisation de %1$s</string>
     <string name="benchmark_unknown_backend">Backend inconnu : %1$s</string>
     <string name="benchmark_model_folder_missing">Dossier du modèle manquant pour %1$s</string>
+    <string name="benchmark_backend_unavailable">Moteur de transcription indisponible pour %1$s</string>
     <string name="benchmark_failed">Échec du benchmark</string>
     <string name="model_info_relative_speed">Vitesse : %s</string>
     <string name="model_info_close">Fermer</string>

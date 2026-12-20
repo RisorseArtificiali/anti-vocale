@@ -3,7 +3,14 @@ package com.antivocale.app.transcription
 import android.content.Context
 import android.util.Log
 import androidx.annotation.VisibleForTesting
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -23,9 +30,10 @@ import javax.inject.Inject
  * file is a failure with a diagnostic message.
  *
  * Accepted cost: cancellation yields NO partial text. The runner
- * accumulates its 30s windows internally and flushes only at the end, so
- * [cancel] (and the deadline watchdog) destroys the process and the whole
- * transcript is lost; a later retry restarts from zero.
+ * accumulates its 30s windows internally and flushes only at the end, so a
+ * cancelled run (the per-call watchdog, the deadline, or the external
+ * [cancel]) destroys the process and the whole transcript is lost; a later
+ * retry restarts from zero.
  *
  * Fable conditions honored from the spike review:
  * - stdout/stderr are redirected to files, so a chatty runner cannot fill
@@ -41,8 +49,9 @@ class OmniRunnerExecutor @Inject constructor() {
     private val tag = "OmniRunnerExecutor"
 
     /**
-     * The one live subprocess handle. Volatile: [cancel] arrives from the
-     * service's cancellation thread while [execute] runs on Dispatchers.IO.
+     * The one live subprocess handle. TASK-1178: read only by the
+     * unload-only [cancel] (the authoritative teardown); per-call
+     * cancellation destroys each call's own handle inside [execute].
      */
     @Volatile
     private var process: Process? = null
@@ -93,7 +102,10 @@ class OmniRunnerExecutor @Inject constructor() {
             Log.i(tag, "executing omni_runner for $audioPath (model $modelPath)")
             val command = listOf(
                 runner.absolutePath,
-                "--backend=cpu",
+                // One source of truth for the lane's provider: the persisted
+                // benchmark row (BenchmarkManager) derives from this same
+                // constant (TASK-1178 finding 3).
+                "--backend=${InferenceProvider.CPU}",
                 "--model_name=whisper",
                 "--model_path=$modelPath",
                 "--audio_path=$audioPath",
@@ -115,35 +127,58 @@ class OmniRunnerExecutor @Inject constructor() {
             }
             process = started
 
-            val deadlineMs = maxOf(DEFAULT_DEADLINE_MS, audioDurationMs * DURATION_HEADROOM_FACTOR)
-            val exited = started.waitFor(deadlineMs, TimeUnit.MILLISECONDS)
-            if (!exited) {
-                started.destroyForcibly()
-                return@withContext Result.failure(IllegalStateException(
-                    "omni_runner did not finish in ${deadlineMs / 1000}s " +
-                        "(audio ${audioDurationMs}ms); process destroyed"))
-            }
+            // TASK-1178: the per-call cancellation watchdog. The blocking
+            // waitFor below does not respond to coroutine cancellation, so a
+            // sibling coroutine whose finally destroys THIS call's process
+            // handle makes cancellation both prompt and precisely scoped: a
+            // cancelled caller can never take down a subprocess another call
+            // owns (the tail race: a user transcription that took the lane
+            // after a benchmark's own decode finished must survive the
+            // benchmark's cancel). ATOMIC start guarantees the guard runs its
+            // finally even when cancellation lands while it is being created;
+            // destroyForcibly on an already-exited process is a no-op, so the
+            // fire-after-exit windows are safe.
+            coroutineScope {
+                // TASK-1178: the guard destroys THIS call's own process when
+                // its caller is cancelled (see cancellationGuard for the
+                // ATOMIC rationale and the tail-race scoping rule).
+                val guard = cancellationGuard(started)
+                try {
+                    val deadlineMs = maxOf(DEFAULT_DEADLINE_MS, audioDurationMs * DURATION_HEADROOM_FACTOR)
+                    val exited = started.waitFor(deadlineMs, TimeUnit.MILLISECONDS)
+                    if (!exited) {
+                        started.destroyForcibly()
+                        return@coroutineScope Result.failure(IllegalStateException(
+                            "omni_runner did not finish in ${deadlineMs / 1000}s " +
+                                "(audio ${audioDurationMs}ms); process destroyed"))
+                    }
 
-            val exitCode = started.exitValue()
-            if (exitCode != 0) {
-                val stderrTail = readTail(stderrFile, STDERR_TAIL_CHARS)
-                return@withContext Result.failure(IllegalStateException(
-                    "omni_runner exited with code $exitCode" +
-                        if (stderrTail.isBlank()) "" else "; stderr: $stderrTail"))
-            }
+                    val exitCode = started.exitValue()
+                    if (exitCode != 0) {
+                        val stderrTail = readTail(stderrFile, STDERR_TAIL_CHARS)
+                        return@coroutineScope Result.failure(IllegalStateException(
+                            "omni_runner exited with code $exitCode" +
+                                if (stderrTail.isBlank()) "" else "; stderr: $stderrTail"))
+                    }
 
-            // Output-only-from-file: a zero exit with no artifact is a
-            // failure, not an empty transcript.
-            if (!outputFile.exists() || outputFile.readText().isBlank()) {
-                // TASK-1161 review: silent audio produces exactly this case
-                // (exit 0, empty output); map it to the pipeline's typed
-                // no-transcription exception so blank diagnostics work.
-                Log.w(tag, "omni_runner exited 0 with empty output; " +
-                    "stdout: ${readTail(stdoutFile, STDERR_TAIL_CHARS)}")
-                return@withContext Result.failure(
-                    TranscriptionException.NoTranscriptionProduced())
+                    // Output-only-from-file: a zero exit with no artifact is a
+                    // failure, not an empty transcript. Read once: the text is
+                    // both the blankness check and the payload.
+                    val text = if (outputFile.exists()) outputFile.readText() else ""
+                    if (text.isBlank()) {
+                        // TASK-1161 review: silent audio produces exactly this case
+                        // (exit 0, empty output); map it to the pipeline's typed
+                        // no-transcription exception so blank diagnostics work.
+                        Log.w(tag, "omni_runner exited 0 with empty output; " +
+                            "stdout: ${readTail(stdoutFile, STDERR_TAIL_CHARS)}")
+                        return@coroutineScope Result.failure(
+                            TranscriptionException.NoTranscriptionProduced())
+                    }
+                    Result.success(text)
+                } finally {
+                    guard.cancel()
+                }
             }
-            Result.success(outputFile.readText())
         } finally {
             process = null
             outputFile.delete()
@@ -154,10 +189,31 @@ class OmniRunnerExecutor @Inject constructor() {
     }
 
     /**
-     * Kills the in-flight runner subprocess. Reaches ONLY the owned
-     * [Process] handle: a pgrep-style name scan would self-match the app
-     * process (proven in the spike). The transcript of a cancelled run is
-     * lost by design; see the class KDoc's accepted cost.
+     * TASK-1178: the per-call cancellation guard. ATOMIC start guarantees the
+     * guard reaches its destroy finally even when cancellation lands while the
+     * guard is being created (DEFAULT start would cancel it unstarted and
+     * leave the blocking waitFor stuck until the deadline). The destroy is
+     * unconditional: destroyForcibly on an already-exited process is a no-op,
+     * so the timeout arm's own destroy plus this one are both safe. The
+     * @OptIn stays on this private helper so callers of [execute] see no
+     * delicate-API requirement: the concern is purely internal.
+     */
+    @OptIn(DelicateCoroutinesApi::class)
+    private fun CoroutineScope.cancellationGuard(started: Process): Job =
+        launch(start = CoroutineStart.ATOMIC) {
+            try {
+                awaitCancellation()
+            } finally {
+                started.destroyForcibly()
+            }
+        }
+
+    /**
+     * Kills the in-flight runner subprocess. TASK-1178: this is now the
+     * UNLOAD-ONLY teardown (LlmManager.unload's authoritative kill); the
+     * caller-cancellation path is the per-call guard inside [execute].
+     * Reaches ONLY the owned [Process] handle: a pgrep-style name scan would
+     * self-match the app process (proven in the spike).
      */
     fun cancel() {
         process?.destroyForcibly()
