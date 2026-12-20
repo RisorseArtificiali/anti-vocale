@@ -228,6 +228,10 @@ class LlmManagerLiteRTUpgradeTest {
 
     @Test
     fun `initialize with LiteRTConfig delegates to llmManager`() = runTest {
+        // TASK-1177: the backend's pin gate reads the bundled catalog on
+        // every initialize; this JVM test has no app assets, so it seeds the
+        // empty catalog (the ungated path: no variant matches the dir).
+        com.antivocale.app.data.catalog.BundledCatalog.seed(emptyList())
         val llmManager = mockk<LlmManager>()
         every { llmManager.initialize(any(), any()) } returns Result.success(Unit)
 

@@ -2675,7 +2675,29 @@ class TranscriptionOrchestrator @Inject constructor(
      * file, fall back to the generic one: loading the generic default
      * blindly after a headless activation would serve the GEMMA bundle
      * credited as Cohere. TASK-1164's first-class backend retires this.
+     *
+     * TASK-1177: the load rides the TASK-661 heal contract (INTERIM: the
+     * second copy of the heal skeleton beside [healModelDir], inline because
+     * no BackendDescriptor exists for the keyed-preference lane and
+     * TASK-1164 retires it. One gap vs the sherpa arm: the sibling switch
+     * does not stamp the History row's switchedToSibling note). The backend's
+     * pin gate types a corrupt bundle [TranscriptionException.CorruptModelFiles];
+     * only that verdict deletes anything (the dir goes, the Models tab
+     * re-offers the download) and a validating sibling variant takes over
+     * with ONE transparent retry. No nested heal: a corrupt sibling gets
+     * its own heal chain on the next request (the sherpa arm's bound).
      */
+    /**
+     * Review round (TASK-1177): the language set of a Cohere variant dir, for
+     * the sibling switch's cross-language guard. Empty when the dir names no
+     * variant (the conservative answer: no switch).
+     */
+    private fun cohereVariantLanguages(dirName: String): Set<String> {
+        val entry = BundledCatalog.byId(BuiltInBackendIds.COHERE_TRANSCRIBE) ?: return emptySet()
+        val variant = entry.variants.firstOrNull { it.dirName == dirName } ?: return emptySet()
+        return entry.languagesFor(variant).toSet()
+    }
+
     private suspend fun loadCohereBackend(context: Context): Result<Unit> {
         val keyed = preferencesManager
             .sherpaModelPath(BuiltInBackendIds.COHERE_TRANSCRIBE).first()
@@ -2684,11 +2706,66 @@ class TranscriptionOrchestrator @Inject constructor(
         val modelPath = fromKeyedDir
             ?: preferencesManager.modelPath.first()?.takeIf { java.io.File(it).isFile }
             ?: return Result.failure(TranscriptionException.NotInitialized())
-        return backendManager.setActiveBackend(
+        val load = backendManager.setActiveBackend(
             backendId = LlmTranscriptionBackend.BACKEND_ID,
             context = context,
             config = BackendConfig.LiteRTConfig(modelPath = modelPath)
         )
+        if (load.exceptionOrNull() !is TranscriptionException.CorruptModelFiles) {
+            return load
+        }
+
+        // The heal: delete the corrupt VARIANT DIR (the bundle's parent).
+        val manager = SherpaModelManager.of(BuiltInBackendIds.COHERE_TRANSCRIBE)
+        val corruptDir = java.io.File(modelPath).parentFile
+        val deleted = corruptDir?.let { manager.deleteModel(it.absolutePath) } == true
+        if (!deleted) {
+            Log.e(TAG, "Cohere heal deletion FAILED at $corruptDir; " +
+                "delivering the generic error and retrying the heal on the next load")
+            return Result.failure(TranscriptionException.ModelLoadError(
+                "model dir could not be removed: $corruptDir"))
+        }
+        Log.w(TAG, "Cohere heal deleted $corruptDir; the Models tab offers the re-download")
+
+        val siblingDir = manager.resolveActiveModelPath(context)
+            ?.let { java.io.File(it) }
+            ?.takeIf { it.isDirectory }
+        // Review round (TASK-1177): every Cohere variant is a DISTINCT
+        // LANGUAGE bundle, and resolveActiveModelPath picks catalog order,
+        // so an unguarded switch would silently transcribe the user's
+        // language with the wrong model. A sibling may take over only when
+        // it SHARES a language with the corrupt variant; otherwise the
+        // corrupt verdict stands and the Models tab re-offers the download.
+        val corruptDirName = java.io.File(modelPath).parentFile?.name
+        val languageCompatible = siblingDir == null || run {
+            val corruptLanguages = corruptDirName?.let(::cohereVariantLanguages) ?: emptySet()
+            val siblingLanguages = cohereVariantLanguages(siblingDir.name)
+            corruptLanguages.isNotEmpty() && siblingLanguages.isNotEmpty() &&
+                corruptLanguages.intersect(siblingLanguages).isNotEmpty()
+        }
+        val sibling = if (languageCompatible) {
+            siblingDir?.let { dir ->
+                LlmTranscriptionBackend.litertlmBundleIn(dir)?.let { bundle -> dir to bundle }
+            }
+        } else {
+            null
+        }
+        return if (sibling != null) {
+            preferencesManager.saveSherpaModelPath(
+                BuiltInBackendIds.COHERE_TRANSCRIBE, sibling.first.absolutePath)
+            backendManager.setActiveBackend(
+                backendId = LlmTranscriptionBackend.BACKEND_ID,
+                context = context,
+                config = BackendConfig.LiteRTConfig(modelPath = sibling.second.absolutePath)
+            )
+        } else {
+            preferencesManager.clearSherpaModelPath(BuiltInBackendIds.COHERE_TRANSCRIBE)
+            // Mirror the Models-tab delete's share-surface retirement (the
+            // alias must not stay selectable for a not-installed model).
+            shareTargetManager.onModelDeletedNow(BuiltInBackendIds.COHERE_TRANSCRIBE)
+            shareShortcutManager.refresh()
+            load
+        }
     }
 
     private suspend fun loadLlmBackend(context: Context): Result<Unit> {
@@ -2696,11 +2773,49 @@ class TranscriptionOrchestrator @Inject constructor(
         if (modelPath.isNullOrBlank()) {
             return Result.failure(TranscriptionException.NotInitialized())
         }
-        return backendManager.setActiveBackend(
+        val load = backendManager.setActiveBackend(
             backendId = LlmTranscriptionBackend.BACKEND_ID,
             context = context,
             config = BackendConfig.LiteRTConfig(modelPath = modelPath)
         )
+        if (load.exceptionOrNull() !is TranscriptionException.CorruptModelFiles) {
+            return load
+        }
+        // Review round (TASK-1177): the catalog Gemma flow (entry "llm")
+        // lands PINNED bundles under files/models/<variant-dir>/, so the
+        // backend's gate types corrupt Gemma bundles exactly like Cohere's,
+        // and this lane heals under the same contract (the generic
+        // modelPath preference is this lane's store; the entry's variants
+        // share one language set, so no cross-language sibling guard here).
+        // The legacy FLAT gemma files sit directly in files/models/ and name
+        // no variant dir, so the gate never fires for them.
+        val manager = SherpaModelManager.of(LlmTranscriptionBackend.BACKEND_ID)
+        val corruptDir = java.io.File(modelPath).parentFile
+        val deleted = corruptDir?.let { manager.deleteModel(it.absolutePath) } == true
+        if (!deleted) {
+            Log.e(TAG, "LLM heal deletion FAILED at $corruptDir; " +
+                "delivering the generic error and retrying the heal on the next load")
+            return Result.failure(TranscriptionException.ModelLoadError(
+                "model dir could not be removed: $corruptDir"))
+        }
+        Log.w(TAG, "LLM heal deleted $corruptDir; the Models tab offers the re-download")
+        val siblingDir = manager.resolveActiveModelPath(context)
+            ?.let { java.io.File(it) }
+            ?.takeIf { it.isDirectory }
+        val siblingBundle = siblingDir?.let { LlmTranscriptionBackend.litertlmBundleIn(it) }
+        return if (siblingBundle != null) {
+            preferencesManager.saveModelPath(siblingBundle.absolutePath)
+            backendManager.setActiveBackend(
+                backendId = LlmTranscriptionBackend.BACKEND_ID,
+                context = context,
+                config = BackendConfig.LiteRTConfig(modelPath = siblingBundle.absolutePath)
+            )
+        } else {
+            preferencesManager.clearModelPath()
+            shareTargetManager.onModelDeletedNow(LlmTranscriptionBackend.BACKEND_ID)
+            shareShortcutManager.refresh()
+            load
+        }
     }
 
     /**

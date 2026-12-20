@@ -2,10 +2,15 @@ package com.antivocale.app.transcription
 
 import android.content.Context
 import android.util.Log
+import com.antivocale.app.data.catalog.BundledCatalog
+import com.antivocale.app.data.download.PinHeals
 import com.antivocale.app.manager.LlmManager
 import com.antivocale.app.util.WavUtils
+import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Singleton
 class LlmTranscriptionBackend @Inject constructor(
@@ -115,12 +120,58 @@ class LlmTranscriptionBackend @Inject constructor(
             ?: return Result.failure(IllegalArgumentException("Invalid config type for LlmTranscriptionBackend"))
 
         appContext = context.applicationContext // TASK-1161: captured for the exec lane
+        // TASK-1177 gate; see verifyCatalogPins.
+        verifyCatalogPins(context, llmConfig.modelPath)?.let { return it }
         val result = llmManager.initialize(context, llmConfig.modelPath)
         if (result.isSuccess && isVibeVoiceModel(llmConfig.modelPath)) {
             Log.i(TAG, "VibeVoice model detected at ${llmConfig.modelPath}; transcription routed to the multi-turn 3.47s-window path")
         }
         return result
     }
+
+    /**
+     * TASK-1177: the catalog pin gate for the llm/exec lane, the sherpa
+     * loader's TASK-661 contract mirrored here. The gate self-selects: it
+     * fires only when the bundle's PARENT DIR names a catalog variant exactly
+     * (every Cohere bundle dir does), so the legacy flat Gemma files/ layout
+     * and external imports keep today's ungated path. Verdict semantics are
+     * the sherpa gate's: unreadable is a load error that must never heal
+     * (a transient IO failure is not corruption), corrupt is the TYPED
+     * [TranscriptionException.CorruptModelFiles] with the files LEFT ON DISK
+     * so the verdict stays repeatable for callers that cannot heal (the
+     * benchmark). TASK-986: healed pins REPLACE the catalog pins, so a dir
+     * accepted through the pin-override channel keeps loading offline.
+     * Returns null when the lane is clear (or ungated).
+     */
+    private suspend fun verifyCatalogPins(context: Context, modelPath: String): Result<Unit>? =
+        withContext(Dispatchers.IO) {
+            val dir = File(modelPath).parentFile ?: return@withContext null
+            // Review round (TASK-1177): the scan is FAMILY-SCOPED to the
+            // litertlm runtime, mirroring the sherpa gate's variantMatchesDir
+            // entry scoping. A bare dirName match across every entry would
+            // hash a sherpa variant's dir against foreign pins and type a
+            // healthy install corrupt (the heal then deletes it).
+            val variant = BundledCatalog.entries()
+                .filter { it.runtime == "litertlm" }
+                .firstNotNullOfOrNull { entry ->
+                    entry.variants.firstOrNull { it.dirName == dir.name }
+                }
+                ?: return@withContext null
+            val pins = ModelDirIntegrity.pinnedFiles(variant)
+            if (pins.isEmpty()) return@withContext null
+            PinHeals.init(context.filesDir)
+            val verdict = ModelDirIntegrity.split(
+                ModelDirIntegrity.verify(dir, PinHeals.overlay(variant.dirName, pins)))
+            when {
+                verdict.unreadable.isNotEmpty() -> Result.failure(TranscriptionException.ModelLoadError(
+                    "could not read the model files in ${dir.name}: " +
+                        verdict.unreadable.joinToString { "${it.file.name} (${it.reason})" }))
+                verdict.corrupt.isNotEmpty() -> Result.failure(TranscriptionException.CorruptModelFiles(
+                    "corrupt model files in ${dir.name}: " +
+                        verdict.corrupt.joinToString { "${it.file.name} (${it.reason})" }))
+                else -> null
+            }
+        }
 
     override suspend fun transcribeAudio(samples: FloatArray, sampleRate: Int, prompt: String): Result<TranscriptionResult> {
         // TASK-1161: the omni_runner exec lane (Cohere speech2text bundles).

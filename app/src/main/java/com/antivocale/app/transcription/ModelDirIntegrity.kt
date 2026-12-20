@@ -91,6 +91,15 @@ object ModelDirIntegrity {
     }
 
     /**
+     * The variant's sha-pinned files as a name-to-sha map. TASK-1177: the
+     * ONE builder, shared by this gate and the llm lane's pin gate (the
+     * sherpa loader and the downloader carry their own copies; consolidate
+     * them here the next time those files open).
+     */
+    fun pinnedFiles(variant: CatalogVariant): Map<String, String> =
+        variant.files.filter { it.sha256 != null }.associate { it.name to it.sha256!! }
+
+    /**
      * Verifies [dir] against [variant]. Returns the failures (empty = healthy).
      * Files with extensions other than .onnx/.txt are not content-checked
      * here; their existence is the completeness layer's job
@@ -103,11 +112,7 @@ object ModelDirIntegrity {
         pinCache: PinVerdictCache = defaultPinCache,
     ): List<Failure> = verify(
         dir,
-        if (verifyPins) {
-            variant.files.filter { it.sha256 != null }.associate { it.name to it.sha256!! }
-        } else {
-            emptyMap()
-        },
+        if (verifyPins) pinnedFiles(variant) else emptyMap(),
         pinCache,
     )
 

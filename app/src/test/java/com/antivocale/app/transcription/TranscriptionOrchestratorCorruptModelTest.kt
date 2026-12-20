@@ -280,4 +280,165 @@ class TranscriptionOrchestratorCorruptModelTest : TranscriptionOrchestratorTestB
         assertTrue(dir.exists())
         coVerify(exactly = 0) { preferencesManager.clearSherpaModelPath(any()) }
     }
+
+    /**
+     * TASK-1177: the Cohere lane's heal. A corrupt bundle verdict from the
+     * llm backend's pin gate deletes the corrupt VARIANT DIR; with no
+     * validating sibling the corrupt verdict stands for the History row and
+     * the keyed preference is cleared (the Models tab re-offers the
+     * download; the share retirement rides the same no-sibling arm as the
+     * sherpa heal).
+     */
+    @Test
+    fun `cohere corrupt bundle heals dir, clears keyed pref, verdict stands`() = runTest {
+        val context = createMockContext()
+        val entry = BundledCatalog.byId(BuiltInBackendIds.COHERE_TRANSCRIBE)!!
+        val variant = entry.variants.first()
+        val corruptDir = File(context.filesDir, "${entry.storageDir}/${variant.dirName}")
+            .apply { mkdirs() }
+        tempDirs.add(corruptDir.parentFile!!)
+        File(corruptDir, variant.files.first().name).writeBytes("corrupt bytes".toByteArray())
+
+        every { preferencesManager.transcriptionBackend } returns
+            flowOf(BuiltInBackendIds.COHERE_TRANSCRIBE)
+        every { preferencesManager.sherpaModelPath(BuiltInBackendIds.COHERE_TRANSCRIBE) } returns
+            flowOf(corruptDir.absolutePath)
+        every { preferencesManager.modelPath } returns
+            flowOf(File(corruptDir, variant.files.first().name).absolutePath)
+        every { backendManager.hasActiveBackend() } returns false
+        coEvery { backendManager.setActiveBackend(any(), any(), any()) } returns
+            Result.failure(TranscriptionException.CorruptModelFiles("corrupt bundle (test)"))
+
+        val result = runTextRequest(context, this)
+
+        assertTrue("expected the corrupt verdict, got: ${result.exceptionOrNull()}",
+            result.exceptionOrNull() is TranscriptionException.CorruptModelFiles)
+        assertFalse("the corrupt variant dir must be deleted", corruptDir.exists())
+        coVerify(exactly = 1) {
+            preferencesManager.clearSherpaModelPath(BuiltInBackendIds.COHERE_TRANSCRIBE)
+        }
+    }
+
+    /**
+     * TASK-1177 review: the CROSS-LANGUAGE guard. Every Cohere variant is a
+     * distinct language bundle, so a validating sibling that speaks a
+     * different language must NOT take over (the silent degraded-output
+     * class); the corrupt dir still heals away and the verdict stands.
+     */
+    @Test
+    fun `cohere corrupt bundle never switches across languages`() = runTest {
+        val context = createMockContext()
+        val entry = BundledCatalog.byId(BuiltInBackendIds.COHERE_TRANSCRIBE)!!
+        val corruptVariant = entry.variants.first { it.dirName.endsWith("nano-it") }
+        val foreignSibling = entry.variants.first { it.dirName.endsWith("nano-en") }
+        val storageRoot = File(context.filesDir, entry.storageDir!!).apply { mkdirs() }
+        tempDirs.add(storageRoot)
+        val corruptDir = File(storageRoot, corruptVariant.dirName).apply { mkdirs() }
+        File(corruptDir, corruptVariant.files.first().name).writeBytes("corrupt bytes".toByteArray())
+        val siblingDir = File(storageRoot, foreignSibling.dirName).apply { mkdirs() }
+        File(siblingDir, foreignSibling.files.first().name).writeBytes("sibling bytes".toByteArray())
+
+        every { preferencesManager.transcriptionBackend } returns
+            flowOf(BuiltInBackendIds.COHERE_TRANSCRIBE)
+        every { preferencesManager.sherpaModelPath(BuiltInBackendIds.COHERE_TRANSCRIBE) } returns
+            flowOf(corruptDir.absolutePath)
+        every { preferencesManager.modelPath } returns
+            flowOf(File(corruptDir, corruptVariant.files.first().name).absolutePath)
+        every { preferencesManager.inferenceProvider } returns flowOf("auto")
+        every { preferencesManager.transcriptionLanguage } returns flowOf("auto")
+        every { backendManager.hasActiveBackend() } returns false
+        coEvery { backendManager.setActiveBackend(any(), any(), any()) } returns
+            Result.failure(TranscriptionException.CorruptModelFiles("corrupt bundle (test)"))
+
+        val result = runTextRequest(context, this)
+
+        assertTrue("the corrupt verdict stands (no cross-language switch)",
+            result.exceptionOrNull() is TranscriptionException.CorruptModelFiles)
+        assertFalse("the corrupt variant dir must be deleted", corruptDir.exists())
+        assertTrue("the foreign sibling is untouched", siblingDir.exists())
+        coVerify(exactly = 0) { preferencesManager.saveSherpaModelPath(any(), any()) }
+        coVerify(exactly = 1) {
+            preferencesManager.clearSherpaModelPath(BuiltInBackendIds.COHERE_TRANSCRIBE)
+        }
+    }
+
+    /**
+     * TASK-1177 review: the catalog GEMMA lane (entry "llm", pinned variant
+     * dirs under files/models/) rides the same heal through loadLlmBackend.
+     * With no sibling the corrupt dir heals away, the generic modelPath is
+     * cleared, and the verdict stands.
+     */
+    @Test
+    fun `gemma corrupt bundle heals dir, clears modelPath, verdict stands`() = runTest {
+        val context = createMockContext()
+        val entry = BundledCatalog.byId(LlmTranscriptionBackend.BACKEND_ID)!!
+        val variant = entry.variants.first()
+        val corruptDir = File(context.filesDir, "models/${variant.dirName}").apply { mkdirs() }
+        tempDirs.add(corruptDir.parentFile!!)
+        val bundle = File(corruptDir, variant.files.first().name).apply { writeBytes("corrupt".toByteArray()) }
+
+        every { preferencesManager.transcriptionBackend } returns
+            flowOf(LlmTranscriptionBackend.BACKEND_ID)
+        every { preferencesManager.modelPath } returns flowOf(bundle.absolutePath)
+        every { preferencesManager.inferenceProvider } returns flowOf("auto")
+        every { preferencesManager.transcriptionLanguage } returns flowOf("auto")
+        every { backendManager.hasActiveBackend() } returns false
+        coEvery { backendManager.setActiveBackend(any(), any(), any()) } returns
+            Result.failure(TranscriptionException.CorruptModelFiles("corrupt bundle (test)"))
+
+        val result = runTextRequest(context, this)
+
+        assertTrue("expected the corrupt verdict, got: ${result.exceptionOrNull()}",
+            result.exceptionOrNull() is TranscriptionException.CorruptModelFiles)
+        assertFalse("the corrupt variant dir must be deleted", corruptDir.exists())
+        coVerify(exactly = 1) { preferencesManager.clearModelPath() }
+    }
+
+    /**
+     * TASK-1177 review: the gemma sibling arm. The llm entry's variants share
+     * one language set, so a validating sibling DOES take over with exactly
+     * one retry and the generic modelPath points at its bundle.
+     */
+    @Test
+    fun `gemma corrupt bundle switches to a validating sibling`() = runTest {
+        val context = createMockContext()
+        val entry = BundledCatalog.byId(LlmTranscriptionBackend.BACKEND_ID)!!
+        val corruptVariant = entry.variants[0]
+        val siblingVariant = entry.variants[1]
+        val storageRoot = File(context.filesDir, "models").apply { mkdirs() }
+        tempDirs.add(storageRoot)
+        val corruptDir = File(storageRoot, corruptVariant.dirName).apply { mkdirs() }
+        val corruptBundle = File(corruptDir, corruptVariant.files.first().name)
+            .apply { writeBytes("corrupt".toByteArray()) }
+        val siblingDir = File(storageRoot, siblingVariant.dirName).apply { mkdirs() }
+        File(siblingDir, siblingVariant.files.first().name).writeBytes("sibling".toByteArray())
+
+        every { preferencesManager.transcriptionBackend } returns
+            flowOf(LlmTranscriptionBackend.BACKEND_ID)
+        every { preferencesManager.modelPath } returns flowOf(corruptBundle.absolutePath)
+        every { preferencesManager.inferenceProvider } returns flowOf("auto")
+        every { preferencesManager.transcriptionLanguage } returns flowOf("auto")
+        every { preferencesManager.threadCount } returns flowOf(4)
+        every { preferencesManager.keepAliveTimeout } returns flowOf(5)
+        every { backendManager.hasActiveBackend() } returns false
+        val calls = java.util.concurrent.atomic.AtomicInteger(0)
+        coEvery { backendManager.setActiveBackend(any(), any(), any()) } answers {
+            if (calls.getAndIncrement() == 0) {
+                Result.failure(TranscriptionException.CorruptModelFiles("corrupt bundle (test)"))
+            } else {
+                Result.success(Unit)
+            }
+        }
+
+        val result = runTextRequest(context, this)
+
+        assertTrue(result.isFailure) // downstream mock text-capability failure, out of scope
+        assertEquals("exactly the corrupt attempt plus one sibling retry", 2, calls.get())
+        assertFalse("the corrupt variant dir must be deleted", corruptDir.exists())
+        assertTrue("the sibling dir survives", siblingDir.exists())
+        coVerify(exactly = 1) {
+            preferencesManager.saveModelPath(
+                File(siblingDir, siblingVariant.files.first().name).absolutePath)
+        }
+    }
 }

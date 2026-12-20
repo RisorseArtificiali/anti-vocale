@@ -101,10 +101,25 @@ class BenchmarkCoordinator @Inject constructor(
         _targetName.value = displayName
         _state.value = BenchmarkState.Idle
 
-        val backend = backendManager.getBackend(backendId) ?: run {
-            _state.value = BenchmarkState.Error(
-                appContext.getString(R.string.benchmark_unknown_backend, backendId))
-            return
+        // Review round (TASK-1178): "cohere-transcribe" is a catalog ENTRY
+        // id, not a backend id; the registry has no backend by that name, so
+        // the root gate answered "unknown backend" and the exec-lane arm
+        // below was unreachable in production. The Cohere arm drives the llm
+        // backend instance; resolve that here (and again inside the branch).
+        val backend = if (BuiltInBackendIds.isCohereTranscribe(backendId)) {
+            backendManager.getBackend(
+                com.antivocale.app.transcription.LlmTranscriptionBackend.BACKEND_ID)
+                ?: run {
+                    _state.value = BenchmarkState.Error(
+                        appContext.getString(R.string.benchmark_backend_unavailable, backendId))
+                    return
+                }
+        } else {
+            backendManager.getBackend(backendId) ?: run {
+                _state.value = BenchmarkState.Error(
+                    appContext.getString(R.string.benchmark_unknown_backend, backendId))
+                return
+            }
         }
         // TASK-853: the harness builds a SHERPA config; whistle (its own
         // engine) is rejected HERE, at the root, so any future entry
@@ -225,10 +240,13 @@ class BenchmarkCoordinator @Inject constructor(
                 ?: run {
                     // Review round (TASK-1178): every error write in the run
                     // coroutine checks the cancel state, so a superseded run
-                    // cannot land its Error over the next run's state.
+                    // cannot land its Error over the next run's state. A
+                    // vanished RECORD is a data problem (the wiped-imports
+                    // class), not a folder the user can re-download by name:
+                    // the same distinct-message rule as the llm arm.
                     if (!cancelled()) {
                         _state.value = BenchmarkState.Error(
-                            appContext.getString(R.string.benchmark_model_folder_missing, backendId))
+                            appContext.getString(R.string.benchmark_backend_unavailable, backendId))
                     }
                     return null
                 }

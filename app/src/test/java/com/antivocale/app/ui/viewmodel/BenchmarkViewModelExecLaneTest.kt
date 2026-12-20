@@ -76,7 +76,9 @@ class BenchmarkViewModelExecLaneTest : ViewModelTeardownTest() {
     @Before
     fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
-        every { backendManager.getBackend("cohere-transcribe") } returns llmBackend
+        // TASK-1178 review round: production resolves the Cohere arm through
+        // the llm BACKEND id (the coordinator's root gate routes catalog
+        // entry ids there), so this is the only mapping the tests need.
         every { backendManager.getBackend("llm") } returns llmBackend
         coEvery {
             benchmarkManager.runBenchmark(any(), any(), any(), any())
