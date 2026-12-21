@@ -247,4 +247,34 @@ class ModelManagerCatalogTest {
         assertNotNull(validated)
         assertEquals("v3", validated!!.variantName)
     }
+
+    // TASK-1167: a legacy-layout install (saved path validates, NOTHING in
+    // the entry's storage) must satisfy the installed probes through the
+    // fallbackPathFor seam, exactly as it satisfies the load site; without
+    // the fallback the two-pass gate and the Settings toggle denied an
+    // install the Models card showed as present.
+
+    @Test
+    fun `installedFastEntryId honors a legacy-path install through the fallback`() {
+        // The validator keys on the variant dirName; a legacy install is
+        // the SAME dir name under a different parent (the pre-catalog
+        // layout), not a free-form name.
+        val legacyDir = File(context.filesDir, "imported/sherpa-onnx-whisper-small")
+        val variant = BundledCatalog.byId(BuiltInBackendIds.WHISPER)!!
+            .variants.first { it.dirName == "sherpa-onnx-whisper-small" }
+        legacyDir.mkdirs()
+        variant.files.forEach { file -> File(legacyDir, file.name).writeText("mock-model-bytes") }
+
+        kotlinx.coroutines.runBlocking {
+            // Storage-only probe (the pre-1167 behavior): nothing resolves.
+            assertNull(SherpaModelManager.installedFastEntryId(context, null))
+
+            // With the saved path threaded in, the legacy install qualifies.
+            assertEquals(
+                BuiltInBackendIds.WHISPER,
+                SherpaModelManager.installedFastEntryId(context, null) { entryId ->
+                    if (entryId == BuiltInBackendIds.WHISPER) legacyDir.absolutePath else null
+                })
+        }
+    }
 }

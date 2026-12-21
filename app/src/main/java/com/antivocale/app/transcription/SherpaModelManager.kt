@@ -22,13 +22,23 @@ class SherpaModelManager private constructor(val entryId: String) {
          * resolves locally. ONE owner: the orchestrator's runtime two-pass gate
          * and the Settings toggle's availability both derive from this, so the
          * advertised state can never drift from the enforced one.
+         * TASK-1167: [fallbackPathFor] threads the entry's SAVED path into the
+         * probe exactly the way loadCatalogBackend does, so a legacy-layout
+         * install (saved path validates, no storage copy) counts as installed
+         * here too; null keeps the storage-only probe (tests, callers without
+         * preferences). The manager stays preference-free: the caller owns
+         * the preference read.
          */
-        suspend fun installedStreamingEntryId(context: android.content.Context): String? =
+        suspend fun installedStreamingEntryId(
+            context: android.content.Context,
+            fallbackPathFor: (suspend (String) -> String?)? = null,
+        ): String? =
             runCatching {
                 com.antivocale.app.data.catalog.BundledCatalog.entries()
                     .firstOrNull { it.isStreaming }
                     ?.takeIf { entry ->
-                        SherpaModelManager.of(entry.id).resolveActiveModelPath(context) != null
+                        SherpaModelManager.of(entry.id).resolveActiveModelPath(
+                            context, fallbackPath = fallbackPathFor?.invoke(entry.id)) != null
                     }
                     ?.id
             }.getOrNull()
@@ -56,9 +66,10 @@ class SherpaModelManager private constructor(val entryId: String) {
         suspend fun installedFastEntryId(
             context: android.content.Context,
             excludeBackendId: String?,
+            fallbackPathFor: (suspend (String) -> String?)? = null,
         ): String? =
             runCatching {
-                installedStreamingEntryId(context)
+                installedStreamingEntryId(context, fallbackPathFor)
                     ?.takeIf { it != excludeBackendId }
                     ?: com.antivocale.app.data.catalog.BundledCatalog.entries()
                         .let { entries ->
@@ -70,8 +81,8 @@ class SherpaModelManager private constructor(val entryId: String) {
                         }
                         .filter { entry -> entry.id != excludeBackendId }
                         .filter { entry ->
-                            SherpaModelManager.of(entry.id)
-                                .resolveActiveModelPath(context) != null
+                            SherpaModelManager.of(entry.id).resolveActiveModelPath(
+                                context, fallbackPath = fallbackPathFor?.invoke(entry.id)) != null
                         }
                         .minByOrNull { it.defaultVariant.estimatedSizeMB }
                         ?.id
