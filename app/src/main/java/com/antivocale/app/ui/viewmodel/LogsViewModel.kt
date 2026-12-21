@@ -897,7 +897,9 @@ class LogsViewModel @Inject constructor(
             // outlive its row (the paused notification would stay posted
             // with nothing behind it).
             entity?.let { orchestrator.discardSession(it.taskId, appContext) }
-            pruneReadingBubbleShortcuts()
+            // TASK-1204 cleanup: one row means one shortcut; no live-set
+            // rebuild (the error containment lives in the removal itself).
+            entity?.let { BubbleConversations.removeForTask(appContext, it.taskId) }
         }
     }
 
@@ -912,24 +914,11 @@ class LogsViewModel @Inject constructor(
             logDao.deleteAllWithParts()
             // TASK-1037 phase 4 review: the wipe takes the sessions too.
             orchestrator.discardAllSessions(appContext)
-            pruneReadingBubbleShortcuts()
+            // TASK-1204 cleanup: a wipe empties the live set by definition,
+            // so every reading-bubble shortcut of ours is stale; no DAO
+            // read needed (the prune's runCatching owns the containment).
+            BubbleConversations.pruneStale(appContext, emptySet())
         }
-    }
-
-    /**
-     * TASK-1201: the reading-bubble conversation shortcuts age out with
-     * their rows. Recomputed from the live row set after every deletion
-     * wave (single row and wipe alike); a prune failure must never break
-     * the deletion that triggered it, so BubbleConversations.pruneStale's
-     * runCatching owns the error containment.
-     */
-    private suspend fun pruneReadingBubbleShortcuts() {
-        // TASK-1201 device fix: shortcuts are per-task (each result gets its
-        // own bubble), so the live set is every row's taskId derivation.
-        val live = logDao.allTaskIds().mapTo(mutableSetOf()) { taskId ->
-            BubbleConversations.shortcutIdFor(null, null, taskId)
-        }
-        BubbleConversations.pruneStale(appContext, live)
     }
 
     fun logRequest(

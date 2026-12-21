@@ -227,7 +227,7 @@ class ShareShortcutManager(
                 // them: capture foreign dynamic shortcuts before the swap
                 // and re-add after, so a refresh never orphans a live bubble.
                 val foreign = manager.dynamicShortcuts.filter {
-                    it.id.startsWith("reading-bubble-")
+                    it.id.startsWith(com.antivocale.app.service.BubbleConversations.SHORTCUT_PREFIX)
                 }
                 manager.setDynamicShortcuts(candidates.map { buildShortcut(it, anchor) })
                 if (foreign.isNotEmpty()) {

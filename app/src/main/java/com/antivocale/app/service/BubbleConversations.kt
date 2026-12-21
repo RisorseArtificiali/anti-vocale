@@ -153,6 +153,20 @@ object BubbleConversations {
     }
 
     /**
+     * TASK-1204 cleanup: the single-row delete's own shortcut removal. The
+     * task-scoped shortcut of exactly the deleted row goes; no live-set
+     * rebuild (the full-table taskId scan the wave prune paid per row).
+     * Below the bubble gate this is provably a no-op, like [pruneStale].
+     */
+    fun removeForTask(context: Context, taskId: String) {
+        if (!ReadingMode.bubbleAvailableAt(android.os.Build.VERSION.SDK_INT)) return
+        runCatching {
+            ShortcutManagerCompat.removeDynamicShortcuts(
+                context, listOf(shortcutIdFor(null, null, taskId)))
+        }
+    }
+
+    /**
      * The bubble head's collapsed avatar: the conversation's initial on
      * the app's brand color, the same adaptive-canvas law the share
      * shortcuts' icons follow (ShareShortcutIcons owns the raster
