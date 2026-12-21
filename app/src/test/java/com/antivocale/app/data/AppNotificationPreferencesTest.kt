@@ -15,7 +15,9 @@ class AppNotificationPreferencesTest {
     fun `whatsappDefaults has correct values`() {
         val prefs = AppNotificationPreferences.whatsappDefaults()
 
-        assertTrue("WhatsApp should auto-copy", prefs.autoCopy)
+        // TASK-1219: the global auto-copy toggle must mean off; the per-app
+        // default no longer overrides it silently.
+        assertFalse("WhatsApp must not auto-copy by default", prefs.autoCopy)
         assertTrue("WhatsApp should show share action", prefs.showShareAction)
         assertTrue("WhatsApp should have quick share back", prefs.quickShareBack)
         assertEquals("default", prefs.notificationSound)

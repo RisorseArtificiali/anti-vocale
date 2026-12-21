@@ -58,6 +58,62 @@ suspend fun PerAppPreferencesManager.prefsOrDefault(
 
 class PerAppPreferencesManager(private val context: Context) {
 
+    /**
+     * TASK-1219 migration: clear the WhatsApp family's stored auto-copy keys
+     * once so the new OFF default applies. WHY A MIGRATION IS NEEDED:
+     * [updatePreferencesForPackage] bulk-persists ALL four per-app keys on
+     * any single toggle, so any user who ever changed any per-app switch for
+     * WhatsApp or WhatsApp Business on an older build has auto_copy=true
+     * stored from the old default, and the stored value beats the default -
+     * the clipboard bug would persist for exactly that population. A stored
+     * true cannot be distinguished between "deliberate" and "captured from
+     * the old default", so the migration removes the key for both; users
+     * who deliberately want auto-copy re-enable it once (the release notes
+     * say so). Removals and the done-marker land in ONE DataStore edit
+     * (atomic: no half-migrated state; a failure retries next launch, and
+     * re-running on cleared keys is a no-op).
+     */
+    suspend fun migrateWhatsAppAutoCopyDefaultToOff() {
+        val already = context.perAppPreferencesDataStore.data.first()[whatsappAutoCopyMigrationMarker] == true
+        if (already) return
+        context.perAppPreferencesDataStore.edit { prefs ->
+            prefs.remove(autoCopyKeyForPackage(WHATSAPP))
+            prefs.remove(autoCopyKeyForPackage(WHATSAPP_BUSINESS))
+            prefs[whatsappAutoCopyMigrationMarker] = true
+        }
+        android.util.Log.i(
+            "PerAppPreferences",
+            "WhatsApp auto-copy default migration applied (stored keys cleared, default now off)",
+        )
+    }
+
+    private val whatsappAutoCopyMigrationMarker =
+        booleanPreferencesKey("whatsapp_autocopy_default_off_migrated_v1")
+
+    /**
+     * Test seam for the TASK-1219 migration: writes the raw per-app
+     * auto-copy key exactly as an old-build store carries it. The public
+     * toggle cannot produce this state anymore (it now captures the new
+     * default), so the migration test seeds the store directly.
+     */
+    @androidx.annotation.VisibleForTesting
+    internal suspend fun debugSeedRawAutoCopy(packageName: String, value: Boolean) {
+        context.perAppPreferencesDataStore.edit { prefs ->
+            prefs[autoCopyKeyForPackage(packageName)] = value
+        }
+    }
+
+    /**
+     * Test seam: clears the migration marker. Robolectric's DataStore file
+     * persists across gradle runs in the build tree, so without this the
+     * migration under test silently early-returns on a warm build dir.
+     */
+    @androidx.annotation.VisibleForTesting
+    internal suspend fun debugResetMigrationMarker() {
+        context.perAppPreferencesDataStore.edit { prefs ->
+            prefs.remove(whatsappAutoCopyMigrationMarker)
+        }
+    }
     companion object {
         /**
          * Key for tracking whether the user has seen the per-app onboarding tooltip
@@ -168,7 +224,8 @@ class PerAppPreferencesManager(private val context: Context) {
      * Get default preferences for a specific package.
      *
      * Returns sensible defaults based on common app usage patterns:
-     * - WhatsApp: Auto-copy ON (users usually paste back into chat)
+     * - WhatsApp: one-tap send-back ON (auto-copy is OFF by default,
+     *   TASK-1219: the per-app default must not defeat the global toggle)
      * - Telegram: Share action ON (good forwarding capabilities)
      * - Others: Conservative defaults
      *
@@ -180,7 +237,7 @@ class PerAppPreferencesManager(private val context: Context) {
             WHATSAPP, WHATSAPP_BUSINESS ->
                 // Review F1: the KnownApp table maps w4b into the WhatsApp
                 // family; this dispatch must agree, or an auto-transcribed
-                // Business note loses auto-copy and the one-tap send-back
+                // Business note loses the one-tap send-back
                 // (ResultNotificationFactory gates Send-to on
                 // prefs.quickShareBack), contradicting the README parity
                 // claim. Pinned by PerAppPreferencesManagerTest.

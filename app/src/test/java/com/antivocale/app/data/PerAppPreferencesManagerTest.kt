@@ -38,8 +38,9 @@ class PerAppPreferencesManagerTest {
     fun testDefaultPreferencesForWhatsApp() = runTest {
         val prefs = manager.getCurrentPreferences(PerAppPreferencesManager.WHATSAPP)
 
-        // WhatsApp should have auto-copy enabled by default
-        assertTrue("WhatsApp should auto-copy", prefs.autoCopy)
+        // TASK-1219: auto-copy is off by default; the per-app default must
+        // not silently defeat the global toggle.
+        assertFalse("WhatsApp must not auto-copy by default", prefs.autoCopy)
         assertTrue("WhatsApp should show share action", prefs.showShareAction)
         assertTrue("WhatsApp should have quick share back enabled", prefs.quickShareBack)
         assertEquals("default", prefs.notificationSound)
@@ -48,10 +49,11 @@ class PerAppPreferencesManagerTest {
     @Test
     fun testDefaultPreferencesForWhatsAppBusiness() = runTest {
         // Review F1 pin: the Business package must inherit the WhatsApp
-        // defaults family (auto-copy + one-tap send-back), not the generic
-        // defaults; the dispatch and the KnownApp table must agree.
+        // defaults family (one-tap send-back), not the generic defaults;
+        // the dispatch and the KnownApp table must agree. TASK-1219:
+        // auto-copy inherits the family default too (off).
         val prefs = manager.getCurrentPreferences(PerAppPreferencesManager.WHATSAPP_BUSINESS)
-        assertTrue("WhatsApp Business should auto-copy like WhatsApp", prefs.autoCopy)
+        assertFalse("WhatsApp Business must not auto-copy by default", prefs.autoCopy)
         assertTrue("WhatsApp Business should show share action", prefs.showShareAction)
         assertTrue("WhatsApp Business should have quick share back", prefs.quickShareBack)
     }
@@ -194,8 +196,9 @@ class PerAppPreferencesManagerTest {
 
         val updated = manager.getCurrentPreferences(PerAppPreferencesManager.WHATSAPP)
         assertFalse("Quick share back should be disabled", updated.quickShareBack)
-        // Other preferences should remain unchanged
-        assertTrue("Auto-copy should still be enabled", updated.autoCopy)
+        // Other preferences should remain unchanged (TASK-1219: the WhatsApp
+        // auto-copy default is off)
+        assertFalse("Auto-copy default stays off", updated.autoCopy)
     }
 
     @Test

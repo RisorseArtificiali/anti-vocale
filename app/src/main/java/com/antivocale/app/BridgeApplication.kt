@@ -131,6 +131,19 @@ class BridgeApplication : Application(), Configuration.Provider {
                 runCatching { preferencesManager.saveExternalMigrationDone(false) }
             }
         }.also { com.antivocale.app.service.StartupSweepGate.arm(it) }
+        // TASK-1219: one-shot WhatsApp auto-copy default migration (see
+        // PerAppPreferencesManager.migrateWhatsAppAutoCopyDefaultToOff).
+        // Same containment rule: a failure must not crash onCreate, and the
+        // marker lands atomically with the removals, so a retry next launch
+        // is safe.
+        applicationScope.launch(kotlinx.coroutines.Dispatchers.Default) {
+            runCatching {
+                com.antivocale.app.data.PerAppPreferencesManager(this@BridgeApplication)
+                    .migrateWhatsAppAutoCopyDefaultToOff()
+            }.onFailure { e ->
+                android.util.Log.e("BridgeApplication", "WhatsApp auto-copy default migration failed (will retry on next launch)", e)
+            }
+        }
         // TASK-993: one-shot legacy promotion (a saved summary prompt with
         // no preset key -> preset=custom); idempotent, re-checked at every
         // start because a settings import can recreate the legacy state.

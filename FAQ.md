@@ -114,6 +114,10 @@ Only if you turn on "Voice note sender recognition" in Settings (off by default)
 
 ## WhatsApp voice notes
 
+### Transcripts land on my clipboard even though auto-copy is off. Why?
+
+Auto-copy happens when the global toggle OR the per-app switch is on, and WhatsApp's per-app auto-copy used to default to on, so shared WhatsApp voice notes were copied regardless of the global setting. The current release fixes it: WhatsApp auto-copy now defaults to off, and stored copies of the old default are cleared once at update. If you still see copies after updating, the per-app switch is on: Settings, per-app settings, WhatsApp, "Copy the message text to the clipboard". Automatic background voice-note transcriptions never touch the clipboard; only notes you share into the app ever do.
+
 ### Can the app transcribe voice notes automatically as they arrive?
 
 Yes, for WhatsApp and WhatsApp Business. In **Settings > Voice notes**, turn on **Voice note transcription** in the section of the app you use (or both), grant audio access, and pick that app's voice-notes folder once through the guided picker (`WhatsApp Voice Notes` or `WhatsApp Business Voice Notes`): new notes are transcribed as they land, with the result in the history and as a notification. If Android blocks a background start (for example with the screen off), a one-tap notification starts the transcription. While detection is on it reads only the folder listing; a note's audio is read only to transcribe it, on this device; while the feature is off, nothing is read at all.
