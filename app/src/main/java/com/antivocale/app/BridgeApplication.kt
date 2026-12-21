@@ -1,6 +1,7 @@
 package com.antivocale.app
 
 import android.app.Application
+import android.os.StrictMode
 import android.util.Log
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -66,6 +67,19 @@ class BridgeApplication : Application(), Configuration.Provider {
 
     override fun onCreate() {
         super.onCreate()
+        // TASK-1216 AC4: debug-only runtime catch-all for main-thread disk
+        // I/O. The static hook (main-thread-io-guard.py) can only see the
+        // staged hunk; this surfaces helpers outside it on every device
+        // trial. penaltyLog, not penaltyDeath: the trial keeps running and
+        // the violation lands in logcat with its stack.
+        if (BuildConfig.DEBUG) {
+            StrictMode.setThreadPolicy(
+                StrictMode.ThreadPolicy.Builder()
+                    .detectDiskReads()
+                    .detectDiskWrites()
+                    .penaltyLog()
+                    .build())
+        }
         com.antivocale.app.data.catalog.BundledCatalog.attach(this)
         // TASK-684 review: ORDERING. The suspension sweep (further down)
         // posts a Retry notification pointing at files/shared_audio; this
