@@ -143,7 +143,7 @@ class BridgeApplication : Application(), Configuration.Provider {
             }.onFailure { e ->
                 android.util.Log.e("BridgeApplication", "WhatsApp auto-copy default migration failed (will retry on next launch)", e)
             }
-        }
+        }.also { com.antivocale.app.service.StartupSweepGate.arm(it) }
         // TASK-993: one-shot legacy promotion (a saved summary prompt with
         // no preset key -> preset=custom); idempotent, re-checked at every
         // start because a settings import can recreate the legacy state.
