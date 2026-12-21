@@ -2,6 +2,7 @@ package com.antivocale.app
 
 import android.app.Application
 import android.util.Log
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import androidx.work.Configuration
 import com.antivocale.app.audio.MemoryReadings
@@ -186,6 +187,22 @@ class BridgeApplication : Application(), Configuration.Provider {
                     biasingVocabSupplement.onDictionaryChanged()
                     runCatching { biasingVocabSupplement.run(this@BridgeApplication) }
                         .onFailure { android.util.Log.w("BridgeApplication", "supplement pass failed", it) }
+                }
+        }
+        // TASK-1204 review: a History DB corruption recovery recreates the
+        // database with every row gone, so every reading-bubble shortcut
+        // is stale from that moment; without this collector they would
+        // linger in the system's conversation surfaces forever (the
+        // per-row removal never fires for rows that vanished out-of-band).
+        // Process-lifetime because a recovery can fire mid-session from
+        // any lazily opened connection, not just at startup.
+        applicationScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            // filterNotNull: the flow's initial null is a normal start, not
+            // a recovery; live shortcuts must survive it.
+            com.antivocale.app.data.local.HistoryRecoveryLedger.lastRecovery
+                .filterNotNull()
+                .collect {
+                    com.antivocale.app.service.BubbleConversations.removeAllOurs(this@BridgeApplication)
                 }
         }
         // TASK-736 hardening: the identity listener's COMPONENT follows the

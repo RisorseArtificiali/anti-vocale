@@ -17,12 +17,9 @@ set -euo pipefail
 ADB="${ADB:-$HOME/Library/Android/sdk/platform-tools/adb}"
 IP="${1:-192.168.30.2}"
 
-if "$ADB" devices | grep -q "^[^[:space:]]*[[:space:]]*device$" && \
-   ! "$ADB" devices | grep -q "emulator-only"; then
-  # A real device is already attached (more than just emulators).
-  if "$ADB" devices | grep -v "emulator" | grep -q "device$"; then
-    echo "already attached:"; "$ADB" devices; exit 0
-  fi
+if "$ADB" devices | grep -v "emulator" | grep -q "device$"; then
+  # A real device is already attached (not emulators only).
+  echo "already attached:"; "$ADB" devices; exit 0
 fi
 
 echo "phone not on adb; probing ${IP}..."
@@ -35,7 +32,7 @@ fi
 # head -1 closes the pipe; under pipefail that aborts the script on the
 # SUCCESS path (review finding, reproduced on this host). The inner || true
 # absorbs the abort while head still delivers the first hit.
-PORT=$( ( (seq 20000 39999; seq 40000 59999) | xargs -P 250 -I{} sh -c \
+PORT=$( ( seq 20000 59999 | xargs -P 250 -I{} sh -c \
   "nc -z -G 1 $IP {} 2>/dev/null && echo {}" || true ) | head -1 )
 if [ -z "$PORT" ]; then
   echo "no open wireless-debugging port found on ${IP}" >&2
