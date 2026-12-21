@@ -29,25 +29,31 @@ data class AppNotificationPreferences(
          */
         const val DEFAULT_SOUND = "default"
 
-        /**
-         * Default preferences for WhatsApp (auto-copy enabled by default)
-         */
-        fun whatsappDefaults() = AppNotificationPreferences(
-            autoCopy = true,
+        /** The field-for-field shared body of the messaging-family defaults. */
+        private fun messagingDefaults() = AppNotificationPreferences(
+            autoCopy = false,
             showShareAction = true,
             notificationSound = DEFAULT_SOUND,
             quickShareBack = true
         )
 
         /**
+         * Default preferences for WhatsApp. TASK-1219: auto-copy is OFF by
+         * default. The old ON default defeated the global "Auto-Copy
+         * Transcription" toggle for every SHARED WhatsApp voice note (the
+         * effective gate is global OR per-app; automatic background notes
+         * never auto-copy), so users who switched the global toggle off
+         * still had shared transcripts land on the clipboard; a user
+         * reported exactly that as a privacy problem. Auto-copy stays
+         * available per app for anyone who turns it on; a one-shot
+         * migration clears stored keys captured from the old default.
+         */
+        fun whatsappDefaults() = messagingDefaults()
+
+        /**
          * Default preferences for Telegram (share action enabled)
          */
-        fun telegramDefaults() = AppNotificationPreferences(
-            autoCopy = false,
-            showShareAction = true,
-            notificationSound = DEFAULT_SOUND,
-            quickShareBack = true
-        )
+        fun telegramDefaults() = messagingDefaults()
 
         /**
          * Default preferences for unknown/fallback apps
