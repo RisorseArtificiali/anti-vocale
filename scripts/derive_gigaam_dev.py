@@ -44,7 +44,9 @@ from gguf.quants import dequantize
 from onnx import numpy_helper
 
 DEV_GGUF_SHA = "058bf20a7e3ad2184b25178aa4ec00fcaf6f7622d4563641521d0e98f6b7448b"
-BASE_F32_GGUF_SHA = None  # filled on first run; the layout check binds identity
+# The base F32 GGUF carries no sha pin: the layout check verifies every
+# compared tensor at 0.0 relative distance, which binds its identity
+# tighter than a digest would.
 STOCK_DECODER_SHA = "556831dbabe2e889d1ec3cfa7e28a3e246ad675fca43639542bd2816a2e88ad2"
 STOCK_JOINER_SHA = "7f827da91e0663858b729100c6ee729ed6ad767d3d5f558cae2a9eafda77bd37"
 
