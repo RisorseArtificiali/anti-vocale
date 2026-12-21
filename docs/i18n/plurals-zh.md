@@ -1,6 +1,6 @@
 # Plural rules for values-zh
 
-Extracted from values/strings.xml (1253 strings, 18 plural keys).
+Extracted from values/strings.xml (1255 strings, 18 plural keys).
 
 CLDR cardinal categories for zh: **other**
 

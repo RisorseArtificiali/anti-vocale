@@ -799,6 +799,7 @@
     <string name="speed_comparison_nemotron_quality">प्रयोगात्मक</string>
     <string name="fastest_badge">सबसे तेज़</string>
     <string name="coming_soon_badge">जल्द आ रहा है</string>
+    <string name="legacy_model_badge">पुराना</string>
 
     <!-- Transcription ETA -->
     <string name="transcription_eta_calibrating">गति मापी जा रही है…</string>
@@ -1458,6 +1459,7 @@
     <string name="history_db_recovered_unpreserved">इतिहास डेटाबेस क्षतिग्रस्त हो गया था और रीसेट कर दिया गया है। क्षतिग्रस्त फ़ाइलों को सुरक्षित रखा नहीं जा सका।</string>
     <string name="bundle_restore_download_active">इस मॉडल का डाउनलोड अभी चल रहा है। इसके पूरा होने का इंतज़ार करें या रद्द करें, फिर बंडल फिर से आयात करें।</string>
     <string name="model_download_restore_active">इस मॉडल का पुनर्स्थापन चल रहा है। इसके पूरा होने का इंतज़ार करें, फिर इसे फिर से डाउनलोड करें।</string>
+    <string name="model_download_deprecated">यह मॉडल हटा दिया गया है और अब डाउनलोड के लिए उपलब्ध नहीं है।</string>
 
     <!-- TASK-929: the What's-New dialog (the update auto-popup and its About hub card) -->
     <string name="whats_new_title">नया क्या है</string>

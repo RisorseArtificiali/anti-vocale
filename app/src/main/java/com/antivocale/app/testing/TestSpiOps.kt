@@ -2102,6 +2102,15 @@ internal class TestSpiOps(
         validateCatalogVariant(OP_MODEL_DOWNLOAD, entry, variant)?.let { return it }
         val entryId = entry ?: error("validated")
         val variantName = variant ?: error("validated")
+        // TASK-1222: the scripted twin of the UI's closed download lane; a
+        // deprecated variant (the gemma-3n repos answer 401 anonymously)
+        // refuses here, before any dispatch. clear_orphaned deliberately
+        // keeps working: it is the scripted form of the Clear affordance.
+        val resolved = com.antivocale.app.data.catalog.BundledCatalog.byId(entryId)?.variant(variantName)
+        if (resolved?.deprecated == true) {
+            return JSONObject().put("op", OP_MODEL_DOWNLOAD)
+                .put("error", "variant '$variantName' is deprecated; downloads are closed").toString()
+        }
         // API 31+ rejects a foreground-service start from a backgrounded app
         // with a typed exception; the deliberate arm names the remedy instead
         // of leaking the platform message (the op=nav dest=models step is the

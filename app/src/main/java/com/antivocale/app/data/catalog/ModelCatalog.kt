@@ -211,6 +211,7 @@ object ModelCatalogJson {
             files = files,
             supplements = supplements,
             requiresAuth = o.optBoolean("requiresAuth", false),
+            deprecated = o.optBoolean("deprecated", false),
         )
     }
 
@@ -469,6 +470,16 @@ data class CatalogVariant(
      * per-variant knowledge).
      */
     val requiresAuth: Boolean = false,
+    /**
+     * TASK-1222: the variant is retired from the offering. Existing
+     * installs keep loading (files, saved path and the pin gate are
+     * untouched); new downloads are refused at ModelViewModel.startDownload
+     * and the Models tab hides the variant from anyone without a copy on
+     * disk. The next minor release removes the variant outright (the
+     * removal task must keep the dirNames in the orphan cleaner's valid
+     * set or installed dirs get reclaimed at upgrade).
+     */
+    val deprecated: Boolean = false,
 )
 
 /** Reusable, per-entry tuning flags — the formalized per-model workarounds. */

@@ -87,6 +87,7 @@ import com.antivocale.app.transcription.CatalogVariantUi
 import com.antivocale.app.transcription.descriptionFormatArgs
 import com.antivocale.app.transcription.resourceTitlePair
 import com.antivocale.app.transcription.Language
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.graphics.Color
 import com.antivocale.app.util.DeviceCompatibility
 import com.antivocale.app.util.LanguageNames
@@ -143,6 +144,25 @@ private fun <T> filterVariants(
     return entries.filter { languageCode in getCodes(it) }
 }
 
+/**
+ * TASK-1222: the offering pipeline every language-filtered enumeration
+ * composes, so the fit counts and the card list share ONE derivation (the
+ * counts-match-by-construction invariant) and a new surface cannot apply
+ * the language filter while silently skipping the deprecation filter.
+ */
+private fun offeredVariantsFor(
+    entryId: String,
+    diskPresent: Set<String>?,
+    languageCode: String?,
+): List<CatalogVariantUi> =
+    filterVariants(
+        CatalogVariantUi.offered(
+            CatalogVariantUi.forEntry(entryId),
+            diskPresent ?: emptySet(),
+        ),
+        languageCode,
+    ) { it.supportedLanguageCodes }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ModelTab(
@@ -157,6 +177,15 @@ fun ModelTab(
     val activeBackendId by viewModel.activeBackendId.collectAsState()
     val activeModelLabel by viewModel.activeModelLabel.collectAsState()
     val catalogStates by viewModel.catalogStates.collectAsState()
+
+    // TASK-1222 (Fable F2): per-entry disk-presence sets for the deprecation
+    // filter. Structural Set equality is what makes these useful as remember
+    // keys: a download progress tick rewrites variantDownloadStates (so the
+    // outer map rebuilds every tick) but never changes these sets, and the
+    // three remember sites below stay cold through a tick that used to
+    // invalidate only through the whole-Map key.
+    val diskPresentSets: Map<String, Set<String>> =
+        catalogStates.mapValues { (_, state) -> state.diskPresentVariantNames }
 
     // Transcription active state — used to warn about destructive operations
     val isTranscribing by InferenceService.isTranscribing.collectAsState()
@@ -699,11 +728,9 @@ fun ModelTab(
         val fitLanguage = DeviceFitSuggestion.orderingLanguage(fitLanguageRaw)
         val fitEligible: ((CatalogEntry) -> List<CatalogVariantUi>)? =
             if (!fitActive) null
-            else remember(fitBudgetMb, fitLanguageRaw, filterLanguageCode) {
+            else remember(fitBudgetMb, fitLanguageRaw, filterLanguageCode, diskPresentSets) {
                 { entry: CatalogEntry ->
-                    filterVariants(
-                        CatalogVariantUi.forEntry(entry.id), filterLanguageCode
-                    ) { it.supportedLanguageCodes }
+                    offeredVariantsFor(entry.id, diskPresentSets[entry.id], filterLanguageCode)
                         .filter { DeviceFitSuggestion.fits(it.estimatedSizeMB, fitBudgetMb) }
                 }
             }
@@ -715,12 +742,10 @@ fun ModelTab(
         // card absent from a stub build must not inflate the summary; the
         // rare orphan-cleanup card that still renders stays uncounted).
         val fitVisibleTotal = if (!fitActive) 0
-            else remember(viewModel.catalogEntries, filterLanguageCode, cohereRunnerPresent) {
+            else remember(viewModel.catalogEntries, filterLanguageCode, cohereRunnerPresent, diskPresentSets) {
                 viewModel.catalogEntries.count { entry ->
                     !BuiltInBackendIds.hiddenOnThisBuild(entry.id, cohereRunnerPresent) &&
-                        filterVariants(
-                            CatalogVariantUi.forEntry(entry.id), filterLanguageCode
-                        ) { it.supportedLanguageCodes }.isNotEmpty()
+                        offeredVariantsFor(entry.id, diskPresentSets[entry.id], filterLanguageCode).isNotEmpty()
                 }
             }
         val fitEligibleCount = remember(viewModel.catalogEntries, fitEligible, cohereRunnerPresent) {
@@ -821,8 +846,11 @@ fun ModelTab(
             // hits Idle; there the re-download is loadable, so benign.)
             if (BuiltInBackendIds.hiddenOnThisBuild(entry.id, cohereRunnerPresent)
                 && !catalogStates[entry.id].hasCleanupWork()) return@forEach
-            val visibleVariants = remember(entry.id, filterLanguageCode, fitFilterOn, fitBudgetMb) {
-                val afterLanguage = filterVariants(CatalogVariantUi.forEntry(entry.id), filterLanguageCode) { it.supportedLanguageCodes }
+            // F2: the per-entry set (not the whole catalogStates map) is the
+            // key, so a progress tick on any entry never rebuilds this list.
+            val entryDiskPresent = diskPresentSets[entry.id]
+            val visibleVariants = remember(entry.id, filterLanguageCode, fitFilterOn, fitBudgetMb, entryDiskPresent) {
+                val afterLanguage = offeredVariantsFor(entry.id, entryDiskPresent, filterLanguageCode)
                 // One predicate with the eligibility lambda above (the
                 // counts-match-by-construction invariant); a null budget
                 // (HIGH band) fits everything, which is the advisory
@@ -1274,7 +1302,10 @@ private fun CuratedLanguageSection(
                     ) return@forEach
                     val entry = BundledCatalog.byId(recommendation.entryId)
                     val variants = entry?.let {
-                        CatalogVariantUi.forEntry(it.id).filter { variant ->
+                        CatalogVariantUi.offered(
+                            CatalogVariantUi.forEntry(it.id),
+                            catalogStates[it.id]?.diskPresentVariantNames ?: emptySet(),
+                        ).filter { variant ->
                             recommendation.variantNames == null ||
                                 variant.variantName in recommendation.variantNames
                         }
@@ -1858,15 +1889,22 @@ private fun CatalogModelSection(
                         // the catalog badge (same verdict the download dialog
                         // hints with; fits-comfortably renders nothing).
                         variant.badgeKey?.let { badgeKey ->
-                            Surface(
-                                color = MaterialTheme.colorScheme.secondary,
-                                shape = MaterialTheme.shapes.small
-                            ) {
-                                Text(
-                                    text = stringResource(CatalogStringKeys.resolve(badgeKey)),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSecondary,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            // TASK-1222: the Legacy badge is muted and
+                            // outlined, not the recommendation pill beside
+                            // it, so a retirement notice never reads as an
+                            // award.
+                            if (variant.deprecated) {
+                                FitChip(
+                                    CatalogStringKeys.resolve(badgeKey),
+                                    MaterialTheme.colorScheme.surfaceVariant,
+                                    MaterialTheme.colorScheme.onSurfaceVariant,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                                )
+                            } else {
+                                FitChip(
+                                    CatalogStringKeys.resolve(badgeKey),
+                                    MaterialTheme.colorScheme.secondary,
+                                    MaterialTheme.colorScheme.onSecondary,
                                 )
                             }
                         }
@@ -1881,6 +1919,9 @@ private fun CatalogModelSection(
                     onDownloadClick = { viewModel.showDownloadDialog(entry.id, variant.variantName) },
                     onCancelClick = { viewModel.cancelDownload(entry.id, variant.variantName) },
                     onResumeClick = { viewModel.resumeDownload(entry.id, variant.variantName) },
+                    // TASK-1222: a deprecated variant's partial offers Clear
+                    // only; Resume would re-open the closed download lane.
+                    partialResumeAvailable = !variant.deprecated,
                     onClearPartialClick = { viewModel.clearPartialDownload(entry.id, variant.variantName) },
                     onExtraActionClick = { viewModel.clearOrphanedFiles(entry.id, variant.variantName) },
                     onUseClick = { guardedModelSwitch { viewModel.useModel(entry.id, variant.variantName) } },
@@ -2126,8 +2167,14 @@ private fun fitBadgeWillRender(context: android.content.Context, sizeMB: Long): 
 }
 
 @Composable
-private fun FitChip(textRes: Int, container: Color, content: Color) {
-    Surface(color = container, shape = MaterialTheme.shapes.small) {
+private fun FitChip(
+    textRes: Int,
+    container: Color,
+    content: Color,
+    /** TASK-1222: the Legacy badge's muted outlined form. */
+    border: BorderStroke? = null,
+) {
+    Surface(color = container, border = border, shape = MaterialTheme.shapes.small) {
         Text(
             text = stringResource(textRes),
             style = MaterialTheme.typography.labelSmall,

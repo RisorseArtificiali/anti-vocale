@@ -849,6 +849,7 @@
     <string name="speed_comparison_nemotron_quality">Eksperymentalny</string>
     <string name="fastest_badge">Najszybszy</string>
     <string name="coming_soon_badge">Wkrótce</string>
+    <string name="legacy_model_badge">Przestarzały</string>
 
     <!-- Transcription ETA -->
     <string name="transcription_eta_calibrating">Kalibracja szybkości…</string>
@@ -1495,6 +1496,7 @@
     <string name="history_db_recovered_unpreserved">Baza danych historii została uszkodzona i zresetowana. Nie udało się zachować uszkodzonych plików.</string>
     <string name="bundle_restore_download_active">Pobieranie tego modelu jest w toku. Poczekaj na jego koniec lub anuluj je, a następnie zaimportuj pakiet ponownie.</string>
     <string name="model_download_restore_active">Przywracanie tego modelu jest w toku. Poczekaj na jego zakończenie, a następnie pobierz go ponownie.</string>
+    <string name="model_download_deprecated">Ten model został wycofany i nie jest już dostępny do pobrania.</string>
 
     <!-- TASK-929: the What's-New dialog (the update auto-popup and its About hub card) -->
     <string name="whats_new_title">Nowości</string>

@@ -119,6 +119,7 @@
     <string name="clear_token">トークンを消去</string>
     <string name="clipboard_label_transcription">文字起こし</string>
     <string name="coming_soon_badge">近日公開</string>
+    <string name="legacy_model_badge">旧版</string>
     <string name="compact_result_actions_description">文字起こしの操作を結果カードの隅にアイコンだけでまとめて表示します。ラベル付きボタンに戻すにはオフにしてください。</string>
     <string name="compact_result_actions_title">コンパクトな操作ボタン</string>
     <string name="confidence_low">信頼度が低い</string>
@@ -1283,6 +1284,7 @@
     <string name="history_db_recovered_unpreserved">履歴データベースが破損していたためリセットされました。破損ファイルを保存できませんでした</string>
     <string name="bundle_restore_download_active">このモデルのダウンロードが進行中です。完了を待つかキャンセルしてから再試行してください</string>
     <string name="model_download_restore_active">このモデルの復元が進行中です。完了を待ってからダウンロードしてください</string>
+    <string name="model_download_deprecated">このモデルは提供を終了したため、ダウンロードできません。</string>
     <string name="whats_new_title">新機能</string>
     <string name="whats_new_summary">このバージョンのリリースノート</string>
     <string name="notification_channel_model_repair">モデルの復元</string>

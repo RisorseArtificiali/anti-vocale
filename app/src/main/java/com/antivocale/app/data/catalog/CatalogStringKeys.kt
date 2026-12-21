@@ -32,6 +32,8 @@ object CatalogStringKeys {
         "whisper_distil_large_v3_title" to R.string.whisper_distil_large_v3_title,
         "whisper_distil_large_v3_description" to R.string.whisper_distil_large_v3_description,
         "best_italian_badge" to R.string.best_italian_badge,
+        // TASK-1222: synthesized for deprecated variants (CatalogVariantUi).
+        "legacy_model_badge" to R.string.legacy_model_badge,
 
         "qwen3_asr_title" to R.string.qwen3_asr_title,
         "qwen3_asr_description" to R.string.qwen3_asr_description,

@@ -69,6 +69,8 @@ data class CatalogVariantUi(
     val badgeKey: String? = null,
     /** TASK-365: the repo is HuggingFace-gated (the add-token warning row). */
     val requiresAuth: Boolean = false,
+    /** TASK-1222: retired from the offering; only installed copies stay visible. */
+    val deprecated: Boolean = false,
     /**
      * TASK-365: the variant's file name when it is a single-file layout
      * (the litertlm entry: the saved path is the FILE, so active-state
@@ -120,10 +122,14 @@ data class CatalogVariantUi(
                 titlePlaceholders = (titleDisplay as? CatalogDisplay.Resource)
                     ?.placeholders ?: emptyList(),
                 requiresAuth = variant.requiresAuth,
+                deprecated = variant.deprecated,
+                // TASK-1222: the deprecated card is only reachable for
+                // installed copies (offered() hides the rest), so the badge
+                // marks exactly the installs the retirement will touch.
+                badgeKey = if (variant.deprecated) "legacy_model_badge" else variant.badgeKey,
                 singleFileName = variant.files.singleOrNull()?.name,
                 estimatedSizeMB = variant.estimatedSizeMB,
                 supportedLanguageCodes = entry.languagesFor(variant).toSet(),
-                badgeKey = variant.badgeKey,
             )
         }
 
@@ -132,6 +138,16 @@ data class CatalogVariantUi(
             val e = entry(entryId)
             return e.variants.map { fromVariant(e, it) }
         }
+
+        /**
+         * TASK-1222: the offering filter. A deprecated variant is hidden
+         * from anyone without a copy on disk; a disk-present copy keeps
+         * its card (the use/clear surface). Enforcement of the closed
+         * download lane lives in ModelViewModel.startDownload, not here;
+         * loading rides the saved path, which deprecation never touches.
+         */
+        fun offered(variants: List<CatalogVariantUi>, installedVariantNames: Set<String>): List<CatalogVariantUi> =
+            variants.filter { !it.deprecated || it.variantName in installedVariantNames }
 
         /** A single variant ([variantName] null = the entry's default variant). */
         fun of(entryId: String, variantName: String? = null): CatalogVariantUi {

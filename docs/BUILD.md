@@ -413,8 +413,8 @@ Future versions will support direct download from HuggingFace within the app.
 For **audio transcription**, you need a **multimodal model** that supports audio:
 - ✅ **Gemma 4 E2B** (2.5GB) - Recommended, newest generation
 - ✅ **Gemma 4 E4B** (3.5GB) - Higher quality, newest generation
-- ✅ **Gemma 3n E2B** (3.5GB) - Previous generation
-- ✅ **Gemma 3n E4B** (4.7GB) - Previous generation
+- ⚠️ **Gemma 3n E2B** (3.5GB) - Deprecated, existing installs only (removed in 1.20.0)
+- ⚠️ **Gemma 3n E4B** (4.7GB) - Deprecated, existing installs only (removed in 1.20.0)
 - ❌ **Gemma3 1B** - Text only, no audio support
 
 The model file must have `.litertlm` extension for LiteRT-LM multimodal inference.

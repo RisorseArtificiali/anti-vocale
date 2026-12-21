@@ -897,6 +897,8 @@
     <string name="speed_comparison_nemotron_quality">Experimental</string>
     <string name="fastest_badge">Fastest</string>
     <string name="coming_soon_badge">Coming soon</string>
+    <!-- TASK-1222: badge on a deprecated variant's card (installed copies only). -->
+    <string name="legacy_model_badge">Legacy</string>
 
     <!-- Transcription ETA -->
     <string name="transcription_eta_calibrating">Calibrating speed…</string>
@@ -1516,6 +1518,8 @@
     <string name="history_db_recovered_unpreserved">The history database was damaged and has been reset. The damaged files could not be preserved.</string>
     <string name="bundle_restore_download_active">A download of this model is still in progress. Wait for it to finish or cancel it, then import the bundle again.</string>
     <string name="model_download_restore_active">A restore of this model is in progress. Wait for it to finish, then download it again.</string>
+    <!-- TASK-1222: the startDownload refusal for a deprecated variant (surfaced in the card's error slot). -->
+    <string name="model_download_deprecated">This model has been retired and can no longer be downloaded.</string>
 
     <!-- TASK-929: the What's-New dialog (the update auto-popup and its About hub card) -->
     <string name="whats_new_title">What\'s New</string>

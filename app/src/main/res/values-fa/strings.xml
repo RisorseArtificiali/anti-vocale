@@ -795,6 +795,7 @@
     <string name="speed_comparison_nemotron_quality">آزمایشی</string>
     <string name="fastest_badge">سریع‌ترین</string>
     <string name="coming_soon_badge">به‌زودی</string>
+    <string name="legacy_model_badge">قدیمی</string>
     <string name="dialog_transcription_active_title">رونویسی در حال انجام است</string>
     <string name="dialog_delete_active_model_message">«%1$s» حذف نمی‌شود: مدل در حال استفاده برای رونویسی است. تا پایان آن صبر کنید.</string>
     <string name="dialog_delete_inactive_model_message">یک رونویسی در حال انجام است. حذف «%1$s» آن را قطع نمی‌کند، اما با احتیاط پیش بروید.</string>
@@ -1464,6 +1465,7 @@
     <string name="history_db_recovered_unpreserved">پایگاه دادهٔ تاریخچه آسیب دید و بازنشانی شد. نگه‌داری فایل‌های آسیب‌دیده ممکن نشد.</string>
     <string name="bundle_restore_download_active">دانلود این مدل هنوز در جریان است. تا پایان آن صبر کنید یا لغو کنید و سپس بسته را دوباره وارد کنید.</string>
     <string name="model_download_restore_active">بازیابی این مدل در جریان است. تا پایان آن صبر کنید و سپس آن را دوباره دانلود کنید.</string>
+    <string name="model_download_deprecated">این مدل بازنشسته شده و دیگر برای دانلود در دسترس نیست.</string>
 
     <!-- TASK-929: the What's-New dialog (the update auto-popup and its About hub card) -->
     <string name="whats_new_title">تازه‌ها</string>

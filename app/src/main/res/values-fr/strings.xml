@@ -715,6 +715,7 @@
     <string name="speed_comparison_nemotron_quality">Expérimental</string>
     <string name="fastest_badge">Plus rapide</string>
     <string name="coming_soon_badge">Bientôt disponible</string>
+    <string name="legacy_model_badge">Legacy</string>
     <string name="transcription_eta_calibrating">Calibrage de la vitesse…</string>
     <string name="transcription_eta_seconds">~%1$ds restantes</string>
     <string name="transcription_eta_minutes">~%1$dm %2$ds restantes</string>
@@ -1327,6 +1328,7 @@
     <string name="history_db_recovered_unpreserved">La base de données de l\'historique était endommagée et a été réinitialisée. Les fichiers endommagés n\'ont pas pu être conservés.</string>
     <string name="bundle_restore_download_active">Un téléchargement de ce modèle est en cours. Attendez qu\'il se termine ou annulez-le, puis réimportez le paquet.</string>
     <string name="model_download_restore_active">Une restauration de ce modèle est en cours. Attendez qu\'elle se termine, puis retéléchargez-le.</string>
+    <string name="model_download_deprecated">Ce modèle a été retiré et n\'est plus disponible au téléchargement.</string>
 
     <!-- TASK-929: the What's-New dialog (the update auto-popup and its About hub card) -->
     <string name="whats_new_title">Nouveautés</string>

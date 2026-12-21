@@ -757,6 +757,7 @@
     <string name="speed_comparison_nemotron_quality">Kokeellinen</string>
     <string name="fastest_badge">Nopein</string>
     <string name="coming_soon_badge">Tulossa pian</string>
+    <string name="legacy_model_badge">Legacy</string>
     <string name="transcription_eta_calibrating">Kalibroidaan nopeutta…</string>
     <string name="transcription_eta_seconds">~%1$d s jäljellä</string>
     <string name="transcription_eta_minutes">~%1$d min %2$d s jäljellä</string>
@@ -1300,6 +1301,7 @@
     <string name="voice_note_incoming_only_skipped_count">Ohitetut lähetetyt ääniviestit: %1$d</string>
     <string name="bundle_restore_download_active">Tämän mallin lataus on vielä käynnissä. Odota sen valmistumista tai peruuta se ja tuo paketti sitten uudelleen.</string>
     <string name="model_download_restore_active">Tämän mallin palautus on käynnissä. Odota sen valmistumista ja lataa se sitten uudelleen.</string>
+    <string name="model_download_deprecated">Tämä malli on poistettu käytöstä eikä sitä voi enää ladata.</string>
 
     <!-- TASK-929: the What's-New dialog (the update auto-popup and its About hub card) -->
     <string name="whats_new_title">Uutta</string>

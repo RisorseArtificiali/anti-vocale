@@ -851,6 +851,7 @@
     <string name="speed_comparison_nemotron_quality">Експериментальна</string>
     <string name="fastest_badge">Найшвидша</string>
     <string name="coming_soon_badge">Незабаром</string>
+    <string name="legacy_model_badge">Застаріла</string>
 
     <!-- Transcription ETA -->
     <string name="transcription_eta_calibrating">Калібрування швидкості…</string>
@@ -1497,6 +1498,7 @@
     <string name="history_db_recovered_unpreserved">Базу даних історії було пошкоджено та скинуто. Пошкоджені файли не вдалося зберегти.</string>
     <string name="bundle_restore_download_active">Завантаження цієї моделі ще триває. Дочекайтеся завершення або скасуйте його, потім імпортуйте пакет знову.</string>
     <string name="model_download_restore_active">Відновлення цієї моделі триває. Дочекайтеся завершення та завантажте модель знову.</string>
+    <string name="model_download_deprecated">Цю модель знято з підтримки, і вона більше недоступна для завантаження.</string>
 
     <!-- TASK-929: the What's-New dialog (the update auto-popup and its About hub card) -->
     <string name="whats_new_title">Що нового</string>

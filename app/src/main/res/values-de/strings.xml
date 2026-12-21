@@ -800,6 +800,7 @@
     <string name="speed_comparison_nemotron_quality">Experimentell</string>
     <string name="fastest_badge">Am schnellsten</string>
     <string name="coming_soon_badge">Demnächst</string>
+    <string name="legacy_model_badge">Legacy</string>
 
     <!-- Transcription ETA -->
     <string name="transcription_eta_calibrating">Geschwindigkeit wird kalibriert…</string>
@@ -1459,6 +1460,7 @@
     <string name="history_db_recovered_unpreserved">Die Verlaufsdatenbank war beschädigt und wurde zurückgesetzt. Die beschädigten Dateien konnten nicht gesichert werden.</string>
     <string name="bundle_restore_download_active">Ein Download dieses Modells läuft noch. Warte auf das Ende oder brich ihn ab und importiere das Paket dann erneut.</string>
     <string name="model_download_restore_active">Eine Wiederherstellung dieses Modells läuft. Warte auf das Ende und lade es dann erneut herunter.</string>
+    <string name="model_download_deprecated">Dieses Modell wurde eingestellt und ist nicht mehr zum Herunterladen verfügbar.</string>
 
     <!-- TASK-929: the What's-New dialog (the update auto-popup and its About hub card) -->
     <string name="whats_new_title">Neuigkeiten</string>

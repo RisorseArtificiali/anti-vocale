@@ -737,6 +737,7 @@
     <string name="speed_comparison_nemotron_quality">تجريبي</string>
     <string name="fastest_badge">الأسرع</string>
     <string name="coming_soon_badge">قريبًا</string>
+    <string name="legacy_model_badge">قديم</string>
     <string name="transcription_eta_calibrating">جارٍ معايرة السرعة…</string>
     <string name="transcription_eta_seconds">متبقٍ نحو %1$d ثانية</string>
     <string name="transcription_eta_minutes">متبقٍ نحو %1$d دقيقة و%2$d ثانية</string>
@@ -1373,6 +1374,7 @@
     <string name="voice_note_incoming_only_skipped_count">الرسائل الصوتية المرسلة التي تم تخطيها: %1$d</string>
     <string name="bundle_restore_download_active">لا يزال تنزيل هذا النموذج قيد التقدم. انتظر انتهاءه أو ألغِه ثم استورد الحزمة مرة أخرى.</string>
     <string name="model_download_restore_active">تتم استعادة هذا النموذج الآن. انتظر انتهاءها ثم نزّله مرة أخرى.</string>
+    <string name="model_download_deprecated">تم إيقاف هذا الطراز ولم يعد متاحًا للتنزيل.</string>
 
     <!-- TASK-929: the What's-New dialog (the update auto-popup and its About hub card) -->
     <string name="whats_new_title">ما الجديد</string>

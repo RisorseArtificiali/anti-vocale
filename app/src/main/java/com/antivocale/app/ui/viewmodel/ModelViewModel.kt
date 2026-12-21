@@ -265,6 +265,21 @@ class ModelViewModel @Inject constructor(
         val linkedVariantBackendIds: Map<String, String> = emptyMap()
     ) {
         val isAnyDownloading: Boolean get() = variantDownloadStates.values.any { it.isDownloading }
+
+        /**
+         * TASK-1222 (Fable F1): every variant with ANY footprint on disk:
+         * fully downloaded, mid-download (a partial or an active download),
+         * orphaned, or staged for extraction. The deprecation filter keys
+         * on THIS set, never on downloadedVariants alone: a half-finished
+         * or orphaned deprecated variant must keep its card, because the
+         * card is the only Clear affordance (hiding it strands multi-GB
+         * files with no surface to remove them).
+         */
+        val diskPresentVariantNames: Set<String>
+            get() = downloadedVariants + orphanedVariants + variantsNeedingExtraction +
+                variantDownloadStates
+                    .filterValues { it.isDownloading || it.partialDownload != null }
+                    .keys
     }
 
     data class UiState(
@@ -1278,6 +1293,12 @@ class ModelViewModel @Inject constructor(
      */
     fun startDownload(entryId: String, variantName: String, dismissDialog: Boolean = false, initialState: DownloadState = DownloadState.Connecting("")) {
         var restoreInProgress = false
+        var deprecated = false
+        // TASK-1222: the ONE enforcement point for retired variants. Every
+        // download lane funnels here (the card button, the confirm dialog,
+        // resumeDownload after a partial), so the refusal at this seam is
+        // what actually closes the lane; the UI hiding is presentation.
+        val refused = BundledCatalog.byId(entryId)?.variant(variantName)?.deprecated == true
         updateEntry(entryId) {
             if (variantName in it.restoringVariants) {
                 restoreInProgress = true
@@ -1286,6 +1307,15 @@ class ModelViewModel @Inject constructor(
                     selectedVariant = variantName,
                     variantDownloadStates = it.variantDownloadStates.updateVariant(variantName) {
                         copy(errorMessage = ctx.getString(R.string.model_download_restore_active))
+                    },
+                )
+            } else if (refused) {
+                deprecated = true
+                it.copy(
+                    showDownloadDialog = if (dismissDialog) false else it.showDownloadDialog,
+                    selectedVariant = variantName,
+                    variantDownloadStates = it.variantDownloadStates.updateVariant(variantName) {
+                        copy(errorMessage = ctx.getString(R.string.model_download_deprecated))
                     },
                 )
             } else {
@@ -1302,7 +1332,7 @@ class ModelViewModel @Inject constructor(
                 )
             }
         }
-        if (restoreInProgress) return
+        if (restoreInProgress || deprecated) return
 
         val context = ctx
         val intent = ExtractionService.downloadIntent(context, entryId, variantName)

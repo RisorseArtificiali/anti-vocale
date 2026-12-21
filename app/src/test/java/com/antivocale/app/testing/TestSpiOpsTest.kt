@@ -638,6 +638,23 @@ class TestSpiOpsTest {
     }
 
     @Test
+    fun `model_download refuses a deprecated variant before any dispatch`() = runTest {
+        // TASK-1222: with a context present the deprecated refusal must
+        // fire in modelDownload before the foreground-service dispatch;
+        // the throwing stub makes a missed refusal fail loudly.
+        com.antivocale.app.transcription.seedCatalogForTest()
+        val context = io.mockk.mockk<android.content.Context>()
+        io.mockk.every {
+            androidx.core.content.ContextCompat.startForegroundService(context, any())
+        } throws IllegalStateException("deprecated variant must not dispatch")
+        val withContext = TestSpiOps(fake, com.antivocale.app.data.ExternalModelStore(fake), fakeImporter, context)
+        val json = JSONObject(
+            withContext.handle(TestSpiOps.OP_MODEL_DOWNLOAD, entry = "llm", value = "gemma-3n-e2b"))
+        assertTrue(json.has("error"))
+        assertTrue(json.getString("error").contains("deprecated"))
+    }
+
+    @Test
     fun `clear_orphaned answers the context-required error under the unit fakes`() = runTest {
         // The happy path deletes files (device-trial concern); this pins
         // the dispatch arm, the requireContext-BEFORE-validation order the

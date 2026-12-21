@@ -666,6 +666,7 @@
     <string name="speed_comparison_nemotron_quality">实验性</string>
     <string name="fastest_badge">最快</string>
     <string name="coming_soon_badge">即将推出</string>
+    <string name="legacy_model_badge">旧版</string>
     <string name="transcription_eta_calibrating">正在校准速度…</string>
     <string name="transcription_eta_seconds">剩余约 %1$d 秒</string>
     <string name="transcription_eta_minutes">剩余约 %1$d 分 %2$d 秒</string>
@@ -1283,6 +1284,7 @@
     <string name="history_db_recovered_unpreserved">历史数据库已损坏并被重置。损坏的文件无法保存</string>
     <string name="bundle_restore_download_active">此模型的下载仍在进行中。请等待完成或取消后重试</string>
     <string name="model_download_restore_active">此模型的恢复正在进行中。请等待完成后再下载</string>
+    <string name="model_download_deprecated">此模型已停用，无法再下载。</string>
     <string name="whats_new_title">新功能</string>
     <string name="whats_new_summary">此版本的发布说明</string>
     <string name="notification_channel_model_repair">模型恢复</string>

@@ -863,6 +863,7 @@
     <string name="speed_comparison_nemotron_quality">Experimenteel</string>
     <string name="fastest_badge">Snelste</string>
     <string name="coming_soon_badge">Binnenkort</string>
+    <string name="legacy_model_badge">Legacy</string>
 
     <!-- Transcription ETA -->
     <string name="transcription_eta_calibrating">Snelheid kalibreren…</string>
@@ -1475,6 +1476,7 @@
     <string name="history_db_recovered_unpreserved">De geschiedenisdatabase was beschadigd en is opnieuw ingesteld. De beschadigde bestanden konden niet worden bewaard.</string>
     <string name="bundle_restore_download_active">Een download van dit model is nog bezig. Wacht tot die klaar is of annuleer hem en importeer het pakket opnieuw.</string>
     <string name="model_download_restore_active">Een herstel van dit model is bezig. Wacht tot dat klaar is en download het daarna opnieuw.</string>
+    <string name="model_download_deprecated">Dit model is buiten gebruik gesteld en niet langer beschikbaar voor download.</string>
 
     <!-- TASK-929: the What's-New dialog (the update auto-popup and its About hub card) -->
     <string name="whats_new_title">Wat is er nieuw</string>

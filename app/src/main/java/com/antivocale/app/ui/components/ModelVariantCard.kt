@@ -111,6 +111,10 @@ fun ModelVariantCard(
     onCancelClick: () -> Unit = {},
     onResumeClick: () -> Unit = {},
     onClearPartialClick: () -> Unit = {},
+    /** TASK-1222: false for a deprecated variant. The partial section
+     *  keeps its Clear but never offers Resume (the download lane the
+     *  retirement closed; startDownload refuses it as the enforcement). */
+    partialResumeAvailable: Boolean = true,
     onExtraActionClick: () -> Unit = {},
     onUseClick: () -> Unit = {},
     onUpdateClick: () -> Unit = {},
@@ -238,7 +242,8 @@ fun ModelVariantCard(
                     PartialDownloadSection(
                         partial = partial,
                         onResumeClick = onResumeClick,
-                        onClearClick = onClearPartialClick
+                        onClearClick = onClearPartialClick,
+                        resumeAvailable = partialResumeAvailable,
                     )
                 }
             }
@@ -503,7 +508,9 @@ internal fun DownloadRateEta(state: DownloadState.Downloading) {
 internal fun PartialDownloadSection(
     partial: DownloadState.PartiallyDownloaded,
     onResumeClick: () -> Unit,
-    onClearClick: () -> Unit
+    onClearClick: () -> Unit,
+    /** TASK-1222: false hides Resume (deprecated variants: clear only). */
+    resumeAvailable: Boolean = true,
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -533,14 +540,16 @@ internal fun PartialDownloadSection(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Button(
-                    onClick = onResumeClick,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(stringResource(R.string.download_resume),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (resumeAvailable) {
+                    Button(
+                        onClick = onResumeClick,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(stringResource(R.string.download_resume),
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
                 OutlinedButton(
                     onClick = onClearClick
