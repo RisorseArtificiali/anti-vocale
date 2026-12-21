@@ -73,5 +73,19 @@ class PerAppPreferencesWhatsAppAutoCopyMigrationTest {
         assertTrue(
             "a deliberate post-migration enable must survive re-runs",
             manager().getCurrentPreferences(PerAppPreferencesManager.WHATSAPP).autoCopy)
+
+        // Review round (code-review on 397424c1): Reset All clears the
+        // store, and the migration marker must survive it, or the next cold
+        // start re-runs the one-shot and deletes the user's deliberate
+        // re-enable. clearAllPreferences re-writes the marker, so a
+        // post-reset enable stays put across restarts.
+        manager().clearAllPreferences()
+        manager().updatePreferencesForPackage(PerAppPreferencesManager.WHATSAPP) {
+            copy(autoCopy = true)
+        }
+        manager().migrateWhatsAppAutoCopyDefaultToOff()
+        assertTrue(
+            "a deliberate enable after Reset All must survive a restart",
+            manager().getCurrentPreferences(PerAppPreferencesManager.WHATSAPP).autoCopy)
     }
 }

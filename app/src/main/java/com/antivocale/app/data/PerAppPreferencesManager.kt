@@ -297,6 +297,12 @@ class PerAppPreferencesManager(private val context: Context) {
     suspend fun clearAllPreferences() {
         context.perAppPreferencesDataStore.edit { preferences ->
             preferences.clear()
+            // Review round (code-review on 397424c1): the migration marker
+            // must survive Reset All. clear() drops it, so the next cold
+            // start re-runs the one-shot migration and deletes the
+            // WhatsApp/Business auto-copy keys the user just deliberately
+            // re-enabled after the reset, silently reverting their choice.
+            preferences[whatsappAutoCopyMigrationMarker] = true
         }
     }
 
