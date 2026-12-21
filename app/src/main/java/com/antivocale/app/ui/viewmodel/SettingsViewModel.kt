@@ -1133,12 +1133,7 @@ class SettingsViewModel @Inject constructor(
                     val accurate = pin.takeIf { it.isNotBlank() } ?: selected
                     val fastId =
                         com.antivocale.app.transcription.SherpaModelManager
-                            // TASK-1167: the saved path rides in as the probe's
-                            // fallback, so legacy-layout installs satisfy the
-                            // toggle's availability exactly like the card.
-                            .installedFastEntryId(getApplication<Application>(), accurate) { entryId ->
-                                preferencesManager.sherpaModelPath(entryId).first()
-                            }
+                            .installedFastEntryId(getApplication<Application>(), accurate, preferencesManager)
                     // A non-blank pin must itself be a usable refinement
                     // target: a STALE pin (recorded, model since deleted)
                     // would otherwise leave the gate open while every run

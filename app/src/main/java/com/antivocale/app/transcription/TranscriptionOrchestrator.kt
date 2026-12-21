@@ -3670,12 +3670,7 @@ class TranscriptionOrchestrator @Inject constructor(
         context: Context,
         excludeBackendId: String?,
     ): String? =
-        // TASK-1167: the saved path rides in as the probe's fallback so a
-        // legacy-layout install counts as installed here exactly as it does
-        // at the load site and the Models card.
-        SherpaModelManager.installedFastEntryId(context, excludeBackendId) { entryId ->
-            preferencesManager.sherpaModelPath(entryId).first()
-        }
+        SherpaModelManager.installedFastEntryId(context, excludeBackendId, preferencesManager)
 
     /** GH #43: nests the first pass's context and the skip verdict on the
      *  delivered row's (phase 2) context; a no-op for single-model runs. */

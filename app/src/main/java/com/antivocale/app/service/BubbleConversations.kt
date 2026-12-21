@@ -33,10 +33,10 @@ data class BubbleConversation(
  * builder's bubble arm so every post and repost path satisfies that
  * ordering by construction.
  *
- * [pruneStale] closes the lifecycle: when the last row of a conversation
- * leaves the history, its dynamic shortcut goes too (a stale long-lived
- * shortcut would linger in the system's conversation surfaces with
- * nothing behind it).
+ * [removeForTask] and [removeAllOurs] close the lifecycle: a deleted
+ * row's own shortcut goes with it, and the history wipe takes them all
+ * (a stale long-lived shortcut would linger in the system's conversation
+ * surfaces with nothing behind it).
  */
 object BubbleConversations {
 
@@ -134,20 +134,20 @@ object BubbleConversations {
     }
 
     /**
-     * Removes our dynamic shortcuts whose ids are not in [liveShortcutIds]
-     * (the history's live conversation set, from the DAO's distinct-key
-     * projection). Foreign shortcuts are never touched. Below the bubble
+     * Removes EVERY reading-bubble shortcut of ours (the history wipe's
+     * own arm: after deleteAllWithParts the live set is empty by
+     * definition). Foreign shortcuts are never touched. Below the bubble
      * gate no reading-bubble shortcut can exist ([publish] is unreachable),
-     * so the prune is provably a no-op there.
+     * so the removal is provably a no-op there.
      */
-    fun pruneStale(context: Context, liveShortcutIds: Set<String>) {
+    fun removeAllOurs(context: Context) {
         if (!ReadingMode.bubbleAvailableAt(android.os.Build.VERSION.SDK_INT)) return
         runCatching {
-            val stale = ShortcutManagerCompat.getDynamicShortcuts(context)
+            val ours = ShortcutManagerCompat.getDynamicShortcuts(context)
                 .map { it.id }
-                .filter { it.startsWith(SHORTCUT_PREFIX) && it !in liveShortcutIds }
-            if (stale.isNotEmpty()) {
-                ShortcutManagerCompat.removeDynamicShortcuts(context, stale)
+                .filter { it.startsWith(SHORTCUT_PREFIX) }
+            if (ours.isNotEmpty()) {
+                ShortcutManagerCompat.removeDynamicShortcuts(context, ours)
             }
         }
     }
@@ -156,7 +156,8 @@ object BubbleConversations {
      * TASK-1204 cleanup: the single-row delete's own shortcut removal. The
      * task-scoped shortcut of exactly the deleted row goes; no live-set
      * rebuild (the full-table taskId scan the wave prune paid per row).
-     * Below the bubble gate this is provably a no-op, like [pruneStale].
+     * Below the bubble gate this is provably a no-op, like
+     * [removeAllOurs].
      */
     fun removeForTask(context: Context, taskId: String) {
         if (!ReadingMode.bubbleAvailableAt(android.os.Build.VERSION.SDK_INT)) return

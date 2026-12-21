@@ -258,12 +258,9 @@ class ModelManagerCatalogTest {
     fun `installedFastEntryId honors a legacy-path install through the fallback`() {
         // The validator keys on the variant dirName; a legacy install is
         // the SAME dir name under a different parent (the pre-catalog
-        // layout), not a free-form name.
+        // layout), materialized here through the shared fixture helper.
+        installVariant(BuiltInBackendIds.WHISPER, "sherpa-onnx-whisper-small", "imported")
         val legacyDir = File(context.filesDir, "imported/sherpa-onnx-whisper-small")
-        val variant = BundledCatalog.byId(BuiltInBackendIds.WHISPER)!!
-            .variants.first { it.dirName == "sherpa-onnx-whisper-small" }
-        legacyDir.mkdirs()
-        variant.files.forEach { file -> File(legacyDir, file.name).writeText("mock-model-bytes") }
 
         kotlinx.coroutines.runBlocking {
             // Storage-only probe (the pre-1167 behavior): nothing resolves.

@@ -893,13 +893,15 @@ class LogsViewModel @Inject constructor(
         viewModelScope.launch {
             val entity = logDao.getById(id)
             logDao.deleteByIdWithParts(id)
-            // TASK-1037 phase 4 review: a PAUSED row's session must not
-            // outlive its row (the paused notification would stay posted
-            // with nothing behind it).
-            entity?.let { orchestrator.discardSession(it.taskId, appContext) }
-            // TASK-1204 cleanup: one row means one shortcut; no live-set
-            // rebuild (the error containment lives in the removal itself).
-            entity?.let { BubbleConversations.removeForTask(appContext, it.taskId) }
+            entity?.let {
+                // TASK-1037 phase 4 review: a PAUSED row's session must not
+                // outlive its row (the paused notification would stay posted
+                // with nothing behind it). TASK-1204 cleanup: one row means
+                // one shortcut; no live-set rebuild (the error containment
+                // lives in the removal itself).
+                orchestrator.discardSession(it.taskId, appContext)
+                BubbleConversations.removeForTask(appContext, it.taskId)
+            }
         }
     }
 
@@ -914,10 +916,9 @@ class LogsViewModel @Inject constructor(
             logDao.deleteAllWithParts()
             // TASK-1037 phase 4 review: the wipe takes the sessions too.
             orchestrator.discardAllSessions(appContext)
-            // TASK-1204 cleanup: a wipe empties the live set by definition,
-            // so every reading-bubble shortcut of ours is stale; no DAO
-            // read needed (the prune's runCatching owns the containment).
-            BubbleConversations.pruneStale(appContext, emptySet())
+            // TASK-1204 cleanup: the wipe's own arm (the removal's
+            // runCatching owns the containment).
+            BubbleConversations.removeAllOurs(appContext)
         }
     }
 

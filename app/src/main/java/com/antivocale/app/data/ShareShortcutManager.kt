@@ -17,6 +17,7 @@ import com.antivocale.app.transcription.BuiltInBackendIds
 import com.antivocale.app.R
 import com.antivocale.app.receiver.ModelShortcutActivity
 import com.antivocale.app.receiver.ShareReceiverActivity
+import com.antivocale.app.service.BubbleConversations
 import com.antivocale.app.transcription.BackendDescriptor
 import com.antivocale.app.transcription.BackendRegistry
 import com.antivocale.app.transcription.variantAwareDisplayName
@@ -227,7 +228,7 @@ class ShareShortcutManager(
                 // them: capture foreign dynamic shortcuts before the swap
                 // and re-add after, so a refresh never orphans a live bubble.
                 val foreign = manager.dynamicShortcuts.filter {
-                    it.id.startsWith(com.antivocale.app.service.BubbleConversations.SHORTCUT_PREFIX)
+                    it.id.startsWith(BubbleConversations.SHORTCUT_PREFIX)
                 }
                 manager.setDynamicShortcuts(candidates.map { buildShortcut(it, anchor) })
                 if (foreign.isNotEmpty()) {

@@ -5,6 +5,7 @@ import com.antivocale.app.data.catalog.BundledCatalog
 import com.antivocale.app.data.catalog.CatalogEntry
 import com.antivocale.app.data.download.CatalogModelValidator
 import com.antivocale.app.util.formatFileSize
+import kotlinx.coroutines.flow.first
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
@@ -22,12 +23,14 @@ class SherpaModelManager private constructor(val entryId: String) {
          * resolves locally. ONE owner: the orchestrator's runtime two-pass gate
          * and the Settings toggle's availability both derive from this, so the
          * advertised state can never drift from the enforced one.
-         * TASK-1167: [fallbackPathFor] threads the entry's SAVED path into the
-         * probe exactly the way loadCatalogBackend does, so a legacy-layout
-         * install (saved path validates, no storage copy) counts as installed
-         * here too; null keeps the storage-only probe (tests, callers without
-         * preferences). The manager stays preference-free: the caller owns
-         * the preference read.
+         * TASK-1167: [fallbackPathFor] threads the entry's SAVED path through
+         * the same validating fallback arm [resolveActiveModelPath] already
+         * owns, so a legacy-layout install (saved path validates, no storage
+         * copy) counts as installed here too; null keeps the storage-only
+         * probe (tests, callers without preferences). The manager stays
+         * preference-free: the caller owns the preference read. Production
+         * callers use the PreferencesManager overload below, which makes the
+         * saved-path-aware form the path of least resistance.
          */
         suspend fun installedStreamingEntryId(
             context: android.content.Context,
@@ -87,6 +90,29 @@ class SherpaModelManager private constructor(val entryId: String) {
                         .minByOrNull { it.defaultVariant.estimatedSizeMB }
                         ?.id
             }.getOrNull()
+
+        /**
+         * TASK-1167 (simplify round): the RUNTIME entry points. Taking
+         * [preferences] as a plain parameter keeps this companion DI-free
+         * while making the saved-path-aware probe the compile-clean default
+         * for production callers: the storage-only bug this task fixed is
+         * no longer reachable by forgetting a lambda. Tests and callers
+         * without preferences keep the lambda seam above.
+         */
+        suspend fun installedStreamingEntryId(
+            context: android.content.Context,
+            preferences: com.antivocale.app.data.PreferencesManager,
+        ): String? = installedStreamingEntryId(context) { entryId ->
+            preferences.sherpaModelPath(entryId).first()
+        }
+
+        suspend fun installedFastEntryId(
+            context: android.content.Context,
+            excludeBackendId: String?,
+            preferences: com.antivocale.app.data.PreferencesManager,
+        ): String? = installedFastEntryId(context, excludeBackendId) { entryId ->
+            preferences.sherpaModelPath(entryId).first()
+        }
         private val cache = ConcurrentHashMap<String, SherpaModelManager>()
 
         fun of(entryId: String): SherpaModelManager =

@@ -86,7 +86,7 @@ class SettingsViewModelRefinementGateTest : ViewModelTeardownTest() {
 
     @Test
     fun `two installed backends with a distinct fast arm unlock the toggle`() = runTest {
-        coEvery { SherpaModelManager.installedFastEntryId(any(), any(), any()) } returns "whisper"
+        coEvery { SherpaModelManager.installedFastEntryId(any(), any(), any<com.antivocale.app.data.PreferencesManager>()) } returns "whisper"
         installTwoBackends()
         fakePrefs._transcriptionBackend.value = "sherpa-onnx"
         awaitGate { viewModel.fastBackendId.value == "whisper" }
@@ -99,7 +99,7 @@ class SettingsViewModelRefinementGateTest : ViewModelTeardownTest() {
         // The only install IS the accurate side, so the exclusion-aware
         // probe finds nothing left and answers null (the real manager's
         // behavior for this shape).
-        coEvery { SherpaModelManager.installedFastEntryId(any(), "whisper", any()) } returns null
+        coEvery { SherpaModelManager.installedFastEntryId(any(), "whisper", any<com.antivocale.app.data.PreferencesManager>()) } returns null
         fakePrefs._sherpaModelPath("whisper").value = "/models/whisper"
         fakePrefs._transcriptionBackend.value = "whisper"
         awaitGate { viewModel.refinementAvailable.value == false &&
@@ -114,7 +114,7 @@ class SettingsViewModelRefinementGateTest : ViewModelTeardownTest() {
         // selected plus whisper installed the arm is whisper (the
         // pre-fix gate compared fast != selected instead and locked).
         coEvery {
-            SherpaModelManager.installedFastEntryId(any(), "sherpa-onnx", any())
+            SherpaModelManager.installedFastEntryId(any(), "sherpa-onnx", any<com.antivocale.app.data.PreferencesManager>())
         } returns "whisper"
         installTwoBackends()
         fakePrefs._transcriptionBackend.value = "sherpa-onnx"
@@ -125,7 +125,7 @@ class SettingsViewModelRefinementGateTest : ViewModelTeardownTest() {
     @Test
     fun `streaming selected still unlocks and the fast arm resolves to the smallest other install`() = runTest {
         coEvery {
-            SherpaModelManager.installedFastEntryId(any(), "nemotron-streaming", any())
+            SherpaModelManager.installedFastEntryId(any(), "nemotron-streaming", any<com.antivocale.app.data.PreferencesManager>())
         } returns "whisper"
         installTwoBackends()
         fakePrefs._transcriptionBackend.value = "nemotron-streaming"
@@ -139,7 +139,7 @@ class SettingsViewModelRefinementGateTest : ViewModelTeardownTest() {
         // The pin becomes the accurate side, so the exclusion is the
         // PIN (not the selection): the probe excludes whisper and the
         // smallest other install, parakeet, is the fast arm.
-        coEvery { SherpaModelManager.installedFastEntryId(any(), "whisper", any()) } returns
+        coEvery { SherpaModelManager.installedFastEntryId(any(), "whisper", any<com.antivocale.app.data.PreferencesManager>()) } returns
             "sherpa-onnx"
         installTwoBackends()
         fakePrefs._transcriptionBackend.value = "sherpa-onnx"
@@ -155,7 +155,7 @@ class SettingsViewModelRefinementGateTest : ViewModelTeardownTest() {
         // still finds a fast arm besides it, but the accurate side itself
         // is unusable and every run would degrade to SKIP_REFINE_LOAD_FAILED,
         // so the gate locks on the pin, not on the arm.
-        coEvery { SherpaModelManager.installedFastEntryId(any(), "gigaam", any()) } returns
+        coEvery { SherpaModelManager.installedFastEntryId(any(), "gigaam", any<com.antivocale.app.data.PreferencesManager>()) } returns
             "whisper"
         fakePrefs._sherpaModelPath("whisper").value = "/models/whisper"
         fakePrefs._transcriptionBackend.value = "whisper"
@@ -167,7 +167,7 @@ class SettingsViewModelRefinementGateTest : ViewModelTeardownTest() {
 
     @Test
     fun `losing the fast arm re-locks the toggle and publishes null`() = runTest {
-        coEvery { SherpaModelManager.installedFastEntryId(any(), any(), any()) } returns "whisper"
+        coEvery { SherpaModelManager.installedFastEntryId(any(), any(), any<com.antivocale.app.data.PreferencesManager>()) } returns "whisper"
         installTwoBackends()
         fakePrefs._transcriptionBackend.value = "sherpa-onnx"
         awaitGate { viewModel.refinementAvailable.value }
@@ -175,7 +175,7 @@ class SettingsViewModelRefinementGateTest : ViewModelTeardownTest() {
 
         // The uninstall shape: the resolution goes away, a backend
         // switch forces the next combine emission, and the gate locks.
-        coEvery { SherpaModelManager.installedFastEntryId(any(), any(), any()) } returns null
+        coEvery { SherpaModelManager.installedFastEntryId(any(), any(), any<com.antivocale.app.data.PreferencesManager>()) } returns null
         fakePrefs._transcriptionBackend.value = "qwen3-asr"
         awaitGate { viewModel.fastBackendId.value == null }
         assertFalse(viewModel.refinementAvailable.value)

@@ -95,29 +95,34 @@ class BubbleConversationsTest {
     }
 
     @Test
-    fun `prune removes only our stale shortcuts`() {
+    fun `removeForTask removes exactly the deleted row's shortcut`() {
+        val marcoTaskId = "spi-row-1"
         val marco = BubbleConversations.forResult(
-            context, senderName = "Marco", sourcePackage = "com.whatsapp")
+            context, senderName = "Marco", sourcePackage = "com.whatsapp", taskId = marcoTaskId)
         val anna = BubbleConversations.forResult(
             context, senderName = "Anna", sourcePackage = "org.telegram.messenger")
         BubbleConversations.publish(context, marco)
         BubbleConversations.publish(context, anna)
         publishForeignShortcut()
 
-        BubbleConversations.pruneStale(
-            context, liveShortcutIds = setOf(marco.shortcutId))
+        // The single-row delete's arm: the task id is the identity, so the
+        // removal targets exactly the deleted row's shortcut.
+        BubbleConversations.removeForTask(context, marcoTaskId)
 
         val ids = dynamicIds()
-        assertTrue(marco.shortcutId in ids)
-        assertFalse(anna.shortcutId in ids)
+        assertFalse(marco.shortcutId in ids)
+        assertTrue(anna.shortcutId in ids)
         assertTrue("launcher-share" in ids)
     }
 
     @Test
-    fun `prune with the empty live set removes every reading-bubble shortcut`() {
+    fun `removeAllOurs removes every reading-bubble shortcut, foreign untouched`() {
         BubbleConversations.publish(context, BubbleConversations.forResult(
             context, senderName = "Marco", sourcePackage = "com.whatsapp"))
-        BubbleConversations.pruneStale(context, liveShortcutIds = emptySet())
-        assertFalse(dynamicIds().any { it.startsWith(BubbleConversations.SHORTCUT_PREFIX) })
+        publishForeignShortcut()
+        BubbleConversations.removeAllOurs(context)
+        val ids = dynamicIds()
+        assertFalse(ids.any { it.startsWith(BubbleConversations.SHORTCUT_PREFIX) })
+        assertTrue("launcher-share" in ids)
     }
 }
