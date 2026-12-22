@@ -1,10 +1,9 @@
-name: Android CI/CD
+name: Android Release
 
+# TASK-1229 (point 3): CI push/PR triggers moved to ci.yml. This file is
+# release-only: release events and workflow_dispatch carry the release
+# machinery.
 on:
-  push:
-    branches: [ main ]
-  pull_request:
-    branches: [ main ]
   release:
     types: [ published, prereleased ]
   workflow_dispatch:

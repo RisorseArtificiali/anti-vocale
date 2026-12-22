@@ -1,0 +1,80 @@
+# TASK-1229 (Fable epic, point 3): CI split from the release machinery.
+# This file owns the fast feedback loop: unit tests, scripts tests, and
+# lint on every push/PR to main. The release pipeline lives in
+# android-release.yml and invokes the test job through workflow_call
+# so the same suite gates both paths without duplication.
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+env:
+  GRADLE_OPTS: -Dorg.gradle.internal.repository.max.tentatives=6 -Dorg.gradle.internal.repository.initial.backoff=1000
+
+jobs:
+  test:
+    name: Unit tests
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+          cache: 'gradle'
+
+      - name: Cache Robolectric android-all artifacts
+        uses: actions/cache@v6
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-androidall-4.12.1-sdk31-34
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Check sherpa version sync (issue #38)
+        run: ./scripts/check-sherpa-sync.sh
+
+      - name: Check model size claims match the catalog (TASK-923)
+        run: ./scripts/check-model-sizes.sh
+
+      - name: Check translation package freshness (TASK-950)
+        run: ./scripts/check-translation-package.sh
+
+      - name: Fetch sherpa-onnx AAR
+        run: ./scripts/fetch-sherpa-aar.sh
+
+      - name: Run unit tests (fdroid debug)
+        timeout-minutes: 45
+        run: ./gradlew :app:testFdroidDebugUnitTest --console=plain
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Scripts unit tests
+        timeout-minutes: 15
+        run: |
+          python3 -m pip install --quiet -r scripts/requirements-test.txt
+          python3 -m pytest scripts/tests -q
+
+      - name: Android Lint (errors fatal; warnings baseline-pinned, TASK-251)
+        timeout-minutes: 30
+        run: ./gradlew :app:lintFdroidDebug --console=plain
+
+      - name: Upload test results on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: unit-test-results
+          path: app/build/reports/tests/testFdroidDebugUnitTest/
