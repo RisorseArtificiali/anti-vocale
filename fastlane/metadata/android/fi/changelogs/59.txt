@@ -1,0 +1,2 @@
+• Korjattu: ääniviestien tekstit eivät enää päädy leikepöydälle, kun automaattinen kopiointi on pois päältä. WhatsAppin automaattinen kopiointi on nyt oletuksena pois; ota se takaisin käyttöön: Asetukset, sovelluskohtaisesti, WhatsApp. Päälle jätetty sovelluskohtainen kytkin kopioi edelleen, vaikka yleinen kytkin olisi pois
+• Korjattu: Gemma 4 -mallien lataukset toimivat taas

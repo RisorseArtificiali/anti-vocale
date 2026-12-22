@@ -1,0 +1,2 @@
+• Düzeltildi: otomatik kopyalama kapalıyken sesli mesmetinleri artık panoya düşmüyor. WhatsApp otomatik kopyalama artık kapalı başlıyor; geri açmak için: Ayarlar, uygulama başına, WhatsApp. Açık bırakılan bir uygulama anahtarı, genel anahtar kapalı olsa bile kopyalamaya devam eder
+• Düzeltildi: Gemma 4 model indirmeleri yeniden çalışıyor

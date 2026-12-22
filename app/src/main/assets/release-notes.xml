@@ -1,4 +1,8 @@
 <en-US>
+What's new in 1.19.2:
+• Fixed: voice note transcripts no longer land on the clipboard when auto-copy is off. WhatsApp auto-copy now starts off; if you want it, turn it on under Settings, per-app, WhatsApp. A per-app switch left on still copies even with the global toggle off
+• Fixed: Gemma 4 model downloads work again
+
 What's new in 1.19.1:
 • New: choose how a result opens: the app, a sheet over your chat, or a bubble
 • New: the welcome tour ends with that choice
@@ -103,6 +107,10 @@ What's new in 1.12.0:
 • Fixed: clearer low-memory and corrupt-model errors</en-US>
 
 <it-IT>
+Novità della versione 1.19.2:
+• Corretto: i testi dei vocali non finiscono più negli appunti con la copia automatica disattivata. La copia automatica di WhatsApp ora parte disattivata; per riaverla attivala in Impostazioni, per app, WhatsApp. Un interruttore per app lasciato attivo copia comunque anche con l'interruttore globale spento
+• Corretto: i download dei modelli Gemma 4 funzionano di nuovo
+
 Novità della versione 1.19.1:
 • Nuovo: scegli come aprire i risultati: app, foglio o bolla
 • Nuovo: il tour di benvenuto si chiude con questa scelta
@@ -409,6 +417,10 @@ Novità dalla versione 1.0.3:
 • Backend LiteRT-LM per inferenza multimodale on-device (modelli Gemma con audio)</it-IT>
 
 <de-DE>
+Neuigkeiten in Version 1.19.2:
+• Behoben: Sprachnachrichten-Texte landen nicht mehr in der Zwischenablage, wenn Auto-Kopieren aus ist. WhatsApp-Auto-Kopieren startet jetzt aus; zum Reaktivieren: Einstellungen, pro App, WhatsApp. Ein eingeschalteter Pro-App-Schalter kopiert weiterhin, auch wenn der globale Schalter aus ist
+• Behoben: Gemma-4-Modell-Downloads funktionieren wieder
+
 Neuigkeiten in Version 1.19.1:
 • Neu: wähle, wo Ergebnisse öffnen: App, Sheet oder Bubble
 • Neu: die Einführungstour endet mit der Auswahl
@@ -480,6 +492,10 @@ Neuigkeiten in Version 1.14.0:
 • Verbessert: kompakter Erweitert-Bereich, Gemma-Downloads auf eigener Seite</de-DE>
 
 <es-ES>
+Novedades de la versión 1.19.2:
+• Corregido: los textos de las notas de voz ya no acaban en el portapapeles con la copia automática desactivada. La copia automática de WhatsApp ahora empieza desactivada; para reactivarla: Ajustes, por aplicación, WhatsApp. Un interruptor por aplicación dejado activado sigue copiando aunque el interruptor global esté apagado
+• Corregido: las descargas de modelos Gemma 4 vuelven a funcionar
+
 Novedades de la versión 1.19.1:
 • Nuevo: elige cómo abrir un resultado: app, hoja o burbuja
 • Nuevo: el tour de bienvenida termina con esa elección
@@ -551,6 +567,10 @@ Novedades de la versión 1.14.0:
 • Mejorado: sección Avanzado compacta, descargas de Gemma en su propia página</es-ES>
 
 <fr-FR>
+Nouveautés de la version 1.19.2 :
+• Corrigé : les transcriptions ne finissent plus dans le presse-papiers quand la copie automatique est désactivée. La copie automatique de WhatsApp démarre désormais désactivée; pour la réactiver : Paramètres, par application, WhatsApp. Un interrupteur par application laissé activé copie toujours, même si l'interrupteur global est éteint
+• Corrigé : les téléchargements de modèles Gemma 4 fonctionnent à nouveau
+
 Nouveautés de la version 1.19.1 :
 • Nouveau : choisissez l'ouverture : l'appli, une feuille ou une bulle
 • Nouveau : le tour de bienvenue finit par ce choix
@@ -622,6 +642,10 @@ Nouveautés de la version 1.14.0 :
 • Amélioré : section Avancé compacte, téléchargements Gemma sur leur propre page</fr-FR>
 
 <pt-BR>
+Novidades da versão 1.19.2:
+• Corrigido: as transcrições não vão mais para a área de transferência com a cópia automática desligada. A cópia automática do WhatsApp agora começa desligada; para reativar: Configurações, por app, WhatsApp. Uma chave por app deixada ligada ainda copia mesmo com a chave global desligada
+• Corrigido: os downloads dos modelos Gemma 4 funcionam novamente
+
 Novidades da versão 1.19.1:
 • Novo: escolha como um resultado abre: app, folha ou balão
 • Novo: o tour de boas-vindas termina com a escolha
@@ -696,6 +720,10 @@ Novidades da versão 1.14.0:
 • Melhorado: seção Avançada compacta, downloads do Gemma em página própria</pt-BR>
 
 <ru-RU>
+Что нового в версии 1.19.2:
+• Исправлено: расшифровки голосовых сообщений больше не попадают в буфер обмена при выключенном автокопировании. Автокопирование в WhatsApp теперь по умолчанию выключено; включить его можно в Настройках, по приложениям, WhatsApp. Включённый переключатель отдельного приложения продолжает копировать, даже если общий выключен
+• Исправлено: загрузка моделей Gemma 4 снова работает
+
 Что нового в версии 1.19.1:
 • Новое: выберите, как открывается результат: приложение, панель или пузырь
 • Новое: ознакомительный тур завершается этим выбором
@@ -767,6 +795,10 @@ Novidades da versão 1.14.0:
 • Улучшено: компактный раздел «Дополнительно», загрузки Gemma на отдельной странице</ru-RU>
 
 <tr-TR>
+Sürüm 1.19.2 yenilikler:
+• Düzeltildi: otomatik kopyalama kapalıyken sesli mesmetinleri artık panoya düşmüyor. WhatsApp otomatik kopyalama artık kapalı başlıyor; geri açmak için: Ayarlar, uygulama başına, WhatsApp. Açık bırakılan bir uygulama anahtarı, genel anahtar kapalı olsa bile kopyalamaya devam eder
+• Düzeltildi: Gemma 4 model indirmeleri yeniden çalışıyor
+
 Sürüm 1.19.1 yenilikler:
 • Yeni: sonucun nasıl açılacağını seçin: uygulama, sohbet üstünde sayfa ya da baloncuk
 • Yeni: karşılama turu bu seçimle bitiyor
@@ -838,6 +870,10 @@ Sürüm 1.14.0'daki yenilikler:
 • İyileştirildi: kompakt Gelişmiş bölümü, Gemma indirmeleri kendi sayfasında</tr-TR>
 
 <pl-PL>
+Nowości w wersji 1.19.2:
+• Naprawiono: transkrypcje notatek głosowych nie trafiają już do schowka przy wyłączonym automatycznym kopiowaniu. Automatyczne kopiowanie w WhatsApp startuje teraz wyłączone; włącz je w Ustawieniach, per aplikacja, WhatsApp. Włączony przełącznik konkretnej aplikacji nadal kopiuje nawet przy wyłączonym przełączniku globalnym
+• Naprawiono: pobieranie modeli Gemma 4 znów działa
+
 Nowości w wersji 1.19.1:
 • Nowość: wybierz, gdzie otwiera się wynik: aplikacja, arkusz albo dymek
 • Nowość: tour powitalny kończy się wyborem
@@ -909,6 +945,10 @@ Nowości w wersji 1.14.0:
 • Ulepszone: kompaktowa sekcja Zaawansowane, pobieranie Gemma na osobnej stronie</pl-PL>
 
 <hi-IN>
+संस्करण 1.19.2 में नया क्या है:
+• ठीक किया: ऑटो-कॉपी बंद होने पर वॉइस नोट की ट्रांसक्रिप्ट अब क्लिपबोर्ड पर नहीं आती। WhatsApp का ऑटो-कॉपी अब बंद रहकर शुरू होता है; वापस चालू करने के लिए: सेटिंग्स, प्रति ऐप, WhatsApp। किसी ऐप का चालू छूटा स्विच, ग्लोबल स्विच बंद होने पर भी कॉपी करता रहता है
+• ठीक किया: Gemma 4 मॉडल डाउनलोड फिर काम कर रहे हैं
+
 संस्करण 1.19.1 में नया क्या है:
 • नया: चुनें कि नतीजा कैसे खुले: ऐप, चैट के ऊपर शीट या बबल
 • नया: वेलकम टूर इसी चुनाव के साथ खत्म होता है
@@ -980,6 +1020,10 @@ Nowości w wersji 1.14.0:
 • बेहतर: कॉम्पैक्ट एडवांस्ड सेक्शन, Gemma डाउनलोड अलग पेज पर</hi-IN>
 
 <uk>
+Новинки версії 1.19.2:
+• Виправлено: розшифровки голосових повідомлень більше не потрапляють у буфер обміну при вимкненому автокопіюванні. Автокопіювання в WhatsApp тепер стартує вимкненим; увімкнути можна в Налаштуваннях, окремо для застосунку, WhatsApp. Увімкнений перемикач окремого застосунку далі копіює, навіть якщо загальний вимкнено
+• Виправлено: завантаження моделей Gemma 4 знову працює
+
 Новинки версії 1.19.1:
 • Нове: оберіть, як відкривається результат: програма, панель над чатом чи бульбашка
 • Нове: вітальний тур завершується цим вибором
@@ -1043,6 +1087,10 @@ Nowości w wersji 1.14.0:
 • Нове: інтерфейс китайською; каталог спільноти понад 30 моделей з фільтром мови
 • Покращено: компактний розділ «Додатково», завантаження Gemma на окремій сторінці</uk>
 <he-IL>
+מה חדש בגרסה 1.19.2:
+• תוקן: תמלילי הודעות קוליות כבר לא נוחתים בלוח העריכה כשהעתקה אוטומטית כבויה. העתקה אוטומטית ב-WhatsApp מתחילה כעת כבויה; להפעלה מחדש: הגדרות, לכל אפליקציה, WhatsApp. מתג של אפליקציה שהושאר דלוק ממשיך להעתיק גם כשהמתג הכללי כבוי
+• תוקן: הורדות דגמי Gemma 4 עובדות שוב
+
 מה חדש בגרסה 1.19.1:
 • חדש: בחרו איך נפתח תוצאה: באפליקציה, בגיליון מעל הצ'אט או בבועה
 • חדש: סיור הפתיחה מסתיים בבחירה הזו
@@ -1116,6 +1164,10 @@ Nowości w wersji 1.14.0:
 • חדש: ממשק בסינית; קטלוג הקהילה מעל 30 מודלים, מסונן לפי שפה
 • שופר: מקטע מתקדם קומפקטי, הורדות Gemma בעמוד משלהן</he-IL>
 <fa-IR>
+چه چیز جدید‌های نسخه 1.19.2:
+• اصلاح شد: متن پیام‌های صوتی دیگر در کلیپ‌بورد نمی‌افتد وقتی کپی خودکار خاموش است. کپی خودکار واتساپ اکنون خاموش شروع می‌شود؛ برای روشن کردن: تنظیمات، به ازای برنامه، واتساپ. کلید یک برنامه که روشن بماند، حتی با کلید خاموش کلی، کپی می‌کند
+• اصلاح شد: دانلود مدل‌های Gemma 4 دوباره کار می‌کند
+
 چه چیز جدید‌های نسخه 1.19.1:
 • جدید: انتخاب کنید نتیجه کجا باز شود: برنامه، برگه روی گفت‌وگو یا حباب
 • جدید: تور خوش‌آمدگویی با همین انتخاب تمام می‌شود
@@ -1186,6 +1238,10 @@ Nowości w wersji 1.14.0:
 • جدید: رابط چینی؛ کاتالوگ جامعه بالای 30 مدل، فیلتر زبان
 • بهبود: بخش پیشرفته فشرده، دانلودهای Gemma در صفحه خودشان</fa-IR>
 <zh-CN>
+1.19.2 版本更新:
+• 修复：关闭自动复制时，语音消息的文字不再进入剪贴板。WhatsApp 的自动复制现在默认关闭；如需开启：设置、按应用、WhatsApp。某个应用的开关如果保持开启，即使全局开关关闭也会复制
+• 修复：Gemma 4 模型下载恢复正常
+
 1.19.1 版本更新:
 • 新增：选择结果如何打开：应用内、聊天上方的浮层或气泡
 • 新增：欢迎导览以这项选择收尾
@@ -1257,6 +1313,10 @@ Nowości w wersji 1.14.0:
 • 改进：高级区更紧凑，Gemma 下载独立成页</zh-CN>
 
 <ar-SA>
+ما الجديد في الإصدار 1.19.2:
+• إصلاح: نصوص الرسائل الصوتية لم تعد تصل إلى الحافظة عند إيقاف النسخ التلقائي. النسخ التلقائي في واتساب يبدأ الآن موقوفاً؛ لإعادة تشغيله: الإعدادات، لكل تطبيق، واتساب. مفتاح تطبيق مُترك مفتوحاً يستمر في النسخ حتى مع إيقاف المفتاح العام
+• إصلاح: عادت تنزيلات طرازات Gemma 4 للعمل
+
 ما الجديد في الإصدار 1.19.1:
 • جديد: اختر كيف تُفتح النتيجة: في التطبيق أو لوحة فوق المحادثة أو فقاعة
 • جديد: جولة الترحيب تنتهي بهذا الاختيار
@@ -1267,6 +1327,10 @@ Nowości w wersji 1.14.0:
 • تحسين: تحديث المحرك (sherpa-onnx 2.0.4)؛ إعادة تصميم بطاقات الطرازات
 </ar-SA>
 <fi-FI>
+Uutta versiossa 1.19.2:
+• Korjattu: ääniviestien tekstit eivät enää päädy leikepöydälle, kun automaattinen kopiointi on pois päältä. WhatsAppin automaattinen kopiointi on nyt oletuksena pois; ota se takaisin käyttöön: Asetukset, sovelluskohtaisesti, WhatsApp. Päälle jätetty sovelluskohtainen kytkin kopioi edelleen, vaikka yleinen kytkin olisi pois
+• Korjattu: Gemma 4 -mallien lataukset toimivat taas
+
 Uutta versiossa 1.19.1:
 • Uutta: valitse, missä tulos avautuu: sovelluksessa, ikkunassa tai kuplana
 • Uutta: tervetulokierros päättyy tähän valintaan
@@ -1277,6 +1341,10 @@ Uutta versiossa 1.19.1:
 • Parannettu: moottori päivitetty (sherpa-onnx 2.0.4); kortit uudistettu
 </fi-FI>
 <nl-NL>
+Nieuw in versie 1.19.2:
+• Opgelost: transcripties van spraakberichten belanden niet meer op het klembord als automatisch kopiëren uit staat. Automatisch kopiëren in WhatsApp staat nu standaard uit; zet het terug via Instellingen, per app, WhatsApp. Een per-app-schakelaar die aan blijft, kopieert ook als de algemene schakelaar uit staat
+• Opgelost: downloads van Gemma 4-modellen werken weer
+
 Nieuw in versie 1.19.1:
 • Nieuw: kies waar een resultaat opent: app, venster boven de chat of bubble
 • Nieuw: de welkomsttour eindigt met die keuze
@@ -1287,6 +1355,10 @@ Nieuw in versie 1.19.1:
 • Verbeterd: engine bijgewerkt (sherpa-onnx 2.0.4); kaarten herzien
 </nl-NL>
 <ja-JP>
+バージョン 1.19.2 の新機能：
+• 修正：自動コピーがオフのとき、ボイスメッセージの文字がクリップボードに残らなくなりました。WhatsAppの自動コピーは既定でオフになりました。再有効化は設定、アプリごと、WhatsAppから。アプリごとのスイッチをオンのままにすると、全体スイッチがオフでもコピーされます
+• 修正：Gemma 4 モデルのダウンロードが再び動作します
+
 バージョン 1.19.1 の新機能：
 • 新規：結果の開き方を選べます：アプリ内、チャット上のシート、バブル
 • 新規：ウェルカムツアーがこの選択で終わります

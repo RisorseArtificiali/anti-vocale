@@ -1,0 +1,2 @@
+• Corrigé : les transcriptions ne finissent plus dans le presse-papiers quand la copie automatique est désactivée. La copie automatique de WhatsApp démarre désormais désactivée; pour la réactiver : Paramètres, par application, WhatsApp. Un interrupteur par application laissé activé copie toujours, même si l'interrupteur global est éteint
+• Corrigé : les téléchargements de modèles Gemma 4 fonctionnent à nouveau

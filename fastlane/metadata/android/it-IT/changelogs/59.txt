@@ -1,0 +1,2 @@
+• Corretto: i testi dei vocali non finiscono più negli appunti con la copia automatica disattivata. La copia automatica di WhatsApp ora parte disattivata; per riaverla attivala in Impostazioni, per app, WhatsApp. Un interruttore per app lasciato attivo copia comunque anche con l'interruttore globale spento
+• Corretto: i download dei modelli Gemma 4 funzionano di nuovo
