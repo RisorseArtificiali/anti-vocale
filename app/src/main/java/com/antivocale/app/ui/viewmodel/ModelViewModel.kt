@@ -970,21 +970,17 @@ class ModelViewModel @Inject constructor(
                             dir.exists() && dir.isDirectory
                         }
                     }
-                    // TASK-1179 trial round: an active cohere bundle (the
-                    // llm lane) labels with the VARIANT title, not the bundle
-                    // file name; the same identity derivation the card state
-                    // uses, so the line and the button cannot disagree.
-                    // TASK-1224: the variant title alone is a bare LANGUAGE
-                    // name ("Italiano") - right under the entry header on the
-                    // card, meaningless standalone; the line composes the
-                    // entry title with it ("Cohere Transcribe 2 Nano
-                    // (Italiano)").
+                    // TASK-1179/1224: an active cohere bundle labels with
+                    // the ENTRY title composed with the variant's ("Cohere
+                    // Transcribe 2 Nano (Italiano)"); the variant title
+                    // alone is a bare language name, meaningless standalone.
+                    // The same identity derivation the card state uses, so
+                    // the line and the button cannot disagree.
                     val identity = ActiveModelIdentity.forModelsTab(active.backendId, path)
                     // The mapper carries the ENTRY, so no re-lookup by id here.
                     val cohereVariantTitle = identity.cohere?.let {
-                        "${ctx.entryTitle(it.entry)} (" +
-                            ctx.variantTitle(CatalogVariantUi.of(it.entry.id, it.variantName)) +
-                            ")"
+                        "${ctx.entryTitle(it.entry)} " +
+                            "(${ctx.variantTitle(CatalogVariantUi.of(it.entry.id, it.variantName))})"
                     }
                     val displayName = cohereVariantTitle ?: name ?: path.substringAfterLast("/")
                     val isLlm = BuiltInBackendIds.isLlm(active.backendId)

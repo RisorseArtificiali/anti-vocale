@@ -34,8 +34,9 @@ fun Context.variantTitle(v: ModelVariant): String =
 /**
  * TASK-1224: the ENTRY's own display title, resolved through the ONE
  * paired derivation ([CatalogEntry.resourceTitlePair]) so the args can
- * never split from the resId. Surfaces compose entry and variant when
- * both are shown outside the card's header context.
+ * never split from the resId. Fail-fast on a non-Resource display: this
+ * resolver serves the BUNDLED catalog (Resource-only; TranscriptionOrchestrator's
+ * inline twin of this chain gracefully serves external Literal displays).
  */
 fun Context.entryTitle(entry: CatalogEntry): String =
     entry.resourceTitlePair()?.let { (resId, args) -> placeholderAwareString(resId, args) }
