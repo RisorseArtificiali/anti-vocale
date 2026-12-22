@@ -29,15 +29,19 @@ if ! ping -c 1 -t 3 "$IP" >/dev/null 2>&1; then
 fi
 
 # BSD xargs (macOS) exits non-zero when a probe child dies by SIGPIPE after
-# head -1 closes the pipe; under pipefail that aborts the script on the
-# SUCCESS path (review finding, reproduced on this host). The inner || true
-# absorbs the abort while head still delivers the first hit.
-PORT=$( ( seq 20000 59999 | xargs -P 250 -I{} sh -c \
-  "nc -z -G 1 $IP {} 2>/dev/null && echo {}" || true ) | head -1 )
-if [ -z "$PORT" ]; then
-  echo "no open wireless-debugging port found on ${IP}" >&2
-  exit 1
-fi
-
-"$ADB" connect "${IP}:${PORT}"
-"$ADB" devices
+# a downstream pipe closes; under pipefail that aborts the script on the
+# SUCCESS path (review finding, reproduced on this host). All candidate
+# ports are collected first, then tried in order: the first open TCP port
+# is not necessarily adb's (any app can hold a high port), so one failed
+# connect must not abort the scan.
+CANDIDATES=$( ( seq 20000 59999 | xargs -P 250 -I{} sh -c \
+  "nc -z -G 1 $IP {} 2>/dev/null && echo {}" || true ) )
+for PORT in $CANDIDATES; do
+  if "$ADB" connect "$IP:$PORT" 2>/dev/null | grep -q "connected"; then
+    echo "connected: $IP:$PORT"
+    "$ADB" devices
+    exit 0
+  fi
+done
+echo "no wireless-debugging port accepted a connect on ${IP}" >&2
+exit 1

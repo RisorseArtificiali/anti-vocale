@@ -552,7 +552,11 @@ internal fun PartialDownloadSection(
                     }
                 }
                 OutlinedButton(
-                    onClick = onClearClick
+                    onClick = onClearClick,
+                    // TASK-1224 review: when Resume is hidden (deprecated
+                    // variants), Clear is the only child and must still span
+                    // the row like the two-button layout it replaces.
+                    modifier = if (resumeAvailable) Modifier else Modifier.weight(1f)
                 ) {
                     Text(stringResource(R.string.download_clear_partial),
                         maxLines = 1, overflow = TextOverflow.Ellipsis)

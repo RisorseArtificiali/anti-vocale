@@ -1103,15 +1103,24 @@ internal class TestSpiOps(
      * TASK-912: delete one row by id, or value="planted" to sweep every
      * SPI-planted trial row (the marker the log op writes), so a scripted
      * trial can restore clean state without touching real transcripts.
+     * TASK-1204 review: the single-row arm also removes the row's own
+     * reading-bubble shortcut (the row is read BEFORE deletion to get its
+     * task id; the planted sweep has none, planted rows carry no
+     * shortcuts).
      */
     private suspend fun deleteLog(value: String?): String {
         if (value.isNullOrBlank()) {
             throw IllegalArgumentException("missing 'value' extra (a row id, or 'planted')")
         }
-        val deleted = if (value.equals("planted", ignoreCase = true)) {
-            dao.deleteByModelNameWithParts(PLANTED_MARKER)
+        val deleted: Int
+        if (value.equals("planted", ignoreCase = true)) {
+            deleted = dao.deleteByModelNameWithParts(PLANTED_MARKER)
         } else {
-            dao.deleteByIdWithParts(value)
+            val taskId = dao.getById(value)?.taskId
+            deleted = dao.deleteByIdWithParts(value)
+            if (deleted > 0 && taskId != null) {
+                com.antivocale.app.service.BubbleConversations.removeForTask(appContext!!, taskId)
+            }
         }
         return JSONObject().put("op", OP_LOG_DELETE).put("deleted", deleted).toString()
     }
