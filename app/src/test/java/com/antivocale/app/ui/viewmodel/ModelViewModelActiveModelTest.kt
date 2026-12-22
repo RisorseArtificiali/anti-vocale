@@ -154,6 +154,33 @@ class ModelViewModelActiveModelTest : ViewModelTeardownTest() {
     }
 
     @Test
+    fun `an active cohere bundle labels with the entry and variant titles composed`() = runTest {
+        // TASK-1224: the cohere variant titles are bare LANGUAGE names
+        // ("Italiano"), right under the entry header on the card but
+        // meaningless standalone; the Models "In use:" line must name the
+        // MODEL, composing the entry title with the variant's. The
+        // maintainer's shape: the llm backend id with a bundle path inside
+        // the cohere storage tree (ActiveModelIdentity's laneEquivalent
+        // seam resolves the variant), exactly how a cohere pick persists.
+        runCurrent()
+        val bundle = java.io.File(
+            filesRoot, "cohere-transcribe/cohere-transcribe-nano-it/cohere.litertlm")
+        bundle.parentFile!!.mkdirs()
+        bundle.writeText("stub-bundle-bytes")
+        fakePrefs._modelPath.value = bundle.absolutePath
+        fakePrefs._transcriptionBackend.value = "llm"
+        runCurrent()
+
+        assertEquals(
+            "str:${R.string.cohere_transcribe_name} " +
+                "(str:${R.string.cohere_transcribe_nano_it_title})",
+            viewModel.activeModelLabel.value,
+        )
+        // The same identity rides uiState.modelName (one derivation).
+        assertEquals(viewModel.activeModelLabel.value, viewModel.uiState.value.modelName)
+    }
+
+    @Test
     fun `backend switch mid-collection updates state reactively`() = runTest {
         // Collector running on the initial backend with a saved model path that
         // points at a real directory (whisper: valid -> "ready" status message).

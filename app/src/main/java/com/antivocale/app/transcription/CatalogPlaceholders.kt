@@ -1,6 +1,7 @@
 package com.antivocale.app.transcription
 
 import android.content.Context
+import com.antivocale.app.data.catalog.CatalogEntry
 
 /**
  * TASK-949: the non-composable Context resolvers of the placeholder
@@ -29,3 +30,13 @@ fun Context.variantTitle(ui: CatalogVariantUi): String =
 /** The [ModelVariant] member: same resolve, the variant's own title slots. */
 fun Context.variantTitle(v: ModelVariant): String =
     placeholderAwareString(v.titleResId, v.titleFormatArgs)
+
+/**
+ * TASK-1224: the ENTRY's own display title, resolved through the ONE
+ * paired derivation ([CatalogEntry.resourceTitlePair]) so the args can
+ * never split from the resId. Surfaces compose entry and variant when
+ * both are shown outside the card's header context.
+ */
+fun Context.entryTitle(entry: CatalogEntry): String =
+    entry.resourceTitlePair()?.let { (resId, args) -> placeholderAwareString(resId, args) }
+        ?: error("entry ${entry.id} display must be a localized resource")
