@@ -201,11 +201,11 @@ class TranscriptionOrchestratorDualGuardTest : TranscriptionOrchestratorTestBase
         // fast-id resolution's model-dir disk walks on every audio request.
         mockkObject(SherpaModelManager.Companion) {
             coEvery {
-                SherpaModelManager.installedFastEntryId(any(), any())
+                SherpaModelManager.installedFastEntryId(any(), any(), any<com.antivocale.app.data.PreferencesManager>())
             } returns "nemotron-streaming"
             runTwoPassF4(taskId = "dual-lazy", scope = this@runTest, refinement = false)
             coVerify(exactly = 0) {
-                SherpaModelManager.installedFastEntryId(any(), any())
+                SherpaModelManager.installedFastEntryId(any(), any(), any<com.antivocale.app.data.PreferencesManager>())
             }
         }
     }
@@ -218,11 +218,11 @@ class TranscriptionOrchestratorDualGuardTest : TranscriptionOrchestratorTestBase
         // resolve a degenerate arm and the gate would lock (GH #176).
         mockkObject(SherpaModelManager.Companion) {
             coEvery {
-                SherpaModelManager.installedFastEntryId(any(), any())
+                SherpaModelManager.installedFastEntryId(any(), any(), any<com.antivocale.app.data.PreferencesManager>())
             } returns "nemotron-streaming"
             runTwoPassF4(taskId = "dual-exclude-pin", pin = "gigaam", scope = this@runTest)
             coVerify {
-                SherpaModelManager.installedFastEntryId(any(), eq("gigaam"))
+                SherpaModelManager.installedFastEntryId(any(), eq("gigaam"), any<com.antivocale.app.data.PreferencesManager>())
             }
         }
     }
