@@ -71,6 +71,13 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
+        with:
+          # TEST THE DISPATCHED COMMIT, not whatever branch the dispatch
+          # landed on: a build-first dispatch from a side branch must run
+          # the suite against the SHA being released, not main's HEAD
+          # (which may carry unrelated in-flight changes). Same form as
+          # the Build job's checkout below.
+          ref: ${{ github.event.inputs.commit || github.event.inputs.tag || github.ref }}
 
       - name: Set up JDK 21
         uses: actions/setup-java@v6
