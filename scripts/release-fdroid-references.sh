@@ -64,8 +64,15 @@ usage() { echo "usage: $0 {prepare vX.Y.Z [commit] | finalize vX.Y.Z}" >&2; exit
 PHASE="${1:-}"
 TAG="${2:-}"
 COMMIT="${3:-}"
+OFFLINE=0
+# 2026-12-22: --offline forwards to release-preflight.sh (side-branch
+# releases have no CI run for the SHA; the maintainer runs the local
+# battery instead, as the premortem record documents).
+for arg in "$@"; do
+  [ "$arg" = "--offline" ] && OFFLINE=1
+done
 [ -n "$PHASE" ] && [ -n "$TAG" ] || usage
-[ "$#" -le 3 ] || usage
+[ "$#" -le 4 ] || usage
 case "$PHASE" in prepare | finalize) ;; *) usage ;; esac
 # finalize takes no commit arg: by then tag + release exist (release-create.sh
 # ran), and gate C resolves everything from the tag.
@@ -88,6 +95,7 @@ if [ "$PHASE" = "prepare" ]; then
   if [ -n "$COMMIT" ]; then
     PREFLIGHT_ARGS+=(--commit "$COMMIT")
   fi
+  [ "$OFFLINE" = "1" ] && PREFLIGHT_ARGS+=(--offline)
   if ! "$HERE/release-preflight.sh" "${PREFLIGHT_ARGS[@]}"; then
     fail "release-preflight.sh exited nonzero: fix the named blocker(s) above before dispatching (the exit code, not the text, is the verdict)"
   fi
