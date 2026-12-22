@@ -1,0 +1,2 @@
+• Corregido: los textos de las notas de voz ya no acaban en el portapapeles con la copia automática desactivada. La copia automática de WhatsApp ahora empieza desactivada; para reactivarla: Ajustes, por aplicación, WhatsApp. Un interruptor por aplicación dejado activado sigue copiando aunque el interruptor global esté apagado
+• Corregido: las descargas de modelos Gemma 4 vuelven a funcionar

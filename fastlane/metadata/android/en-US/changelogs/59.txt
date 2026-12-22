@@ -1,0 +1,2 @@
+• Fixed: voice note transcripts no longer land on the clipboard when auto-copy is off. WhatsApp auto-copy now starts off; if you want it, turn it on under Settings, per-app, WhatsApp. A per-app switch left on still copies even with the global toggle off
+• Fixed: Gemma 4 model downloads work again

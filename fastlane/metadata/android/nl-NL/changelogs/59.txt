@@ -1,0 +1,2 @@
+• Opgelost: transcripties van spraakberichten belanden niet meer op het klembord als automatisch kopiëren uit staat. Automatisch kopiëren in WhatsApp staat nu standaard uit; zet het terug via Instellingen, per app, WhatsApp. Een per-app-schakelaar die aan blijft, kopieert ook als de algemene schakelaar uit staat
+• Opgelost: downloads van Gemma 4-modellen werken weer

@@ -1,0 +1,2 @@
+• Corrigido: as transcrições não vão mais para a área de transferência com a cópia automática desligada. A cópia automática do WhatsApp agora começa desligada; para reativar: Configurações, por app, WhatsApp. Uma chave por app deixada ligada ainda copia mesmo com a chave global desligada
+• Corrigido: os downloads dos modelos Gemma 4 funcionam novamente

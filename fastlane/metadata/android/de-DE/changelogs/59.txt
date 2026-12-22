@@ -1,0 +1,2 @@
+• Behoben: Sprachnachrichten-Texte landen nicht mehr in der Zwischenablage, wenn Auto-Kopieren aus ist. WhatsApp-Auto-Kopieren startet jetzt aus; zum Reaktivieren: Einstellungen, pro App, WhatsApp. Ein eingeschalteter Pro-App-Schalter kopiert weiterhin, auch wenn der globale Schalter aus ist
+• Behoben: Gemma-4-Modell-Downloads funktionieren wieder

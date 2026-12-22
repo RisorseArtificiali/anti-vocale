@@ -1,0 +1,2 @@
+• Naprawiono: transkrypcje notatek głosowych nie trafiają już do schowka przy wyłączonym automatycznym kopiowaniu. Automatyczne kopiowanie w WhatsApp startuje teraz wyłączone; włącz je w Ustawieniach, per aplikacja, WhatsApp. Włączony przełącznik konkretnej aplikacji nadal kopiuje nawet przy wyłączonym przełączniku globalnym
+• Naprawiono: pobieranie modeli Gemma 4 znów działa
