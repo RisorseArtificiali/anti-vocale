@@ -40,9 +40,10 @@ env:
   # TASK-853: true on the Play publish modes (a published release, or a
   # dispatch carrying a play-store track). The whistle-engine fetch and the
   # Release AAB build share this gate so they cannot drift apart (the AAB's
-  # CMake configure dies without the fetched engine); keyed once here
-  # instead of repeating the event matrix inline, the TAG_ANCHORED
-  # convention.
+  # CMake configure dies without the fetched engine); TASK-1228: the
+  # omni-runner fetch and its AAB guard join the same gate, because the
+  # Cohere entry ships on the Play lane only. Keyed once here instead of
+  # repeating the event matrix inline, the TAG_ANCHORED convention.
   PLAY_RELEASE_BUILD: ${{ (github.event_name == 'release' && github.event.action == 'published') || (github.event_name == 'workflow_dispatch' && github.event.inputs.play-store-track != '') }}
   # 2026-12-09: two runs died on Maven Central fetch blips during dependency
   # resolution ("Could not GET ...pom", runs 48356382522 and 48318392684).
@@ -252,6 +253,26 @@ jobs:
         # engine cannot enter a source-built package).
         run: ./gradlew assembleFdroidRelease -PwhistleEngineDisabled
 
+      # TASK-1228: the fdroid channel does NOT carry the Cohere runner
+      # (the F-Droid recipe builds from source and cannot package a
+      # prebuilt exec; the entry hides itself there by design, the same
+      # channel contract as the whistle stub). This guard keeps that a
+      # checked contract, not an ordering accident: main jniLibs packages
+      # into every flavor, so an omni fetch moved ABOVE the fdroid builds
+      # would silently add ~26MB (and a Cohere entry the channel cannot
+      # support) to every fdroid artifact. Pre-script tolerance below
+      # matches the fetch step's: refs older than TASK-1228 never fetched
+      # and legitimately carry no runner.
+      - name: Guard - fdroid APK must NOT carry the Cohere runner
+        if: steps.fdroid-apk.outcome == 'success'
+        run: |
+          if [ -x scripts/check-omni-runner.sh ]; then
+            ./scripts/check-omni-runner.sh --expect-absent \
+              app/build/outputs/apk/fdroid/release/app-fdroid-arm64-v8a-release-unsigned.apk
+          else
+            echo "check-omni-runner.sh absent on this ref (pre-TASK-1228); skipping"
+          fi
+
       # Issue #32: tester-friendly APKs with direct download links. Debug
       # builds are already signed with the standard Android debug keystore
       # (generated on the fly by Gradle in CI), so they install as-is.
@@ -269,6 +290,30 @@ jobs:
           github.event_name == 'release' ||
           (github.event_name == 'workflow_dispatch' && (github.event.inputs.tag != '' || github.event.inputs.commit != ''))
         run: ./gradlew assembleFdroidDebug -PwhistleEngineDisabled
+
+      # TASK-1228: fetch the Cohere Transcribe runner binaries for the
+      # playStore AAB below (the only artifact in this job that is supposed
+      # to carry them). ORDERING IS LOAD-BEARING: main jniLibs packages
+      # into every flavor, so every fdroid assemble above (the release
+      # APKs, the tester builds) must complete BEFORE the binaries land,
+      # or those artifacts would silently grow the runner the fdroid
+      # channel deliberately does not ship (the expect-absent guards
+      # check both fdroid artifact classes). Pre-script guard keyed on the
+      # GUARD script, not the fetch: every reachable pre-TASK-1228 tag
+      # (v1.19.0/1/2) already carries fetch-omni-runner.sh but not
+      # check-omni-runner.sh, so keying on the fetch would rebuild those
+      # tags' AAB with ~26MB of runner the shipped release never had,
+      # with the AAB guard silently skipping. A ref without the guard
+      # fetches nothing and reproduces its shipped artifact exactly; the
+      # AAB guard below carries the same tolerance.
+      - name: Fetch Cohere omni runner (playStore AAB lane)
+        if: env.PLAY_RELEASE_BUILD == 'true'
+        run: |
+          if [ -x scripts/check-omni-runner.sh ]; then
+            ./scripts/fetch-omni-runner.sh
+          else
+            echo "check-omni-runner.sh absent on this ref (pre-TASK-1228); not fetching, the AAB reproduces its shipped form"
+          fi
 
       - name: Build Release AAB
         id: playstore-aab
@@ -295,6 +340,24 @@ jobs:
         run: |
           ./scripts/check-aab-locales.sh \
             app/build/outputs/bundle/playStoreRelease/app-playStore-release.aab
+
+      # TASK-1228: the Cohere silent-hide guard. The catalog entry hides
+      # itself at runtime when libomni_runner.so is absent
+      # (BuiltInBackendIds.hiddenOnThisBuild), so a fetch that silently
+      # never ran leaves the build green with no Cohere card; that is how
+      # the lane stayed hidden through v1.19.0 and v1.19.1. Fail HERE, on the
+      # artifact, before the AAB upload steps below can ship it. Pre-script
+      # tolerance pairs with the fetch step above: pre-TASK-1228 refs
+      # legitimately carry no runner.
+      - name: Verify Cohere runner binaries in the AAB (silent-hide guard)
+        if: steps.playstore-aab.outcome == 'success'
+        run: |
+          if [ -x scripts/check-omni-runner.sh ]; then
+            ./scripts/check-omni-runner.sh \
+              app/build/outputs/bundle/playStoreRelease/app-playStore-release.aab
+          else
+            echo "check-omni-runner.sh absent on this ref (pre-TASK-1228); skipping"
+          fi
 
       - name: Extract release notes
         if: >-
@@ -378,6 +441,15 @@ jobs:
             cp "$APK" "test-apks/antivocale-debug-${ABI}.apk"
           done
           ls test-apks/antivocale-debug-*.apk
+          # TASK-1228: the staged tester APKs are fdroid debug builds from
+          # BEFORE the omni fetch; hold them to the same no-runner contract
+          # as the release APKs (the guard step above) so a fetch reordered
+          # above the tester build fails here too, not just on the release
+          # split.
+          if [ -x scripts/check-omni-runner.sh ]; then
+            ./scripts/check-omni-runner.sh --expect-absent \
+              test-apks/antivocale-debug-arm64-v8a.apk
+          fi
           # Fdroid release unsigned copies, to be test-signed next.
           for ABI in armeabi-v7a arm64-v8a x86_64; do
             cp "app/build/outputs/apk/fdroid/release/app-fdroid-${ABI}-release-unsigned.apk" \

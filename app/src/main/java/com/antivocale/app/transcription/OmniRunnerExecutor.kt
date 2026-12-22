@@ -17,10 +17,11 @@ import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 
 /**
- * TASK-1161: runs the CI-built omni_runner binary (the TASK-1160 spike
- * artifact in the debug jniLibs, landing in nativeLibraryDir as
- * libomni_runner.so) as a single-shot subprocess for in-app Cohere
- * Transcribe 2.0 Nano (.litertlm Speech2Text bundle) transcription.
+ * TASK-1161: runs the CI-built omni_runner binary (fetched by
+ * scripts/fetch-omni-runner.sh into main jniLibs, landing in
+ * nativeLibraryDir as libomni_runner.so) as a single-shot subprocess for
+ * in-app Cohere Transcribe 2.0 Nano (.litertlm Speech2Text bundle)
+ * transcription.
  *
  * Contract: [execute] starts the runner with --backend=cpu
  * --model_name=whisper plus the model, audio, output, and cache paths,
@@ -88,7 +89,8 @@ class OmniRunnerExecutor @Inject constructor() {
         if (!runner.exists()) {
             return@withContext Result.failure(IllegalStateException(
                 "omni_runner binary not found at ${runner.absolutePath}; " +
-                    "this lane requires the debug jniLibs build (TASK-1160)"))
+                    "this lane requires a build whose environment ran " +
+                    "scripts/fetch-omni-runner.sh (TASK-1161)"))
         }
 
         val outputFile = File.createTempFile("omni_out_", ".txt", appContext.cacheDir)
@@ -244,11 +246,15 @@ class OmniRunnerExecutor @Inject constructor() {
         /**
          * TASK-1161: the ONE presence probe, the derivation every hide
          * site ([BuiltInBackendIds.hiddenOnThisBuild]) feeds. The binary
-         * ships in the debug jniLibs only for now, so release builds
-         * answer false and their surfaces hide the Cohere entry. The
-         * answer is install-stable (nativeLibraryDir is fixed at install
-         * time), so it is computed once per install path and memoized:
-         * render loops call this per item and per recomposition.
+         * is present only on builds whose environment ran
+         * scripts/fetch-omni-runner.sh (the playStore CI lanes; the
+         * fdroid channel never does, so the entry hides there by design).
+         * Absence is silent at runtime (the entry just hides), which is
+         * why CI guards the playStore artifacts instead (TASK-1228: the
+         * silence hid the lane for two releases). The answer is
+         * install-stable (nativeLibraryDir is fixed at install time), so
+         * it is computed once per install path and memoized: render loops
+         * call this per item and per recomposition.
          */
         private val presenceCache = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
         fun runnerPresent(context: Context): Boolean {

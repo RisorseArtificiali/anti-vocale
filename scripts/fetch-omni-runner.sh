@@ -5,12 +5,16 @@
 # the LiteRT-LM v0.19.0 lane; the Kotlin Speech2TextSession API is not in a
 # release yet). Packaging a binary as lib*.so inside the APK is what makes
 # it executable: app data dirs are noexec, nativeLibraryDir is not. The two
-# files are NOT committed (~26MB compressed in the APK); every build
-# environment runs this script once (main jniLibs packages into every
-# build type and flavor, TASK-1163 decision (a)). The entry HIDES itself
-# on builds without the binary (BuiltInBackendIds.hiddenOnThisBuild), so
-# a fresh clone without this fetch still builds and runs everything
-# else.
+# files are NOT committed (~26MB compressed in the APK); they land in
+# main jniLibs, which packages into every build type and flavor
+# assembled AFTER this script runs (TASK-1163 decision (a)). CI runs the
+# fetch on the playStore lanes only (the Release AAB job and the nightly)
+# and guards those artifacts with scripts/check-omni-runner.sh
+# (TASK-1228); the fdroid lane deliberately never fetches (its recipe
+# builds from source), so the entry stays hidden on that channel. The
+# entry HIDES itself on builds without the binary
+# (BuiltInBackendIds.hiddenOnThisBuild), so a fresh clone without this
+# fetch still builds and runs everything else.
 #
 # Sources (both pinned by SHA-256):
 #   libomni_runner.so    the Build omni_runner workflow on our LiteRT-LM

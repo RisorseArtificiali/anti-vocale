@@ -423,9 +423,9 @@ open class LlmManager @Inject constructor(
             // type model, not LlmMetadata) cannot ride the LiteRT-LM
             // engine, but the omni_runner subprocess can transcribe it.
             // Route to the exec lane BEFORE the failure return when the
-            // runner binary ships in nativeLibraryDir (the debug jniLibs
-            // build from the TASK-1160 spike); without the binary the
-            // ModelLoadError below still applies.
+            // runner binary ships in nativeLibraryDir (a build whose
+            // environment ran scripts/fetch-omni-runner.sh); without the
+            // binary the ModelLoadError below still applies.
             val speech2textBundle = e.message?.contains("LlmMetadata not found") == true
             if (speech2textBundle &&
                 OmniRunnerExecutor.runnerBinary(context).exists()

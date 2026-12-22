@@ -104,9 +104,14 @@ object BuiltInBackendIds {
 
     /**
      * TASK-1161: the combined build-availability hide. The Cohere exec
-     * lane's runner binary ships in the debug jniLibs only for now (57MB
-     * of native libraries in every APK is the open distribution decision),
-     * so on a build without the binary the entry hides exactly like a
+     * lane's runner binaries are NOT committed (~26MB compressed): build
+     * environments run scripts/fetch-omni-runner.sh, which drops them
+     * into main jniLibs for every flavor assembled afterwards (TASK-1163
+     * decision (a)). The playStore CI lanes run that fetch and guard
+     * their artifacts against a missing binary (TASK-1228); the fdroid
+     * channel never fetches (its recipe builds from source and cannot
+     * package a prebuilt exec), so the entry hides there by design. On
+     * any other build without the binary the entry hides exactly like a
      * whistle stub build: a card offering a download the engine cannot
      * load is the TASK-660 crash-class UX. [runnerPresent] is
      * [OmniRunnerExecutor.runnerBinary]'s existence on disk; every surface
