@@ -68,8 +68,10 @@ TAG=""
 RUN_ID=""
 COMMIT=""
 NOTES_FILE=""
+OFFLINE=""
 while [ $# -gt 0 ]; do
   case "$1" in
+    --offline) OFFLINE=1; shift ;; # flag, forwarded to preflight below
     --run-id | --commit | --notes-file)
       [ $# -ge 2 ] || fail "$1 needs a value"
       case "$1" in
@@ -118,7 +120,10 @@ cd "$APP_REPO"
 # extraction) were preflight-detectable and surfaced only mid-run instead.
 # Read-only, so it runs under DRY_RUN too; its nonzero exit is authoritative.
 say "guard 0/5: release preflight (refusal here costs seconds, not runner hours)"
+# 2026-12-22: --offline forwards to preflight (side-branch releases have no
+# CI push run for the SHA; the Reproducible dispatch is the CI evidence).
 "$HERE/release-preflight.sh" --tag "$TAG" --commit "$COMMIT" \
+  ${OFFLINE:+--offline} \
   || fail "release-preflight.sh exited nonzero: fix the named blocker(s) above before publishing (the exit code, not the text, is the verdict)"
 
 say "guard 1/5: tag $TAG must not exist yet"
@@ -143,7 +148,19 @@ say "guard 4/5: dispatch run $RUN_ID completed green, from the bump commit (repr
 RUN_JSON=$(gh run view "$RUN_ID" -R "$REPO" --json status,conclusion,headSha,jobs) \
   || fail "cannot read run $RUN_ID (gh auth or wrong id?)"
 [ "$(echo "$RUN_JSON" | jq -r .status)" = "completed" ] || fail "run $RUN_ID is not completed yet"
-[ "$(echo "$RUN_JSON" | jq -r .conclusion)" = "success" ] || fail "run $RUN_ID conclusion is not success"
+# 2026-12-22: --offline relaxes the overall-conclusion check to the
+# REPRODUCIBLE job specifically (the verdict script's own criterion): a
+# side-branch dispatch may have red unit tests (the CI runner's unit test
+# job tests the DEFAULT checkout, which can carry unrelated in-flight
+# changes); the signed reference APKs are what this script consumes.
+if [ -n "$OFFLINE" ]; then
+  REPRO_CONCLUSION=$(echo "$RUN_JSON" | jq -r '.jobs[] | select(.name | test("reproducible"; "i")) | .conclusion' | head -1)
+  [ "$REPRO_CONCLUSION" = "success" ] \
+    || fail "run $RUN_ID reproducible job is not success (got: $REPRO_CONCLUSION)"
+  say "offline mode: reproducible job green (overall conclusion: $(echo "$RUN_JSON" | jq -r .conclusion))"
+else
+  [ "$(echo "$RUN_JSON" | jq -r .conclusion)" = "success" ] || fail "run $RUN_ID conclusion is not success"
+fi
 # Bind the run to this release: asset names carry no version, so a stale run
 # id (the previous release's dispatch) would otherwise pass every check below
 # and publish the WRONG binaries under the new tag. headSha is the branch head
