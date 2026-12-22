@@ -23,7 +23,7 @@ import org.robolectric.annotation.Config
  * shortcuts untouched).
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [31])
+@Config(sdk = [31], application = android.app.Application::class)
 class BubbleConversationsTest {
 
     private val context = ApplicationProvider.getApplicationContext<Context>()
