@@ -53,7 +53,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 .claude/hooks/release-ops-gate.py",
+            "command": "python3 $CLAUDE_PROJECT_DIR/.claude/hooks/release-ops-gate.py",
             "timeout": 10000
           }
         ]
@@ -63,7 +63,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 .claude/hooks/pre-push-invariant-gate.py"
+            "command": "python3 $CLAUDE_PROJECT_DIR/.claude/hooks/pre-push-invariant-gate.py"
           }
         ]
       },
