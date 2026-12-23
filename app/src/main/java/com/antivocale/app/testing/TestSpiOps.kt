@@ -22,7 +22,7 @@ import com.antivocale.app.transcription.LlmTranscriptionBackend
 import com.antivocale.app.transcription.PunctuationPolicy
 import com.antivocale.app.transcription.RemoteOmnivoiceBackend
 import com.antivocale.app.transcription.TranscriptFuzzySearch
-import com.antivocale.app.transcription.variantTitle
+import com.antivocale.app.transcription.standaloneVariantTitle
 import com.antivocale.app.ui.theme.ThemeMode
 import com.antivocale.app.ui.theme.TextScale
 import com.antivocale.app.ui.theme.ThemeType
@@ -1382,7 +1382,8 @@ internal class TestSpiOps(
      * click time: a built-in entry resolves the variant's saved dir through
      * the SAME downloader call the button makes (an undownloaded variant is
      * the button's silent no-op; here it must be the loud error a script
-     * needs) and titles it through the SAME variantTitle resolve; an
+     * needs) and titles it through the SAME standalone-title resolve the
+     * button's dialog now titles through (TASK-1225); an
      * `external:` id resolves the record the ExternalModelsSection click
      * passes (record dir + display name).
      */
@@ -1409,8 +1410,7 @@ internal class TestSpiOps(
                         "(op=model_download can fetch it first)")
             BenchmarkDispatch(
                 entryId, path,
-                context.variantTitle(
-                    com.antivocale.app.transcription.CatalogVariantUi.of(entryId, variantName)))
+                context.standaloneVariantTitle(entryId, variantName))
         }
     }
 
@@ -2182,9 +2182,13 @@ internal class TestSpiOps(
         val catalogEntry = com.antivocale.app.data.catalog.BundledCatalog.byId(entryId) ?: error("validated")
         val uiVariant = com.antivocale.app.transcription.CatalogVariantUi.forEntry(entryId)
             .firstOrNull { it.variantName == variantName }
-        val displayName = uiVariant?.let {
-            context.variantTitle(it)
-        } ?: variantName
+        // uiVariant is the existence guard the validator already proved;
+        // the resolver re-derives the variant itself. TASK-1225: the
+        // metadata title rides the shared standalone resolver, the SAME
+        // form the production export writes (the SPI-mirrors-UI convention).
+        val displayName = if (uiVariant != null) {
+            context.standaloneVariantTitle(entryId, variantName)
+        } else variantName
         val out = File(context.getExternalFilesDir(null), "bundle-$entryId-$variantName.zip")
         java.io.FileOutputStream(out).use { stream ->
             com.antivocale.app.data.ModelBundleTransfer.export(

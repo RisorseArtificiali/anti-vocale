@@ -136,6 +136,29 @@ class TestSpiBenchmarkOpsTest {
     }
 
     @Test
+    fun `a cohere dispatch titles the run with the entry composed title`() = runTest {
+        // TASK-1225: the SPI mirror titles exactly like the dialog the
+        // button opens: the entry title composed with the bare
+        // language-name variant title, never the variant alone. A
+        // validator-complete plant: the catalog file name, non-empty (no
+        // .size sidecar means complete).
+        val dir = File(File(context.filesDir, "cohere-transcribe"), "cohere-transcribe-nano-it")
+        dir.mkdirs()
+        File(dir, "cohere-transcribe-2.0-nano_it_int8.litertlm").writeText("stub-bundle-bytes")
+
+        val raw = ops.handle(TestSpiOps.OP_BENCHMARK, value = "cohere-transcribe", entry = "nano-it")
+        assertTrue("unexpected reply: $raw", !raw.contains("\"error\""))
+
+        verify {
+            coordinator.startBenchmark(
+                "cohere-transcribe", dir.absolutePath,
+                context.getString(com.antivocale.app.R.string.cohere_transcribe_name) + " (" +
+                    context.getString(com.antivocale.app.R.string.cohere_transcribe_nano_it_title) + ")",
+                scope)
+        }
+    }
+
+    @Test
     fun `benchmark_state renders every coordinator state shape`() = runTest {
         val idle = JSONObject(ops.handle(TestSpiOps.OP_BENCHMARK_STATE))
         assertEquals("benchmark_state", idle.getString("op"))

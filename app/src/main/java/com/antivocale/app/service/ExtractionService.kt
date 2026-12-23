@@ -14,8 +14,7 @@ import com.antivocale.app.data.download.DownloadState
 import com.antivocale.app.data.HuggingFaceTokenManager
 import com.antivocale.app.data.catalog.BundledCatalog
 import com.antivocale.app.transcription.BuiltInBackendIds
-import com.antivocale.app.transcription.CatalogVariantUi
-import com.antivocale.app.transcription.variantTitle
+import com.antivocale.app.transcription.standaloneVariantTitle
 import com.antivocale.app.transcription.LlmTranscriptionBackend
 import com.antivocale.app.transcription.SherpaModelDownloader
 import com.antivocale.app.util.CrashReporter
@@ -125,11 +124,11 @@ class ExtractionService : Service() {
         // The llm key is a catalog key now (TASK-365): the catalog arm
         // covers every built-in, so no Gemma fallback remains.
         if (BundledCatalog.byId(modelKey) != null) {
-            val variantName = variant ?: BundledCatalog.byId(modelKey)!!.defaultVariant.name
-            val ui = CatalogVariantUi.of(modelKey, variantName)
             // TASK-947: a slotted title (whistle's size, qwen3's count)
-            // formats its catalog args instead of leaking the literal %1$d.
-            return variantTitle(ui)
+            // formats its catalog args instead of leaking the literal %1$d;
+            // TASK-1225: the standalone notification title rides the shared
+            // resolver (a cohere variant title alone is a bare language name).
+            return standaloneVariantTitle(modelKey, variant)
         }
         return modelKey
     }

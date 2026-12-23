@@ -128,6 +128,45 @@ class ModelViewModelUseModelPersistenceTest : ViewModelTeardownTest() {
     }
 
     @Test
+    fun `a cohere use composes the entry title in the selected-message snackbar`() = runTest {
+        // TASK-1225: the cohere USE route (useGemmaVariant) is a standalone
+        // surface; the variant title alone ("Italiano") names nothing there.
+        // The 1224 storage shape: the catalog bundle file inside the cohere
+        // variant dir, so the file probe in useGemmaVariant resolves.
+        dataStore.edit { it[backendKey] = "external:gone-id" }
+        prefs.initialize()
+        runCurrent()
+
+        val bundle = File(
+            File(context.filesDir, "cohere-transcribe"),
+            "cohere-transcribe-nano-it/cohere-transcribe-2.0-nano_it_int8.litertlm")
+        bundle.parentFile!!.mkdirs()
+        bundle.writeText("stub-bundle-bytes")
+
+        val events = mutableListOf<ModelViewModel.SnackbarEvent>()
+        val collector = launch { viewModel.snackbarEvent.collect { events.add(it) } }
+        viewModel.useModel("cohere-transcribe", "nano-it")
+        runCurrent()
+        // activateLlm writes through the real DataStore's IO scope, which
+        // the virtual-time scheduler cannot advance (the first test's
+        // note): poll real time until the selection lands; the snackbar
+        // fires in the same coroutine right after.
+        await("the cohere selection to land") {
+            viewModel.uiState.value.modelName.startsWith("str:${R.string.cohere_transcribe_name}")
+        }
+
+        val expected = "str:${R.string.model_selected_message}:" +
+            "str:${R.string.cohere_transcribe_name} " +
+            "(str:${R.string.cohere_transcribe_nano_it_title})"
+        assertTrue(
+            "Expected the composed selected-message snackbar, got: $events",
+            events.any {
+                it is ModelViewModel.SnackbarEvent.Message && it.text == expected
+            })
+        collector.cancel()
+    }
+
+    @Test
     fun `useModel persists backend and model path into the real DataStore from a dangling external pref`() = runTest {
         // Device scenario: the persisted backend is a deleted external model.
         dataStore.edit { it[backendKey] = "external:gone-id" }

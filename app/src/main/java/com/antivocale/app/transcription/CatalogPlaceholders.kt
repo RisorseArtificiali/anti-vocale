@@ -1,6 +1,7 @@
 package com.antivocale.app.transcription
 
 import android.content.Context
+import com.antivocale.app.data.catalog.BundledCatalog
 import com.antivocale.app.data.catalog.CatalogEntry
 
 /**
@@ -41,3 +42,23 @@ fun Context.variantTitle(v: ModelVariant): String =
 fun Context.entryTitle(entry: CatalogEntry): String =
     entry.resourceTitlePair()?.let { (resId, args) -> placeholderAwareString(resId, args) }
         ?: error("entry ${entry.id} display must be a localized resource")
+
+/**
+ * TASK-1225: the ONE standalone variant title, for surfaces that name a
+ * variant OUTSIDE the card's header context (the benchmark dialog, the
+ * download notifications, the Models snackbars, the transfer-bundle
+ * metadata, and the SPI mirrors of those derivations). Non-cohere variant
+ * titles already carry the model name and resolve exactly as
+ * [variantTitle]; a cohere variant title is a bare LANGUAGE name
+ * ("Italiano") that names nothing standalone, so that arm composes the
+ * entry title with it, the exact TASK-1224 "In use:" form, kept here so
+ * the surfaces cannot drift from that line.
+ */
+fun Context.standaloneVariantTitle(entryId: String, variantName: String? = null): String {
+    if (!BuiltInBackendIds.isCohereTranscribe(entryId)) {
+        return variantTitle(CatalogVariantUi.of(entryId, variantName))
+    }
+    val entry = BundledCatalog.byId(entryId)
+        ?: error("bundled catalog is missing entry '$entryId'")
+    return "${entryTitle(entry)} (${variantTitle(CatalogVariantUi.of(entryId, variantName))})"
+}

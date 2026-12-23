@@ -39,8 +39,7 @@ import com.antivocale.app.transcription.ModelFamilySupport
 import com.antivocale.app.transcription.ActiveModelIdentity
 import com.antivocale.app.transcription.BuiltInBackendIds
 import com.antivocale.app.transcription.CatalogVariantUi
-import com.antivocale.app.transcription.entryTitle
-import com.antivocale.app.transcription.variantTitle
+import com.antivocale.app.transcription.standaloneVariantTitle
 import com.antivocale.app.transcription.LlmTranscriptionBackend
 import com.antivocale.app.transcription.ModelFamilyDetector
 import com.antivocale.app.transcription.SherpaModelDownloader
@@ -603,8 +602,10 @@ class ModelViewModel @Inject constructor(
                     if (_uiState.value.modelName.isBlank()) {
                         autoSelectIfNotDemoted(entryId) { useModel(entryId, variantName) }
                     }
-                    val variantUi = CatalogVariantUi.of(entryId, variantName)
-                    val displayName = ctx.variantTitle(variantUi)
+                    // TASK-1225: the standalone snackbar title rides the
+                    // shared resolver (a cohere variant title alone is a
+                    // bare language name).
+                    val displayName = ctx.standaloneVariantTitle(entryId, variantName)
                     viewModelScope.launch { _snackbarEvent.tryEmit(SnackbarEvent.Message(ctx.getString(R.string.catalog_model_downloaded, displayName))) }
                 }
             },
@@ -975,12 +976,15 @@ class ModelViewModel @Inject constructor(
                     // Transcribe 2 Nano (Italiano)"); the variant title
                     // alone is a bare language name, meaningless standalone.
                     // The same identity derivation the card state uses, so
-                    // the line and the button cannot disagree.
+                    // the line and the button cannot disagree. TASK-1225:
+                    // the composition lives in the shared standalone-title
+                    // resolver, so every standalone surface renders one form.
                     val identity = ActiveModelIdentity.forModelsTab(active.backendId, path)
-                    // The mapper carries the ENTRY, so no re-lookup by id here.
+                    // The mapper carries the ENTRY; the shared resolver is
+                    // id-keyed so this line and every other standalone
+                    // surface render one form.
                     val cohereVariantTitle = identity.cohere?.let {
-                        "${ctx.entryTitle(it.entry)} " +
-                            "(${ctx.variantTitle(CatalogVariantUi.of(it.entry.id, it.variantName))})"
+                        ctx.standaloneVariantTitle(it.entry.id, it.variantName)
                     }
                     val displayName = cohereVariantTitle ?: name ?: path.substringAfterLast("/")
                     val isLlm = BuiltInBackendIds.isLlm(active.backendId)
@@ -1413,15 +1417,15 @@ class ModelViewModel @Inject constructor(
                 .firstOrNull(File::isFile)
         }
         if (file == null) {
-            val variantUi = CatalogVariantUi.of(entryId, variant.name)
-            val displayName = context.variantTitle(variantUi)
+            // TASK-1225: standalone snackbar titles ride the shared resolver
+            // (a cohere variant title alone is a bare language name).
+            val displayName = context.standaloneVariantTitle(entryId, variant.name)
             _snackbarEvent.tryEmit(SnackbarEvent.Message(
                 context.getString(R.string.model_use_missing_files, displayName)))
             return
         }
         modelActivator.activateLlm(file)
-        val variantUi = CatalogVariantUi.of(entryId, variant.name)
-        val displayName = context.variantTitle(variantUi)
+        val displayName = context.standaloneVariantTitle(entryId, variant.name)
         val message = context.getString(R.string.model_selected_message, displayName)
         _uiState.update {
             it.copy(modelPath = file.absolutePath, modelName = displayName,
@@ -1479,8 +1483,11 @@ class ModelViewModel @Inject constructor(
                 context, entryId, variantName, _catalogStates.value[entryId]?.modelPath,
                 preferredPath = savedPath.takeIf { savedPathInfo(entryId, it)?.variantName == variantName })
             if (modelPath != null) {
-                val variantUi = CatalogVariantUi.of(entryId, variantName)
-                val displayName = context.variantTitle(variantUi)
+                // TASK-1225: the same snackbar surface class as the cohere
+                // arm rides the shared standalone title (byte-identical
+                // here today, one derivation if a language-named family
+                // ever joins the sherpa lane).
+                val displayName = context.standaloneVariantTitle(entryId, variantName)
                 val message = context.getString(R.string.model_selected_message, displayName)
                 _uiState.update {
                     it.copy(
@@ -1496,8 +1503,7 @@ class ModelViewModel @Inject constructor(
                 // No valid model directory resolved: previously a SILENT no-op, which
                 // left the previous backend preference (possibly a dangling external id)
                 // active while the user believed they had switched (TASK-342 defect 1).
-                val variantUi = CatalogVariantUi.of(entryId, variantName)
-                val displayName = context.variantTitle(variantUi)
+                val displayName = context.standaloneVariantTitle(entryId, variantName)
                 _snackbarEvent.tryEmit(SnackbarEvent.Message(
                     context.getString(R.string.model_use_missing_files, displayName)))
             }
@@ -1580,8 +1586,9 @@ class ModelViewModel @Inject constructor(
                     }
                 }
                 updateEntry(entryId) { it.copy(modelPath = activePath) }
-                val variantUi = CatalogVariantUi.of(entryId, variantName)
-                val displayName = context.variantTitle(variantUi)
+                // TASK-1225: the standalone delete snackbar rides the shared
+                // resolver (a cohere variant title alone is a bare language name).
+                val displayName = context.standaloneVariantTitle(entryId, variantName)
                 _snackbarEvent.tryEmit(SnackbarEvent.Message(context.getString(R.string.catalog_model_deleted, displayName)))
             }
         }
@@ -1675,8 +1682,9 @@ class ModelViewModel @Inject constructor(
             }
         }
         if (deletedAny) {
-            val variantUi = CatalogVariantUi.of(entryId, variantName)
-            val displayName = context.variantTitle(variantUi)
+            // TASK-1225: the standalone delete snackbar rides the shared
+            // resolver (a cohere variant title alone is a bare language name).
+            val displayName = context.standaloneVariantTitle(entryId, variantName)
             _snackbarEvent.tryEmit(SnackbarEvent.Message(context.getString(R.string.catalog_model_deleted, displayName)))
         }
     }
@@ -2034,7 +2042,10 @@ class ModelViewModel @Inject constructor(
                 // bytes through the same code).
                 com.antivocale.app.data.ModelBundleTransfer.export(
                     dir, entry, variant.variantName,
-                    displayName = ctx.variantTitle(variant),
+                    // TASK-1225: the transfer metadata's standalone title
+                    // rides the shared resolver (a cohere variant title
+                    // alone is a bare language name).
+                    displayName = ctx.standaloneVariantTitle(entry.id, variant.variantName),
                     variantDirName = variant.dirName,
                     appVersion = BuildConfig.VERSION_NAME, out = out)
             } ?: error("cannot open export target $uri")

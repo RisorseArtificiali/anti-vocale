@@ -116,7 +116,7 @@ import com.antivocale.app.ui.components.ModelInfoOverlay
 import com.antivocale.app.benchmark.BenchmarkState
 import com.antivocale.app.ui.viewmodel.BenchmarkViewModel
 import com.antivocale.app.ui.viewmodel.ModelViewModel
-import com.antivocale.app.transcription.variantTitle
+import com.antivocale.app.transcription.standaloneVariantTitle
 import com.antivocale.app.ui.components.titleRes
 import com.antivocale.app.ui.components.placeholderAwareStringResource
 import com.antivocale.app.util.FeedbackHelper
@@ -1939,10 +1939,13 @@ private fun CatalogModelSection(
                         {
                         val path = SherpaModelDownloader.of(entry.id).getModelPath(context, variant.variantName)
                         if (path != null) {
+                            // TASK-1225: the dialog titles through the shared
+                            // standalone resolver (a cohere variant title alone
+                            // is a bare language name).
                             benchmarkViewModel.startBenchmark(
                                 entry.id,
                                 path,
-                                context.variantTitle(variant)
+                                context.standaloneVariantTitle(entry.id, variant.variantName)
                             )
                         }
                         }
