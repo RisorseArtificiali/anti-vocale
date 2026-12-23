@@ -20,6 +20,8 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -103,6 +105,32 @@ class BenchmarkViewModelExecLaneTest : ViewModelTeardownTest() {
         }
     }
 
+    /**
+     * TASK-1209: the run coroutine emits on a REAL Dispatchers.IO lane, so
+     * awaiting it with a withTimeout directly on runTest's virtual scheduler
+     * races the runner's jump to the pending virtual timer: the timeout
+     * fires at ~0 real time whenever the emission trails the suspension by
+     * about a millisecond (probe-proven 10/10), which full-suite load makes
+     * routine. Awaiting on this real single-thread lane keeps the timeout
+     * timer real, per the kotlinx-coroutines-test guidance. The wall-clock
+     * polling loops further below dodge the same trap; new await sites in
+     * this class go through this helper, not a third idiom.
+     */
+    private val realTimeLane = Dispatchers.Default.limitedParallelism(1)
+
+    private suspend fun awaitErrorState(vm: BenchmarkViewModel) =
+        try {
+            withContext(realTimeLane) {
+                withTimeout(10_000) {
+                    vm.benchmarkState.first {
+                        it is com.antivocale.app.benchmark.BenchmarkState.Error
+                    } as com.antivocale.app.benchmark.BenchmarkState.Error
+                }
+            }
+        } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+            throw AssertionError("the benchmark error state never landed within 10s of real time", e)
+        }
+
     @Test
     @kotlinx.coroutines.ExperimentalCoroutinesApi
     fun `cohere entry routes to the llm backend with a LiteRTConfig over the bundle file`() = kotlinx.coroutines.test.runTest {
@@ -130,11 +158,7 @@ class BenchmarkViewModelExecLaneTest : ViewModelTeardownTest() {
         val vm = vm()
         vm.startBenchmark("cohere-transcribe", dir.absolutePath, "Cohere")
         // Routing (and the dir walk) happens on IO; await the error state.
-        val state = kotlinx.coroutines.withTimeout(10_000) {
-            vm.benchmarkState.first {
-                it is com.antivocale.app.benchmark.BenchmarkState.Error
-            } as com.antivocale.app.benchmark.BenchmarkState.Error
-        }
+        val state = awaitErrorState(vm)
         assertEquals("missing cohere-transcribe", state.message)
         assertNull(capturedConfigs.peek())
     }
@@ -157,11 +181,7 @@ class BenchmarkViewModelExecLaneTest : ViewModelTeardownTest() {
 
         val vm = vm()
         vm.startBenchmark("cohere-transcribe", dir.absolutePath, "Cohere")
-        val state = kotlinx.coroutines.withTimeout(10_000) {
-            vm.benchmarkState.first {
-                it is com.antivocale.app.benchmark.BenchmarkState.Error
-            } as com.antivocale.app.benchmark.BenchmarkState.Error
-        }
+        val state = awaitErrorState(vm)
         assertEquals("unavailable cohere-transcribe", state.message)
         assertNull(capturedConfigs.peek())
     }
@@ -175,8 +195,8 @@ class BenchmarkViewModelExecLaneTest : ViewModelTeardownTest() {
      */
     @Test
     @kotlinx.coroutines.ExperimentalCoroutinesApi
-    // Review F5: the real-time latches below race runTest's default 10s
-    // dispatch timeout, so this test carries its own generous timeout.
+    // Review F5: the real-time latches below race the harness's whole-test
+    // timeout, so this test pins its own instead of leaning on the default.
     fun `cancel stops the run without touching the shared runner lane`() = kotlinx.coroutines.test.runTest(timeout = 60.seconds) {
         val dir = tmp.newFolder("cohere-transcribe-nano-en")
         File(dir, "cohere.litertlm").writeText("x")
@@ -237,8 +257,8 @@ class BenchmarkViewModelExecLaneTest : ViewModelTeardownTest() {
      * executor watchdog's, never this class's (the zero-lane rule).
      */
     @Test
-    // Review F5's timeout rationale: real-time latches race runTest's
-    // default dispatch timeout.
+    // Review F5's timeout rationale: real-time latches race the harness's
+    // whole-test timeout, pinned explicitly here.
     fun `ownerCleared cancels its own run but not another scope's`() = kotlinx.coroutines.test.runTest(timeout = 60.seconds) {
         val dir = tmp.newFolder("cohere-transcribe-nano-it")
         File(dir, "cohere.litertlm").writeText("x")
