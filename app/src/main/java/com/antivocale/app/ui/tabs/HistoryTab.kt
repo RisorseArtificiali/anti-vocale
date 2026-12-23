@@ -2220,7 +2220,9 @@ fun LogEntryItem(
                             }
                         }
                         // TASK-1159: the tag container (CappedTranscriptText
-                        // takes no modifier and may emit multiple roots).
+                        // takes no modifier; since TASK-1250 it emits ONE
+                        // root, but the tag still needs this Column because
+                        // the composable accepts no modifier).
                         Column(modifier = Modifier.testTag(TestTags.historyTranscript(log.taskId))) {
                             CappedTranscriptText(
                                 text = displayResult,

@@ -18,19 +18,24 @@ import com.antivocale.app.transcription.DeviceTier
  * The History item's TOTAL measured height re-enters measure with fixed
  * constraints, so an item over the ceiling throws regardless of how the
  * text is internally split (emulator-proven 2026-12-23: 480,961px as one
- * node, 486,481px as bounded blocks, both fatal). The bound budgets a
- * QUARTER of the ceiling per node: one History card can carry up to three
- * guarded short-branch nodes (the result block plus the summary and the
- * original through LabeledTranscriptBlock), three quarter-ceiling nodes
- * plus the card chrome still leave a quarter of the ceiling free, and a
- * kept node then never reaches the ceiling whatever the device's density.
+ * node, 486,481px as bounded blocks, both fatal). The budget is the
+ * ceiling minus a generous item-chrome allowance, split across the FOUR
+ * guarded nodes one expanded History card can carry (the result block
+ * plus the summary, the original and the superseded first pass through
+ * LabeledTranscriptBlock): the allowance IS the item's margin, sized at
+ * several times the card's real chrome at the worst density.
  *
- * [shortBranchCharsPerLine] is the estimate's chars-per-line input at the
- * worst window (the 220dp multi-window floor minus the card chrome), the
- * same worst case the invariant test models. It is the WORST caller's
- * width, measured: the History log card and the Ask answer dialog both
- * leave 156dp of text in that window; the reading sheet is wider (56dp
- * chrome, 164dp), so the estimate upper-bounds every caller's wraps.
+ * The guard's two device inputs are the CALLER'S REAL composition values
+ * (the LocalDensity density and the text width the node actually gets),
+ * not global worst cases: the review round's finding was that baked
+ * worst-case constants over-route ordinary long transcripts (a 9,000-char
+ * no-newline transcript went to the panel on every phone). The invariant
+ * test walks the worst inputs (density up to 4, the 156dp multi-window
+ * floor) THROUGH the function instead, so the safety property holds on
+ * the worst device while routing follows what the user actually sees.
+ *
+ * [shortBranchCharsPerLine] is the estimate's chars-per-line input at
+ * that real text width, assuming the 1em worst glyph.
  */
 internal data class RenderSizing(
     val panelThresholdChars: Int,
@@ -93,19 +98,33 @@ internal object TranscriptRenderSizing {
     const val BODY_MEDIUM_FONT_SIZE_SP = 14.0f
 
     /**
-     * TASK-1250 worst-case inputs of the SHORT-branch guard, shared with
-     * the invariant test so the two never diverge: Compose's Constraints
-     * ceiling (18-bit max a measured node height can carry; issuetracker
-     * b/312294386), the pinned half-ceiling margin, the xxxhdpi worst
-     * density, and the narrowest text width the composable can get (AOSP's
-     * 220dp multi-window task floor minus the History card chrome).
+     * TASK-1250's pinned numbers, shared with the invariant test: Compose's
+     * Constraints ceiling (18-bit max a measured node height can carry;
+     * issuetracker b/312294386) and the margin the bounds budget under it.
+     * The density and the narrowest text width are NOT constants here: the
+     * guard's inputs are the caller's real composition values, and the
+     * worst device (density 4, the 156dp multi-window floor) is walked
+     * through the function by the test, not baked into every device.
      */
     const val CONSTRAINTS_CEILING_PX = 262_143
     const val SAFETY_MARGIN = 0.5f
-    const val MAX_DENSITY = 4.0f
-    // 220dp window minus 64dp card chrome; the chrome's breakdown is
-    // recorded in TranscriptRenderSizingTest's companion.
-    const val NARROWEST_TEXT_WIDTH_DP = 220f - 64f
+
+    /**
+     * The most guarded short-branch CappedTranscriptText nodes one
+     * expanded History card can render: the result block, plus the
+     * summary, the original and the superseded first pass through
+     * LabeledTranscriptBlock (HistoryTab's expanded view: all four can
+     * coexist on a refined two-pass run with a summary).
+     */
+    const val MAX_GUARDED_NODES_PER_CARD = 4
+
+    /**
+     * The expanded card's chrome allowance (px): the budget's margin. The
+     * four guarded nodes split the ceiling MINUS this, so the number is
+     * deliberately generous: several times the labels, spacers, paddings
+     * and dividers the card actually stacks at the worst density.
+     */
+    const val SHORT_BRANCH_ITEM_CHROME_PX = 4_000
 
     /** The worst-case glyph: a full-width ideograph advances 1em, the
      *  width real CJK transcript text carries (the same 1em assumption
@@ -120,24 +139,41 @@ internal object TranscriptRenderSizing {
 
     /**
      * [tier] scales both outputs DOWNWARD only; [effectiveTextScale] is
-     * the system fontScale times the app TextScale multiplier. A
-     * degenerate input (a font scale of 0 cannot occur on Android) can
-     * only saturate the division toward Infinity, which the clamps park
-     * at the largest bound instead of throwing.
+     * the system fontScale times the app TextScale multiplier. The
+     * short-branch guard's two device inputs are the caller's REAL
+     * composition values: [density] (LocalDensity.current.density) and
+     * [textWidthDp] (the width the node's text actually gets, measured
+     * by the caller). Degenerate inputs fail SAFE: a nonpositive or
+     * non-finite width (an unmeasured moment, or a host handing the node
+     * Constraints.Infinity) parks the chars-per-line estimate at 1, the
+     * maximal line estimate, so the guard routes everything to the
+     * panel; a density of 0 parks the bound's division on its floor. A
+     * font scale of 0 cannot occur on Android and is not modeled.
      */
-    fun sizingFor(tier: DeviceTier, effectiveTextScale: Float): RenderSizing {
+    fun sizingFor(
+        tier: DeviceTier,
+        effectiveTextScale: Float,
+        density: Float,
+        textWidthDp: Float,
+    ): RenderSizing {
         val scale = tierScale(tier)
         val square = effectiveTextScale * effectiveTextScale * scale
-        val maxLineHeightPx = BODY_MEDIUM_LINE_HEIGHT_SP * effectiveTextScale * MAX_DENSITY
+        val lineHeightPx = BODY_MEDIUM_LINE_HEIGHT_SP * effectiveTextScale *
+            density.coerceAtLeast(1f)
         val charWidthDp = BODY_MEDIUM_FONT_SIZE_SP * effectiveTextScale * WORST_GLYPH_EM
+        // Infinity.toInt() is Int.MAX_VALUE (the guard's off state), so a
+        // non-finite width must become 0 here, not flow through: the
+        // safest estimate is one char per line.
+        val safeTextWidthDp = if (textWidthDp.isFinite()) textWidthDp else 0f
         return RenderSizing(
             panelThresholdChars = (MAX_RENDERED_TRANSCRIPT_CHARS * scale).toInt(),
             blockChars = (BASELINE_BLOCK_CHARS / square).toInt().coerceAtMost(BASELINE_BLOCK_CHARS),
             blockLines = (BASELINE_BLOCK_LINES / square).toInt().coerceAtMost(BASELINE_BLOCK_LINES),
             shortBranchMaxVisualLines =
-                ((CONSTRAINTS_CEILING_PX * SAFETY_MARGIN * SAFETY_MARGIN) / maxLineHeightPx)
+                ((CONSTRAINTS_CEILING_PX - SHORT_BRANCH_ITEM_CHROME_PX) /
+                    MAX_GUARDED_NODES_PER_CARD / lineHeightPx)
                     .toInt().coerceAtLeast(1),
-            shortBranchCharsPerLine = (NARROWEST_TEXT_WIDTH_DP / charWidthDp).toInt().coerceAtLeast(1),
+            shortBranchCharsPerLine = (safeTextWidthDp / charWidthDp).toInt().coerceAtLeast(1),
         )
     }
 
