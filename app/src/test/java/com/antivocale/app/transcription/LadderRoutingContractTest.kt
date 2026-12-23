@@ -46,7 +46,7 @@ class LadderRoutingContractTest {
      * is outside this tripwire's sight); the ten former per-stretch spans
      * are stripped. The subtitle arms DO reach processRequest
      * (InferenceService and SubtitleChoiceTimeoutWorker both call it), so
-     * they ride inside the span; they never arm the seed (runArmedSeed), so
+     * they ride inside the span; they never arm the seed (seedOwnerTaskId), so
      * their ticks are no-ops AND a stale foreign seed is not refreshed by
      * them. The count pins BOTH directions:
      * removing the run-level
@@ -60,7 +60,10 @@ class LadderRoutingContractTest {
     @Test
     fun `every silent stretch runs under withSeedHeartbeat`() {
         val source = orchestratorSource().readText()
-        val wrapped = Regex("withSeedHeartbeat\\s*\\{").findAll(source).count()
+        // TASK-1142: the span call now carries the run's taskId
+        // (withSeedHeartbeat(taskId) {...}); the argument-less brace form
+        // would miss it.
+        val wrapped = Regex("withSeedHeartbeat\\(taskId\\)\\s*\\{").findAll(source).count()
         assertEquals(
             "expected exactly the TASK-699 stage-2 shape: one run-level " +
                 "withSeedHeartbeat span at processRequest covering the whole " +

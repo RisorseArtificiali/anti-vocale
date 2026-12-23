@@ -437,7 +437,7 @@ class OpenTranscribeProviderService : Service() {
                     // scope is live (no pipeline job to join), so the
                     // settle runs here directly (TASK-1074).
                     bridge.deliverCancelled()
-                    runCatching { orchestrator.settleUserCancel(taskId, "Cancelled by the client", 0, clearSeed = false) }
+                    runCatching { orchestrator.settleUserCancel(taskId, "Cancelled by the client", 0) }
                 } else {
                     orchestratedRun(
                         jobScope = this,
@@ -571,7 +571,7 @@ class OpenTranscribeProviderService : Service() {
             // cancel mid-join leaves the row to the cold-start sweep.
             job?.cancelAndJoin()
             withContext(NonCancellable) {
-                runCatching { orchestrator.settleUserCancel(taskId, "Cancelled by the client", 0, clearSeed = false) }
+                runCatching { orchestrator.settleUserCancel(taskId, "Cancelled by the client", 0) }
             }
         }
     }

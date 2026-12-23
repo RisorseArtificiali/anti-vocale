@@ -272,17 +272,22 @@ class TranscriptionOrchestrator @Inject constructor(
      * refresh would keep the dead run's recovery offer past the staleness
      * gate forever. Reset at [processRequest] entry; set by the two seed-write
      * sites ([updateInterimResult]'s throttled save and the first-pass
-     * outcome save). Racy-by-design-adjacent: the serial service queue owns
-     * runs, and the SubtitleChoiceTimeoutWorker concurrency is the
-     * pre-existing single-seed-key assumption (see the stage-1 note).
+     * outcome save). TASK-1142: the flag became the seed's OWNING taskId,
+     * so the clear is ownership-checked (a settling taskId that does not
+     * own the armed seed leaves another live run's offer alone, the race
+     * the [settleUserCancel] clearSeed boolean used to police by caller
+     * discipline) and a second live run's arm cannot silently overwrite
+     * the first owner's offer. Racy-by-design-adjacent: the serial service
+     * queue owns runs, and the SubtitleChoiceTimeoutWorker concurrency is
+     * the pre-existing single-seed-key assumption (see the stage-1 note).
      */
     @Volatile
-    private var runArmedSeed: Boolean = false
+    private var seedOwnerTaskId: String? = null
 
     /**
      * TASK-1037: THIS run carries a transcription session (a fresh run that
      * engaged one mid-pipeline, or any resumed stint). Set at the engage and
-     * resume sites, reset at [processRequest] entry beside [runArmedSeed],
+     * resume sites, reset at [processRequest] entry beside [seedOwnerTaskId],
      * and read by [updateInterimResult] to keep the run's hands off the
      * DataStore partial-transcription seed: the seed feeds the
      * interrupted-run dialog, a parked session has its own resume surface,
@@ -491,7 +496,7 @@ class TranscriptionOrchestrator @Inject constructor(
     ): Result<String> {
         // TASK-699 stage 2: ONE heartbeat span for the whole run, the only
         // one left (the ten former per-stretch spans are stripped; see the
-        // LadderRoutingContractTest count). runArmedSeed resets inside the
+        // LadderRoutingContractTest count). seedOwnerTaskId resets inside the
         // lock so the tick judges THIS run's seeding, never a stale foreign
         // seed. It covers the pre-decode
         // stretches (accurate-model load, whole-file preprocessing) and
@@ -505,13 +510,13 @@ class TranscriptionOrchestrator @Inject constructor(
             // fields. Serialized here, each field is always THIS run's when
             // read. The hint coerces at the boundary: the extra is
             // externally suppliable and the whole-file arm already coerces.
-            runArmedSeed = false
+            seedOwnerTaskId = null
             runIsSessionRun = false
             runIsSessionCandidate = false
             runSpeakerCountHint = overrides.speakerCountHint.coerceAtLeast(0)
             runAccumulatedTextSource = null
             try {
-                withSeedHeartbeat {
+                withSeedHeartbeat(taskId) {
                     processRequestInner(
                         taskId, requestType, filePath, overrides,
                         queuePosition, queueTotal, context, cacheDir, listener, coroutineScope)
@@ -3155,7 +3160,7 @@ class TranscriptionOrchestrator @Inject constructor(
             // dialog for work that parks, the TASK-602 class; the row's
             // interim text is unaffected).
             if (!runIsSessionCandidate) {
-                armRecoverySeed(outcome.text)
+                armRecoverySeed(taskId, outcome.text)
             }
         }.onFailureRethrowingCancel {
             // TASK-1137 review: a swallowed CancellationException here let
@@ -6322,7 +6327,7 @@ class TranscriptionOrchestrator @Inject constructor(
                                 runCatching { sessionDao.upsertSession(activeSession!!) }
                                 runIsSessionRun = true
                                 setActiveSessionTaskId(taskId)
-                                clearRecoverySeed()
+                                clearRecoverySeed(taskId)
                                 Log.i(TAG, "Session engaged at measured ${decodedSeconds}s " +
                                     "(claimed ${totalDurationSeconds}s): taskId=$taskId backend=${backend.id}")
                             }
@@ -6839,7 +6844,7 @@ class TranscriptionOrchestrator @Inject constructor(
         // runs BEFORE the abortable landing, so a mid-landing
         // cancellation cannot leave the armed seed beside the parked
         // session.
-        clearRecoverySeed()
+        clearRecoverySeed(taskId)
         runCatching { transcriptTextStore.landFullInterim(taskId, accumulatedText) }
             .onFailureRethrowingCancel {
                 // TASK-1132: an aborted park leaves the ACTIVE row to the
@@ -6905,7 +6910,11 @@ class TranscriptionOrchestrator @Inject constructor(
      * Idempotent: the row close ([failNonTerminal]) no-ops on terminal
      * rows, the text landing is guarded by [CANCEL_TEXT_STATUSES] and the
      * extendsRow provenance guard, the session delete and the seed clear
-     * are no-ops when already done.
+     * are no-ops when already done. TASK-1142: the seed clear is
+     * ownership-keyed ([clearRecoverySeed]), so a settling taskId that
+     * never armed the seed (an Open Transcribe client cancel) can no
+     * longer wipe a concurrent live run's offer; the caller-policed
+     * clearSeed boolean this once needed is gone.
      */
     suspend fun settleUserCancel(
         taskId: String,
@@ -6914,13 +6923,6 @@ class TranscriptionOrchestrator @Inject constructor(
         /** Settles the paused notification after the settle; the Open
          *  Transcribe arms pass null (that origin is session-ineligible). */
         context: Context? = null,
-        /** 1074 review: the Open Transcribe arms pass false. That origin
-         *  never arms the seed, but the seed is GLOBAL: an OT client cancel
-         *  can race a live InferenceService run whose seed is armed, and
-         *  clearing it here would kill that run's recovery offer (the
-         *  TASK-1132 loss class). Only the run that owns the seed clears
-         *  it, the same taskId discipline as the accumulator release. */
-        clearSeed: Boolean = true,
     ) {
         lastInterimRoomWriteMs.remove(taskId)
         withContext(NonCancellable) {
@@ -6989,7 +6991,7 @@ class TranscriptionOrchestrator @Inject constructor(
             // Session first: a death between the writes leaves a PROCESSING
             // row for the cold-start sweep, never a resumable cancelled run.
             deleteSessionQuietly(taskId, "cancel")
-            if (clearSeed) clearRecoverySeed()
+            clearRecoverySeed(taskId)
             runCatching {
                 logDao.failNonTerminal(taskId, errorMessage, durationMs)
             }.onFailure { Log.w(TAG, "Cancel row close failed for $taskId", it) }
@@ -7155,13 +7157,34 @@ class TranscriptionOrchestrator @Inject constructor(
     private suspend fun assembledSessionTextOf(taskId: String): String =
         assembledSessionText(runCatching { sessionDao.contiguousPrefixRows(taskId) }.getOrDefault(emptyList()))
 
-    /** The terminal recovery-seed clear every close site shares. */
-    private suspend fun clearRecoverySeed() {
+    /**
+     * TASK-1142: the terminal recovery-seed clear every close site shares,
+     * ownership-checked. A LIVE foreign owner's offer is protected (an
+     * Open Transcribe client cancel racing a live run leaves it exactly
+     * as its owner holds it), so the race the [settleUserCancel]
+     * clearSeed boolean used to police by caller discipline is
+     * structurally impossible; a NULL owner clears unconditionally (the
+     * legacy semantics, the TASK-692 no-resurrection class). Internal for
+     * the TASK-1142 ownership tests; every production caller arrives with
+     * its own taskId.
+     */
+    internal suspend fun clearRecoverySeed(taskId: String) {
         seedSaveMutex.withLock {
+            // A NULL owner is clearable by anyone: it means no live run
+            // holds the offer (nothing ever armed, or a newer run's entry
+            // reset released a dead run's armed seed), so the legacy
+            // unconditional wipe is the correct semantics there and the
+            // TASK-692 no-resurrection class keeps holding. Only a LIVE
+            // foreign owner is protected.
+            if (seedOwnerTaskId != null && seedOwnerTaskId != taskId) {
+                Log.i(TAG, "Recovery-seed clear skipped for $taskId: owned by $seedOwnerTaskId")
+                return
+            }
             // TASK-1133: the store half first (a torn clear leaves a fresh
             // timestamp with no text, which the probe reads as no offer).
             transcriptTextStore.clearSeed()
             preferencesManager.clearPartialTranscriptionState()
+            seedOwnerTaskId = null
         }
         lastPartialSaveMs = 0L
     }
@@ -7172,14 +7195,28 @@ class TranscriptionOrchestrator @Inject constructor(
      * a tiny prefs edit (a multi-MB text in DataStore made every refresh
      * rewrite the whole preferences file). Store first: a torn save leaves
      * fresher text under a stale timestamp, which reads as recovery
-     * offered for a dead run, the correct outcome. Deliberately
-     * mutex-free (the first-pass site has never held the seed mutex; the
-     * interim tick keeps its own lock at the call site).
+     * offered for a dead run, the correct outcome.
+     *
+     * TASK-1142: the arm records [taskId] as the seed's owner, and the
+     * whole shape is serialized under [seedSaveMutex] so an owner read and
+     * a clear can never interleave. A second LIVE run arming while a
+     * different taskId owns the seed is REFUSED with a log line, never a
+     * silent overwrite of the first owner's recovery offer (the chosen
+     * behavior: the first offer survives, the refusing run simply does not
+     * seed itself; the same-taskId re-arm of a run refreshing its own
+     * partial save proceeds). Internal for the TASK-1142 ownership tests.
      */
-    private suspend fun armRecoverySeed(text: String) {
-        runArmedSeed = true
-        transcriptTextStore.saveSeed(text)
-        preferencesManager.refreshPartialTranscriptionTimestamp()
+    internal suspend fun armRecoverySeed(taskId: String, text: String) {
+        seedSaveMutex.withLock {
+            val owner = seedOwnerTaskId
+            if (owner != null && owner != taskId) {
+                Log.w(TAG, "Recovery-seed arm refused for $taskId: owned by live run $owner")
+                return
+            }
+            seedOwnerTaskId = taskId
+            transcriptTextStore.saveSeed(text)
+            preferencesManager.refreshPartialTranscriptionTimestamp()
+        }
     }
 
     /**
@@ -7214,7 +7251,7 @@ class TranscriptionOrchestrator @Inject constructor(
         // Phase 4 review: same terminal seed clear as logError (this arm
         // also bypasses it; a closed-as-partial session must not leave a
         // recovery offer behind).
-        clearRecoverySeed()
+        clearRecoverySeed(taskId)
         val text = assembledSessionTextOf(taskId)
         runCatching {
             if (text.isNotEmpty()) transcriptTextStore.landFullInterim(taskId, text)
@@ -7658,7 +7695,7 @@ class TranscriptionOrchestrator @Inject constructor(
         // before the clear (mutex) or starts after it (the seed is already
         // null, the isNullOrBlank guard no-ops). No join, no field, no
         // ordering hazard - and no resurrection window (TASK-692 class).
-        clearRecoverySeed()
+        clearRecoverySeed(taskId)
         lastInterimRoomWriteMs.remove(taskId)
         // TASK-1037: terminal transition of the state machine ("COMPLETING +
         // logSuccess -> session rows deleted"). Unconditional and no-op when
@@ -7710,7 +7747,7 @@ class TranscriptionOrchestrator @Inject constructor(
         // TASK-699: same mutex discipline as logSuccess (see there); the
         // error path is the WORSE resurrection case (persistPipelineFailure
         // writes the seed right before this clear on mid-stream failures).
-        clearRecoverySeed()
+        clearRecoverySeed(taskId)
         lastInterimRoomWriteMs.remove(taskId)
         // TASK-1037: the close-as-partial arm of the state machine ("any +
         // error -> session rows deleted, assembled text kept as partial").
@@ -7792,9 +7829,11 @@ class TranscriptionOrchestrator @Inject constructor(
 
         if (now - lastPartialSaveMs >= PARTIAL_SAVE_INTERVAL_MS) {
             lastPartialSaveMs = now
-            runArmedSeed = true
             try {
-                seedSaveMutex.withLock { armRecoverySeed(accumulatedText) }
+                // TASK-1142: the arm holds seedSaveMutex itself (the owner
+                // read and the write must be atomic against the terminal
+                // clear), so the former outer lock here is gone.
+                armRecoverySeed(taskId, accumulatedText)
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to save partial transcription state", e)
             }
@@ -8172,7 +8211,7 @@ class TranscriptionOrchestrator @Inject constructor(
      * let a reopen mid-run offer crash recovery for a LIVE run (TASK-602 F1
      * class). TASK-1133: the tick is timestamp-only (the text lives in the
      * parts store and only changes on a real partial save); the
-     * [runArmedSeed] gate keeps it a no-op when nothing was seeded, and
+     * seed-owner gate keeps it a no-op when nothing was seeded, and
      * every refresh goes through [seedSaveMutex]. TASK-699 stage 2: the one
      * span is the run-level one (processRequest), so every stretch of a
      * seeded run ticks, including the emitInterim first decode whose
@@ -8180,7 +8219,7 @@ class TranscriptionOrchestrator @Inject constructor(
      * redundant-but-harmless extra refresh, and the mutex keeps it ordered
      * against the partial saves).
      */
-    private fun CoroutineScope.launchSeedHeartbeat(): Job = launch {
+    private fun CoroutineScope.launchSeedHeartbeat(spanTaskId: String): Job = launch {
         while (isActive) {
             delay(PARTIAL_SAVE_INTERVAL_MS)
             // A tick failure must never fail the covered stretch: the read
@@ -8193,8 +8232,11 @@ class TranscriptionOrchestrator @Inject constructor(
                 // to refresh a FOREIGN stale seed and keep a dead run's
                 // recovery offer alive past the staleness gate. Skip, not
                 // exit: the seed arms mid-run (first interim), later ticks
-                // must run.
-                if (runArmedSeed) {
+                // must run. TASK-1142: the gate is THIS span's run's
+                // ownership, not mere non-null: a concurrent foreign run
+                // must never refresh a seed it does not own, or a dead
+                // owner's offer would outlive the staleness gate.
+                if (seedOwnerTaskId == spanTaskId) {
                     // TASK-1133: the text is unchanged; only the timestamp
                     // needs the refresh (a tiny edit now that the text
                     // lives in the store).
@@ -8217,17 +8259,18 @@ class TranscriptionOrchestrator @Inject constructor(
      * and let a reopen mid-run offer crash recovery for a live run
      * (TASK-602 F1 class); one span at [processRequest] ticks across every
      * stretch of the run, so no per-stretch wrapping exists (and none may
-     * return: see the LadderRoutingContractTest count). Only a run that
-     * armed the seed ticks (runArmedSeed): a never-seeding run costs
+     * return: see the LadderRoutingContractTest count). Only the run that
+     * owns the armed seed ticks (seedOwnerTaskId == its own taskId; the
+     * TASK-1142 ownership key): a never-seeding run costs
      * nothing, and a stale foreign seed is left to age out. The builder
      * scope and the join let an in-flight seed write settle at run end;
      * the join adds at most one in-flight write of latency to completion,
      * accepted (review F5) over a cancel-without-join that could drop a
      * legitimate refresh mid-write.
      */
-    private suspend fun <T> withSeedHeartbeat(block: suspend () -> T): T =
+    private suspend fun <T> withSeedHeartbeat(taskId: String, block: suspend () -> T): T =
         coroutineScope {
-            val heartbeat = launchSeedHeartbeat()
+            val heartbeat = launchSeedHeartbeat(taskId)
             try {
                 block()
             } finally {
