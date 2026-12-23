@@ -296,6 +296,23 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * The registration [getDatabase] consumes, in chain order. TASK-1096
+         * AC2: registration stays two hand-kept lists on purpose (the test's
+         * ALL_MIGRATIONS is the independent check that production registered
+         * everything); AppDatabaseMigrationTest's drift guard fails when the
+         * two diverge, so a migration missing HERE reaches no runtime
+         * upgrade path instead of shipping silently.
+         */
+        internal val REGISTERED_MIGRATIONS: List<Migration> = listOf(
+            MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5,
+            MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9,
+            MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13,
+            MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17,
+            MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21,
+            MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24,
+        )
+
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 Room.databaseBuilder(
@@ -311,7 +328,7 @@ abstract class AppDatabase : RoomDatabase() {
                             FrameworkSQLiteOpenHelperFactory(),
                         )
                     )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24)
+                    .addMigrations(*REGISTERED_MIGRATIONS.toTypedArray())
                     .build().also { INSTANCE = it }
             }
         }

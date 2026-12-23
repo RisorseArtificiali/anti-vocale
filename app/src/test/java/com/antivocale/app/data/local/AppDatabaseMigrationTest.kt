@@ -57,6 +57,18 @@ private val ALL_MIGRATIONS = arrayOf(
     AppDatabase.MIGRATION_23_24,
 )
 
+/** NOT NULL sessions columns the exported schemas declare WITHOUT a SQL
+ *  DEFAULT (Room exports Kotlin-defaulted properties that way), keyed by
+ *  the schema version that introduced them: the isolated sessions seed
+ *  INSERT must name them from their version on, or SQLite rejects the
+ *  row. That rejection is the loud drift signal TASK-1096 AC1 wants: a
+ *  future NOT NULL sessions column left out of this list fails the seed
+ *  immediately instead of quietly validating the wrong pre-state. */
+private val SESSIONS_SEED_NOT_NULL = listOf(
+    19 to "noProgressParkCount",
+    20 to "speakerCountHint",
+)
+
 @RunWith(AndroidJUnit4::class)
 class AppDatabaseMigrationTest {
 
@@ -399,90 +411,72 @@ class AppDatabaseMigrationTest {
      * TASK-1046: the noProgressParkCount default for pre-v19 rows. The
      * migration KDoc claims "pre-v19 sessions have never seen a
      * no-progress park"; this pins it against the REAL v18 column set
-     * (the 18.json schema DDL, hand-seeded through a framework helper so
-     * the ALTER runs in isolation, not behind Room's full opening chain):
+     * (the 18.json schema DDL), seeded through the shared helper so the
+     * ALTER runs in isolation, not behind Room's full opening chain:
      * a v18-shaped parked row survives MIGRATION_18_19 reading 0. A future
      * edit that flips the DEFAULT or drops the NOT NULL clause fails here
      * instead of silently pre-arming the resume gate on every upgrade.
      */
     @Test
     fun migrate_18_to_19_defaultsNoProgressParkCountToZero() {
-        val helper = FrameworkSQLiteOpenHelperFactory().create(
-            SupportSQLiteOpenHelper.Configuration.builder(context)
-                .name(dbFile.absolutePath)
-                .callback(object : SupportSQLiteOpenHelper.Callback(18) {
-                    override fun onCreate(db: SupportSQLiteDatabase) {
-                        db.execSQL(
-                            "CREATE TABLE transcription_sessions (" +
-                                "taskId TEXT NOT NULL, filePath TEXT NOT NULL, " +
-                                "fileSizeBytes INTEGER NOT NULL, fileMtimeMs INTEGER NOT NULL, " +
-                                "backendId TEXT NOT NULL, modelPath TEXT NOT NULL, " +
-                                "languagePin TEXT, prompt TEXT NOT NULL, source TEXT NOT NULL, " +
-                                "sourcePackage TEXT, senderName TEXT, state TEXT NOT NULL, " +
-                                "totalOutputSamples INTEGER, accumulatedComputeMs INTEGER NOT NULL, " +
-                                "failedChunkCount INTEGER NOT NULL, blankChunkCount INTEGER NOT NULL, " +
-                                "retriedChunkCount INTEGER NOT NULL, crashAtOffsetCount INTEGER NOT NULL, " +
-                                "createdAtMs INTEGER NOT NULL, updatedAtMs INTEGER NOT NULL, " +
-                                "PRIMARY KEY(taskId))")
-                    }
-                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
-                })
-                .build())
-        val raw = helper.writableDatabase
-        raw.execSQL(
-            "INSERT INTO transcription_sessions (taskId, filePath, fileSizeBytes, " +
-                "fileMtimeMs, backendId, modelPath, prompt, source, state, " +
-                "accumulatedComputeMs, failedChunkCount, blankChunkCount, retriedChunkCount, " +
-                "crashAtOffsetCount, createdAtMs, updatedAtMs) VALUES " +
-                "('v18-1', '/x/a.m4a', 1, 2, 'whisper', '/m', '', 'share', 'PAUSED_SYSTEM', " +
-                "0, 0, 0, 0, 0, 1, 1)")
-        AppDatabase.MIGRATION_18_19.migrate(raw)
-        raw.query("SELECT noProgressParkCount FROM transcription_sessions WHERE taskId = 'v18-1'").use { c ->
-            assertTrue("the seed row must survive the ALTER", c.moveToFirst())
-            assertEquals("pre-v19 sessions read zero no-progress parks", 0, c.getInt(0))
+        migrateIsolatedSessions(18, AppDatabase.MIGRATION_18_19) { raw ->
+            raw.query(
+                "SELECT noProgressParkCount FROM transcription_sessions " +
+                    "WHERE taskId = '$SESSIONS_SEED_TASK_ID'").use { c ->
+                assertTrue("the seed row must survive the ALTER", c.moveToFirst())
+                assertEquals("pre-v19 sessions read zero no-progress parks", 0, c.getInt(0))
+            }
         }
-        helper.close()
     }
 
     /** MIGRATION_19_20 (TASK-1088) must run, preserve rows, and default the hint to auto. */
     @Test
     fun migrate_19_to_20_defaultsSpeakerCountHintToZero() {
-        val helper = FrameworkSQLiteOpenHelperFactory().create(
-            SupportSQLiteOpenHelper.Configuration.builder(context)
-                .name(dbFile.absolutePath)
-                .callback(object : SupportSQLiteOpenHelper.Callback(19) {
-                    override fun onCreate(db: SupportSQLiteDatabase) {
-                        db.execSQL(
-                            "CREATE TABLE transcription_sessions (" +
-                                "taskId TEXT NOT NULL, filePath TEXT NOT NULL, " +
-                                "fileSizeBytes INTEGER NOT NULL, fileMtimeMs INTEGER NOT NULL, " +
-                                "backendId TEXT NOT NULL, modelPath TEXT NOT NULL, " +
-                                "languagePin TEXT, prompt TEXT NOT NULL, source TEXT NOT NULL, " +
-                                "sourcePackage TEXT, senderName TEXT, state TEXT NOT NULL, " +
-                                "totalOutputSamples INTEGER, accumulatedComputeMs INTEGER NOT NULL, " +
-                                "failedChunkCount INTEGER NOT NULL, blankChunkCount INTEGER NOT NULL, " +
-                                "retriedChunkCount INTEGER NOT NULL, crashAtOffsetCount INTEGER NOT NULL, " +
-                                "noProgressParkCount INTEGER NOT NULL DEFAULT 0, " +
-                                "createdAtMs INTEGER NOT NULL, updatedAtMs INTEGER NOT NULL, " +
-                                "PRIMARY KEY(taskId))")
-                    }
-                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
-                })
-                .build())
-        val raw = helper.writableDatabase
-        raw.execSQL(
-            "INSERT INTO transcription_sessions (taskId, filePath, fileSizeBytes, " +
-                "fileMtimeMs, backendId, modelPath, prompt, source, state, " +
-                "accumulatedComputeMs, failedChunkCount, blankChunkCount, retriedChunkCount, " +
-                "crashAtOffsetCount, noProgressParkCount, createdAtMs, updatedAtMs) VALUES " +
-                "('v19-1', '/x/a.m4a', 1, 2, 'whisper', '/m', '', 'share', 'PAUSED_SYSTEM', " +
-                "0, 0, 0, 0, 0, 0, 1, 1)")
-        AppDatabase.MIGRATION_19_20.migrate(raw)
-        raw.query("SELECT speakerCountHint FROM transcription_sessions WHERE taskId = 'v19-1'").use { c ->
-            assertTrue("the seed row must survive the ALTER", c.moveToFirst())
-            assertEquals("pre-v20 sessions read zero hint (auto)", 0, c.getInt(0))
+        migrateIsolatedSessions(19, AppDatabase.MIGRATION_19_20) { raw ->
+            raw.query(
+                "SELECT speakerCountHint FROM transcription_sessions " +
+                    "WHERE taskId = '$SESSIONS_SEED_TASK_ID'").use { c ->
+                assertTrue("the seed row must survive the ALTER", c.moveToFirst())
+                assertEquals("pre-v20 sessions read zero hint (auto)", 0, c.getInt(0))
+            }
         }
-        helper.close()
+    }
+
+    /**
+     * TASK-1096 AC2: registration is deliberately TWO hand-kept lists.
+     * Single-sourcing them (tests consuming AppDatabase.REGISTERED_MIGRATIONS
+     * directly) would lose the only independent check that production
+     * registered everything: a migration missing from one shared list would
+     * weaken both sites at once. This guard fails the moment the lists
+     * diverge instead: a migration missing from REGISTERED_MIGRATIONS reaches
+     * no runtime upgrade path (real-device upgrades crash), while one missing
+     * from ALL_MIGRATIONS silently narrows what the test chain validates.
+     * Compared as exact sequences because the order is load-bearing too
+     * (migrateTo23 walks the chain in list order). Head and mid-chain double
+     * omissions (a migration missing from BOTH lists) need the assertions
+     * below: the oldest seeded fixture is v2, so a dropped MIGRATION_1_2
+     * would otherwise ship silently; the tail needs none, because every
+     * Room-open test walks the chain to the @Database version.
+     */
+    @Test
+    fun migrationRegistration_testChainMatchesProductionWithoutDrift() {
+        val production = AppDatabase.REGISTERED_MIGRATIONS
+            .map { it.startVersion to it.endVersion }
+        val testChain = ALL_MIGRATIONS
+            .map { it.startVersion to it.endVersion }
+        assertEquals(
+            "REGISTERED_MIGRATIONS and the test ALL_MIGRATIONS drifted: a migration " +
+                "registered in only one list either breaks runtime upgrades (missing in " +
+                "production) or silently narrows test validation (missing in tests); " +
+                "a pure reordering also fails here because migrateTo23 walks the chain " +
+                "in list order",
+            production, testChain)
+        assertEquals("the chain must start at schema v1", 1, testChain.first().first)
+        testChain.zipWithNext().forEach { (previous, next) ->
+            assertEquals(
+                "the migration chain has a gap: no migration starts at ${previous.second}",
+                previous.second, next.first)
+        }
     }
 
     /** A fresh v3 DB (no migration) must also be internally consistent with the entity. */
@@ -738,6 +732,51 @@ class AppDatabaseMigrationTest {
     }
 
     /**
+     * TASK-1096 AC1: the shared scaffold for sessions ALTER migration tests
+     * (the seedV2Database precedent, per version; the TASK-1122 fixture-base
+     * rule: the DDL is the exported schema's, never hand-copied SQL).
+     * createAtExportedVersion builds the version-N database verbatim from
+     * N.json; this helper reopens it through the framework helper, seeds
+     * one PAUSED_SYSTEM row, and runs [migration] alone so the ALTER
+     * executes in isolation, not behind Room's opening chain; [assertions]
+     * receive the raw database. A future sessions ALTER migration test is
+     * one call to this plus its own assertions; SESSIONS_SEED_NOT_NULL
+     * grows only when the new column is NOT NULL without a SQL DEFAULT.
+     */
+    private fun migrateIsolatedSessions(
+        version: Int,
+        migration: Migration,
+        assertions: (SupportSQLiteDatabase) -> Unit,
+    ) {
+        createAtExportedVersion(DB_NAME, version)
+        val seedNotNull = SESSIONS_SEED_NOT_NULL.filter { it.first <= version }
+        val notNullColumns = seedNotNull.joinToString("") { ", ${it.second}" }
+        val notNullValues = seedNotNull.joinToString("") { ", 0" }
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(dbFile.absolutePath)
+                .callback(object : SupportSQLiteOpenHelper.Callback(version) {
+                    override fun onCreate(db: SupportSQLiteDatabase) = Unit
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build())
+        val raw = helper.writableDatabase
+        try {
+            raw.execSQL(
+                "INSERT INTO transcription_sessions (taskId, filePath, fileSizeBytes, " +
+                    "fileMtimeMs, backendId, modelPath, prompt, source, state, " +
+                    "accumulatedComputeMs, failedChunkCount, blankChunkCount, retriedChunkCount, " +
+                    "crashAtOffsetCount, createdAtMs, updatedAtMs$notNullColumns) VALUES " +
+                    "('$SESSIONS_SEED_TASK_ID', '/x/a.m4a', 1, 2, 'whisper', '/m', '', 'share', 'PAUSED_SYSTEM', " +
+                    "0, 0, 0, 0, 0, 1, 1$notNullValues)")
+            migration.migrate(raw)
+            assertions(raw)
+        } finally {
+            helper.close()
+        }
+    }
+
+    /**
      * Builds the pre-v3 schema directly via SQLite: the 12 columns LogEntity had before
      * isPartial/failedChunkCount were added, plus the timestamp index Room expects.
      */
@@ -784,5 +823,8 @@ class AppDatabaseMigrationTest {
 
     companion object {
         private const val DB_NAME = "migration-test.db"
+
+        /** The one parked row every isolated sessions migration test walks. */
+        private const val SESSIONS_SEED_TASK_ID = "seed-1"
     }
 }
