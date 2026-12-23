@@ -1,6 +1,7 @@
 package com.antivocale.app.ui
 
 import com.antivocale.app.transcription.DeviceTier
+import kotlin.math.ceil
 
 /**
  * TASK-1121: the panel's rendered sizing, one decision per line.
@@ -158,8 +159,15 @@ internal object TranscriptRenderSizing {
     ): RenderSizing {
         val scale = tierScale(tier)
         val square = effectiveTextScale * effectiveTextScale * scale
-        val lineHeightPx = BODY_MEDIUM_LINE_HEIGHT_SP * effectiveTextScale *
-            density.coerceAtLeast(1f)
+        // The text stack places lines on whole pixels, so a fractional
+        // modelled line height (20sp x 2.625 = 52.5px) renders up to 1px
+        // taller per line: the bound divides by the ROUNDED-UP height or
+        // a full card's rounding alone would eat most of the chrome
+        // allowance (final round finding: 4 x 1,229 lines x 0.5px =
+        // 2,458px of the 4,000px budget at density 2.625).
+        val lineHeightPx = ceil(
+            BODY_MEDIUM_LINE_HEIGHT_SP * effectiveTextScale * density.coerceAtLeast(1f),
+        )
         val charWidthDp = BODY_MEDIUM_FONT_SIZE_SP * effectiveTextScale * WORST_GLYPH_EM
         // Infinity.toInt() is Int.MAX_VALUE (the guard's off state), so a
         // non-finite width must become 0 here, not flow through: the

@@ -1,6 +1,7 @@
 package com.antivocale.app.ui
 
 import androidx.compose.material3.Typography
+import kotlin.math.ceil
 import com.antivocale.app.data.local.TranscriptTextStore
 import com.antivocale.app.transcription.DeviceTier
 import com.antivocale.app.ui.theme.TextScale
@@ -177,9 +178,14 @@ class TranscriptRenderSizingTest {
                     // lines at THIS device's line height, and the four-node
                     // budget keeps that far under half the ceiling (see the
                     // item-level test for the exact ceiling split).
+                    // The modelled line height ROUNDED UP to whole
+                    // pixels: the text stack places lines on whole pixels,
+                    // and sizingFor divides the bound by this same value.
                     val nodeHeight = sizing.shortBranchMaxVisualLines *
-                        TranscriptRenderSizing.BODY_MEDIUM_LINE_HEIGHT_SP *
-                        effectiveScale * density
+                        ceil(
+                            TranscriptRenderSizing.BODY_MEDIUM_LINE_HEIGHT_SP *
+                                effectiveScale * density,
+                        )
                     assertTrue(
                         "short-branch node worst height $nodeHeight px exceeds " +
                             "${(TranscriptRenderSizing.CONSTRAINTS_CEILING_PX *
@@ -210,9 +216,14 @@ class TranscriptRenderSizingTest {
                     val sizing = TranscriptRenderSizing.sizingFor(
                         DeviceTier.STANDARD, effectiveScale, density, NARROWEST_TEXT_WIDTH_DP,
                     )
+                    // The modelled line height ROUNDED UP to whole
+                    // pixels: the text stack places lines on whole pixels,
+                    // and sizingFor divides the bound by this same value.
                     val nodeHeight = sizing.shortBranchMaxVisualLines *
-                        TranscriptRenderSizing.BODY_MEDIUM_LINE_HEIGHT_SP *
-                        effectiveScale * density
+                        ceil(
+                            TranscriptRenderSizing.BODY_MEDIUM_LINE_HEIGHT_SP *
+                                effectiveScale * density,
+                        )
                     val itemHeight = nodeHeight * TranscriptRenderSizing.MAX_GUARDED_NODES_PER_CARD +
                         TranscriptRenderSizing.SHORT_BRANCH_ITEM_CHROME_PX
                     assertTrue(
@@ -354,7 +365,10 @@ class TranscriptRenderSizingTest {
         /** Density stops walked THROUGH sizingFor as inputs: the mdpi 1.0
          *  floor, the ~xxhdpi 2.75 class the test devices report, a
          *  representative 3.0 phone, and the xxxhdpi 4.0 worst device. */
-        private val DENSITY_STOPS = listOf(1.0f, 2.75f, 3.0f, 4.0f)
+        // 2.625 is the fractional stop: 20sp x 2.625 = 52.5px, the line
+        // height that renders at 53px on the whole-pixel text stack, the
+        // final-round rounding case.
+        private val DENSITY_STOPS = listOf(1.0f, 2.625f, 2.75f, 3.0f, 4.0f)
 
         /** The largest density a shipped device reports: the xxxhdpi bucket,
          *  640dpi = 4.0. A test input now, not a production constant: the
