@@ -133,6 +133,12 @@ internal class TestSpiOps(
      *  what the button measures. Debug receiver passes the singleton; the
      *  shared unit fakes answer the error envelope. */
     private val benchmarkCoordinator: com.antivocale.app.benchmark.BenchmarkCoordinator? = null,
+    /** TASK-1125 AC1 spike: the text_links op's classifier. Null (the debug
+     *  receiver's default) resolves the SYSTEM TextClassifier through
+     *  TextClassificationManager; the Robolectric suite injects a fake so
+     *  the JSON mapping is asserted without a device (same null-under-fakes
+     *  story as the params above). */
+    private val textClassifier: android.view.textclassifier.TextClassifier? = null,
 ) {
     /** TASK-974: the record_delete op runs the shared delete semantics over
      *  the same store+preferences pair every other op uses. */
@@ -198,6 +204,7 @@ internal class TestSpiOps(
             OP_SESSION_CANCEL -> sessionCancel(value)
             OP_TRANSCRIBE_FILE -> transcribeFile(value, entry)
             OP_EMBED_FILE -> embedFile(value)
+            OP_TEXT_LINKS -> textLinks(value, entry)
             OP_HELP -> help()
             else -> help(error = if (op == null) null else "unknown op '$op'")
         }
@@ -2077,6 +2084,125 @@ internal class TestSpiOps(
     }
 
     /**
+     * TASK-1125 AC1 spike: run the SYSTEM TextClassifier's generateLinks on
+     * an arbitrary text and answer the raw links as JSON, so the entity
+     * quality question (spoken Italian on the RMX3853 vs the AOSP fallback)
+     * is measured without any UI. API shape confirmed against the current
+     * reference (2026-12-23): generateLinks(TextLinks.Request) and the
+     * Request/EntityConfig surface are API 28, EntityConfig.Builder and its
+     * setIncludedTypes are API 29, setReferenceTime is API 30 ONLY, so the
+     * reference-time extra is applied and reported as referenceTimeApplied
+     * per the running SDK; below API 29 the op answers an explicit error
+     * naming the floor. Interface methods are blocking per the reference:
+     * the receiver's goAsync lane already runs every op on Dispatchers.IO,
+     * which satisfies the worker-thread requirement. includeTypesFromText
+     * Classifier(false) pins the request to exactly the spike's entity set,
+     * so a link in the answer is one of the requested types, never a
+     * classifier-suggested extra. The classifier identity is the client-side
+     * javaClass.name: the reference exposes no accessor for the implementing
+     * service package (requests "may be handled in an OEM-provided process").
+     */
+    private fun textLinks(text: String?, entry: String?): String {
+        // Guard clauses throw (notifyText/notifyRow style): handle()'s catch
+        // builds the same {"op","error"} envelope for every op, so the five
+        // early exits below do not hand-roll it.
+        if (text.isNullOrBlank()) {
+            throw IllegalArgumentException(
+                "usage: op=text_links value=<text> [entry=<reference time epoch millis>]")
+        }
+        val referenceMillis = if (entry.isNullOrBlank()) {
+            null
+        } else {
+            entry.toLongOrNull()
+                ?: throw IllegalArgumentException(
+                    "entry must be reference-time epoch millis, got '$entry'")
+        }
+        if (android.os.Build.VERSION.SDK_INT < 29) {
+            throw IllegalStateException(
+                "text_links requires API 29 (EntityConfig.Builder); this device runs ${android.os.Build.VERSION.SDK_INT}")
+        }
+        val context = requireContext(OP_TEXT_LINKS)
+        val classifier = textClassifier
+            ?: context.getSystemService(android.view.textclassifier.TextClassificationManager::class.java)
+                ?.textClassifier
+            ?: throw IllegalStateException("TextClassificationManager unavailable on this device")
+        val maxTextLength = classifier.maxGenerateLinksTextLength
+        // The classifier's own cap can be Integer.MAX_VALUE (the interface
+        // default), which does not bound the REPLY: non-overlapping links
+        // mean a reply is at most roughly 90 bytes + substring per input
+        // char, so the input also carries a hard cap keeping the worst case
+        // under setResultData's ~1MB binder limit (the TASK-506 channel
+        // discipline; 8000 chars bounds the serialized reply near 730KB).
+        val textCap = minOf(maxTextLength, TEXT_LINKS_INPUT_CAP)
+        if (text.length > textCap) {
+            throw IllegalArgumentException(
+                "text is ${text.length} chars; text_links accepts at most $textCap " +
+                    "(classifier cap $maxTextLength)")
+        }
+        val locales = context.resources.configuration.locales
+        val builder = android.view.textclassifier.TextLinks.Request.Builder(text)
+            .setDefaultLocales(locales)
+            .setEntityConfig(
+                android.view.textclassifier.TextClassifier.EntityConfig.Builder()
+                    .setIncludedTypes(LINK_ENTITY_TYPES)
+                    .includeTypesFromTextClassifier(false)
+                    .build(),
+            )
+        // One conversion feeds both the request and the reply; null when no
+        // entry came (the builder arm below re-checks the API 30 floor).
+        val referenceTime = referenceMillis?.let {
+            java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault())
+        }
+        if (referenceTime != null && android.os.Build.VERSION.SDK_INT >= 30) {
+            builder.setReferenceTime(referenceTime)
+        }
+        val links = classifier.generateLinks(builder.build()).links
+        val linksJson = JSONArray()
+        for (link in links) {
+            val entities = JSONArray()
+            for (i in 0 until link.entityCount) {
+                val type = link.getEntity(i)
+                entities.put(
+                    JSONObject().put("type", type)
+                        .put("confidence", link.getConfidenceScore(type).toDouble()),
+                )
+            }
+            linksJson.put(
+                JSONObject().put("start", link.start)
+                    .put("end", link.end)
+                    .put("text", text.substring(link.start, link.end))
+                    .put("entities", entities),
+            )
+        }
+        val localeTags = JSONArray()
+        for (i in 0 until locales.size()) {
+            localeTags.put(locales.get(i).toLanguageTag())
+        }
+        return JSONObject().put("op", OP_TEXT_LINKS)
+            .put("classifier", classifier.javaClass.name)
+            .put("locales", localeTags)
+            .put(
+                "referenceTime",
+                // Offset form, not ZonedDateTime.toString(): the bracketed
+                // zone id breaks strict ISO parsers (fromisoformat and
+                // OffsetDateTime.parse both choke on "[Europe/Rome]").
+                if (referenceTime != null && android.os.Build.VERSION.SDK_INT >= 30) {
+                    referenceTime.toOffsetDateTime().toString()
+                } else {
+                    JSONObject.NULL
+                },
+            )
+            .put(
+                "referenceTimeApplied",
+                referenceTime != null && android.os.Build.VERSION.SDK_INT >= 30,
+            )
+            .put("maxTextLength", maxTextLength)
+            .put("linkCount", links.size)
+            .put("links", linksJson)
+            .toString()
+    }
+
+    /**
      * The catalog entry/variant validation trio model_download and
      * clear_orphaned share (TASK-668's gate round: the two copies had
      * already drifted - one trimmed, one raw; raw wins, preserving
@@ -2700,7 +2826,7 @@ internal class TestSpiOps(
             "usage",
             "am broadcast -n com.antivocale.app.debug/com.antivocale.app.receiver.TestSpiReceiver " +
                 "-a com.antivocale.app.TEST_SPI --es op=<${OPS.joinToString("|")}> " +
-                "[--es key=<setKey> --es value=<newValue>] [--es entry=<catalogId> (sherpa_path/model_download/clear_orphaned)] " +
+                "[--es key=<setKey> --es value=<newValue>] [--es entry=<catalogId> (sherpa_path/model_download/clear_orphaned) or <epoch-millis> reference time (text_links)] " +
                 "[--es url=<entry-or-repo url> (import only)] [--es family=<ModelFamily> (import only, optional override)] "
             + "[--es model_type=<subtype> (import only, CTC: nemo_ctc/zipformer_ctc/omnilingual_ctc/paraformer)]")
         .put(
@@ -2854,6 +2980,24 @@ internal class TestSpiOps(
         const val OP_SESSION_CANCEL = "session_cancel"
         const val OP_TRANSCRIBE_FILE = "transcribe_file"
         const val OP_EMBED_FILE = "embed_file"
+        const val OP_TEXT_LINKS = "text_links"
+
+        /** TASK-1125 AC1 spike: text_links' input cap beside the classifier's
+         *  own, bounding the serialized reply under the binder limit (see
+         *  the op body for the arithmetic). */
+        internal const val TEXT_LINKS_INPUT_CAP = 8000
+
+        /** TASK-1125 AC1 spike: the entity types text_links requests (the
+         *  spike plan's list; TYPE_FLIGHT_NUMBER is the "flight" constant). */
+        internal val LINK_ENTITY_TYPES = listOf(
+            android.view.textclassifier.TextClassifier.TYPE_DATE,
+            android.view.textclassifier.TextClassifier.TYPE_DATE_TIME,
+            android.view.textclassifier.TextClassifier.TYPE_ADDRESS,
+            android.view.textclassifier.TextClassifier.TYPE_PHONE,
+            android.view.textclassifier.TextClassifier.TYPE_EMAIL,
+            android.view.textclassifier.TextClassifier.TYPE_URL,
+            android.view.textclassifier.TextClassifier.TYPE_FLIGHT_NUMBER,
+        )
 
         /** search op rendered-row cap (full count rides beside it). */
         const val SEARCH_ROW_CAP = 20
@@ -2879,7 +3023,7 @@ internal class TestSpiOps(
          * both are intercepted receiver-side before handle() runs, so they
          * live in the receiver's own table.
          */
-        val OPS = listOf(OP_GET, OP_SET, OP_RECORDS, OP_RECORD_DELETE, OP_IDENTITY_CACHE, OP_IMPORT, OP_IMPORT_STATE, OP_IMPORT_CANCEL, OP_IMPORT_RETRY, OP_NOTIFY_MEMORY_ERROR, OP_CLIPBOARD, OP_NOTIFICATIONS, OP_RAM_TIER, OP_UNLOAD, OP_VOICE_NOTE_STATE, OP_MODEL_DOWNLOAD, OP_CLEAR_ORPHANED, OP_BUNDLE_EXPORT, OP_BUNDLE_IMPORT, OP_MODEL_PRESENT, OP_BACKUP_EXPORT, OP_BACKUP_IMPORT, OP_SEARCH, OP_LOG, OP_LOG_READ, OP_LOG_DELETE, OP_VOICE_NOTE_WATERMARK_RESET, OP_VOICE_NOTE_SIMULATE, OP_NOTIFY_TEXT, OP_NOTIFY_ROW, OP_BUBBLE_SPIKE, OP_DECODE_PROBE, OP_DECODE_PROBE2, OP_DECODE_PROBE2_STATE, OP_SESSION_STATE, OP_SESSION_RESUME, OP_SESSION_PAUSE, OP_SESSION_CANCEL, OP_TRANSCRIBE_FILE, OP_EMBED_FILE, OP_WORD_TAP, OP_PLAYBACK_TOGGLE, OP_PLAYBACK_STATE, OP_PLAYBACK_STOP, OP_BENCHMARK, OP_BENCHMARK_STATE, OP_BENCHMARK_CANCEL, OP_HELP)
+        val OPS = listOf(OP_GET, OP_SET, OP_RECORDS, OP_RECORD_DELETE, OP_IDENTITY_CACHE, OP_IMPORT, OP_IMPORT_STATE, OP_IMPORT_CANCEL, OP_IMPORT_RETRY, OP_NOTIFY_MEMORY_ERROR, OP_CLIPBOARD, OP_NOTIFICATIONS, OP_RAM_TIER, OP_UNLOAD, OP_VOICE_NOTE_STATE, OP_MODEL_DOWNLOAD, OP_CLEAR_ORPHANED, OP_BUNDLE_EXPORT, OP_BUNDLE_IMPORT, OP_MODEL_PRESENT, OP_BACKUP_EXPORT, OP_BACKUP_IMPORT, OP_SEARCH, OP_LOG, OP_LOG_READ, OP_LOG_DELETE, OP_VOICE_NOTE_WATERMARK_RESET, OP_VOICE_NOTE_SIMULATE, OP_NOTIFY_TEXT, OP_NOTIFY_ROW, OP_BUBBLE_SPIKE, OP_DECODE_PROBE, OP_DECODE_PROBE2, OP_DECODE_PROBE2_STATE, OP_SESSION_STATE, OP_SESSION_RESUME, OP_SESSION_PAUSE, OP_SESSION_CANCEL, OP_TRANSCRIBE_FILE, OP_EMBED_FILE, OP_WORD_TAP, OP_PLAYBACK_TOGGLE, OP_PLAYBACK_STATE, OP_PLAYBACK_STOP, OP_BENCHMARK, OP_BENCHMARK_STATE, OP_BENCHMARK_CANCEL, OP_TEXT_LINKS, OP_HELP)
         /** clipboard op cap: keeps the result string far under the binder limit (TASK-506 class). */
         const val CLIPBOARD_TEXT_CAP = 64 * 1024
 
