@@ -217,7 +217,16 @@ internal fun CappedTranscriptText(
     val sizing = remember(effectiveScale) {
         TranscriptRenderSizing.sizingFor(DeviceTier.STANDARD, effectiveScale)
     }
-    val panelled = text.length > sizing.panelThresholdChars
+    // TASK-1250: the SHORT branch is line-guarded too: its single node is
+    // unbounded and the crash class is item-total, not only per-node (the
+    // why and the worst-case arithmetic live in TranscriptRenderSizing's
+    // RenderSizing KDoc and TranscriptRenderSizingTest). A text whose
+    // visual-line estimate passes the branch's bound routes to the
+    // panelled branch: bounded, scrollable, every character rendered.
+    // Ordinary transcripts take exactly the historical path.
+    val panelled = remember(text, sizing) {
+        sizing.panelled(text)
+    }
     val indicatorColor = MaterialTheme.colorScheme.onSurfaceVariant
     if (panelled) {
         // The SPLIT keys on the text AND the sizing (a text-step change

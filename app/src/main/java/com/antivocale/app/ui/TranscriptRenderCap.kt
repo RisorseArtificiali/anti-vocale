@@ -7,7 +7,8 @@ import com.antivocale.app.data.local.TranscriptTextStore
  *
  * MAX_RENDERED_TRANSCRIPT_CHARS is the panel threshold's BASELINE for the
  * History surfaces, not a truncation: below it a card renders full height
- * (the short branch's own single node keeps its historical behavior); above
+ * (the short branch's full-height single node, guarded since TASK-1250 by
+ * a line-count bound that routes line-dense monsters to the panel); above
  * it the card renders the bounded, scrollable panel (position indicator,
  * reading-progress line). Since TASK-1034 the panel renders EVERY
  * character. The SAME constant is also a live render cap inside
