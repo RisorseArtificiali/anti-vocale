@@ -296,9 +296,19 @@ class InferenceService : Service(), TranscriptionListener {
     /** TASK-1045: per-task Cancels that arrived while their target was
      *  neither current nor queued, i.e. inside the dispatch window (the
      *  request is already polled out of the queue, currentTaskId has not
-     *  taken it yet; the resume hydration is the long stretch). The drain
-     *  consumes the marker before launching the run. */
-    private val pendingUserCancels = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+     *  taken it yet; the resume hydration is the long stretch). TASK-1140:
+     *  the DRAIN is the marker's only consumer, at three points around the
+     *  dispatch (the pre-assignment check, the post-assignment re-consume,
+     *  and the launch-bound gate); a marker recorded anywhere before the
+     *  run launches drops it. The cancel arm never takes the marker back: a
+     *  cancel-side settle racing the launch would join a null job while the
+     *  live run's existence-gated terminal write later flips the Cancelled
+     *  row back to SUCCESS. */
+    // var: test injection only (the drain-race test swaps in a hooking set
+    // through the reflection seam; production never reassigns it). The
+    // MutableSet annotation is load-bearing: without it the declared type
+    // collapses to the final KeySetView class and the injected hook rejects.
+    private var pendingUserCancels: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     /** Child job running the current task's processRequest; per-task cancel target. */
     @Volatile private var currentTaskJob: Job? = null
     @Volatile private var transcriptionStartTime: Long = 0
@@ -900,8 +910,24 @@ class InferenceService : Service(), TranscriptionListener {
                         continue
                     }
 
-                    currentIndex++
                     currentTaskId = request.taskId
+
+                    // TASK-1140: second dispatch window, see the field KDoc.
+                    // Re-consume now that the id is current: a marker recorded
+                    // after the first check passed must still drop the run.
+                    // The run was never launched, so this side owns the row
+                    // close (the queued arm's abandonRun shape; the cancel arm's
+                    // cancelSessionTask dispatch covered the session shape) and
+                    // must undo the assignment before moving on.
+                    if (pendingUserCancels.remove(request.taskId)) {
+                        Log.i(TAG, "Per-task cancel landed inside the dispatch window for ${request.taskId}; dropping the run")
+                        currentTaskId = null
+                        inFlightTaskIds.remove(request.taskId)
+                        launchTracked { orchestrator.abandonRun(request.taskId, "Cancelled", 0) }
+                        continue
+                    }
+
+                    currentIndex++
                     _pipEligibleTranscribing.value = mayPip(request.source)
 
                     try {
@@ -935,6 +961,29 @@ class InferenceService : Service(), TranscriptionListener {
                         // Throttle carries no state across jobs: the first progress tick
                         // of each request must post promptly (TASK-266).
                         progressNotifyThrottler.reset()
+
+                        // TASK-1140: the launch-bound consume, the marker arm's
+                        // last consumption point. The interim resolution above
+                        // suspends, so a cancel can still record its marker after
+                        // the post-assignment check passed; this check is the
+                        // run's gate. The drain is the marker's ONLY consumer
+                        // (the cancel arm never takes it back): a settle from
+                        // the cancel side here would race the imminent launch
+                        // with a null job and the live run's terminal write,
+                        // which is existence-gated, would flip the Cancelled
+                        // row straight back to SUCCESS. Dropping here keeps one
+                        // writer (this side) and the run never starts. Residual:
+                        // a marker landing between this check and the job
+                        // assignment strands, the pre-existing pre-launch corner
+                        // (a cancel must be descheduled across the whole
+                        // dispatch stretch to hit it).
+                        if (pendingUserCancels.remove(request.taskId)) {
+                            Log.i(TAG, "Per-task cancel landed before the run launch for ${request.taskId}; dropping the run")
+                            currentTaskId = null
+                            inFlightTaskIds.remove(request.taskId)
+                            launchTracked { orchestrator.abandonRun(request.taskId, "Cancelled", 0) }
+                            continue
+                        }
 
                         // Per-task child job (GH #52): cancelling it (per-task cancel
                         // from the Logs menu) aborts only THIS request; the drain loop

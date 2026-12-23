@@ -365,4 +365,86 @@ class InferenceServicePromotionGateTest {
                 any(), any(), any(), any(), any(), any(), any())
         }
     }
+
+    @Test
+    fun `a cancel recorded after the dispatch marker check is consumed by the post-assignment re-consume (TASK-1140)`() {
+        val (service, orchestrator) = dispatchRaceFixture { }
+        hookedCancelMarkerSet(service, "race-1", atRemoveCall = 1)
+        service.onStartCommand(
+            com.antivocale.app.service.AudioRequestIntent.resumeSession(service, "race-1"), 0, 1)
+
+        // The drop owns the row close (no run to settle). This blocking
+        // verify waits for the drain to have processed the dispatch, which
+        // is what makes the never-ran assertion below meaningful.
+        io.mockk.coVerify(timeout = 2_000, atLeast = 1) {
+            orchestrator.abandonRun("race-1", "Cancelled", 0)
+        }
+        // The run must never start: the bug shape was cancelled work
+        // transcribing to completion.
+        io.mockk.coVerify(timeout = 2_000, exactly = 0) {
+            orchestrator.processRequest(match { it == "race-1" }, any(), any(),
+                any(), any(), any(), any(), any(), any(), any())
+        }
+        // ...and the cancel arm's own session close for the unknown id ran.
+        io.mockk.coVerify(timeout = 2_000, atLeast = 1) {
+            orchestrator.cancelSessionTask("race-1", any())
+        }
+    }
+
+    @Test
+    fun `a cancel recorded after the post-assignment re-consume is caught by the launch-bound gate (TASK-1140)`() {
+        val (service, orchestrator) = dispatchRaceFixture { }
+        // The interim resolution between the post-assignment re-consume and
+        // the run launch suspends, so a cancel whose not-current probe
+        // predated the assignment can have its marker add land there, after
+        // the re-consume passed. onStartCommand cannot split an arm's probe
+        // from its add, so the hook simulates exactly that interleaved add
+        // (the arm's session dispatch ran in the fiction; nothing to verify
+        // for it here) and answers "nothing recorded yet" so the re-consume
+        // misses and the launch-bound gate must catch the marker.
+        hookedCancelMarkerSet(service, "race-1", atRemoveCall = 2, simulateStrandedAdd = true)
+        service.onStartCommand(
+            com.antivocale.app.service.AudioRequestIntent.resumeSession(service, "race-1"), 0, 1)
+
+        io.mockk.coVerify(timeout = 2_000, atLeast = 1) {
+            orchestrator.abandonRun("race-1", "Cancelled", 0)
+        }
+        io.mockk.coVerify(timeout = 2_000, exactly = 0) {
+            orchestrator.processRequest(match { it == "race-1" }, any(), any(),
+                any(), any(), any(), any(), any(), any(), any())
+        }
+    }
+
+    /** The stranded-add variant: instead of delivering the cancel through
+     *  onStartCommand (whose probe would read the id current post-assignment
+     *  and take the settle arm), the hook records the marker directly at the
+     *  intercepted consumption point, simulating a cancel arm descheduled
+     *  between its not-current probe and this add. */
+    private fun hookedCancelMarkerSet(service: InferenceService, targetTaskId: String, atRemoveCall: Int, simulateStrandedAdd: Boolean = false) {
+        val real = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+        var removeCalls = 0
+        val hooked = object : MutableSet<String> by real {
+            override fun remove(element: String): Boolean {
+                if (element == targetTaskId) {
+                    removeCalls++
+                    if (removeCalls == atRemoveCall) {
+                        if (simulateStrandedAdd) {
+                            real.add(targetTaskId)
+                        } else {
+                            service.onStartCommand(
+                                AudioRequestIntent.cancelTask(service, targetTaskId), 0, 2)
+                        }
+                        // The marker just landed; answering with the real
+                        // membership would let the drain consume it at this
+                        // check. The window under test is a marker recorded
+                        // AFTER this check passed, so this call reports
+                        // "nothing recorded yet".
+                        return false
+                    }
+                }
+                return real.remove(element)
+            }
+        }
+        inject(service, "pendingUserCancels", hooked)
+    }
 }
