@@ -95,6 +95,8 @@ jobs:
           MODE: ${{ github.event.inputs.mode }}
           BASELINE: ${{ github.event.inputs.baseline }}
         run: |
+          # The substitution expands to one optional flag or to nothing.
+          # shellcheck disable=SC2046
           python eval/fleurs_bench.py --entry "$ENTRY" --langs "$LANGS" \
             --clips "$CLIPS" --mode "$MODE" --out results.json \
             $([ "$BASELINE" = "true" ] && echo --baseline)

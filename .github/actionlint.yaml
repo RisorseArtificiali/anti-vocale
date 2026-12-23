@@ -1,0 +1,9 @@
+# The play-store-track choice input offers '' on purpose: the empty option
+# means "no Play upload" and seven expressions in the release workflow test
+# against it (inputs.play-store-track != ''). GitHub accepts the empty
+# option; actionlint's syntax check does not. Renaming the option would
+# change live release machinery, so the one finding is ignored here.
+paths:
+  .github/workflows/android-release.yml:
+    ignore:
+      - 'string should not be empty'

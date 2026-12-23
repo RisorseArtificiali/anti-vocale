@@ -488,7 +488,7 @@ jobs:
               -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           fi
           # apksigner ships with the runner's Android SDK build-tools.
-          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          APKSIGNER=$(printf '%s\n' "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
           for ABI in armeabi-v7a arm64-v8a x86_64; do
             "$APKSIGNER" sign --ks debug.keystore --ks-key-alias androiddebugkey \
               --ks-pass pass:android --key-pass pass:android \
@@ -655,9 +655,9 @@ jobs:
             echo "release ${RELEASE_TAG} has no assets yet (or does not exist)"
           fi
           echo "signed references present: ${assets_ok}"
-          tag_commit=$(git ls-remote https://github.com/${GITHUB_REPOSITORY} "refs/tags/${RELEASE_TAG}^{}" | awk '{print $1}')
+          tag_commit=$(git ls-remote "https://github.com/${GITHUB_REPOSITORY}" "refs/tags/${RELEASE_TAG}^{}" | awk '{print $1}')
           if [ -z "$tag_commit" ]; then
-            tag_commit=$(git ls-remote https://github.com/${GITHUB_REPOSITORY} "refs/tags/${RELEASE_TAG}" | awk '{print $1}')
+            tag_commit=$(git ls-remote "https://github.com/${GITHUB_REPOSITORY}" "refs/tags/${RELEASE_TAG}" | awk '{print $1}')
           fi
           recipe_commit=$(curl -sfL \
             https://raw.githubusercontent.com/paoloantinori/fdroid-data-mirror/av1100-slim/metadata/com.antivocale.app.yml \
@@ -791,6 +791,8 @@ jobs:
           # (run 44818706694 died on the empty find). Install one explicitly;
           # the version is irrelevant to output (the guard only dumps badging).
           PACKAGES="$PACKAGES build-tools;34.0.0"
+          # Word splitting is the point: PACKAGES is a space-separated list.
+          # shellcheck disable=SC2086
           yes | sdkmanager $PACKAGES
           # Verify each NDK actually installed (C2: || true masked real failures)
           for PIN in $NDK_PINS; do
@@ -848,10 +850,10 @@ jobs:
               echo "       Regenerate the recipe with --commit $DISPATCH_COMMIT and re-sync the mirror."
               exit 1
             fi
-            EXISTING=$(git ls-remote https://github.com/${GITHUB_REPOSITORY} \
+            EXISTING=$(git ls-remote "https://github.com/${GITHUB_REPOSITORY}" \
               "refs/tags/${RECIPE_TAG}^{}" 2>/dev/null | awk '{print $1}' | head -1)
             if [ -z "$EXISTING" ]; then
-              EXISTING=$(git ls-remote https://github.com/${GITHUB_REPOSITORY} \
+              EXISTING=$(git ls-remote "https://github.com/${GITHUB_REPOSITORY}" \
                 "refs/tags/${RECIPE_TAG}" 2>/dev/null | awk '{print $1}' | head -1)
             fi
             if [ -n "$EXISTING" ] && [ "$EXISTING" != "$DISPATCH_COMMIT" ]; then
@@ -869,10 +871,10 @@ jobs:
           # annotated tag; lightweight tags (created by gh release create, which is
           # how our betas are tagged) do not resolve under ^{}, so fall back to the
           # plain ref: for a lightweight tag that ref IS the commit.
-          TAG_COMMIT=$(git ls-remote https://github.com/${GITHUB_REPOSITORY} \
+          TAG_COMMIT=$(git ls-remote "https://github.com/${GITHUB_REPOSITORY}" \
             "refs/tags/${RELEASE_TAG}^{}" 2>/dev/null | awk '{print $1}')
           if [ -z "$TAG_COMMIT" ]; then
-            TAG_COMMIT=$(git ls-remote https://github.com/${GITHUB_REPOSITORY} \
+            TAG_COMMIT=$(git ls-remote "https://github.com/${GITHUB_REPOSITORY}" \
               "refs/tags/${RELEASE_TAG}" 2>/dev/null | awk '{print $1}')
             if [ -n "$TAG_COMMIT" ]; then
               echo "note: ${RELEASE_TAG} is a lightweight tag; using its direct commit"
@@ -967,7 +969,7 @@ jobs:
           [ -n "$LASTVN" ] || { echo "ERROR: could not read any versionName from $RECIPE"; exit 1; }
           TRIO=$(awk -v lv="$LASTVN" '/^  - versionName:/{inblk = ($3 == lv)} inblk && /versionCode:/{print $2}' "$RECIPE")
           NEWEST_VC=$(echo "$TRIO" | tail -1)
-          echo "newest versionName: $LASTVN; expected versionCodes: $(echo $TRIO)"
+          echo "newest versionName: $LASTVN; expected versionCodes: $(echo "$TRIO" | tr '\n' ' ')"
           [ -n "$TRIO" ] || { echo "ERROR: no versionCodes found for newest versionName $LASTVN"; exit 1; }
           # Newer build-tools ship aapt2 only; both support 'dump badging'.
           AAPT=$(find /opt/android-sdk/build-tools \( -name aapt -o -name aapt2 \) | sort | tail -1)
@@ -1189,7 +1191,7 @@ jobs:
           for abi in armeabi-v7a arm64-v8a x86_64; do
             unsigned="app-fdroid-${abi}-release-unsigned.apk"
             signed="app-fdroid-${abi}-release.apk"
-            if echo "$assets" | grep -qx "$unsigned" && ! echo "$assets" | grep -qx "$signed"; then
+            if grep -qx "$unsigned" <<<"$assets" && ! grep -qx "$signed" <<<"$assets"; then
               echo "::error::INCOMPLETE RELEASE: $unsigned present but $signed missing."
               missing=1
             fi

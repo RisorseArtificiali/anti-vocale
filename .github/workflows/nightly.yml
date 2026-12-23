@@ -89,8 +89,9 @@ jobs:
           RELEASE_JSON=$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/nightly" 2>"$ERR") || RELEASE_JSON=""
           RECORDED=""
           if [ -n "$RELEASE_JSON" ]; then
-            RECORDED=$(jq -r '.body' <<<"$RELEASE_JSON" \
-              | grep -m1 -oE -- '- commit: [0-9a-f]{40}' | cut -d' ' -f3) || RECORDED=""
+            BODY=$(jq -r '.body' <<<"$RELEASE_JSON") || BODY=""
+            RECORDED=$(grep -m1 -oE -- '- commit: [0-9a-f]{40}' <<<"$BODY" \
+              | cut -d' ' -f3) || RECORDED=""
           else
             grep -q "HTTP 404" "$ERR" || { cat "$ERR" >&2; exit 1; }
           fi
