@@ -142,7 +142,7 @@ class ExternalSherpaBackendTest {
         // must chunk external whisper imports exactly like the built-in one. The
         // getter derives from the family stored at initialize time; this test
         // pins the family matrix through the seam, the initialize wiring is
-        // device-verified (both set sites sit next to configuredId).
+        // device-verified (both arms write the one Configured snapshot).
         val dir = tmp.newFolder("fam")
         dir.resolve(SherpaBackend.CANONICAL_ENCODER).writeText("x")
         dir.resolve(SherpaBackend.CANONICAL_TOKENS).writeText("x")
@@ -179,6 +179,25 @@ class ExternalSherpaBackendTest {
         // every other family keeps the plain-chunking contract
         backend.configureForTest(record(dir, ModelFamily.WHISPER, ""))
         assertFalse(backend.requiresVadAlignedChunking)
+    }
+
+
+    /** TASK-1143: unload resets the whole config snapshot, so every
+     *  pre-init getter answers exactly like a never-configured engine (no
+     *  half-unloaded pairing survives the reset). */
+    @Test
+    fun `unload resets the configured snapshot to the pre-init answers`() {
+        val dir = tmp.newFolder("reset")
+        backend.configureForTest(record(dir, ModelFamily.WHISPER, ""))
+        assertEquals(29, backend.maxChunkDurationSeconds)
+        assertTrue(backend.trimsDegenerateRepetition)
+
+        backend.unload()
+
+        assertNull(backend.maxChunkDurationSeconds)
+        assertFalse(backend.requiresVadAlignedChunking)
+        assertFalse(backend.trimsDegenerateRepetition)
+        assertEquals("external", backend.id)
     }
 
 

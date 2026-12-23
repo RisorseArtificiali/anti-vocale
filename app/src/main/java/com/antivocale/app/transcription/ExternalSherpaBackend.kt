@@ -35,7 +35,9 @@ import javax.inject.Singleton
  * Identity contract: [id] returns the placeholder "external" before the first
  * successful initialize and after [unload]; the backend manager routes the
  * "external:" prefix to this singleton and never registers it under the placeholder,
- * so no consumer can address a half-configured engine.
+ * so no consumer can address a half-configured engine. The [configureForTest]
+ * seam writes the full snapshot, so through it [id] reflects the configured
+ * record; the seam has no production caller.
  */
 @Singleton
 class ExternalSherpaBackend @Inject constructor(
@@ -47,6 +49,26 @@ class ExternalSherpaBackend @Inject constructor(
     companion object {
         private const val TAG = "ExternalSherpaBackend"
         private const val PLACEHOLDER_ID = "external"
+
+        /** TASK-1143: the pre-init / post-unload snapshot (placeholder identity, no family, no cap). */
+        private val UNCONFIGURED = Configured(
+            id = PLACEHOLDER_ID,
+            family = null,
+            streaming = false,
+            chunkCapSeconds = null,
+            lowercaseOutput = false,
+        )
+
+        /** TASK-1143: the ONE record-to-snapshot derivation, shared by both
+         *  initialize arms and the test seam so the derived fields cannot
+         *  drift from each other. */
+        private fun configuredFrom(record: ExternalModelRecord) = Configured(
+            id = record.backendId,
+            family = record.family,
+            streaming = record.streaming,
+            chunkCapSeconds = familyChunkCapSeconds(record),
+            lowercaseOutput = isLowercaseOutput(record),
+        )
 
         /**
          * Mel-band count the streaming arm's FeatureConfig carries: the family
@@ -169,22 +191,60 @@ class ExternalSherpaBackend @Inject constructor(
         fun casedTokens(tokens: Array<String>, lowercase: Boolean): Array<String> =
             if (!lowercase) tokens else Array(tokens.size) { applyTextCase(tokens[it], true) }
 
+        /** CANARY (TASK-408) degrades past ~10s (superlinear decode plus
+         *  repetition) and alone demands VAD-aligned cuts: fixed-position cuts
+         *  leave half its chunks decoding empty. */
         fun familyForcesVadAlignedChunking(family: ModelFamily): Boolean =
             family == ModelFamily.CANARY
+
+        /** TASK-816: the whisper family's loop-guard key, ONE home shared by
+         *  the capability property and the transcribe-time snapshot capture
+         *  (the [familyForcesVadAlignedChunking] shape) so the gate cannot
+         *  drift between its two readers. */
+        private fun familyTrimsDegenerateRepetition(family: ModelFamily?): Boolean =
+            family == ModelFamily.WHISPER
     }
 
-    @Volatile private var configuredId: String = PLACEHOLDER_ID
-    override val id: String get() = configuredId
+    /**
+     * TASK-1143: the ONE record-derived config snapshot. Everything the loaded
+     * [ExternalModelRecord] implies (identity, family, streaming routing,
+     * effective chunk cap, text-case policy) lands here together, written by a
+     * single assignment at each boundary (both [initialize] arms,
+     * [configureForTest], and unload's [releaseBackendState]), so a concurrent
+     * reader can never observe a half-configured snapshot: the per-field
+     * @Volatile scalars this replaces could pair e.g. a reset streaming flag
+     * with the stale streaming cap mid-unload. Membership rule: a PURE
+     * function of the record belongs in [configuredFrom]; anything needing
+     * environment state (the dictionary-gated biasing arming, the language
+     * pin derived from modelConfig) stays a sibling field. The next
+     * record-derived flag then costs one field here plus one line there, not
+     * another synchronized edit at every boundary.
+     *
+     * The streaming flag is snapshot state, deliberately NOT a recognizer
+     * probe: unload nulls the recognizer fields BEFORE this snapshot resets.
+     * Nothing reads it yet (routing dispatches on the recognizer fields and
+     * the cap folds the flag at derivation time); it rides as paired state
+     * for the next streaming-keyed consumer.
+     */
+    private data class Configured(
+        val id: String,
+        val family: ModelFamily?,
+        val streaming: Boolean,
+        /** The record's effective cap (the family ceiling; an entry override may only lower it); see [familyChunkCapSeconds]. */
+        val chunkCapSeconds: Int?,
+        /** TASK-719: the record's text.lowercase option (models trained on
+         *  uppercase labels, e.g. the Vietnamese zipformer, otherwise ship
+         *  shouting-case transcripts). Read once at init; applied at the result
+         *  boundary so every downstream surface (History, exports,
+         *  notifications, auto-copy) sees the lowered text with no per-site
+         *  edits. */
+        val lowercaseOutput: Boolean,
+    )
 
-    @Volatile private var configuredFamily: ModelFamily? = null
+    @Volatile private var configured: Configured = UNCONFIGURED
 
-    /** TASK-719: the record's text.lowercase option (models trained on
-     *  uppercase labels, e.g. the Vietnamese zipformer, otherwise ship
-     *  shouting-case transcripts). Read once at init; applied at the result
-     *  boundary so every downstream surface (History, exports,
-     *  notifications, auto-copy) sees the lowered text with no per-site
-     *  edits. */
-    @Volatile private var lowercaseOutput: Boolean = false
+    override val id: String get() = configured.id
+
     /** TASK-1007: streaming biasing gate (vocab presence at construction, the
      *  SherpaBackend.initOnline shape); the per-request hotwords read THIS,
      *  never a fresh file stat (hotwords on a recognizer built without
@@ -192,49 +252,27 @@ class ExternalSherpaBackend @Inject constructor(
     @Volatile private var streamingBiasingArmed = false
 
     /** The loaded external record's family, for memory-policy dispatch (TASK-475). */
-    val memoryFamily: ModelFamily? get() = configuredFamily
+    val memoryFamily: ModelFamily? get() = configured.family
 
-    /** Test seam: sets the configured family without the full native init path. */
+    /** Test seam: configures the snapshot without the full native init path. */
     @androidx.annotation.VisibleForTesting
     fun configureForTest(record: ExternalModelRecord) {
-        configuredFamily = record.family
-        configuredStreaming = record.streaming
-        configuredChunkCapSeconds = familyChunkCapSeconds(record)
-        lowercaseOutput = isLowercaseOutput(record)
+        configured = configuredFrom(record)
     }
 
     override val displayName: String get() = "External model"
     override val supportsAudio: Boolean = true
     override val supportsText: Boolean = false
 
-    // Family-dependent (TASK-402, adrium's 30s truncation): sherpa's whisper
-    // DecodeStream hard-caps a single decode at 30 seconds ("we process only the
-    // first 30 seconds and discard the remaining data"), so external WHISPER
-    // models must chunk like the built-in one. CANARY (TASK-408) degrades past
-    // ~10s (superlinear decode plus repetition), so it chunks shorter AND forces
-    // VAD-aligned cuts via requiresVadAlignedChunking: fixed-position cuts make
-    // half its chunks decode empty. TASK-1118: the remaining families carry
-    // catalog-mirrored caps (transducer 60 like the built-in Parakeet,
-    // CTC/SenseVoice/Dolphin 30 like GigaAM) instead of the old uncapped
-    // single-pass assumption.
-    // TASK-1118: the cap lookup keys on the loaded record's streaming flag
-    // (a paired field like configuredFamily, not a recognizer-field probe:
-    // unload nulls the recognizer BEFORE the state flip, and a half-unloaded
-    // streaming transducer must not briefly answer with the offline cap).
-    @Volatile private var configuredStreaming = false
-
-    /** The loaded record's effective cap (the family ceiling; an entry override may only lower it); see [familyChunkCapSeconds]. */
-    @Volatile private var configuredChunkCapSeconds: Int? = null
-
     override val maxChunkDurationSeconds: Int?
-        get() = configuredChunkCapSeconds
+        get() = configured.chunkCapSeconds
 
     override val requiresVadAlignedChunking: Boolean
-        get() = configuredFamily?.let(::familyForcesVadAlignedChunking) == true
+        get() = configured.family?.let(::familyForcesVadAlignedChunking) == true
 
     /** TASK-816: the whisper family's loop guard (see SherpaBackend's twin). */
     override val trimsDegenerateRepetition: Boolean
-        get() = configuredFamily == ModelFamily.WHISPER
+        get() = familyTrimsDegenerateRepetition(configured.family)
 
     // @Volatile: a concurrent transcribeAudio on another thread must not read a stale
     // null recognizer after initialize completes (the unload-during-transcription window
@@ -273,7 +311,7 @@ class ExternalSherpaBackend @Inject constructor(
                 "Invalid config type for ExternalSherpaBackend (expected ExternalConfig)"))
 
         if (isInitialized) {
-            Log.w(TAG, "Already initialized as $configuredId, returning success")
+            Log.w(TAG, "Already initialized as ${configured.id}, returning success")
             return Result.success(Unit)
         }
 
@@ -395,7 +433,7 @@ class ExternalSherpaBackend @Inject constructor(
                     streamingBiasingArmed = streamingVocab.isFile &&
                         PersonalDictionary.promptTerms(preferences.keywordBiasing.first()) != null
                     if (streamingBiasingArmed) {
-                        Log.i(TAG, "External streaming biasing armed ($configuredId): vocab=${streamingVocab.name}")
+                        Log.i(TAG, "External streaming biasing armed (${configured.id}): vocab=${streamingVocab.name}")
                     }
                     val onlineConfig = OnlineRecognizerConfig(
                         modelConfig = OnlineModelConfig(
@@ -433,18 +471,14 @@ class ExternalSherpaBackend @Inject constructor(
                     )
                     onlineRecognizer = OnlineRecognizer(config = onlineConfig)
                     modelDir = record.dir
-                    configuredId = record.backendId
-                    configuredFamily = record.family
-                    configuredStreaming = record.streaming
-                    configuredChunkCapSeconds = familyChunkCapSeconds(record)
+                    configured = configuredFrom(record)
                     // Streaming externals do not condition on language: the
                     // residency answer is "auto" (review: leaving the
                     // previous model's pin here reloaded the engine forever).
                     configuredLanguage = "auto"
-                    lowercaseOutput = isLowercaseOutput(record)
                     isInitialized = true
                     keepAlive.start()
-                    Log.i(TAG, "External backend initialized (streaming): $configuredId")
+                    Log.i(TAG, "External backend initialized (streaming): ${configured.id}")
                     return@withContext Result.success(Unit)
                 }
 
@@ -498,15 +532,11 @@ class ExternalSherpaBackend @Inject constructor(
 
                 recognizer = OfflineRecognizer(config = recognizerConfig)
                 modelDir = record.dir
-                configuredId = record.backendId
-                configuredFamily = record.family
-                configuredStreaming = record.streaming
-                configuredChunkCapSeconds = familyChunkCapSeconds(record)
-                lowercaseOutput = isLowercaseOutput(record)
+                configured = configuredFrom(record)
                 isInitialized = true
                 keepAlive.start()
 
-                Log.i(TAG, "External backend initialized: $configuredId (family=${record.family}, modelType=${record.modelType})")
+                Log.i(TAG, "External backend initialized: ${configured.id} (family=${record.family}, modelType=${record.modelType})")
                 Result.success(Unit)
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to initialize external model ${record.backendId}", e)
@@ -523,19 +553,19 @@ class ExternalSherpaBackend @Inject constructor(
         // Claim work before the recognizer read: closes the idle-unload race
         // (see SherpaBackend for the full rationale).
         return keepAlive.withWork {
-            // TASK-789 review T1: capture the case policy with the recognizer
-            // local; unload() resets the field mid-bracket and an orphaned
-            // decode must not return wrongly-cased text. TASK-816 review F2:
-            // the loop-guard gate captures the same way (it reads the same
-            // volatile configuredFamily), so a decode orphaned by an
-            // unload mid-bracket still trims its loop tail.
-            val lower = lowercaseOutput
-            val trimLoops = trimsDegenerateRepetition
+            // TASK-789 review T1 / TASK-816 review F2: capture the config
+            // snapshot with the recognizer local; unload() resets it
+            // mid-bracket and an orphaned decode must keep its case policy
+            // and loop guard (one atomic read replaces the per-field volatile
+            // reads this used to piece together). The per-family stream
+            // options capture the same way: an unload mid-bracket must not
+            // strip a Whisper decode's token cap (nor a reconfigure hand
+            // Whisper's options to the old one).
+            val snapshot = configured
+            val lower = snapshot.lowercaseOutput
+            val trimLoops = familyTrimsDegenerateRepetition(snapshot.family)
             val biasingArmed = streamingBiasingArmed
-            // The per-family stream options capture with the recognizer too:
-            // an unload mid-bracket must not strip a Whisper decode's token
-            // cap (nor a reconfigure hand Whisper's options to the old one).
-            val streamOptions = offlineStreamOptions(configuredFamily)
+            val streamOptions = offlineStreamOptions(snapshot.family)
             onlineRecognizer?.let { rec ->
                 return@withWork withContext(Dispatchers.IO) {
                     // TASK-1007: per-request hotwords gated on the
@@ -657,7 +687,7 @@ class ExternalSherpaBackend @Inject constructor(
     override fun isAudioSupported(): Boolean = true
 
     override fun unload() {
-        Log.i(TAG, "Unloading external backend: $configuredId")
+        Log.i(TAG, "Unloading external backend: ${configured.id}")
         keepAlive.stop()
         // TASK-789 (the 1.13.2 FORTIFY crash): a decode may be live inside the
         // beginWork/endWork bracket; releasing the recognizer now would
@@ -694,11 +724,7 @@ class ExternalSherpaBackend @Inject constructor(
         configuredLanguage = ""
         modelDir = null
         isInitialized = false
-        configuredId = PLACEHOLDER_ID
-        configuredFamily = null
-        configuredStreaming = false
-        configuredChunkCapSeconds = null
-        lowercaseOutput = false
+        configured = UNCONFIGURED
         streamingBiasingArmed = false
     }
 
