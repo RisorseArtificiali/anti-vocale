@@ -2729,13 +2729,39 @@ class TranscriptionOrchestrator @Inject constructor(
         return entry.languagesFor(variant).toSet()
     }
 
+    /**
+     * TASK-1241: the 1.19.x download-completion bug stored the variant
+     * DIRECTORY in the generic llm model path (the preference is a FILE
+     * path). Both llm-lane loaders resolve such a stored value through the
+     * shared [LlmTranscriptionBackend.litertlmBundleIn] walk and heal the
+     * preference ONCE: the bundle is intact inside the stored directory,
+     * so a user who hit the bug recovers at the next load with no
+     * re-download. A value that is neither a file nor a resolvable
+     * directory passes through untouched so the backend keeps its honest
+     * verdict (file not found / empty or truncated), never a silent
+     * no-model.
+     */
+    private suspend fun llmLaneModelPath(): String? {
+        val saved = preferencesManager.modelPath.first() ?: return null
+        val bundle = LlmTranscriptionBackend.litertlmBundleIn(File(saved)) ?: return saved
+        Log.w(TAG, "Healed the stored llm model path (TASK-1241: it named a variant directory): $saved")
+        // The persist is best-effort hygiene: the load proceeds on the
+        // resolved bundle regardless (a failed heal write retries next load).
+        runCatching { preferencesManager.saveModelPath(bundle.absolutePath) }
+            .onFailure { Log.w(TAG, "Heal persist failed, the load proceeds: ${it.message}") }
+        return bundle.absolutePath
+    }
+
     private suspend fun loadCohereBackend(context: Context): Result<Unit> {
         val keyed = preferencesManager
             .sherpaModelPath(BuiltInBackendIds.COHERE_TRANSCRIBE).first()
-        val fromKeyedDir = keyed?.takeIf { java.io.File(it).isDirectory }
+        // litertlmBundleIn guards isDirectory itself, so a FILE value in the
+        // keyed preference resolves to null here and falls to the generic
+        // lane below (the interim TASK-1176 contract).
+        val fromKeyedDir = keyed
             ?.let { dir -> LlmTranscriptionBackend.litertlmBundleIn(java.io.File(dir))?.absolutePath }
         val modelPath = fromKeyedDir
-            ?: preferencesManager.modelPath.first()?.takeIf { java.io.File(it).isFile }
+            ?: llmLaneModelPath()
             ?: return Result.failure(TranscriptionException.NotInitialized())
         val load = backendManager.setActiveBackend(
             backendId = LlmTranscriptionBackend.BACKEND_ID,
@@ -2791,6 +2817,16 @@ class TranscriptionOrchestrator @Inject constructor(
             )
         } else {
             preferencesManager.clearSherpaModelPath(BuiltInBackendIds.COHERE_TRANSCRIBE)
+            // TASK-1241: when this load came from the GENERIC lane
+            // (fromKeyedDir == null), that slot holds the deleted bundle's
+            // path (possibly this lane's own heal write). Leaving it dangling
+            // would surface a raw file-not-found on the llm lane instead of
+            // the coherent no-model state (ModelActivator.deactivateLlm's
+            // contract). The keyed lane's value belongs to another model
+            // and stays.
+            if (fromKeyedDir == null) {
+                preferencesManager.clearModelPath()
+            }
             // Mirror the Models-tab delete's share-surface retirement (the
             // alias must not stay selectable for a not-installed model).
             shareTargetManager.onModelDeletedNow(BuiltInBackendIds.COHERE_TRANSCRIBE)
@@ -2800,7 +2836,7 @@ class TranscriptionOrchestrator @Inject constructor(
     }
 
     private suspend fun loadLlmBackend(context: Context): Result<Unit> {
-        val modelPath = preferencesManager.modelPath.first()
+        val modelPath = llmLaneModelPath()
         if (modelPath.isNullOrBlank()) {
             return Result.failure(TranscriptionException.NotInitialized())
         }

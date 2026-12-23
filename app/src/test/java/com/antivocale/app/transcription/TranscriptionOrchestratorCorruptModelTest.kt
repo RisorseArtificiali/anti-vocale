@@ -320,6 +320,48 @@ class TranscriptionOrchestratorCorruptModelTest : TranscriptionOrchestratorTestB
     }
 
     /**
+     * TASK-1241: the no-sibling heal's GENERIC-slot hygiene. When the load
+     * came from the generic lane (the keyed preference empty, the exact
+     * shape the 1.19.x stored-directory bug plus this fix's heal write
+     * produce), the deleted bundle's path lives in the generic slot and
+     * must be cleared alongside the keyed one: leaving it dangling would
+     * surface a raw file-not-found on the llm lane instead of the coherent
+     * no-model state (ModelActivator.deactivateLlm's contract). The
+     * keyed-lane case above pins that the slot is LEFT alone there.
+     */
+    @Test
+    fun `cohere no-sibling heal clears the generic slot when the load came from it`() = runTest {
+        val context = createMockContext()
+        val entry = BundledCatalog.byId(BuiltInBackendIds.COHERE_TRANSCRIBE)!!
+        val variant = entry.variants.first()
+        val corruptDir = File(context.filesDir, "${entry.storageDir}/${variant.dirName}")
+            .apply { mkdirs() }
+        tempDirs.add(corruptDir.parentFile!!)
+        val bundleFile = File(corruptDir, variant.files.first().name)
+        bundleFile.writeBytes("corrupt bytes".toByteArray())
+
+        every { preferencesManager.transcriptionBackend } returns
+            flowOf(BuiltInBackendIds.COHERE_TRANSCRIBE)
+        every { preferencesManager.sherpaModelPath(BuiltInBackendIds.COHERE_TRANSCRIBE) } returns
+            flowOf(null)
+        every { preferencesManager.modelPath } returns
+            flowOf(bundleFile.absolutePath)
+        every { backendManager.hasActiveBackend() } returns false
+        coEvery { backendManager.setActiveBackend(any(), any(), any()) } returns
+            Result.failure(TranscriptionException.CorruptModelFiles("corrupt bundle (test)"))
+
+        val result = runTextRequest(context, this)
+
+        assertTrue("expected the corrupt verdict, got: ${result.exceptionOrNull()}",
+            result.exceptionOrNull() is TranscriptionException.CorruptModelFiles)
+        assertFalse("the corrupt variant dir must be deleted", corruptDir.exists())
+        coVerify(exactly = 1) {
+            preferencesManager.clearSherpaModelPath(BuiltInBackendIds.COHERE_TRANSCRIBE)
+        }
+        coVerify(exactly = 1) { preferencesManager.clearModelPath() }
+    }
+
+    /**
      * TASK-1177 review: the CROSS-LANGUAGE guard. Every Cohere variant is a
      * distinct language bundle, so a validating sibling that speaks a
      * different language must NOT take over (the silent degraded-output

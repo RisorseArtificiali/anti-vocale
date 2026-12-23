@@ -24,8 +24,10 @@ class LlmTranscriptionBackend @Inject constructor(
          * The litertlm bundle FILE inside a variant directory (the downloader
          * resolves the dir, the LiteRT config needs the file). First match
          * wins: a variant directory carries exactly one bundle by catalog
-         * contract. One owner for the walk - the orchestrator's Cohere load
-         * and the benchmark coordinator both resolve this way.
+         * contract. One owner for the walk - the orchestrator's llm-lane
+         * loaders (llmLaneModelPath and the Cohere keyed arm), the Model
+         * tab's download-completion arm (TASK-1241) and the benchmark
+         * coordinator all resolve this way.
          */
         fun litertlmBundleIn(dir: java.io.File): java.io.File? =
             dir.takeIf { it.isDirectory }?.walkTopDown()

@@ -9,7 +9,6 @@ import android.os.IBinder
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.antivocale.app.R
-import com.antivocale.app.data.ModelDownloader
 import com.antivocale.app.data.download.DownloadState
 import com.antivocale.app.data.HuggingFaceTokenManager
 import com.antivocale.app.data.catalog.BundledCatalog
@@ -40,10 +39,10 @@ import javax.inject.Inject
  * The ViewModel observes [progressState] to update per-variant UI state.
  *
  * The download target is identified by a plain model KEY string: a bundled
- * catalog entry id for the built-in sherpa-onnx models, or
- * [LlmTranscriptionBackend.BACKEND_ID] for the Gemma model. There is no
- * per-model dispatch — built-in downloads all go through
- * [SherpaModelDownloader] and only the non-catalog Gemma path is separate.
+ * catalog entry id, the Gemma entry ([LlmTranscriptionBackend.BACKEND_ID])
+ * included. There is no per-model dispatch: EVERY key routes through
+ * [SherpaModelDownloader], whose completion carries the variant DIRECTORY
+ * (the shape the ViewModel completion arm resolves; TASK-1241).
  *
  * Notification follows the same pattern as [InferenceService].
  */
@@ -91,6 +90,17 @@ class ExtractionService : Service() {
             onBufferOverflow = BufferOverflow.DROP_OLDEST
         )
         val progressState = _progressState.asSharedFlow()
+
+        /**
+         * Test seam (TASK-1241): emits exactly as the service's download
+         * arms do, so JVM tests drive the real ModelViewModel completion
+         * arm (the catalog save + auto-select gate) without a running
+         * service. The service itself never calls this.
+         */
+        @androidx.annotation.VisibleForTesting
+        fun emitProgressForTest(progress: ExtractionProgress) {
+            _progressState.tryEmit(progress)
+        }
     }
 
     data class ExtractionProgress(

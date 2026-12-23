@@ -218,6 +218,16 @@ class ModelViewModel @Inject constructor(
 
     companion object {
         private const val TAG = "ModelViewModel"
+
+        /**
+         * Test seam (TASK-1241), the NativeKeepAlive ForTest-counter shape:
+         * bumped when a download-completion arm's resolve+write launch
+         * finished (BOTH branches), so a JVM test can await the arm's real
+         * Dispatchers.IO coroutine before asserting a NO-write outcome.
+         * Production code never reads it.
+         */
+        @androidx.annotation.VisibleForTesting
+        val completionArmsForTest = java.util.concurrent.atomic.AtomicInteger()
     }
 
     enum class ModelStatus {
@@ -581,8 +591,10 @@ class ModelViewModel @Inject constructor(
                     // Persist the freshly downloaded variant as the saved
                     // preference. TASK-365: the llm entry owns the GENERIC
                     // model-path preference (a file path), not the keyed
-                    // sherpa family.
-                    viewModelScope.launch {
+                    // sherpa family. Dispatchers.IO: the llm arm walks the
+                    // completed directory for its bundle (the 1.19.1
+                    // no-disk-read-on-Main class).
+                    viewModelScope.launch(Dispatchers.IO) {
                         if (com.antivocale.app.transcription.BuiltInBackendIds.isLlm(entryId) ||
                             com.antivocale.app.transcription.BuiltInBackendIds.isCohereTranscribe(entryId)
                         ) {
@@ -593,10 +605,29 @@ class ModelViewModel @Inject constructor(
                             // the engine can only load the bundle through
                             // the llm lane, and sharing into a sherpa load
                             // of a litertlm file fails (the review class).
-                            preferencesManager.saveModelPath(file.absolutePath)
+                            // TASK-1241: Complete(modelDir) carries the
+                            // variant DIRECTORY, and this preference is a
+                            // FILE path (LlmManager's size gate reads it
+                            // directly, and a directory answers 4096
+                            // bytes). Resolve through the shared bundle
+                            // resolver (the same walk the orchestrator's
+                            // llm loads and the benchmark coordinator
+                            // use); a completion that finds no bundle
+                            // writes NOTHING rather than an unloadable
+                            // directory.
+                            val bundle = LlmTranscriptionBackend.litertlmBundleIn(file)
+                            if (bundle != null) {
+                                preferencesManager.saveModelPath(bundle.absolutePath)
+                            } else {
+                                Log.w(TAG, "Download completion for $entryId saved no model path: " +
+                                    "no .litertlm bundle in ${file.absolutePath}")
+                            }
                         } else {
                             preferencesManager.saveSherpaModelPath(entryId, file.absolutePath)
                         }
+                        // Test seam (see completionArmsForTest): the arm's
+                        // resolve+write is done, both branches included.
+                        completionArmsForTest.incrementAndGet()
                     }
                     // TASK-675: the first-run auto-selection skips demoted models.
                     if (_uiState.value.modelName.isBlank()) {
