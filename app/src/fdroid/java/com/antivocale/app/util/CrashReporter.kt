@@ -35,6 +35,16 @@ object CrashReporter {
         Log.i(TAG, "Memory info: memoryClassMb=$memoryClassMb totalRamBytes=$totalRamBytes isLowRamDevice=$isLowRamDevice")
     }
 
+    /**
+     * TASK-1227: same API as the playStore build. A deliberate no-op:
+     * nothing is reported off-device on this flavor, and the lifecycle
+     * call sites (onCreate, onStartCommand) already log to logcat; the
+     * stop sites carry no extra logcat here.
+     */
+    fun breadcrumb(message: String) {
+        // No Firebase on this flavor.
+    }
+
     /** TASK-396 pt.2: persist an OOM marker readable at the next cold start.
      *  Resolves via the injected [filesDir] (debug builds run as .debug and the
      *  hardcoded production path is unwritable there); falls back to it otherwise.

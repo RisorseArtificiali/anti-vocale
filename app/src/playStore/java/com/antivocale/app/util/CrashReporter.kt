@@ -63,6 +63,26 @@ object CrashReporter {
         }
     }
 
+    /**
+     * TASK-1227: a Crashlytics log breadcrumb at the service lifecycle and
+     * stop sites (InferenceService onCreate, onStartCommand and every
+     * stop), so the next ForegroundServiceDidNotStartInTime event can
+     * discriminate the drain-tail teardown race (a stop id newer than every
+     * onStartCommand breadcrumb) from a frozen process, a busy main
+     * thread or a throwing startForeground. Bounded like [report]: a
+     * Firebase failure here (early process start, unit-test contexts)
+     * only drops the breadcrumb; the call sites' own Log lines remain the
+     * logcat coverage. The failure arm logs at Log.d on purpose: a
+     * dropped diagnostic is cosmetic, unlike a dropped crash report.
+     */
+    fun breadcrumb(message: String) {
+        try {
+            FirebaseCrashlytics.getInstance().log(message)
+        } catch (e: Exception) {
+            Log.d(TAG, "Breadcrumb skipped: $message", e)
+        }
+    }
+
     /** TASK-396 pt.2: persist an OOM marker readable at the next cold start.
      *  Resolves via the injected [filesDir] (debug builds run as .debug and the
      *  hardcoded production path is unwritable there); falls back to it otherwise. */

@@ -392,15 +392,26 @@ class InferenceService : Service(), TranscriptionListener {
     @Volatile private var latestQueuedCount = 0
 
     /**
-     * TASK-1032 A: the startId of the most recent delivery, consulted by
-     * every teardown stopSelf. The plain stopSelf() is UNCONDITIONAL in
-     * ActiveServices (stopServiceTokenLocked with startId -1), so an IO
-     * teardown could bring the service down while a startForegroundService
-     * delivery that re-armed fgRequired was still in flight: the same
-     * ForegroundServiceDidNotStartInTimeException, window of milliseconds,
-     * no non-fatal alongside. stopSelf(lastStartId) makes the system's own
-     * compare-and-stop close the race atomically: a newer delivery (its own
-     * promotion and its own teardown duties) survives ours.
+     * The startId of the most recent delivery, consulted by every teardown
+     * stopSelf. onStartCommand writes it as its FIRST statement, before its
+     * promotion and before anything is enqueued. TASK-1032 A made the stops
+     * conditional (the plain stopSelf() is UNCONDITIONAL in ActiveServices,
+     * stopServiceTokenLocked with startId -1, so an IO teardown could bring
+     * the service down while a startForegroundService delivery that
+     * re-armed fgRequired was still in flight). TASK-1227 closed the window
+     * that fix still left open: reading the field LIVE at stop time races
+     * that first-statement write, so a delivery landing between a drain's
+     * idle check and its stop made the drain stop the NEWEST delivery's
+     * service with its own id while its fgRequired expectation was armed
+     * (the ForegroundServiceDidNotStartInTimeException teardown shape, no
+     * main-thread stall, no non-fatal alongside). Every stop now carries an
+     * id captured BEFORE its idleness decision ([stopIfIdle]; the two
+     * preserveFailedDelivery bail arms stop inline with their own
+     * entry-captured bailStartId): the drain captures at tail entry, the
+     * control arms at entry on the delivery thread, so a delivery landing
+     * after any capture degrades our stop to one the system ignores
+     * ([stopIfIdle] re-verifies the capture against the field and hands
+     * teardown to the newer delivery's own drain).
      */
     @Volatile private var lastStartId = -1
     // Signature of the last rendered nav notification; when unchanged we skip the rebuild+notify
@@ -519,12 +530,14 @@ class InferenceService : Service(), TranscriptionListener {
         // events landed. The promotion below upgrades the shape when a live
         // chunk-nav view exists.
         promoteToForeground("onCreate")
+        CrashReporter.breadcrumb("$TAG onCreate")
         Log.i(TAG, "Service created")
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         lastStartId = startId
-        Log.i(TAG, "onStartCommand called, action=${intent?.action}")
+        CrashReporter.breadcrumb("$TAG onStartCommand id=$startId action=${intent?.action}")
+        Log.i(TAG, "onStartCommand called, id=$startId action=${intent?.action}")
 
         // TASK-978: the promotion is the delivery's FIRST statement,
         // because every startForegroundService delivery re-arms the system's
@@ -753,18 +766,25 @@ class InferenceService : Service(), TranscriptionListener {
             }
         }
         if (pendingResultNotifications.isEmpty()) {
+            CrashReporter.breadcrumb("$TAG preserveFailedDelivery stop id=$bailStartId")
             stopSelf(bailStartId)
         } else {
             // TASK-1032 A (simplify round): capture THIS delivery's startId,
             // not the live field. A delivery landing in the join window owns
             // the service; a stale stopSelf is ignored by the system, so the
             // captured form can never stop a newer delivery's work. (The
-            // drain tail reads the field instead: its re-kick loop processes
-            // any delivery that arrived mid-drain, so at true completion the
-            // field equals the last processed id.)
+            // drain tail captures at tail entry too since TASK-1227: a
+            // delivery landing mid-drain makes its stop stale the same way,
+            // and its own re-kick processes the work. The bail arms stay
+            // inline copies rather than [stopIfIdle] routes: that helper
+            // clears the foreground state as well, a behavior change on the
+            // failed-promotion path that TASK-1227's scope does not cover.)
             serviceScope.launch {
                 joinPendingResultJobs()
-                if (batchIdle()) stopSelf(bailStartId)
+                if (batchIdle()) {
+                    CrashReporter.breadcrumb("$TAG preserveFailedDelivery stop id=$bailStartId")
+                    stopSelf(bailStartId)
+                }
             }
         }
     }
@@ -1096,6 +1116,18 @@ class InferenceService : Service(), TranscriptionListener {
                 if (batchIdle()) silentKeepalive.stop()
             }
 
+            // TASK-1227: the stop id is captured at drain-tail entry,
+            // BEFORE the re-arm unload, the result-join and the idle check
+            // (the retireIfIdle entry-capture shape). A delivery landing
+            // anywhere after this capture makes our stopSelf stale, which
+            // the system ignores; the old live read at stop time instead
+            // picked up a mid-intake delivery's freshly written id and
+            // stopped THAT delivery's service with its own id while its
+            // fgRequired expectation was armed (the
+            // ForegroundServiceDidNotStartInTimeException teardown shape,
+            // mechanism A).
+            val stopId = lastStartId
+
             // TASK-1010: a dictionary-change re-arm deferred while the batch
             // ran (the supplement pass routes its unload here when a service
             // is alive). batchIdle re-checked: work enqueued during the join
@@ -1112,13 +1144,10 @@ class InferenceService : Service(), TranscriptionListener {
 
             // The SAME idle guard as the cancel path: a batch enqueued
             // during the join window is live work; tearing down here
-            // would kill it via onDestroy's scope cancel.
-            if (batchIdle()) {
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                // TASK-1032 A: conditional stop; a delivery that landed in
-                // the join window owns the service now.
-                stopSelf(lastStartId)
-            }
+            // would kill it via onDestroy's scope cancel. Routed through
+            // [stopIfIdle] with the tail-entry capture: a delivery landing
+            // after the capture makes our stop stale instead of fatal.
+            stopIfIdle(stopId)
 
             // Re-kick: a request landing in the window between the while
             // exit and the finally's gate release stranded before (its own
@@ -1389,13 +1418,42 @@ class InferenceService : Service(), TranscriptionListener {
     }
 
     /** The retire itself, shared by [retireIfIdle]'s inline and joined
-     * arms (the drain tail deliberately keeps its own copy: its keepalive
-     * stop sits earlier under a separate guard). */
+     * arms: the keepalive stop plus [stopIfIdle]'s conditional stop. The
+     * drain tail stops its keepalive earlier under its own guard and
+     * calls [stopIfIdle] directly (TASK-1227: one conditional stop, no
+     * second copy). */
     private fun retireNow(stopId: Int) {
         silentKeepalive.stop()
+        stopIfIdle(stopId)
+    }
+
+    /**
+     * TASK-1227: the ONE capture-then-check idle stop, shared by the drain
+     * tail and [retireIfIdle]'s arms through [retireNow]. [capturedStopId]
+     * must be captured on the delivery thread before any window opens
+     * (before the drain's join, before this check), never read live at
+     * stop time: onStartCommand writes the field as its FIRST statement,
+     * before its promotion and before anything is enqueued, so a delivery
+     * landing after the capture leaves the check TRUE with the field
+     * already holding the newer id, and a live read there stops the
+     * NEWEST delivery's service with its own id while its fgRequired
+     * expectation is armed (the ForegroundServiceDidNotStartInTime
+     * teardown shape, mechanism A). The captured id degrades that
+     * interleaving to a stale stopSelf the system ignores, and the
+     * re-verify below goes further: a newer delivery having landed means
+     * its own drain owns the teardown, so this stop must not even strip
+     * the foreground state that delivery still holds. A delivery already
+     * parked between its own field write and its enqueue at the capture
+     * instant is outside any capture's reach: TASK-1249. No keepalive
+     * action here: the drain stops its keepalive earlier under its own
+     * guard, [retireNow] adds the keepalive stop for the control arms.
+     */
+    private fun stopIfIdle(capturedStopId: Int) {
+        if (!batchIdle()) return
+        if (capturedStopId != lastStartId) return
+        CrashReporter.breadcrumb("$TAG stopIfIdle id=$capturedStopId")
         stopForeground(STOP_FOREGROUND_REMOVE)
-        // TASK-1032 A: conditional stop, same as the drain tail.
-        stopSelf(stopId)
+        stopSelf(capturedStopId)
     }
 
     /**
