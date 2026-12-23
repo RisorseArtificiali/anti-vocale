@@ -271,7 +271,6 @@ class ModelViewModelBundleLinkTest : ViewModelTeardownTest() {
     // ---- (a) the import pin ----
 
     @Test
-    @org.junit.Ignore("TASK-1149 follow-up: identity-check IO-thread catalog state diverges from the main-thread patched seed; needs catalog injection")
     fun `a byte-identical bundle restores onto the built-in dir instead of linking`() = runTest {
         // TASK-924: the fixture pins match this device's patched catalog, so
         // the bundle no longer becomes a linked external twin (the #124
@@ -291,8 +290,11 @@ class ModelViewModelBundleLinkTest : ViewModelTeardownTest() {
         // saved model path.
         assertEquals(null, fakePrefs._sherpaModelPath("gigaam").value)
         // The card flips to present through the disk-truth computation.
+        // TASK-1150: post v4-slot-swap the restored variant's NAME is "v4"
+        // (dirName gigaam-v4; "v3" is the legacy second variant on the
+        // gigaam-v3 dir), so presence derives for "v4".
         await("gigaam card present via the restored dir") {
-            viewModel.catalogStates.value["gigaam"]?.downloadedVariants?.contains("v3") == true
+            viewModel.catalogStates.value["gigaam"]?.downloadedVariants?.contains("v4") == true
         }
     }
 
@@ -436,7 +438,6 @@ class ModelViewModelBundleLinkTest : ViewModelTeardownTest() {
     }
 
     @Test
-    @org.junit.Ignore("TASK-1149 follow-up: identity-check IO-thread catalog state diverges from the main-thread patched seed; needs catalog injection")
     fun `a bundle riding extra canonical-named files imports plain without a link`() = runTest {
         // Every catalog pin correct, plus one extra file under a canonical
         // import name: key-set equality must refuse the link, or the importer's
@@ -444,10 +445,14 @@ class ModelViewModelBundleLinkTest : ViewModelTeardownTest() {
         // the catalog bytes.
         val src = Files.createTempDirectory("bundle-extra").toFile()
         gigaamSourceDir.listFiles().forEach { it.copyTo(File(src, it.name)) }
-        // A loadable substitute: the real encoder bytes under the canonical
+        // A loadable substitute: the real encoder bytes under a canonical
         // name (garbage bytes would fail the importer's metadata gate before
         // the link decision, which is not what this test pins).
-        File(src, "encoder.int8.onnx").writeBytes(
+        // TASK-1150: post v4-slot-swap the live variant's catalog files ARE
+        // the plain names (encoder.int8.onnx...), so the extra canonical
+        // rider is the int8-less encoder.onnx (pre-swap the roles were
+        // mirrored: encoder.int8.onnx rode over the gigaam_v4_* names).
+        File(src, "encoder.onnx").writeBytes(
             File(gigaamSourceDir, "encoder.int8.onnx").readBytes())
         nextBundle = bundleFrom(src, "gigaam", "gigaam-v4")
         viewModel.importExternalFromBundle(mockContext, Uri.parse("content://bundle/extra"))
@@ -456,14 +461,11 @@ class ModelViewModelBundleLinkTest : ViewModelTeardownTest() {
     }
 
     @Test
-    @org.junit.Ignore("TASK-1149 follow-up: identity-check IO-thread catalog state diverges from the main-thread patched seed; needs catalog injection")
     fun `a bundle whose pins differ from the catalog variant imports plain without a link`() = runTest {
         // The REAL catalog pins the real GigaAM weights; the fixture bytes
         // hash differently, so the identity guard must refuse the card.
         com.antivocale.app.data.catalog.BundledCatalog.seed(
             com.antivocale.app.transcription.bundledCatalogEntriesForTest())
-        com.antivocale.app.data.catalog.BundledCatalog.seed(
-            com.antivocale.app.data.catalog.ModelCatalogJson.parseCatalog(nextCatalogJson))
         importBundle(entryId = "gigaam", variantDir = "gigaam-v4")
         await("bundle import registered") { storedRecords().isNotEmpty() }
         val record = store.records().single()
