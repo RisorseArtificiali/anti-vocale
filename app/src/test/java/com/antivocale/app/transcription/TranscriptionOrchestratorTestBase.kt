@@ -160,14 +160,20 @@ abstract class TranscriptionOrchestratorTestBase {
         }
     }
 
-    protected fun stubWhisperBackend(): TranscriptionBackend =
+    protected fun stubWhisperBackend(): TranscriptionBackend = stubStreamingBackend("whisper", "Whisper")
+
+    /**
+     * TASK-1230: [stubWhisperBackend]'s mock shape under any backend id (the
+     * language fixtures drive the same streaming decode under GigaAM).
+     */
+    protected fun stubStreamingBackend(id: String, name: String): TranscriptionBackend =
         mockk<TranscriptionBackend>(relaxed = true) {
-            every { id } returns "whisper"
+            every { this@mockk.id } returns id
             every { isReady() } returns true
             every { isAudioSupported() } returns true
             every { supportsAudio } returns true
             every { maxChunkDurationSeconds } returns 30
-            every { displayName } returns "Whisper"
+            every { displayName } returns name
         }.also { backend ->
             every { backendManager.hasActiveBackend() } returns true
             every { backendManager.getActiveBackend() } returns backend

@@ -5,6 +5,7 @@ import android.content.Context
 import com.antivocale.app.data.catalog.BundledCatalog
 import io.mockk.*
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -320,28 +321,21 @@ class TranscriptionOrchestratorLanguageTest : TranscriptionOrchestratorTestBase(
         // The forced reload (below) reaches the real catalog load; its
         // setActiveBackend must answer like the assertLoadedLanguage fixture.
         coEvery { backendManager.setActiveBackend(any(), any(), any()) } returns Result.success(Unit)
-        val audioFile = File(
-            File(System.getProperty("java.io.tmpdir"), "lang-override-${System.nanoTime()}")
-                .apply { mkdirs(); tempDirs.add(this) },
-            "audio.ogg").apply { writeBytes(byteArrayOf(1)) }
-        every {
-            audioPreprocessor.prepareAudioForMediaPipe(
-                inputPath = audioFile.absolutePath,
-                cacheDir = any(),
-                maxChunkDurationSeconds = any(),
-                context = any(),
-                enableVad = any(),
-                vadNumThreads = any(),
-                vadProvider = any(),
-                availableRamBytes = any(),
-                maxHeapBytes = any())
-        } returns com.antivocale.app.audio.AudioPreprocessor.PreprocessingResult(
-            chunks = listOf(FloatArray(3) { it.toFloat() }),
-            sampleRate = 16000,
-            totalDurationSeconds = 5.0,
-            chunkCount = 1,
-            isVadSegmented = false,
-        )
+        stubWholeFileDecode(backend, "Hallo Welt")
+        stubSingleChunkAudioStream()
+
+        runSingleChunkAudio("lang-override-row", languageOverride = "de", scope = this)
+
+        // The override pins as itself; the persisted "it" never ran.
+        coVerify(atLeast = 1) { logDao.updateRunTerminal(any(), match { it.languagePin == "de" }) }
+    }
+
+    // ---- TASK-1230: the row records only a pin the backend conditioned on ----
+
+    /** The single-chunk 5s STREAM the row tests decode through (the
+     * whole-file half and the decode pair come from the base's
+     * [stubWholeFileDecode]). */
+    private fun stubSingleChunkAudioStream() {
         every {
             audioPreprocessor.prepareAudioStream(
                 inputPath = any(),
@@ -367,32 +361,84 @@ class TranscriptionOrchestratorLanguageTest : TranscriptionOrchestratorTestBase(
                 )
             ))
         }
-        coEvery { backend.transcribeAudio(any(), any(), any()) } returns
-            Result.success(TranscriptionResult(text = "Hallo Welt"))
-        coEvery { logDao.getByTaskId("lang-override-row") } returns
+    }
+
+    private suspend fun runSingleChunkAudio(
+        taskId: String,
+        languageOverride: String?,
+        scope: CoroutineScope,
+    ) {
+        val audioFile = File(
+            File(System.getProperty("java.io.tmpdir"), "$taskId-${System.nanoTime()}")
+                .apply { mkdirs(); tempDirs.add(this) },
+            "audio.ogg").apply { writeBytes(byteArrayOf(1)) }
+        coEvery { logDao.getByTaskId(taskId) } returns
             com.antivocale.app.data.local.LogEntity(
-                id = "1", timestamp = 0L, taskId = "lang-override-row",
+                id = "1", timestamp = 0L, taskId = taskId,
                 type = "AUDIO", status = "PROCESSING", prompt = "")
 
         orchestrator.processRequest(
-            taskId = "lang-override-row",
+            taskId = taskId,
             requestType = "audio",
             filePath = audioFile.absolutePath,
             overrides = RequestOverrides(
                 source = null,
                 sourcePackage = null,
-                languageOverride = "de",
+                languageOverride = languageOverride,
             ),
             queuePosition = 1,
             queueTotal = 1,
             context = createMockContext(),
             cacheDir = File("/cache"),
             listener = listener,
-            coroutineScope = this
+            coroutineScope = scope
         )
+    }
 
-        // The override pins as itself; the persisted "it" never ran.
-        coVerify(atLeast = 1) { logDao.updateRunTerminal(any(), match { it.languagePin == "de" }) }
+    /**
+     * The bug's exact shape (TASK-1230): the preference stayed pinned from a
+     * Whisper session while GigaAM ran the decode, and the row recorded the
+     * pin GigaAM never read (its catalog entry carries neither language
+     * flag), so the History chip misattributed. The honest row says "auto".
+     */
+    @Test
+    fun `a non conditioning backend records auto even with the preference pinned`() = runTest {
+        val backend = stubStreamingBackend(BuiltInBackendIds.GIGAAM, "GigaAM")
+        stubDefaultWhisperPreferences()
+        every { preferencesManager.transcriptionBackend } returns flowOf(BuiltInBackendIds.GIGAAM)
+        every { preferencesManager.sherpaModelPath(BuiltInBackendIds.GIGAAM) } returns
+            flowOf("/models/gigaam")
+        every { preferencesManager.transcriptionLanguage } returns flowOf("it")
+        // The residency reload (variant identity) runs the mocked load arm.
+        coEvery { backendManager.setActiveBackend(any(), any(), any()) } returns Result.success(Unit)
+        stubWholeFileDecode(backend, "ciao")
+        stubSingleChunkAudioStream()
+
+        runSingleChunkAudio("pin-gigaam-row", languageOverride = null, scope = this)
+
+        // GigaAM never read "it": the row must not claim it did.
+        coVerify(atLeast = 1) {
+            logDao.updateRunTerminal(any(), match { it.languagePin == TranscriptionLanguagePolicy.PREF_AUTO })
+        }
+        coVerify(exactly = 0) { logDao.updateRunTerminal(any(), match { it.languagePin == "it" }) }
+    }
+
+    /**
+     * The conditioning control: the SAME pinned preference on Whisper (the
+     * passLanguage entry the pin was set for) still records itself.
+     */
+    @Test
+    fun `whisper still records the pinned preference on the row`() = runTest {
+        val backend = stubWhisperBackend()
+        stubDefaultWhisperPreferences()
+        every { preferencesManager.transcriptionLanguage } returns flowOf("it")
+        stubWholeFileDecode(backend, "ciao")
+        stubSingleChunkAudioStream()
+        coEvery { backendManager.setActiveBackend(any(), any(), any()) } returns Result.success(Unit)
+
+        runSingleChunkAudio("pin-whisper-row", languageOverride = null, scope = this)
+
+        coVerify(atLeast = 1) { logDao.updateRunTerminal(any(), match { it.languagePin == "it" }) }
     }
 
     /**

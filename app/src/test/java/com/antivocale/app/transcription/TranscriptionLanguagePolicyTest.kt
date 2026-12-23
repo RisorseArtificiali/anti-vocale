@@ -1,11 +1,16 @@
 package com.antivocale.app.transcription
 
+import com.antivocale.app.data.ExternalModelRecord
+import com.antivocale.app.data.ExternalModelSource
+import com.antivocale.app.data.ModelFamily
 import com.antivocale.app.data.catalog.CatalogEntry
 import com.antivocale.app.data.catalog.CatalogFlags
 import com.antivocale.app.data.catalog.CatalogSource
 import com.antivocale.app.data.catalog.CatalogVariant
 import com.antivocale.app.data.catalog.CatalogDisplay
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -292,5 +297,53 @@ class TranscriptionLanguagePolicyTest {
             TranscriptionLanguagePolicy.pinState(
                 TranscriptionLanguagePolicy.PREF_PHONE, offered, phoneLanguage = ""),
         )
+    }
+
+    // ---- TASK-1230: whether the backend conditions on language (the pin claim) ----
+
+    /** A flags-driven entry for the capability assertions (real backend ids). */
+    private fun entryOf(id: String, flags: CatalogFlags) = CatalogEntry(
+        id = id,
+        runtime = if (flags.languageOption) "online" else "offline",
+        modelType = "",
+        family = "TRANSDUCER",
+        display = CatalogDisplay.Literal(id),
+        flags = flags,
+        variants = listOf(variant()),
+    )
+
+    private fun externalRecordOf(family: ModelFamily) = ExternalModelRecord(
+            id = "ext-${family.name.lowercase()}",
+            displayName = "Test ${family.name}",
+            dir = "/models/external/${family.name.lowercase()}",
+            family = family,
+            modelType = "",
+            languages = listOf("ru"),
+            source = com.antivocale.app.data.ExternalModelSource.LOCAL,
+            sourceUrl = null,
+            files = emptyMap(),
+            sizeBytes = 1L,
+            importedAt = 0L,
+        )
+
+    @Test
+    fun `catalog entries condition on language only through their flags`() {
+        // passLanguage (Whisper).
+        assertTrue(
+            TranscriptionLanguagePolicy.conditionsOnLanguage(whisperEntry(variant())))
+        // languageOption (Nemotron).
+        assertTrue(TranscriptionLanguagePolicy.conditionsOnLanguage(
+            entryOf(BuiltInBackendIds.NEMOTRON, CatalogFlags(languageOption = true))))
+        // Neither flag (GigaAM / Parakeet / Qwen3-ASR / Gemma).
+        assertFalse(TranscriptionLanguagePolicy.conditionsOnLanguage(
+            entryOf(BuiltInBackendIds.GIGAAM, CatalogFlags())))
+    }
+
+    @Test
+    fun `external records condition on language through their family`() {
+        assertTrue(TranscriptionLanguagePolicy.conditionsOnLanguage(
+            externalRecordOf(ModelFamily.WHISPER)))
+        assertFalse(TranscriptionLanguagePolicy.conditionsOnLanguage(
+            externalRecordOf(ModelFamily.TRANSDUCER)))
     }
 }

@@ -880,7 +880,14 @@ class TranscriptionOrchestrator @Inject constructor(
                         // reference, not a separate identity: the measured arm
                         // stays a distinct context slot regardless.
                         if (probedDurationSeconds != null) probedSessionIdentity = SessionRunContext(
-                            languagePin = resolvedLanguagePin(context, languageOverride),
+                            // TASK-1230 (review round 2): the pin is NOT resolved
+                            // here. The phase-2 backend is unknown at probe time
+                            // (a refinement pin can still swap it), so resolving
+                            // against the requested backend could both misrecord
+                            // and change a resumed run's decode; the identity's
+                            // pin is stamped at load time below, from the same
+                            // snapshot the History row records.
+                            languagePin = runLanguagePin,
                             source = source,
                             sourcePackage = sourcePackage,
                             senderName = senderName)
@@ -995,13 +1002,32 @@ class TranscriptionOrchestrator @Inject constructor(
                 // time (a minute later on a long run) would pin the row with a
                 // Settings change made mid-run that the decode never used (the
                 // TASK-545 misattribution class).
-                runLanguagePin = resolvedLanguagePin(context, languageOverride)
+                // TASK-1230: the snapshot conditions on the phase-2 backend (the
+                // one about to decode), so a backend that ignores language
+                // records "auto" instead of the pin it never read.
+                runLanguagePin = resolvedLanguagePin(context, phase2BackendId, languageOverride)
                 // Design F4: the accurate model failed to load but a complete
                 // first pass exists. recoverFirstPass below routes it through the
                 // SAME funnel as F5 (punctuation and summary included), so both
                 // degradation arms deliver identically.
                 f4LoadFailure = if (loadResult.isFailure && fastFirstPass != null)
                     loadResult.exceptionOrNull() else null
+                if (f4LoadFailure != null) {
+                    // TASK-1230 (review round 2): F4 ships the FIRST pass's text,
+                    // so the recorded pin follows the backend that actually
+                    // decoded it (the fast pass's id rides its processing
+                    // context), not the phase-2 load that failed.
+                    fastFirstPass?.processing?.backendId?.let { fastId ->
+                        runLanguagePin = resolvedLanguagePin(context, fastId, languageOverride)
+                    }
+                }
+                // TASK-1230 (review round 2): the session identity's pin is this
+                // SAME snapshot, stamped here because the probe could not know
+                // the phase-2 backend; the engaged session and the History row
+                // can never disagree, and a resume replays a pin the frozen
+                // backend actually consumed.
+                sessionRun = sessionRun?.copy(languagePin = runLanguagePin)
+                measuredSessionRun = measuredSessionRun?.copy(languagePin = runLanguagePin)
                 if (loadResult.isFailure && f4LoadFailure == null) {
                     val error = loadResult.exceptionOrNull()!!
                     val userMsg = userFacingErrorMessage(context, error)
@@ -7545,8 +7571,23 @@ class TranscriptionOrchestrator @Inject constructor(
      * preference read (the one normalization below covers both sources), so
      * the row reflects what actually ran instead of the preference the
      * request never consulted.
+     *
+     * TASK-1230: the pin is recorded only when the backend conditioned on
+     * it. When [backendId] is KNOWN not to read the language (a catalog
+     * entry or an external record the policy says ignores it), the answer
+     * is "auto", so the History chip never shows a pin over a decode the
+     * language never touched. An id the catalog and the store cannot
+     * resolve (the LAN backend, a record mid-deletion) keeps the resolved
+     * pin: no claim either way. The ONE resolution feeds both recording
+     * surfaces: the row's snapshot and (stamped right after it) the
+     * engaged session's identity.
      */
-    private suspend fun resolvedLanguagePin(context: Context, languageOverride: String?): String {
+    private suspend fun resolvedLanguagePin(
+        context: Context,
+        backendId: String,
+        languageOverride: String?,
+    ): String {
+        if (backendIgnoresLanguage(backendId)) return TranscriptionLanguagePolicy.PREF_AUTO
         val pref = languageOverride ?: preferencesManager.transcriptionLanguage.first()
         return when {
             pref.isBlank() || pref == TranscriptionLanguagePolicy.PREF_SYSTEM -> TranscriptionLanguagePolicy.PREF_AUTO
@@ -7555,6 +7596,23 @@ class TranscriptionOrchestrator @Inject constructor(
                     ?: TranscriptionLanguagePolicy.PREF_AUTO
             else -> pref
         }
+    }
+
+    /**
+     * TASK-1230: true only when [backendId] resolves to a catalog entry or
+     * an external record that the policy says does not condition on
+     * language. Dispatch mirrors [languageResidencyMismatch]: the external
+     * prefix goes to the store, everything else to the catalog; an
+     * unresolvable id is false.
+     */
+    private suspend fun backendIgnoresLanguage(backendId: String): Boolean {
+        val conditions = if (backendId.startsWith(ExternalModelRecord.BACKEND_ID_PREFIX)) {
+            externalModelStore.byId(backendId.removePrefix(ExternalModelRecord.BACKEND_ID_PREFIX))
+                ?.let { TranscriptionLanguagePolicy.conditionsOnLanguage(it) }
+        } else {
+            BundledCatalog.byId(backendId)?.let { TranscriptionLanguagePolicy.conditionsOnLanguage(it) }
+        }
+        return conditions == false
     }
 
     private suspend fun logSuccess(
@@ -7958,11 +8016,13 @@ class TranscriptionOrchestrator @Inject constructor(
 
     /**
      * TASK-1037: the frozen identity of a fresh run's would-be session,
-     * computed once in [processRequestInner] (where source, sender and the
-     * resolved language pin live) and consumed at the pipeline's header
-     * event, where the decoded duration decides whether a session engages
-     * at all. Null on every ineligible request (short audio, Tasker and
-     * Open Transcribe origins, non-audio types).
+     * computed once in [processRequestInner] (where source and sender
+     * live) and consumed at the pipeline's header event, where the decoded
+     * duration decides whether a session engages at all. Null on every
+     * ineligible request (short audio, Tasker and Open Transcribe origins,
+     * non-audio types). TASK-1230: the language pin is STAMPED at load
+     * time (the same snapshot the row records), not resolved at probe
+     * time, because the phase-2 backend is unknown until the load.
      */
     private data class SessionRunContext(
         val languagePin: String,

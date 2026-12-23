@@ -333,7 +333,18 @@ android {
                 // same signature as the 2026-12-06 incident above, green when
                 // the class runs alone). Same remedy as the precedent:
                 // halve the period, move every composition boundary.
-                test.forkEvery = 25
+                // 2026-12-23 (local full-suite runs, twice-reproduced): the
+                // TASK-1230 fixture additions (six tests, two of them full
+                // 60-chunk session-engage runs in TranscriptionSessionResumeTest)
+                // shifted the compositions again: ShareShortcutIconsTest, a
+                // NATIVE-graphics Robolectric class, died on ColorSpace static
+                // init in its fork (ExceptionInInitializerError then
+                // NoClassDefFoundError), green solo and green under the
+                // production-only diff, red only with the fixture additions
+                // (the fourth instance of this signature). Same remedy:
+                // halve the period (25 -> 13, the ceil half), move every
+                // composition boundary.
+                test.forkEvery = 13
                 // mockk's ByteBuddy agent must self-attach to the test JVM.
                 // Without this flag the self-attach is refused and the
                 // external-process fallback fails too, but ONLY when a

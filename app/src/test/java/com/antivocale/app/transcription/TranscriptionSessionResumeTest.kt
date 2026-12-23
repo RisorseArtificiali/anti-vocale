@@ -62,12 +62,17 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
      */
     private class FakeSessionDao : SessionDao {
         val sessions = mutableMapOf<String, TranscriptionSessionEntity>()
+        val upserts = mutableListOf<TranscriptionSessionEntity>()
         val chunks = mutableMapOf<String, MutableList<SessionChunkEntity>>()
 
         private suspend fun room() = currentCoroutineContext().ensureActive()
 
         override suspend fun upsertSession(session: TranscriptionSessionEntity) {
             room()
+            // TASK-1230: every payload in order. The sessions map is the LIVE
+            // state (a completed session deletes its row), so the engaged
+            // identity is only observable through this record.
+            upserts.add(session)
             sessions[session.taskId] = session
             // TASK-1111: the engaged/frozen cap is observable even after the
             // row's terminal delete (a completed session removes its row).
@@ -381,6 +386,64 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
         val resumed = request()
         assertEquals("the fresh smaller cap must win and persist",
             30, sessionDao.chunkCaps[taskId])
+    }
+
+    // ---- TASK-1230: the engaged session's language pin honesty ----
+
+    /**
+     * TASK-1230: the session identity records only a pin the backend
+     * conditioned on. The probe resolves the pin BEFORE the phase-2 backend
+     * exists, so the identity conditions on the REQUESTED backend id: with
+     * the preference pinned "ru" and GigaAM requested (a catalog entry with
+     * neither language flag), the engaged session must say "auto", never the
+     * pin the decode ignored.
+     */
+    @Test
+    fun `a non conditioning backend engages its session with auto despite the pinned preference`() = runTest {
+        val gigaam = mockk<TranscriptionBackend>(relaxed = true) {
+            every { id } returns BuiltInBackendIds.GIGAAM
+            every { isReady() } returns true
+            every { isAudioSupported() } returns true
+            every { supportsAudio } returns true
+            every { maxChunkDurationSeconds } returns 40
+            every { displayName } returns "GigaAM"
+        }
+        every { backendManager.getActiveBackend() } returns gigaam
+        every { backendManager.activeBackendId } returns
+            kotlinx.coroutines.flow.MutableStateFlow(BuiltInBackendIds.GIGAAM)
+        every { preferencesManager.transcriptionBackend } returns flowOf(BuiltInBackendIds.GIGAAM)
+        every { preferencesManager.sherpaModelPath(BuiltInBackendIds.GIGAAM) } returns
+            flowOf("/models/gigaam")
+        every { preferencesManager.transcriptionLanguage } returns flowOf("ru")
+        coEvery { backendManager.setActiveBackend(any(), any(), any()) } returns
+            Result.success(Unit)
+        stubStream()
+        coEvery { gigaam.transcribeAudio(any(), any(), any()) } coAnswers {
+            Result.success(TranscriptionResult(text = "g${firstArg<FloatArray>()[0].toInt()}"))
+        }
+
+        request("pin-gigaam-session")
+
+        val engaged = sessionDao.upserts.firstOrNull { it.taskId == "pin-gigaam-session" }
+        assertNotNull("the fixture must engage a session", engaged)
+        assertEquals(TranscriptionLanguagePolicy.PREF_AUTO, engaged!!.languagePin)
+    }
+
+    /**
+     * The conditioning control: the same pinned preference under Whisper
+     * (passLanguage) engages with the pin itself.
+     */
+    @Test
+    fun `whisper engages its session with the pinned language`() = runTest {
+        every { preferencesManager.transcriptionLanguage } returns flowOf("ru")
+        stubStream()
+        stubDecode { index -> Result.success(TranscriptionResult(text = "w$index")) }
+
+        request("pin-whisper-session")
+
+        val engaged = sessionDao.upserts.firstOrNull { it.taskId == "pin-whisper-session" }
+        assertNotNull("the fixture must engage a session", engaged)
+        assertEquals("ru", engaged!!.languagePin)
     }
 
     @Test
