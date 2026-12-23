@@ -2,6 +2,7 @@ package com.antivocale.app.ui.viewmodel
 
 import com.antivocale.app.data.ExternalModelRecord
 import com.antivocale.app.data.FakePreferencesManager
+import com.antivocale.app.testing.await
 import com.antivocale.app.transcription.SherpaModelManager
 import io.mockk.coEvery
 import io.mockk.mockkObject
@@ -9,8 +10,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertEquals
@@ -32,10 +31,9 @@ import org.junit.Test
  *
  * The gate combine launches on the real Dispatchers.Default (the
  * TASK-603 F6 block it replaced launched there too), so the settled state
- * is polled with the bounded busy-wait the LitertLmImport suite
- * established. Every predicate names the state that proves the combine
- * actually ran (the gate's initial value is the same false/null a locked
- * gate reports).
+ * is polled with the shared com.antivocale.app.testing.await. Every
+ * predicate names the state that proves the combine actually ran (the
+ * gate's initial value is the same false/null a locked gate reports).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class SettingsViewModelRefinementGateTest : ViewModelTeardownTest() {
@@ -68,28 +66,12 @@ class SettingsViewModelRefinementGateTest : ViewModelTeardownTest() {
         fakePrefs._sherpaModelPath("whisper").value = "/models/whisper"
     }
 
-    /**
-     * Polls until [settled] holds (30s cap - the CI-runner-slow ceiling the
-     * flake family documents; a 5s cap flaked on run 44825349290 on this
-     * exact line - then the caller's assertion names the failure): the
-     * combine hops to the real Default dispatcher, which the virtual-time
-     * scheduler cannot drain.
-     */
-    private fun TestScope.awaitGate(settled: () -> Boolean) {
-        runCurrent()
-        val deadline = System.currentTimeMillis() + 30_000
-        while (!settled() && System.currentTimeMillis() < deadline) {
-            runCurrent()
-            Thread.sleep(20)
-        }
-    }
-
     @Test
     fun `two installed backends with a distinct fast arm unlock the toggle`() = runTest {
         coEvery { SherpaModelManager.installedFastEntryId(any(), any(), any<com.antivocale.app.data.PreferencesManager>()) } returns "whisper"
         installTwoBackends()
         fakePrefs._transcriptionBackend.value = "sherpa-onnx"
-        awaitGate { viewModel.fastBackendId.value == "whisper" }
+        await("the fast arm to resolve to whisper") { viewModel.fastBackendId.value == "whisper" }
         assertTrue(viewModel.refinementAvailable.value)
         assertEquals("whisper", viewModel.fastBackendId.value)
     }
@@ -102,8 +84,10 @@ class SettingsViewModelRefinementGateTest : ViewModelTeardownTest() {
         coEvery { SherpaModelManager.installedFastEntryId(any(), "whisper", any<com.antivocale.app.data.PreferencesManager>()) } returns null
         fakePrefs._sherpaModelPath("whisper").value = "/models/whisper"
         fakePrefs._transcriptionBackend.value = "whisper"
-        awaitGate { viewModel.refinementAvailable.value == false &&
-            viewModel.fastBackendId.value == null }
+        await("the locked gate to settle with no fast arm") {
+            viewModel.refinementAvailable.value == false &&
+                viewModel.fastBackendId.value == null
+        }
         assertFalse(viewModel.refinementAvailable.value)
     }
 
@@ -118,7 +102,7 @@ class SettingsViewModelRefinementGateTest : ViewModelTeardownTest() {
         } returns "whisper"
         installTwoBackends()
         fakePrefs._transcriptionBackend.value = "sherpa-onnx"
-        awaitGate { viewModel.fastBackendId.value == "whisper" }
+        await("the fast arm to resolve to whisper") { viewModel.fastBackendId.value == "whisper" }
         assertTrue(viewModel.refinementAvailable.value)
     }
 
@@ -129,7 +113,7 @@ class SettingsViewModelRefinementGateTest : ViewModelTeardownTest() {
         } returns "whisper"
         installTwoBackends()
         fakePrefs._transcriptionBackend.value = "nemotron-streaming"
-        awaitGate { viewModel.fastBackendId.value == "whisper" }
+        await("the fast arm to resolve to whisper") { viewModel.fastBackendId.value == "whisper" }
         assertTrue(viewModel.refinementAvailable.value)
         assertEquals("whisper", viewModel.fastBackendId.value)
     }
@@ -144,7 +128,7 @@ class SettingsViewModelRefinementGateTest : ViewModelTeardownTest() {
         installTwoBackends()
         fakePrefs._transcriptionBackend.value = "sherpa-onnx"
         fakePrefs._refinementModelBackendId.value = "whisper"
-        awaitGate { viewModel.fastBackendId.value == "sherpa-onnx" }
+        await("the fast arm to resolve to sherpa-onnx") { viewModel.fastBackendId.value == "sherpa-onnx" }
         assertTrue(viewModel.refinementAvailable.value)
         assertEquals("sherpa-onnx", viewModel.fastBackendId.value)
     }
@@ -160,7 +144,9 @@ class SettingsViewModelRefinementGateTest : ViewModelTeardownTest() {
         fakePrefs._sherpaModelPath("whisper").value = "/models/whisper"
         fakePrefs._transcriptionBackend.value = "whisper"
         fakePrefs._refinementModelBackendId.value = "gigaam"
-        awaitGate { viewModel.fastBackendId.value == "whisper" }
+        await("the fast arm to resolve while the stale pin holds the gate") {
+            viewModel.fastBackendId.value == "whisper"
+        }
         assertEquals("whisper", viewModel.fastBackendId.value)
         assertFalse(viewModel.refinementAvailable.value)
     }
@@ -170,14 +156,14 @@ class SettingsViewModelRefinementGateTest : ViewModelTeardownTest() {
         coEvery { SherpaModelManager.installedFastEntryId(any(), any(), any<com.antivocale.app.data.PreferencesManager>()) } returns "whisper"
         installTwoBackends()
         fakePrefs._transcriptionBackend.value = "sherpa-onnx"
-        awaitGate { viewModel.refinementAvailable.value }
+        await("the toggle to unlock") { viewModel.refinementAvailable.value }
         assertTrue(viewModel.refinementAvailable.value)
 
         // The uninstall shape: the resolution goes away, a backend
         // switch forces the next combine emission, and the gate locks.
         coEvery { SherpaModelManager.installedFastEntryId(any(), any(), any<com.antivocale.app.data.PreferencesManager>()) } returns null
         fakePrefs._transcriptionBackend.value = "qwen3-asr"
-        awaitGate { viewModel.fastBackendId.value == null }
+        await("the fast arm to clear after the uninstall shape") { viewModel.fastBackendId.value == null }
         assertFalse(viewModel.refinementAvailable.value)
         assertNull(viewModel.fastBackendId.value)
     }

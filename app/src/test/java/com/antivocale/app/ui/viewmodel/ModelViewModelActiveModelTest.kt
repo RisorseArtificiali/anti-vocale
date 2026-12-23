@@ -1,15 +1,14 @@
 package com.antivocale.app.ui.viewmodel
 
-import com.antivocale.app.testing.RepoFiles
+import com.antivocale.app.testing.attachBundledCatalog
+import com.antivocale.app.testing.mockStrContext
 import android.content.Context
 import com.antivocale.app.R
 import com.antivocale.app.data.ActiveModelRepository
 import com.antivocale.app.data.FakeExternalRecordsProvider
 import com.antivocale.app.data.FakePreferencesManager
 import com.antivocale.app.transcription.staticRegistry
-import io.mockk.every
 import io.mockk.mockk
-import java.io.ByteArrayInputStream
 import java.nio.file.Files
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -57,34 +56,15 @@ class ModelViewModelActiveModelTest : ViewModelTeardownTest() {
     /** Real empty dir backing the mocked Context's filesDir. */
     private val filesRoot = Files.createTempDirectory("mvm-files").toFile()
 
-    private fun catalogJson(): String =
-        RepoFiles.readText("src/main/assets/models_catalog.json")
-
-    private val mockContext: Context = mockk<Context>(relaxed = true) {
-        every { filesDir } returns filesRoot
-        every { getString(any()) } answers { "str:${args[0]}" }
-        // The vararg arrives in args[1] as a single Array; render its elements.
-        every { getString(any(), *anyVararg()) } answers {
-            val formatArgs = (args.getOrNull(1) as? Array<*>)?.joinToString(",") ?: ""
-            "str:${args[0]}:$formatArgs"
-        }
-    }
+    private val mockContext: Context = mockStrContext(filesRoot)
 
     @Before
     fun setup() {
         Dispatchers.setMain(testDispatcher)
         fakePrefs = FakePreferencesManager()
-        // The catalog-driven downloaders resolve through BundledCatalog, so the
-        // mocked Context must serve the real bundled asset (read from disk, same
-        // probing as BundledModelCatalogTest) and round-trip as its own
-        // applicationContext.
-        val assetManager = mockk<android.content.res.AssetManager>(relaxed = true)
-        every { assetManager.open(any()) } answers {
-            ByteArrayInputStream(catalogJson().toByteArray(Charsets.UTF_8))
-        }
-        every { mockContext.assets } returns assetManager
-        every { mockContext.applicationContext } returns mockContext
-        com.antivocale.app.data.catalog.BundledCatalog.attach(mockContext)
+        // The catalog-driven downloaders resolve through BundledCatalog: serve
+        // the real bundled asset and round-trip as applicationContext.
+        attachBundledCatalog(mockContext)
         val sharedDemoter = com.antivocale.app.transcription.SilentModelDemoter(fakePrefs)
         viewModel = register(ModelViewModel(
             preferencesManager = fakePrefs,

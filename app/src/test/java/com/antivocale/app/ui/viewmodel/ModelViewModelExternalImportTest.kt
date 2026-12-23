@@ -10,8 +10,8 @@ import com.antivocale.app.data.ExternalModelSource
 import com.antivocale.app.data.PreferencesManager
 import com.antivocale.app.data.FakePreferencesManager
 import com.antivocale.app.data.ModelFamily
+import com.antivocale.app.testing.mockStrContext
 import com.antivocale.app.transcription.staticRegistry
-import io.mockk.every
 import io.mockk.mockk
 import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
@@ -171,14 +171,7 @@ class ModelViewModelExternalImportTest : ViewModelTeardownTest() {
         fakePrefs = FakePreferencesManager()
         fakeImporter = RecordingImporter(CountDownLatch(1))
         val filesRoot = Files.createTempDirectory("mvm-ext").toFile()
-        val mockContext: Context = mockk<Context>(relaxed = true) {
-            every { filesDir } returns filesRoot
-            every { getString(any()) } answers { "str:${args[0]}" }
-            every { getString(any(), *anyVararg()) } answers {
-                val formatArgs = (args.getOrNull(1) as? Array<*>)?.joinToString(",") ?: ""
-                "str:${args[0]}:$formatArgs"
-            }
-        }
+        val mockContext: Context = mockStrContext(filesRoot)
         val sharedDemoter = com.antivocale.app.transcription.SilentModelDemoter(fakePrefs)
         viewModel = register(ModelViewModel(
             preferencesManager = fakePrefs,

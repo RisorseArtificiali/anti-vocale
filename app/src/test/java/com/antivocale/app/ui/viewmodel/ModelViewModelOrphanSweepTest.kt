@@ -1,21 +1,20 @@
 package com.antivocale.app.ui.viewmodel
 
-import com.antivocale.app.testing.RepoFiles
+import com.antivocale.app.testing.attachBundledCatalog
+import com.antivocale.app.testing.await
+import com.antivocale.app.testing.mockStrContext
 import com.antivocale.app.ui.tabs.hasCleanupWork
 import android.content.Context
 import com.antivocale.app.data.ActiveModelRepository
 import com.antivocale.app.data.FakeExternalRecordsProvider
 import com.antivocale.app.data.FakePreferencesManager
 import com.antivocale.app.transcription.staticRegistry
-import io.mockk.every
 import io.mockk.mockk
-import java.io.ByteArrayInputStream
 import java.io.File
 import java.nio.file.Files
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
@@ -47,8 +46,8 @@ import kotlinx.coroutines.SupervisorJob
  * Construction follows ModelViewModelActiveModelTest (the house pattern):
  * real temp filesDir, the REAL bundled catalog through the mocked asset
  * manager, real prefs/repository, relaxed mocks elsewhere; the init block
- * runs both sweeps on real IO dispatchers, so the tests poll real time the
- * way ModelViewModelBundleLinkTest.await does.
+ * runs both sweeps on real IO dispatchers, so the tests poll real time
+ * through the shared com.antivocale.app.testing.await.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class ModelViewModelOrphanSweepTest : ViewModelTeardownTest() {
@@ -63,17 +62,7 @@ class ModelViewModelOrphanSweepTest : ViewModelTeardownTest() {
     /** Real temp dir backing the mocked Context's filesDir. */
     private val filesRoot = Files.createTempDirectory("mvm-orphan").toFile()
 
-    private fun catalogJson(): String =
-        RepoFiles.readText("src/main/assets/models_catalog.json")
-
-    private val mockContext: Context = mockk<Context>(relaxed = true) {
-        every { filesDir } returns filesRoot
-        every { getString(any()) } answers { "str:${args[0]}" }
-        every { getString(any(), *anyVararg()) } answers {
-            val formatArgs = (args.getOrNull(1) as? Array<*>)?.joinToString(",") ?: ""
-            "str:${args[0]}:$formatArgs"
-        }
-    }
+    private val mockContext: Context = mockStrContext(filesRoot)
 
     @Before
     fun setup() {
@@ -85,13 +74,7 @@ class ModelViewModelOrphanSweepTest : ViewModelTeardownTest() {
         junkDir.mkdirs()
         File(junkDir, "whistle-encoder.onnx").writeBytes(ByteArray(0))
 
-        val assetManager = mockk<android.content.res.AssetManager>(relaxed = true)
-        every { assetManager.open(any()) } answers {
-            ByteArrayInputStream(catalogJson().toByteArray(Charsets.UTF_8))
-        }
-        every { mockContext.assets } returns assetManager
-        every { mockContext.applicationContext } returns mockContext
-        com.antivocale.app.data.catalog.BundledCatalog.attach(mockContext)
+        attachBundledCatalog(mockContext)
 
         val fakePrefs = FakePreferencesManager()
         viewModel = register(ModelViewModel(
@@ -117,17 +100,6 @@ class ModelViewModelOrphanSweepTest : ViewModelTeardownTest() {
 
     override fun afterTeardown() {
         filesRoot.deleteRecursively()
-    }
-
-    /** Real-time poll (the sweeps run on real IO dispatchers); FAILS on
-     *  timeout so a broken sweep cannot pass by waiting out the clock. */
-    private fun TestScope.await(what: String, predicate: () -> Boolean) {
-        val deadline = System.currentTimeMillis() + 5_000
-        while (!predicate() && System.currentTimeMillis() < deadline) {
-            Thread.sleep(20)
-            runCurrent()
-        }
-        assertTrue("timed out waiting for: $what", predicate())
     }
 
     @Test

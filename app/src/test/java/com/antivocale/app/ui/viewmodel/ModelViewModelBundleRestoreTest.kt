@@ -1,6 +1,7 @@
 package com.antivocale.app.ui.viewmodel
 
 import com.antivocale.app.testing.RepoFiles
+import com.antivocale.app.testing.await
 import android.app.Application
 import android.content.Context
 import android.net.Uri
@@ -23,7 +24,6 @@ import java.nio.file.Files
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertEquals

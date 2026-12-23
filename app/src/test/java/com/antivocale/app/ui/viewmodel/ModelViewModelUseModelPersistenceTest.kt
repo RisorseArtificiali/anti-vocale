@@ -1,6 +1,5 @@
 package com.antivocale.app.ui.viewmodel
 
-import com.antivocale.app.testing.RepoFiles
 import android.app.Application
 import android.content.Context
 import androidx.datastore.core.DataStore
@@ -15,9 +14,7 @@ import com.antivocale.app.data.ExternalModelStore
 import com.antivocale.app.data.PreferencesManagerImpl
 import com.antivocale.app.transcription.SherpaModelManager
 import com.antivocale.app.transcription.staticRegistry
-import io.mockk.every
 import io.mockk.mockk
-import java.io.ByteArrayInputStream
 import java.io.File
 import java.nio.file.Files
 import kotlinx.coroutines.Dispatchers
@@ -32,6 +29,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import com.antivocale.app.testing.TempDataStoreRule
+import com.antivocale.app.testing.attachBundledCatalog
+import com.antivocale.app.testing.await
+import com.antivocale.app.testing.mockStrContext
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
@@ -74,29 +74,12 @@ class ModelViewModelUseModelPersistenceTest : ViewModelTeardownTest() {
     private val prefs: PreferencesManagerImpl get() = ds.prefs
     private lateinit var viewModel: ModelViewModel
 
-    private fun catalogJson(): String {
-        return RepoFiles.readText("src/main/assets/models_catalog.json")
-    }
-
     @Before
     fun setUp() = runBlocking {
         Dispatchers.setMain(testDispatcher)
 
-        val assetManager = mockk<android.content.res.AssetManager>(relaxed = true)
-        every { assetManager.open(any()) } answers {
-            ByteArrayInputStream(catalogJson().toByteArray(Charsets.UTF_8))
-        }
-        val mockContext = mockk<Context>(relaxed = true) {
-            every { filesDir } returns context.filesDir
-            every { assets } returns assetManager
-            every { getString(any()) } answers { "str:${args[0]}" }
-            every { getString(any(), *anyVararg()) } answers {
-                val formatArgs = (args.getOrNull(1) as? Array<*>)?.joinToString(",") ?: ""
-                "str:${args[0]}:$formatArgs"
-            }
-        }
-        every { mockContext.applicationContext } returns mockContext
-        com.antivocale.app.data.catalog.BundledCatalog.attach(mockContext)
+        val mockContext = mockStrContext(context.filesDir)
+        attachBundledCatalog(mockContext)
         val sharedDemoter = com.antivocale.app.transcription.SilentModelDemoter(prefs)
         viewModel = register(ModelViewModel(
             preferencesManager = prefs,
@@ -155,14 +138,12 @@ class ModelViewModelUseModelPersistenceTest : ViewModelTeardownTest() {
         viewModel.useModel("whisper", "small")
         runCurrent()
 
-        // The DataStore's own scope runs on REAL Dispatchers.IO, which the virtual-time
-        // scheduler does not advance: poll (real time) until the write lands.
-        val deadline = System.currentTimeMillis() + 5_000
-        while (dataStore.data.first()[backendKey] != "whisper" &&
-            System.currentTimeMillis() < deadline) {
-            Thread.sleep(20)
-            // Drain the Main queue so the coroutine resumes between the two edits.
-            runCurrent()
+        // The DataStore's own scope runs on REAL Dispatchers.IO, which the
+        // virtual-time scheduler does not advance: poll (real time) until
+        // the write lands (the drain between the two edits is the shared
+        // helper's runCurrent).
+        await("the backend write to land in the real DataStore") {
+            dataStore.data.first()[backendKey] == "whisper"
         }
         val stored = dataStore.data.first()
         assertEquals("whisper", stored[backendKey])
@@ -180,11 +161,8 @@ class ModelViewModelUseModelPersistenceTest : ViewModelTeardownTest() {
         // (device scenario: files removed outside the app between scans).
         val dir = whisperSmallDir()
         viewModel.refreshCatalogEntries()
-        val deadline = System.currentTimeMillis() + 5_000
-        while (viewModel.catalogStates.value["whisper"]?.modelPath == null &&
-            System.currentTimeMillis() < deadline) {
-            Thread.sleep(20)
-            runCurrent()
+        await("the refreshed catalog model path to land") {
+            viewModel.catalogStates.value["whisper"]?.modelPath != null
         }
         assertEquals(dir.absolutePath, viewModel.catalogStates.value["whisper"]?.modelPath)
         dir.deleteRecursively()
