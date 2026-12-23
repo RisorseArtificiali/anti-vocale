@@ -95,7 +95,6 @@ import com.antivocale.app.util.FeedbackHelper
 import com.antivocale.app.util.LanguageNames
 import com.antivocale.app.ui.viewmodel.LogEntry
 import com.antivocale.app.ui.onboarding.TourStep
-import com.antivocale.app.ui.MAX_RENDERED_TRANSCRIPT_CHARS
 import com.antivocale.app.ui.components.CappedTranscriptText
 import com.antivocale.app.ui.components.highlightText
 import com.antivocale.app.data.local.HistoryRecoveryLedger

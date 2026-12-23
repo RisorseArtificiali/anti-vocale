@@ -540,9 +540,13 @@ class TranscriptTextStore @Inject constructor(
 
         /**
          * TASK-1122 increment 3: the PROCESSING row's preview bound. THE
-         * single owner of the 30k threshold: ui/TranscriptRenderCap's
-         * MAX_RENDERED_TRANSCRIPT_CHARS aliases this value, so the write
-         * bound and the render threshold cannot drift apart.
+         * write bound and the render threshold's BASELINE are one value:
+         * ui/TranscriptRenderCap's MAX_RENDERED_TRANSCRIPT_CHARS aliases
+         * this constant. Since TASK-1121 the render side is tier-keyed
+         * (ui/TranscriptRenderSizing.sizingFor: downward only, every tier
+         * returns this baseline today), so the two may diverge DOWNWARD
+         * only and the render threshold is never above this bound (the
+         * sizing test pins both directions).
          */
         const val PREVIEW_CHARS = 30_000
 

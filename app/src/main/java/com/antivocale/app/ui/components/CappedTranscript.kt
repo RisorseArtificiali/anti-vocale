@@ -32,6 +32,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -45,9 +46,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.antivocale.app.R
-import com.antivocale.app.ui.MAX_RENDER_BLOCK_CHARS
-import com.antivocale.app.ui.MAX_RENDER_BLOCK_LINES
-import com.antivocale.app.ui.MAX_RENDERED_TRANSCRIPT_CHARS
+import com.antivocale.app.transcription.DeviceTier
+import com.antivocale.app.ui.TranscriptRenderSizing
+import com.antivocale.app.ui.theme.LocalTextScaleMultiplier
 
 /**
  * TASK-506: the shared transcript-render cap machinery. The constant's
@@ -190,6 +191,11 @@ private fun nthIndexOf(s: String, c: Char, n: Int): Int? {
  * History read-along). Null taps (or a null callback) render exactly the
  * plain surface; the tap is a plain pointerInput, no per-word annotation,
  * so the hot list surface gains nothing until a timed row expands.
+ *
+ * The panel sizing model (TranscriptRenderSizing) assumes this style
+ * argument stays bodyMedium or smaller (the only shipped override is
+ * bodySmall): a caller passing a larger TextStyle renders blocks taller
+ * than the pixel invariant models.
  */
 @Composable
 internal fun CappedTranscriptText(
@@ -203,15 +209,24 @@ internal fun CappedTranscriptText(
     onWordTap: ((Long) -> Unit)? = null,
 ) {
     val highlightColor = MaterialTheme.colorScheme.tertiary
-    val panelled = text.length > MAX_RENDERED_TRANSCRIPT_CHARS
+    // TASK-1121: the panel sizing comes from the one-owner function, keyed
+    // on the effective text scale (system fontScale x app step, the same
+    // pair the PiP cap divides by). The tier axis passes STANDARD until a
+    // live tier consult arrives with the first measured downgrade.
+    val effectiveScale = LocalDensity.current.fontScale * LocalTextScaleMultiplier.current
+    val sizing = remember(effectiveScale) {
+        TranscriptRenderSizing.sizingFor(DeviceTier.STANDARD, effectiveScale)
+    }
+    val panelled = text.length > sizing.panelThresholdChars
     val indicatorColor = MaterialTheme.colorScheme.onSurfaceVariant
     if (panelled) {
-        // The SPLIT keys on the text alone (code-review round): it does
+        // The SPLIT keys on the text AND the sizing (a text-step change
+        // moves the bounds without recreating the composition): it does
         // not depend on the query, so a search keystroke must not re-copy
         // the whole transcript into windows; only the per-block highlight
         // below re-derives, exactly the blocks whose input changed.
-        val split = remember(text) {
-            splitForRender(text, MAX_RENDER_BLOCK_CHARS, MAX_RENDER_BLOCK_LINES)
+        val split = remember(text, sizing) {
+            splitForRender(text, sizing.blockChars, sizing.blockLines)
         }
         // GH #94 + TASK-1034: position indicator + reading progress on the
         // scrollable panel, now spanning the FULL text. The indicator
