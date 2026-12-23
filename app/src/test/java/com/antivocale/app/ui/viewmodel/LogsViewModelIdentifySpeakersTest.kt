@@ -11,6 +11,7 @@ import com.antivocale.app.service.InferenceService
 import com.antivocale.app.transcription.TranscriptionBackendManager
 import com.antivocale.app.transcription.staticRegistry
 import io.mockk.CapturingSlot
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
@@ -70,7 +71,7 @@ class LogsViewModelIdentifySpeakersTest : ViewModelTeardownTest() {
         audioFile = File.createTempFile("identify-row", ".wav")
         manager = mockk(relaxed = true) {
             every { activeBackendId } returns MutableStateFlow("sherpa-onnx")
-            every { gateInputsFor(any(), any()) } returns null
+            coEvery { gateInputsFor(any(), any()) } returns null
         }
         viewModel = register(LogsViewModel(
             manager,

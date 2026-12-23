@@ -383,7 +383,7 @@ class VoiceNoteDetectionCoordinatorTest {
         // enqueued note.
         val h = Harness({ true })
         h.preferences._transcriptionBackend.value = "whisper"
-        every { h.backendManager.gateInputsFor("whisper", null) } returns
+        coEvery { h.backendManager.gateInputsFor("whisper", null) } returns
             com.antivocale.app.transcription.TranscriptionBackendManager.GateInputs(
                 maxChunkDurationSeconds = 30, forcesVadAlignedChunking = false)
         val expectedGate = com.antivocale.app.util.SharedAudioHandler.PreCopyDurationGate(
@@ -416,7 +416,7 @@ class VoiceNoteDetectionCoordinatorTest {
         // placement would skip it (the R1 staleness class).
         val h = Harness({ true })
         var resolutions = 0
-        io.mockk.every { h.backendManager.gateInputsFor(any(), any()) } answers {
+        io.mockk.coEvery { h.backendManager.gateInputsFor(any(), any()) } answers {
             resolutions++; null
         }
         // Drive through the collector (the production path): the combine's
@@ -442,7 +442,7 @@ class VoiceNoteDetectionCoordinatorTest {
         // VibeVoice-streamable notes for the whole rearm window.
         val h = Harness({ true })
         var resolutions = 0
-        io.mockk.every { h.backendManager.gateInputsFor(any(), any()) } answers {
+        io.mockk.coEvery { h.backendManager.gateInputsFor(any(), any()) } answers {
             resolutions++; null
         }
         h.preferences._voiceNoteDetectionEnabled.value = true
@@ -459,7 +459,7 @@ class VoiceNoteDetectionCoordinatorTest {
         // TASK-1135: the backstop for long armed sessions.
         val h = Harness({ true })
         var resolutions = 0
-        io.mockk.every { h.backendManager.gateInputsFor(any(), any()) } answers {
+        io.mockk.coEvery { h.backendManager.gateInputsFor(any(), any()) } answers {
             resolutions++; null
         }
         h.coordinator.rearmIntervalMs = 100L

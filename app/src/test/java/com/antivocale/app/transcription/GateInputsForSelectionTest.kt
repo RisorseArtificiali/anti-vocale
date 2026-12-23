@@ -5,6 +5,7 @@ import com.antivocale.app.manager.LlmManager
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -45,7 +46,7 @@ class GateInputsForSelectionTest {
     }
 
     @Test
-    fun `selected vibevoice path wins over the loaded gemma engine`() {
+    fun `selected vibevoice path wins over the loaded gemma engine`() = runTest {
         // The bug as filed: VibeVoice SELECTED, Gemma loaded. The loaded
         // engine forces VAD alignment; the selected VibeVoice run must not.
         val manager = managerWith(realLlmBackend(loadedPath = "/models/gemma-4.litertlm"))
@@ -57,7 +58,7 @@ class GateInputsForSelectionTest {
     }
 
     @Test
-    fun `selected gemma path wins over the loaded vibevoice engine`() {
+    fun `selected gemma path wins over the loaded vibevoice engine`() = runTest {
         val manager = managerWith(realLlmBackend(loadedPath = "/sdcard/VibeVoice-en.litertlm"))
         val gates = manager.gateInputsFor(
             LlmTranscriptionBackend.BACKEND_ID,
@@ -66,21 +67,21 @@ class GateInputsForSelectionTest {
     }
 
     @Test
-    fun `no selected path keeps the loaded engine's flags`() {
+    fun `no selected path keeps the loaded engine's flags`() = runTest {
         val manager = managerWith(realLlmBackend(loadedPath = "/models/gemma-4.litertlm"))
         val gates = manager.gateInputsFor(LlmTranscriptionBackend.BACKEND_ID)
         assertTrue(gates!!.forcesVadAlignedChunking)
     }
 
     @Test
-    fun `blank selected path falls back to the loaded engine`() {
+    fun `blank selected path falls back to the loaded engine`() = runTest {
         val manager = managerWith(realLlmBackend(loadedPath = "/models/gemma-4.litertlm"))
         val gates = manager.gateInputsFor(LlmTranscriptionBackend.BACKEND_ID, selectedModelPath = " ")
         assertTrue(gates!!.forcesVadAlignedChunking)
     }
 
     @Test
-    fun `non-llm rows ignore the selected path argument`() {
+    fun `non-llm rows ignore the selected path argument`() = runTest {
         // A sherpa-family row forces VAD regardless of any path: the selected
         // path argument must only steer the llm row, never other backends.
         val forcedVad = mockk<TranscriptionBackend>(relaxed = true) {
@@ -96,7 +97,7 @@ class GateInputsForSelectionTest {
     }
 
     @Test
-    fun `external record row resolves from its record even with a selected llm path`() {
+    fun `external record row resolves from its record even with a selected llm path`() = runTest {
         // Mirror-arm regression: the external arm stays ahead of the llm arm,
         // and the selected-path argument never leaks into record resolution.
         // Canary is the discriminator (cap 10 + forced VAD; a leaked llm row

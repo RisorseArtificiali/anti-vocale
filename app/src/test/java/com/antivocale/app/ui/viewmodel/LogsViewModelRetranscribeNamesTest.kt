@@ -8,6 +8,7 @@ import com.antivocale.app.data.PreferencesManager
 import com.antivocale.app.transcription.SherpaBackend
 import com.antivocale.app.transcription.TranscriptionBackendManager
 import com.antivocale.app.transcription.staticRegistry
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
@@ -56,7 +57,7 @@ class LogsViewModelRetranscribeNamesTest : ViewModelTeardownTest() {
     @Test
     fun `retranscribe dialog shows localized catalog names not raw backend ids`() = runTest {
         every { manager.activeBackendId } returns MutableStateFlow("sherpa-onnx")
-        every { manager.getAvailableBackends() } returns listOf(
+        coEvery { manager.getAvailableBackends() } returns listOf(
             SherpaBackend("sherpa-onnx", mockk(relaxed = true)),
             SherpaBackend("nemotron-streaming", mockk(relaxed = true)),
             SherpaBackend("whisper", mockk(relaxed = true)),
@@ -78,7 +79,7 @@ class LogsViewModelRetranscribeNamesTest : ViewModelTeardownTest() {
     @Test
     fun `dialog labels are the localized names not the entry ids`() = runTest {
         every { manager.activeBackendId } returns MutableStateFlow("sherpa-onnx")
-        every { manager.getAvailableBackends() } returns listOf(SherpaBackend("sherpa-onnx", mockk(relaxed = true)))
+        coEvery { manager.getAvailableBackends() } returns listOf(SherpaBackend("sherpa-onnx", mockk(relaxed = true)))
 
         val options = viewModel.getAvailableAudioBackendsWithModels(context)
 
@@ -96,7 +97,7 @@ class LogsViewModelRetranscribeNamesTest : ViewModelTeardownTest() {
         // pre-fold world.
         every { manager.activeBackendId } returns MutableStateFlow("llm")
         every { preferences.modelPath } returns flowOf("/data/models/gemma-4-e2b")
-        every { manager.getAvailableBackends() } returns listOf(mockk<com.antivocale.app.transcription.LlmTranscriptionBackend>(relaxed = true) {
+        coEvery { manager.getAvailableBackends() } returns listOf(mockk<com.antivocale.app.transcription.LlmTranscriptionBackend>(relaxed = true) {
             every { id } returns "llm"
             every { supportsAudio } returns true
             every { displayName } returns "llm"

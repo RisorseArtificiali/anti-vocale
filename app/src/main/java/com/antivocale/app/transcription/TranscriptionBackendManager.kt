@@ -23,10 +23,12 @@ import javax.inject.Singleton
  * per record via [BackendConfig.ExternalConfig], so no consumer can address an
  * unconfigured engine (its placeholder id is "external" and it is never registered
  * under that value). [getAvailableBackends] additionally appends one inert
- * [ExternalBackendHandle] per provider record so instance-enumerating consumers
+ * [ExternalBackendHandle] per resolved record so instance-enumerating consumers
  * (the re-transcribe picker) see every imported model; handles are enumeration-only,
  * the engine is the single loadable instance. For external ids, "known" in
- * [getBackend] means the provider snapshot holds the record, not engine state.
+ * [getBackend] means RESOLUTION holds the record (store truth before the
+ * provider's first emission, the emitted snapshot after; TASK-1236), not
+ * engine state.
  */
 @Singleton
 class TranscriptionBackendManager @Inject constructor(
@@ -76,17 +78,17 @@ class TranscriptionBackendManager @Inject constructor(
         val backend: TranscriptionBackend
         val effectiveConfig: BackendConfig
         if (backendId.startsWith(ExternalModelRecord.BACKEND_ID_PREFIX)) {
-            // An ExternalConfig must name the id it activates. Callers build it from one
-            // ExternalModelStore.byId read (quarantine and dir checks applied there), so
-            // the config is store-resolved BY CONTRACT, not something this manager
-            // re-verifies; the provider snapshot may not have emitted yet at cold start.
-            // A config-less request falls back to the snapshot as its only witness.
+            // TASK-1236: one resolution source. The config's record no longer
+            // doubles as persisted-store proof; resolution is store truth.
+            // The identity rule survives unchanged (pre-existing, pinned by
+            // tests): a non-null config must name the id it activates, and
+            // both production ExternalConfig sites build configs from
+            // ExternalModelStore.byId reads, so a config naming an id the
+            // store no longer holds is rejected here.
             val externalConfig = config as? BackendConfig.ExternalConfig
-            val recordIsKnown = when (externalConfig) {
-                null -> isKnownExternal(backendId)
-                else -> externalConfig.record.backendId == backendId
-            }
-            if (!recordIsKnown) {
+            val configNamesRequestedId =
+                externalConfig == null || externalConfig.record.backendId == backendId
+            if (resolvedRecord(backendId) == null || !configNamesRequestedId) {
                 return Result.failure(IllegalArgumentException("Unknown backend: $backendId"))
             }
             // Threads/provider are resolved by the orchestrator; inventing defaults here
@@ -131,10 +133,15 @@ class TranscriptionBackendManager @Inject constructor(
         return result
     }
 
-    /** True when the id is external AND the provider snapshot holds its record ("known" = store resolution, not engine state). */
-    private fun isKnownExternal(backendId: String): Boolean =
-        backendId.startsWith(ExternalModelRecord.BACKEND_ID_PREFIX) &&
-            externalRecordsProvider.records.value.any { it.backendId == backendId }
+    /**
+     * The ONE record lookup behind every external-id branch (TASK-1236):
+     * store truth before the provider's first emission, the emitted
+     * snapshot after ("known" = store resolution, not engine state). Null
+     * for every non-external id without paying a resolution.
+     */
+    private suspend fun resolvedRecord(backendId: String): ExternalModelRecord? =
+        if (!backendId.startsWith(ExternalModelRecord.BACKEND_ID_PREFIX)) null
+        else externalRecordsProvider.resolvedRecords().firstOrNull { it.backendId == backendId }
 
     /**
      * Gets the currently active backend.
@@ -145,22 +152,22 @@ class TranscriptionBackendManager @Inject constructor(
 
     /**
      * Gets all registered backends: the injected static set plus one inert handle per
-     * external-model record in the provider snapshot.
+     * external-model record resolution holds.
      *
      * @return List of available backends
      */
-    fun getAvailableBackends(): List<TranscriptionBackend> =
-        backends.values.toList() + externalRecordsProvider.records.value.map(::ExternalBackendHandle)
+    suspend fun getAvailableBackends(): List<TranscriptionBackend> =
+        backends.values.toList() + externalRecordsProvider.resolvedRecords().map(::ExternalBackendHandle)
 
     /**
-     * Gets a specific backend by ID. For external ids, returns the engine when the
-     * provider snapshot holds the record ("known" = store resolution, not engine state).
+     * Gets a specific backend by ID. For external ids, returns the engine when
+     * resolution holds the record ("known" = store resolution, not engine state).
      *
      * @param backendId The backend ID
      * @return The backend, or null if not found
      */
-    fun getBackend(backendId: String): TranscriptionBackend? =
-        if (isKnownExternal(backendId)) externalEngine
+    suspend fun getBackend(backendId: String): TranscriptionBackend? =
+        if (resolvedRecord(backendId) != null) externalEngine
         else backends[backendId]
 
     /** Decode-path inputs the long-audio dialog gate needs for one backend (TASK-432). */
@@ -194,15 +201,16 @@ class TranscriptionBackendManager @Inject constructor(
      * argument steers ONLY the llm row (ignored for every other id) and a
      * blank path falls through to the loaded instance.
      */
-    fun gateInputsFor(backendId: String, selectedModelPath: String? = null): GateInputs? {
-        if (isKnownExternal(backendId)) {
-            val record = externalRecordsProvider.records.value.firstOrNull { it.backendId == backendId }
-            return record?.let {
-                GateInputs(
-                    maxChunkDurationSeconds = ExternalSherpaBackend.familyChunkCapSeconds(it),
-                    forcesVadAlignedChunking = ExternalSherpaBackend.familyForcesVadAlignedChunking(it.family),
-                )
-            }
+    suspend fun gateInputsFor(backendId: String, selectedModelPath: String? = null): GateInputs? {
+        if (backendId.startsWith(ExternalModelRecord.BACKEND_ID_PREFIX)) {
+            // ONE resolution call: an unknown external id has no static
+            // fallback (the injected map never holds external ids).
+            return resolvedRecord(backendId)?.let {
+                    GateInputs(
+                        maxChunkDurationSeconds = ExternalSherpaBackend.familyChunkCapSeconds(it),
+                        forcesVadAlignedChunking = ExternalSherpaBackend.familyForcesVadAlignedChunking(it.family),
+                    )
+                }
         }
         if (keysVerdictOnModel(backendId) && !selectedModelPath.isNullOrBlank()) {
             return getBackend(backendId)?.let {

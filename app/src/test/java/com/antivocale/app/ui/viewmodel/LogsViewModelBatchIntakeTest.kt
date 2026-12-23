@@ -82,7 +82,7 @@ class LogsViewModelBatchIntakeTest : ViewModelTeardownTest() {
         // fake answers blank/auto, which the real registry resolves to no
         // descriptor); the manager answers null so the probe is skipped and
         // the 4-arg copy stubs below keep matching a null fifth argument.
-        every { transcriptionBackendManager.gateInputsFor(any(), any()) } returns null
+        coEvery { transcriptionBackendManager.gateInputsFor(any(), any()) } returns null
         viewModel = buildViewModel(Dispatchers.Unconfined)
     }
 
@@ -271,7 +271,7 @@ class LogsViewModelBatchIntakeTest : ViewModelTeardownTest() {
         every { gateManager.activeBackendId } returns MutableStateFlow("whisper")
         val gatePrefs: PreferencesManager = stubPreferencesManager()
         every { gatePrefs.transcriptionBackend } returns MutableStateFlow("whisper")
-        every {
+        coEvery {
             gateManager.gateInputsFor("whisper", null)
         } returns TranscriptionBackendManager.GateInputs(
             maxChunkDurationSeconds = 30, forcesVadAlignedChunking = false)

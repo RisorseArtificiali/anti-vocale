@@ -24,9 +24,10 @@ import java.io.File
 
 /**
  * External:-prefix routing in TranscriptionBackendManager (plan v2a, Task 5):
- * snapshot resolution, no silent config defaults, per-record handles, getBackend
- * semantics. The engine is mocked; "known" means the provider snapshot holds the
- * record, not engine state.
+ * resolution, no silent config defaults, per-record handles, getBackend
+ * semantics. The engine is mocked; "known" means RESOLUTION holds the record
+ * (store truth before the provider's first emission, the snapshot after;
+ * TASK-1236), not engine state.
  */
 class TranscriptionBackendManagerExternalTest {
 
@@ -38,6 +39,9 @@ class TranscriptionBackendManagerExternalTest {
 
     private var recordDir: File? = null
 
+    /** Store truth the test-controlled resolver serves while the snapshot is empty. */
+    private var storeTruth: List<ExternalModelRecord> = emptyList()
+
     @Before
     fun setUp() {
         llmManager = mockk(relaxed = true)
@@ -47,6 +51,13 @@ class TranscriptionBackendManagerExternalTest {
         providerRecords = MutableStateFlow(emptyList())
         val provider = object : ExternalModelRecordsProvider {
             override val records = providerRecords
+            // The cold-start encoding this suite pins: store truth while the
+            // snapshot is empty. Production additionally flips to the
+            // snapshot on an EMPTY first emission; no test here needs that
+            // arm, and the real flag semantics are pinned by
+            // DefaultExternalModelRecordsProviderTest.
+            override suspend fun resolvedRecords(): List<ExternalModelRecord> =
+                providerRecords.value.ifEmpty { storeTruth }
         }
         manager = TranscriptionBackendManager(llmManager, emptySet(), provider, engine)
     }
@@ -95,15 +106,29 @@ class TranscriptionBackendManagerExternalTest {
     }
 
     @Test
-    fun `cold start - an external config carrying the persisted record activates before the provider emits`() = runTest {
-        // Provider snapshot still empty (its first emission has not landed).
+    fun `cold start - store truth authorizes an external config before the provider emits`() = runTest {
+        // Provider snapshot still empty (its first emission has not landed);
+        // TASK-1236: the resolver is the one authorization source, so a
+        // store-known id activates even though the config alone no longer
+        // authorizes anything.
         val record = record()
+        storeTruth = listOf(record)
         val config = BackendConfig.ExternalConfig(record, numThreads = 4, provider = "cpu")
 
         val result = manager.setActiveBackend(record.backendId, context, config)
 
         assertTrue(result.isSuccess)
         coVerify(exactly = 1) { engine.initialize(context, config) }
+    }
+
+    @Test
+    fun `a config naming an id the store no longer holds is rejected even though the config carries a record`() = runTest {
+        val config = BackendConfig.ExternalConfig(record(), numThreads = 4, provider = "cpu")
+
+        val result = manager.setActiveBackend(config.record.backendId, context, config)
+
+        assertTrue(result.isFailure)
+        coVerify(exactly = 0) { engine.initialize(any(), any()) }
     }
 
     @Test
@@ -144,7 +169,7 @@ class TranscriptionBackendManagerExternalTest {
     }
 
     @Test
-    fun `getAvailableBackends appends one handle per valid record`() {
+    fun `getAvailableBackends appends one handle per valid record`() = runTest {
         // isReady() is a real File(dir).exists() check: the record's dir must be an actual temp dir.
         val dir = java.nio.file.Files.createTempDirectory("external-handle").toFile()
         val present = record(dir.absolutePath)
@@ -163,5 +188,42 @@ class TranscriptionBackendManagerExternalTest {
         seed(record)
         assertSame(engine, manager.getBackend(record.backendId))
         assertNull(manager.getBackend("external:nosuch"))
+    }
+
+    /** Canary: cap 10 + forced VAD, the discriminator the gate test below reads. */
+    private fun canaryRecord() = record().copy(
+        id = "canary-cold", family = ModelFamily.CANARY, modelType = "")
+
+    @Test
+    fun `getBackend resolves store truth at cold start before the provider emits`() = runTest {
+        val record = record()
+        storeTruth = listOf(record)
+
+        assertSame(engine, manager.getBackend(record.backendId))
+        assertNull(manager.getBackend("external:nosuch"))
+    }
+
+    @Test
+    fun `gateInputsFor resolves store truth at cold start before the provider emits`() = runTest {
+        // TASK-1236: the cold-start gate must stamp the record's real family
+        // cap and VAD flag (the pre-fix miss left no duration gate at all).
+        val canary = canaryRecord()
+        storeTruth = listOf(canary)
+
+        val gates = manager.gateInputsFor(canary.backendId)
+
+        assertEquals(10, gates?.maxChunkDurationSeconds)
+        assertTrue(gates!!.forcesVadAlignedChunking)
+    }
+
+    @Test
+    fun `getAvailableBackends appends store-truth handles at cold start before the provider emits`() = runTest {
+        val record = record()
+        storeTruth = listOf(record)
+
+        val handles = manager.getAvailableBackends().filter { it.id == record.backendId }
+
+        assertEquals(1, handles.size)
+        assertEquals(record.displayName, handles[0].displayName)
     }
 }

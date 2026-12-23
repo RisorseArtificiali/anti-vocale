@@ -101,39 +101,12 @@ class BenchmarkCoordinator @Inject constructor(
         _targetName.value = displayName
         _state.value = BenchmarkState.Idle
 
-        // Review round (TASK-1178): "cohere-transcribe" is a catalog ENTRY
+        // TASK-1236: backend resolution is suspend (store truth at cold
+        // start), so the root gates live INSIDE the run coroutine, never
+        // under this dispatch lock. "cohere-transcribe" is a catalog ENTRY
         // id, not a backend id; the registry has no backend by that name, so
-        // the root gate answered "unknown backend" and the exec-lane arm
-        // below was unreachable in production. The Cohere arm drives the llm
-        // backend instance; resolve that here (and again inside the branch).
-        val backend = if (BuiltInBackendIds.isCohereTranscribe(backendId)) {
-            backendManager.getBackend(
-                com.antivocale.app.transcription.LlmTranscriptionBackend.BACKEND_ID)
-                ?: run {
-                    _state.value = BenchmarkState.Error(
-                        appContext.getString(R.string.benchmark_backend_unavailable, backendId))
-                    return
-                }
-        } else {
-            backendManager.getBackend(backendId) ?: run {
-                _state.value = BenchmarkState.Error(
-                    appContext.getString(R.string.benchmark_unknown_backend, backendId))
-                return
-            }
-        }
-        // TASK-853: the harness builds a SHERPA config; whistle (its own
-        // engine) is rejected HERE, at the root, so any future entry
-        // point cannot re-open the unload-then-fail trap.
-        if (BuiltInBackendIds.isWhistle(backendId)) {
-            _state.value = BenchmarkState.Error(
-                appContext.getString(R.string.benchmark_unsupported_engine))
-            return
-        }
-
-        // Review F6: the rerun target is set only AFTER the gates, so a
-        // rejected engine never becomes a rerunnable error loop.
-        lastTarget = BenchmarkTarget(backendId, modelPath, displayName)
-
+        // resolution would answer "unknown backend" and the exec-lane
+        // arm below would be unreachable in production.
         // TASK-1176: the Cohere exec lane. The llm backend instance IS the
         // exec lane once initialized on a speech2text bundle (the LiteRT
         // init routes to OMNI_RUNNER, transcribeAudio dispatches the
@@ -157,7 +130,45 @@ class BenchmarkCoordinator @Inject constructor(
         runJob = scope.launch(Dispatchers.IO) {
             jobRef.set(currentCoroutineContext()[Job])
             val cancelled = { jobRef.get()?.isActive == false }
-            val target = if (BuiltInBackendIds.isCohereTranscribe(backendId)) {
+            val cohere = BuiltInBackendIds.isCohereTranscribe(backendId)
+            val backend = if (cohere) {
+                backendManager.getBackend(
+                    com.antivocale.app.transcription.LlmTranscriptionBackend.BACKEND_ID)
+            } else {
+                backendManager.getBackend(backendId)
+            }
+            if (backend == null) {
+                if (!cancelled()) {
+                    _state.value = BenchmarkState.Error(
+                        appContext.getString(
+                            if (cohere) R.string.benchmark_backend_unavailable
+                            else R.string.benchmark_unknown_backend,
+                            backendId))
+                }
+                return@launch
+            }
+            // TASK-853: the harness builds a SHERPA config; whistle (its own
+            // engine) is rejected HERE, at the root, so any future entry
+            // point cannot re-open the unload-then-fail trap.
+            if (BuiltInBackendIds.isWhistle(backendId)) {
+                if (!cancelled()) {
+                    _state.value = BenchmarkState.Error(
+                        appContext.getString(R.string.benchmark_unsupported_engine))
+                }
+                return@launch
+            }
+            // Review F6: the rerun target is set only AFTER the gates, so a
+            // rejected engine never becomes a rerunnable error loop. Check
+            // and write ride ONE critical section: both cancel paths mutate
+            // runJob under this lock, so a guard outside it could pass and be
+            // preempted by a supersede, landing a stale rerun target (the
+            // TASK-1140 dispatch-window TOCTOU family). cancelled() reads only
+            // non-blocking state, safe under the monitor.
+            synchronized(lock) {
+                if (!cancelled()) lastTarget = BenchmarkTarget(backendId, modelPath, displayName)
+            }
+
+            val target = if (cohere) {
                 // TASK-1178 finding 4: the two failure causes are distinct
                 // user problems and must not share a message. A missing
                 // bundle FILE is a model-files problem (re-download can fix
@@ -171,19 +182,10 @@ class BenchmarkCoordinator @Inject constructor(
                     }
                     return@launch
                 }
-                val llmBackend = backendManager.getBackend(
-                    com.antivocale.app.transcription.LlmTranscriptionBackend.BACKEND_ID)
-                if (llmBackend == null) {
-                    if (!cancelled()) {
-                        _state.value = BenchmarkState.Error(
-                            appContext.getString(R.string.benchmark_backend_unavailable, backendId))
-                    }
-                    return@launch
-                }
                 // The result must be keyed by the ENTRY id, never the llm
                 // backend id: a shared key would let a Cohere run overwrite
                 // the Gemma card's cached benchmark result.
-                RunTarget(llmBackend,
+                RunTarget(backend,
                     BackendConfig.LiteRTConfig(modelPath = bundleFile.absolutePath),
                     backendId)
             } else {

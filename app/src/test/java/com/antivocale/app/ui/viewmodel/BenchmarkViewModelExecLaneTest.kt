@@ -79,7 +79,7 @@ class BenchmarkViewModelExecLaneTest : ViewModelTeardownTest() {
         // TASK-1178 review round: production resolves the Cohere arm through
         // the llm BACKEND id (the coordinator's root gate routes catalog
         // entry ids there), so this is the only mapping the tests need.
-        every { backendManager.getBackend("llm") } returns llmBackend
+        coEvery { backendManager.getBackend("llm") } returns llmBackend
         coEvery {
             benchmarkManager.runBenchmark(any(), any(), any(), any())
         } answers {
@@ -149,7 +149,7 @@ class BenchmarkViewModelExecLaneTest : ViewModelTeardownTest() {
     fun `a missing llm backend reports the distinct unavailable state`() = kotlinx.coroutines.test.runTest {
         val dir = tmp.newFolder("cohere-transcribe-no-backend")
         File(dir, "cohere.litertlm").writeText("x")
-        every { backendManager.getBackend("llm") } returns null
+        coEvery { backendManager.getBackend("llm") } returns null
         every {
             appContext.getString(com.antivocale.app.R.string.benchmark_backend_unavailable,
                 "cohere-transcribe")

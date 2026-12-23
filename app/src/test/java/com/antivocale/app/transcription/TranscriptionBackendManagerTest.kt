@@ -53,13 +53,13 @@ class TranscriptionBackendManagerTest {
     // --- Initialization ---
 
     @Test
-    fun `empty backends set creates manager with no available backends`() {
+    fun `empty backends set creates manager with no available backends`() = runTest {
         val manager = createManager()
         assertTrue(manager.getAvailableBackends().isEmpty())
     }
 
     @Test
-    fun `backends are indexed by id`() {
+    fun `backends are indexed by id`() = runTest {
         val manager = createManager(backendA, backendB)
 
         assertEquals(2, manager.getAvailableBackends().size)
@@ -68,13 +68,13 @@ class TranscriptionBackendManagerTest {
     }
 
     @Test
-    fun `getBackend returns null for unknown id`() {
+    fun `getBackend returns null for unknown id`() = runTest {
         val manager = createManager(backendA)
         assertNull(manager.getBackend("nonexistent"))
     }
 
     @Test
-    fun `duplicate backend ids keep last entry`() {
+    fun `duplicate backend ids keep last entry`() = runTest {
         val duplicate = mockk<TranscriptionBackend>(relaxed = true) {
             every { id } returns "backend_a"
             every { displayName } returns "Backend A Duplicate"
@@ -204,7 +204,7 @@ class TranscriptionBackendManagerTest {
     // --- getAvailableBackends ---
 
     @Test
-    fun `getAvailableBackends returns all injected backends`() {
+    fun `getAvailableBackends returns all injected backends`() = runTest {
         val manager = createManager(backendA, backendB)
         val backends = manager.getAvailableBackends()
 

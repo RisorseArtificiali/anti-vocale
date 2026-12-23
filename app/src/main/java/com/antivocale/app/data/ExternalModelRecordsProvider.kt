@@ -2,6 +2,7 @@ package com.antivocale.app.data
 
 import android.util.Log
 import com.antivocale.app.di.ApplicationScope
+import com.antivocale.app.util.onFailureRethrowingCancel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,11 +25,19 @@ import javax.inject.Singleton
  */
 interface ExternalModelRecordsProvider {
     val records: StateFlow<List<ExternalModelRecord>>
+
+    /**
+     * Records for backend RESOLUTION (knownness, gate inputs, picker
+     * handles): store truth before the provider's first emission, the
+     * emitted snapshot after (TASK-1236). The default returns the pure
+     * snapshot so hand-built test providers stay deterministic.
+     */
+    suspend fun resolvedRecords(): List<ExternalModelRecord> = records.value
 }
 
 @Singleton
 class DefaultExternalModelRecordsProvider @Inject constructor(
-    store: ExternalModelStore,
+    private val store: ExternalModelStore,
     // Shared process-lifetime scope (TASK-438): also gains the CrashReporter
     // handler this collector was missing when it built a private scope.
     @ApplicationScope private val scope: CoroutineScope,
@@ -40,6 +49,11 @@ class DefaultExternalModelRecordsProvider @Inject constructor(
     private val _records = MutableStateFlow<List<ExternalModelRecord>>(emptyList())
     override val records: StateFlow<List<ExternalModelRecord>> = _records
 
+    // Set only AFTER the snapshot assignment: a racing resolver either sees
+    // the fresh snapshot or falls back to the store, never a stale empty one.
+    @Volatile
+    private var snapshotLive = false
+
     init {
         // Explicit Default: preserves the pre-TASK-438 private scope's built-in
         // dispatcher; the shared scope carries none.
@@ -49,7 +63,25 @@ class DefaultExternalModelRecordsProvider @Inject constructor(
             // recovery comes only with a process restart.
             store.validRecordsFlow
                 .catch { Log.w(TAG, "external records collector failed", it) }
-                .collect { _records.value = it }
+                .collect {
+                    _records.value = it
+                    snapshotLive = true
+                }
         }
+    }
+
+    override suspend fun resolvedRecords(): List<ExternalModelRecord> {
+        if (snapshotLive) return records.value
+        // Cold-start bridge (TASK-1236): DataStore has no synchronous read, so
+        // resolution before the first emission pays one store read. Fail open
+        // to the snapshot on a store read failure, LOGGED like the collector's
+        // own catch (a silent degrade would surface downstream only as a bare
+        // "Unknown backend"); the house guard rethrows cancellation first, so
+        // a cancelled job is never recovered as an ordinary failure.
+        return runCatching { store.validRecords() }
+            .onFailureRethrowingCancel {
+                Log.w(TAG, "external records resolution failed; serving the snapshot", it)
+            }
+            .getOrDefault(records.value)
     }
 }
