@@ -12,7 +12,14 @@ with alpha over an opaque surface is blended by the GPU render
 pipeline in display (gamma-encoded sRGB) space, not by Compose's
 Color.compositeOver (which composites in linear light; under that
 model the light-scheme icon rows would fail 3:1, so the verdicts
-hinge on the sRGB rendering path).
+hinge on the sRGB rendering path). TASK-1186 device-verified on
+emulator-5600: the History no-results icon (onSurfaceVariant @0.65
+over DefaultLight background) sampled as exactly #858F9C, the sRGB
+prediction to the byte; the linear model lands 20-31/255 per channel
+away (#A4A8B0). The 0.65 icons sit on the scaffold's container, and
+M3 1.5.0's Scaffold default containerColor is the BACKGROUND role
+(bytecode: ColorScheme.getBackground in ScaffoldKt), so those rows
+blend over background, not surface.
 
 Usage: python3 scripts/gen_accessibility_audit.py [--docs-page docs/accessibility-audit.md]
 Prints the failures to stdout; exits 1 only on a parse error, never on a
@@ -48,14 +55,20 @@ IN_USE_PAIRS = [
     ("onPrimaryContainer", "primaryContainer", "text", "primary containers"),
     ("error", "surface", "text", "error text on cards/sheets"),
     ("error", "surfaceVariant", "text", "error text on variant cards"),
+    ("onErrorContainer", "errorContainer", "text", "error banners/cards/chips: interrupted banner, wiped-imports banner, OAuth error card, no-fit FitChip (TASK-1186)"),
+    ("primary", "errorContainer", "text", "unstyled TextButton actions on error banners: Dismiss (interrupted), Forget (wiped imports); M3's TextButton default content color is primary (TASK-1186 review)"),
+    ("error", "errorContainer", "text", "OAuth error-card icon tint on the errorContainer card (TASK-1186 review)"),
+    ("secondary", "surfaceVariant", "ui", "History status icons: PROCESSING/PAUSED tint on row cards (TASK-1186)"),
     ("tertiary", "surface", "text", "tertiary accents"),
 ]
 # Alpha composites: (foreground, alpha, background, kind, where).
 # TASK-1183 removed the empty-segment alpha rows (they failed 3:1 in all
 # six schemes; the fix uses the pinned full `outline` role, tracked in the
 # IN_USE_PAIRS table above).
+# TASK-1186 pixel-verified: the 0.65 History icons sit on the scaffold
+# container (M3 default = background role), not surface.
 IN_USE_ALPHAS = [
-    ("onSurfaceVariant", 0.65, "surface", "ui", "History playback icons (TASK-1184 fix)"),
+    ("onSurfaceVariant", 0.65, "background", "ui", "History empty/no-results state icons (TASK-1184 fix; the where-text corrected by TASK-1186 review: the 0.65 consumers are the empty-history and search-no-results icons)"),
     ("surfaceVariant", 0.3, "surface", "decorative", "ModelTab download veil"),
     ("primaryContainer", 0.5, "surface", "decorative", "PromptSettings row tint"),
     ("outlineVariant", 0.3, "surface", "decorative", "History dividers"),

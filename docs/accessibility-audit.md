@@ -31,8 +31,12 @@ recorded for completeness. FAIL rows need a follow-up fix task.
 | onPrimaryContainer | primaryContainer | 5.10 | 4.5 | primary containers | PASS |
 | error | surface | 7.71 | 4.5 | error text on cards/sheets | PASS |
 | error | surfaceVariant | 5.46 | 4.5 | error text on variant cards | PASS |
+| onErrorContainer | errorContainer | 7.17 | 4.5 | error banners/cards/chips: interrupted banner, wiped-imports banner, OAuth error card, no-fit FitChip (TASK-1186) | PASS |
+| primary | errorContainer | 3.06 | 4.5 | unstyled TextButton actions on error banners: Dismiss (interrupted), Forget (wiped imports); M3's TextButton default content color is primary (TASK-1186 review) | **FAIL** |
+| error | errorContainer | 4.80 | 4.5 | OAuth error-card icon tint on the errorContainer card (TASK-1186 review) | PASS |
+| secondary | surfaceVariant | 5.19 | 3.0 | History status icons: PROCESSING/PAUSED tint on row cards (TASK-1186) | PASS |
 | tertiary | surface | 7.92 | 4.5 | tertiary accents | PASS |
-| onSurfaceVariant @0.65 | surface | 5.06 | 3.0 | History playback icons (TASK-1184 fix) | PASS |
+| onSurfaceVariant @0.65 | background | 5.74 | 3.0 | History empty/no-results state icons (TASK-1184 fix; the where-text corrected by TASK-1186 review: the 0.65 consumers are the empty-history and search-no-results icons) | PASS |
 | surfaceVariant @0.3 | surface | 1.10 | 1.0 | ModelTab download veil | PASS |
 | primaryContainer @0.5 | surface | 1.48 | 1.0 | PromptSettings row tint | PASS |
 | outlineVariant @0.3 | surface | 1.13 | 1.0 | History dividers | PASS |
@@ -66,8 +70,12 @@ Fixed pairs (DefaultDarkColorScheme):
 | onPrimaryContainer | primaryContainer | 12.98 | 4.5 | primary containers | PASS |
 | error | surface | 5.75 | 4.5 | error text on cards/sheets | PASS |
 | error | surfaceVariant | 4.66 | 4.5 | error text on variant cards | PASS |
+| onErrorContainer | errorContainer | 12.77 | 4.5 | error banners/cards/chips: interrupted banner, wiped-imports banner, OAuth error card, no-fit FitChip (TASK-1186) | PASS |
+| primary | errorContainer | 4.94 | 4.5 | unstyled TextButton actions on error banners: Dismiss (interrupted), Forget (wiped imports); M3's TextButton default content color is primary (TASK-1186 review) | PASS |
+| error | errorContainer | 4.52 | 4.5 | OAuth error-card icon tint on the errorContainer card (TASK-1186 review) | PASS |
+| secondary | surfaceVariant | 6.41 | 3.0 | History status icons: PROCESSING/PAUSED tint on row cards (TASK-1186) | PASS |
 | tertiary | surface | 5.70 | 4.5 | tertiary accents | PASS |
-| onSurfaceVariant @0.65 | surface | 3.22 | 3.0 | History playback icons (TASK-1184 fix) | PASS |
+| onSurfaceVariant @0.65 | background | 3.13 | 3.0 | History empty/no-results state icons (TASK-1184 fix; the where-text corrected by TASK-1186 review: the 0.65 consumers are the empty-history and search-no-results icons) | PASS |
 | surfaceVariant @0.3 | surface | 1.06 | 1.0 | ModelTab download veil | PASS |
 | primaryContainer @0.5 | surface | 1.11 | 1.0 | PromptSettings row tint | PASS |
 | outlineVariant @0.3 | surface | 1.16 | 1.0 | History dividers | PASS |
@@ -101,8 +109,12 @@ Fixed pairs (DefaultLightColorScheme):
 | onPrimaryContainer | primaryContainer | 3.60 | 4.5 | primary containers | **FAIL** |
 | error | surface | 10.10 | 4.5 | error text on cards/sheets | PASS |
 | error | surfaceVariant | 8.25 | 4.5 | error text on variant cards | PASS |
+| onErrorContainer | errorContainer | 7.61 | 4.5 | error banners/cards/chips: interrupted banner, wiped-imports banner, OAuth error card, no-fit FitChip (TASK-1186) | PASS |
+| primary | errorContainer | 4.96 | 4.5 | unstyled TextButton actions on error banners: Dismiss (interrupted), Forget (wiped imports); M3's TextButton default content color is primary (TASK-1186 review) | PASS |
+| error | errorContainer | 5.76 | 4.5 | OAuth error-card icon tint on the errorContainer card (TASK-1186 review) | PASS |
+| secondary | surfaceVariant | 10.03 | 3.0 | History status icons: PROCESSING/PAUSED tint on row cards (TASK-1186) | PASS |
 | tertiary | surface | 9.90 | 4.5 | tertiary accents | PASS |
-| onSurfaceVariant @0.65 | surface | 5.36 | 3.0 | History playback icons (TASK-1184 fix) | PASS |
+| onSurfaceVariant @0.65 | background | 5.55 | 3.0 | History empty/no-results state icons (TASK-1184 fix; the where-text corrected by TASK-1186 review: the 0.65 consumers are the empty-history and search-no-results icons) | PASS |
 | surfaceVariant @0.3 | surface | 1.06 | 1.0 | ModelTab download veil | PASS |
 | primaryContainer @0.5 | surface | 1.98 | 1.0 | PromptSettings row tint | PASS |
 | outlineVariant @0.3 | surface | 1.16 | 1.0 | History dividers | PASS |
@@ -136,8 +148,12 @@ Fixed pairs (WhatsAppDarkColorScheme):
 | onPrimaryContainer | primaryContainer | 8.76 | 4.5 | primary containers | PASS |
 | error | surface | 6.46 | 4.5 | error text on cards/sheets | PASS |
 | error | surfaceVariant | 4.80 | 4.5 | error text on variant cards | PASS |
+| onErrorContainer | errorContainer | 11.70 | 4.5 | error banners/cards/chips: interrupted banner, wiped-imports banner, OAuth error card, no-fit FitChip (TASK-1186) | PASS |
+| primary | errorContainer | 3.13 | 4.5 | unstyled TextButton actions on error banners: Dismiss (interrupted), Forget (wiped imports); M3's TextButton default content color is primary (TASK-1186 review) | **FAIL** |
+| error | errorContainer | 4.89 | 4.5 | OAuth error-card icon tint on the errorContainer card (TASK-1186 review) | PASS |
+| secondary | surfaceVariant | 1.48 | 3.0 | History status icons: PROCESSING/PAUSED tint on row cards (TASK-1186) | **FAIL** |
 | tertiary | surface | 3.30 | 4.5 | tertiary accents | **FAIL** |
-| onSurfaceVariant @0.65 | surface | 3.40 | 3.0 | History playback icons (TASK-1184 fix) | PASS |
+| onSurfaceVariant @0.65 | background | 3.23 | 3.0 | History empty/no-results state icons (TASK-1184 fix; the where-text corrected by TASK-1186 review: the 0.65 consumers are the empty-history and search-no-results icons) | PASS |
 | surfaceVariant @0.3 | surface | 1.09 | 1.0 | ModelTab download veil | PASS |
 | primaryContainer @0.5 | surface | 1.07 | 1.0 | PromptSettings row tint | PASS |
 | outlineVariant @0.3 | surface | 1.16 | 1.0 | History dividers | PASS |
@@ -171,8 +187,12 @@ Fixed pairs (WhatsAppLightColorScheme):
 | onPrimaryContainer | primaryContainer | 4.03 | 4.5 | primary containers | **FAIL** |
 | error | surface | 10.46 | 4.5 | error text on cards/sheets | PASS |
 | error | surfaceVariant | 8.86 | 4.5 | error text on variant cards | PASS |
+| onErrorContainer | errorContainer | 8.45 | 4.5 | error banners/cards/chips: interrupted banner, wiped-imports banner, OAuth error card, no-fit FitChip (TASK-1186) | PASS |
+| primary | errorContainer | 4.89 | 4.5 | unstyled TextButton actions on error banners: Dismiss (interrupted), Forget (wiped imports); M3's TextButton default content color is primary (TASK-1186 review) | PASS |
+| error | errorContainer | 6.34 | 4.5 | OAuth error-card icon tint on the errorContainer card (TASK-1186 review) | PASS |
+| secondary | surfaceVariant | 8.65 | 3.0 | History status icons: PROCESSING/PAUSED tint on row cards (TASK-1186) | PASS |
 | tertiary | surface | 6.75 | 4.5 | tertiary accents | PASS |
-| onSurfaceVariant @0.65 | surface | 4.66 | 3.0 | History playback icons (TASK-1184 fix) | PASS |
+| onSurfaceVariant @0.65 | background | 4.80 | 3.0 | History empty/no-results state icons (TASK-1184 fix; the where-text corrected by TASK-1186 review: the 0.65 consumers are the empty-history and search-no-results icons) | PASS |
 | surfaceVariant @0.3 | surface | 1.04 | 1.0 | ModelTab download veil | PASS |
 | primaryContainer @0.5 | surface | 1.88 | 1.0 | PromptSettings row tint | PASS |
 | outlineVariant @0.3 | surface | 1.18 | 1.0 | History dividers | PASS |
@@ -206,8 +226,12 @@ Fixed pairs (TelegramDarkColorScheme):
 | onPrimaryContainer | primaryContainer | 7.56 | 4.5 | primary containers | PASS |
 | error | surface | 6.46 | 4.5 | error text on cards/sheets | PASS |
 | error | surfaceVariant | 4.60 | 4.5 | error text on variant cards | PASS |
+| onErrorContainer | errorContainer | 12.64 | 4.5 | error banners/cards/chips: interrupted banner, wiped-imports banner, OAuth error card, no-fit FitChip (TASK-1186) | PASS |
+| primary | errorContainer | 3.58 | 4.5 | unstyled TextButton actions on error banners: Dismiss (interrupted), Forget (wiped imports); M3's TextButton default content color is primary (TASK-1186 review) | **FAIL** |
+| error | errorContainer | 5.02 | 4.5 | OAuth error-card icon tint on the errorContainer card (TASK-1186 review) | PASS |
+| secondary | surfaceVariant | 1.89 | 3.0 | History status icons: PROCESSING/PAUSED tint on row cards (TASK-1186) | **FAIL** |
 | tertiary | surface | 5.75 | 4.5 | tertiary accents | PASS |
-| onSurfaceVariant @0.65 | surface | 3.67 | 3.0 | History playback icons (TASK-1184 fix) | PASS |
+| onSurfaceVariant @0.65 | background | 3.50 | 3.0 | History empty/no-results state icons (TASK-1184 fix; the where-text corrected by TASK-1186 review: the 0.65 consumers are the empty-history and search-no-results icons) | PASS |
 | surfaceVariant @0.3 | surface | 1.10 | 1.0 | ModelTab download veil | PASS |
 | primaryContainer @0.5 | surface | 1.07 | 1.0 | PromptSettings row tint | PASS |
 | outlineVariant @0.3 | surface | 1.16 | 1.0 | History dividers | PASS |
@@ -223,10 +247,15 @@ Fixed pairs (TelegramLightColorScheme):
 
 | Theme | Foreground | Background | Ratio | Needs | Where |
 |---|---|---|---|---|---|
+| DefaultDarkColorScheme | primary | errorContainer | 3.06 | 4.5 | unstyled TextButton actions on error banners: Dismiss (interrupted), Forget (wiped imports); M3's TextButton default content color is primary (TASK-1186 review) |
 | WhatsAppDarkColorScheme | onPrimaryContainer | primaryContainer | 3.60 | 4.5 | primary containers |
 | WhatsAppLightColorScheme | primary | surface | 4.14 | 4.5 | links; also icons/bars |
 | WhatsAppLightColorScheme | onPrimary | primary | 4.14 | 4.5 | buttons, Active pill text |
+| WhatsAppLightColorScheme | primary | errorContainer | 3.13 | 4.5 | unstyled TextButton actions on error banners: Dismiss (interrupted), Forget (wiped imports); M3's TextButton default content color is primary (TASK-1186 review) |
+| WhatsAppLightColorScheme | secondary | surfaceVariant | 1.48 | 3.0 | History status icons: PROCESSING/PAUSED tint on row cards (TASK-1186) |
 | WhatsAppLightColorScheme | tertiary | surface | 3.30 | 4.5 | tertiary accents |
 | TelegramDarkColorScheme | onPrimary | primary | 3.90 | 4.5 | buttons, Active pill text |
 | TelegramDarkColorScheme | onPrimaryContainer | primaryContainer | 4.03 | 4.5 | primary containers |
 | TelegramLightColorScheme | onSecondary | secondary | 2.65 | 4.5 | brand-secondary sites: catalog variant badge, VadAdvisoryCard dismiss (TASK-1185 tradeoffs) |
+| TelegramLightColorScheme | primary | errorContainer | 3.58 | 4.5 | unstyled TextButton actions on error banners: Dismiss (interrupted), Forget (wiped imports); M3's TextButton default content color is primary (TASK-1186 review) |
+| TelegramLightColorScheme | secondary | surfaceVariant | 1.89 | 3.0 | History status icons: PROCESSING/PAUSED tint on row cards (TASK-1186) |

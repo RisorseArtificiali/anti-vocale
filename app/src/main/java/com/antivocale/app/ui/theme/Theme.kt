@@ -37,6 +37,12 @@ enum class ThemeMode(val displayName: String) {
 // carry darker reds (DefaultLight #C62222, WhatsApp/Telegram light
 // #B32828) and the dark schemes use the material3 dark baseline #F2B8B5;
 // docs/accessibility-audit.md is the tracking table.
+//
+// TASK-1186: errorContainer/onErrorContainer pinned in all six schemes
+// (M3 1.5.0 baseline for the Default theme, extracted from the
+// ColorLightTokens/ColorDarkTokens bytecode like the other baseline pins;
+// brand-adjusted for WhatsApp/Telegram: the red family stays, only the
+// warmth shifts, with WhatsApp leaning warm and Telegram leaning cool).
 internal val DefaultDarkColorScheme = darkColorScheme(
     // TASK-1182: pinned to the material3 1.5.0 baseline (extracted from
     // ColorLightTokens/ColorDarkTokens bytecode) so the accessibility
@@ -61,6 +67,8 @@ internal val DefaultDarkColorScheme = darkColorScheme(
     onSurfaceVariant = Color(0xFFCBD5E1),
     error = Color(0xFFFCA5A5),
     onError = Color(0xFF450A0A),
+    errorContainer = Color(0xFF8C1D18),
+    onErrorContainer = Color(0xFFF9DEDC),
     surfaceDim = Color(0xFF0B1222),
     surfaceBright = Color(0xFF374357),
     // TASK-605 (d): every scheme's container ramp is hand-tuned between its
@@ -99,6 +107,8 @@ internal val DefaultLightColorScheme = lightColorScheme(
     onSurfaceVariant = Color(0xFF475569),
     error = Color(0xFFC62222),
     onError = Color(0xFFFFFFFF),
+    errorContainer = Color(0xFFF9DEDC),
+    onErrorContainer = Color(0xFF410E0B),
     surfaceDim = Color(0xFFD5DBE5),
     surfaceBright = Color(0xFFFAFCFF),
     surfaceContainerLowest = Color(0xFFFEFCFF),
@@ -133,6 +143,8 @@ internal val WhatsAppDarkColorScheme = darkColorScheme(
     onSurfaceVariant = Color(0xFFB8D4C8),
     error = Color(0xFFF2B8B5),
     onError = Color(0xFF2D0A0A),
+    errorContainer = Color(0xFF821D12),
+    onErrorContainer = Color(0xFFF7DDD3),
     surfaceDim = Color(0xFF09121A),
     surfaceBright = Color(0xFF36424C),
     surfaceContainerLowest = Color(0xFF0B141A),
@@ -166,6 +178,8 @@ internal val WhatsAppLightColorScheme = lightColorScheme(
     onSurfaceVariant = Color(0xFF3B5240),
     error = Color(0xFFB32828),
     onError = Color(0xFFFFFFFF),
+    errorContainer = Color(0xFFF7DAD0),
+    onErrorContainer = Color(0xFF47120A),
     surfaceDim = Color(0xFFCBE8CD),
     surfaceBright = Color(0xFFFCFDF6),
     surfaceContainerLowest = Color(0xFFFEFCFF),
@@ -200,6 +214,8 @@ internal val TelegramDarkColorScheme = darkColorScheme(
     onSurfaceVariant = Color(0xFFB0BEC5),
     error = Color(0xFFF2B8B5),
     onError = Color(0xFF2D0A0A),
+    errorContainer = Color(0xFF78171F),
+    onErrorContainer = Color(0xFFF7DDE2),
     surfaceDim = Color(0xFF070B10),
     surfaceBright = Color(0xFF333D48),
     surfaceContainerLowest = Color(0xFF0A0E14),
@@ -233,6 +249,8 @@ internal val TelegramLightColorScheme = lightColorScheme(
     onSurfaceVariant = Color(0xFF37474F),
     error = Color(0xFFB32828),
     onError = Color(0xFFFFFFFF),
+    errorContainer = Color(0xFFF8DCE1),
+    onErrorContainer = Color(0xFF3E1016),
     surfaceDim = Color(0xFFD3E1EC),
     surfaceBright = Color(0xFFFDFEFE),
     surfaceContainerLowest = Color(0xFFFCFDFD),

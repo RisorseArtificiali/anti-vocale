@@ -92,4 +92,16 @@ class ContrastContractTest {
             assertTrue("$name error ${"%.2f".format(r)}:1 < 4.5:1", r >= 4.5)
         }
     }
+
+    @Test
+    fun `errorContainer content passes on every scheme`() {
+        // TASK-1186: the pinned errorContainer/onErrorContainer pair backs
+        // the interrupted banner, the wiped-imports banner, the OAuth error
+        // card and the no-fit FitChip; the content is body/label text, so
+        // the bar is the app's readable-text 4.5:1 on every shipped scheme.
+        schemes.forEach { (name, scheme) ->
+            val r = ratio(scheme.onErrorContainer, scheme.errorContainer)
+            assertTrue("$name onErrorContainer ${"%.2f".format(r)}:1 < 4.5:1", r >= 4.5)
+        }
+    }
 }
