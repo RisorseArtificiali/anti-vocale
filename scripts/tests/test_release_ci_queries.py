@@ -25,6 +25,14 @@ with open(state + "/gh.log", "a") as log:
     log.write(json.dumps(args) + "\\n")
 if args[:2] == ["workflow", "run"]:
     sys.exit(0)
+if args[:1] == ["api"]:
+    if "deployment-branch-policies" in args[1]:
+        print("main\\nrelease/*")
+    elif args[1].startswith("repos/k2-fsa/sherpa-onnx/"):
+        print("abc123")
+    else:
+        sys.exit(1)
+    sys.exit(0)
 if args[:2] != ["run", "list"]:
     sys.exit(1)
 flags, rest = {}, args[2:]
@@ -186,3 +194,75 @@ def test_stagger_gh_failure_is_reported(tmp_path, ci, warning):
 def test_dispatch_run_id_capture(tmp_path, release, verdict):
     out = _prepare(tmp_path, ci=[[]], release=release)
     assert verdict in out, out
+
+
+def _green_side_branch(tmp_path: Path) -> dict:
+    """A side-branch tree where every preflight check but 9 passes."""
+    env = _sandbox(tmp_path, "release-preflight.sh", {"ci.yml": [[]]})
+    repo = tmp_path / "repo"
+    # The sandbox copy must not overwrite a real preflight's /tmp files.
+    script = repo / "scripts" / "release-preflight.sh"
+    script.write_text(script.read_text(encoding="utf-8").replace(
+        "/tmp/preflight-", f"{tmp_path}/preflight-"), encoding="utf-8")
+    files = {
+        "app/build.gradle.kts":
+            'versionCode = 1\nversionName = "1.0.0"\n'
+            'requireNotNull(defaultConfig.versionCode)\n'
+            'baseVersionCode * 10\n'
+            'val abiCode = when (abi) {\n"arm64-v8a" -> 1\nelse -> 0\n}\n',
+        "app/libs/sherpa-onnx.aar": "12345",
+        "scripts/fetch-sherpa-aar.sh": 'SHERPA_ONNX_VERSION="1.2.3"\n',
+        "scripts/extract-release-notes.py":
+            "import pathlib, sys\n"
+            "out = pathlib.Path(sys.argv[2])\n"
+            "out.mkdir(parents=True, exist_ok=True)\n"
+            "for loc in ('en-US', 'it-IT'):\n"
+            "    (out / ('whatsnew-' + loc)).write_text('notes')\n",
+        "fastlane/metadata/android/en-US/changelogs/1.txt": "notes",
+        ".github/workflows/android-release.yml":
+            "needs: [test, build]\n"
+            "needs: [test, build, reproducible-fdroid, publish-play-store]\n",
+        "../fork-data/metadata/com.antivocale.app.yml":
+            f"    commit: {SHA}\n    versionCode: 11\n"
+            "      - sherpa_onnx@abc123\nCurrentVersionCode: 11\n",
+    }
+    for name, body in files.items():
+        path = repo / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(body, encoding="utf-8")
+    _exe(tmp_path / "bin" / "curl", "#!/bin/sh\necho 'content-length: 5'\n")
+    _git(repo, "init", "-q", "-b", "release/1.0.x")
+    env["FORK_DATA_DIR"] = str(tmp_path / "fork-data")
+    return env
+
+
+def _preflight(tmp_path: Path, env: dict, *extra: str):
+    return subprocess.run(
+        ["bash", str(tmp_path / "repo" / "scripts" / "release-preflight.sh"),
+         "--tag", "v1.0.0", "--commit", SHA, *extra],
+        env=env, capture_output=True, text=True)
+
+
+def test_preflight_side_branch_without_ci_run_names_skip_flag(tmp_path):
+    out = _preflight(tmp_path, _green_side_branch(tmp_path))
+    assert out.returncode == 1, out.stdout + out.stderr
+    assert "PREFLIGHT FAIL: 1 check(s)" in out.stdout, out.stdout
+    failure = next(l for l in out.stdout.splitlines() if l.startswith("FAIL"))
+    assert "--skip-ci-check" in failure
+    assert "--offline" not in failure
+
+
+def test_preflight_skip_ci_check_skips_only_check_9(tmp_path):
+    env = _green_side_branch(tmp_path)
+    out = _preflight(tmp_path, env, "--skip-ci-check")
+    assert out.returncode == 0, out.stdout + out.stderr
+    lines = out.stdout.splitlines()
+    for ran in ("OK   sherpa AAR on disk matches upstream",
+                "OK   recipe vercodes: 11",
+                "OK   recipe sherpa srclib pin",
+                "OK   deployment-branch policy admits release/1.0.x",
+                "WARN CI verdict NOT checked (--skip-ci-check)",
+                "PREFLIGHT PASS (v1.0.0), CI verdict NOT checked"):
+        assert any(l.startswith(ran) for l in lines), ran + "\n" + out.stdout
+    assert not any(l.startswith("OK") and "CI " in l for l in lines), out.stdout
+    assert not any(c[:2] == ["run", "list"] for c in _gh_calls(tmp_path))

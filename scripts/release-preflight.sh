@@ -10,6 +10,8 @@
 #         BUILD-FIRST: the tag does not exist yet; check the recipe against
 #         the bump commit instead (TASK-446 order: tag is born at publish)
 #   scripts/release-preflight.sh --offline       # skip gh/api/curl checks
+#   scripts/release-preflight.sh --skip-ci-check # skip ONLY check 9 (a side
+#         branch has no CI push run); warns that the verdict was NOT checked
 #
 # Checks (each prints OK or FAIL; any FAIL exits non-zero at the end):
 #  1. versionName/versionCode consistent; per-ABI codes = base*10+{the ABI
@@ -36,7 +38,7 @@
 #     gate (TASK-683.4). Online only.
 #  9. The commit being tagged has a green CI (ci.yml) run (the v1.18.2
 #     lesson: a tag cut over a red base burns a full release cycle). Online
-#     only; --offline skips.
+#     only; --offline and --skip-ci-check skip.
 set -uo pipefail
 
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -49,16 +51,19 @@ FORK_DIR="${FORK_DATA_DIR:-$HOME/data/repo/personal/fdroid-data}"
 FORK_BRANCH="$(git -C "$FORK_DIR" branch --show-current 2>/dev/null)"
 RECIPE_REL="metadata/com.antivocale.app.yml"
 OFFLINE=0
+SKIP_CI=0
 TAG=""
 COMMIT=""
 
 failures=0
 ok()   { echo "OK   $*"; }
 fail() { echo "FAIL $*"; failures=$((failures+1)); }
+warn() { echo "WARN $*"; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --offline) OFFLINE=1 ;;
+    --skip-ci-check) SKIP_CI=1 ;;
     --tag) shift; TAG="${1:-}" ;;
     --commit) shift; COMMIT="${1:-}" ;;
     *) echo "unknown arg: $1" >&2; exit 2 ;;
@@ -257,8 +262,10 @@ fi
 # The release commit 9fe94be7 was cut while its own CI run was red (a network
 # blip on the base had masked the state), and the release-event run burned a
 # full cycle on that. A tag must not leave from a commit whose newest CI
-# verdict is red or still unknown; --offline skips this check.
-if [ "$OFFLINE" -eq 0 ]; then
+# verdict is red or still unknown; --offline and --skip-ci-check skip this check.
+if [ "$SKIP_CI" -eq 1 ]; then
+  warn "CI verdict NOT checked (--skip-ci-check): nothing here says the tagged commit is green"
+elif [ "$OFFLINE" -eq 0 ]; then
   ref="${COMMIT:-$(git -C "$REPO_DIR" rev-parse HEAD)}"
   # gh run list --commit silently returns nothing for shas it should match
   # (TASK-1147's watcher quirk): list recent runs of the workflow and match
@@ -272,7 +279,7 @@ if [ "$OFFLINE" -eq 0 ]; then
       --jq 'map(select(.headSha == $ENV.REF)) | max_by(.databaseId) | if . then "\(.databaseId)|\(.status)|\(.conclusion // "-")" else "" end' 2>/dev/null); then
     if [ -z "$newest" ]; then
       if [ -n "$branch" ] && [ "$branch" != "main" ]; then
-        fail "no CI run for ${ref:0:8} on side branch '$branch' (only a push to main counts, and a release dispatch creates no CI run): run the local battery and pass --offline, which skips every online check"
+        fail "no CI run for ${ref:0:8} on side branch '$branch' (only a push to main counts, and a release dispatch creates no CI run): run the local battery and pass --skip-ci-check to release-preflight.sh, which skips only this check (release-fdroid-references.sh prepare and release-create.sh do not forward it)"
       else
         fail "no CI run for ${ref:0:8}: push the commit and let CI finish before tagging (or --offline to skip this check)"
       fi
@@ -292,12 +299,14 @@ if [ "$OFFLINE" -eq 0 ]; then
 fi
 
 echo
+skipped=""
+[ "$SKIP_CI" -eq 1 ] && skipped=", CI verdict NOT checked"
 if [ "$failures" -eq 0 ]; then
-  echo "PREFLIGHT PASS ($TAG)"
+  echo "PREFLIGHT PASS ($TAG)$skipped"
   echo "Reminders: never 'gh release upload --clobber' canonical asset names;"
   echo "dispatch with -f tag only rebuilds references; Play rejects a re-upload"
   echo "of an already-uploaded versionCode (fix notes in console instead)."
 else
-  echo "PREFLIGHT FAIL: $failures check(s) failed ($TAG)"
+  echo "PREFLIGHT FAIL: $failures check(s) failed ($TAG)$skipped"
 fi
 exit "$([ "$failures" -eq 0 ] && echo 0 || echo 1)"
