@@ -2149,7 +2149,9 @@ class TranscriptionOrchestrator @Inject constructor(
                 return SummaryGeneration(candidate)
             }
             val singleFailure = generated.exceptionOrNull()
-            if (singleFailure == null || !SummaryPolicy.isPrefillOverflow(singleFailure)) {
+            if (singleFailure == null ||
+                singleFailure !is TranscriptionException.PrefillOverflow
+            ) {
                 return SummaryGeneration(null, failure = singleFailure)
             }
             Log.i(TAG, "Summary stage: single-shot overflowed a fresh session's state entries; chunking")
@@ -2167,8 +2169,8 @@ class TranscriptionOrchestrator @Inject constructor(
         var lastFailure: Throwable? = null
         var droppedChunks = 0
         for ((index, chunk) in chunks.withIndex()) {
-            // TASK-659: mechanics of the adaptive re-split (the WHY lives in
-            // SummaryPolicy.isPrefillOverflow's KDoc): an overflowing chunk
+            // TASK-659: mechanics of the adaptive re-split (the WHY lives at
+            // LlmManager's boundary classifier, next to the anchor): an overflowing chunk
             // re-splits ONCE at half budget, pieces generate in place (the
             // worklist keeps the single wedge-abort and drop sites below),
             // and a piece never re-splits again.
@@ -2207,9 +2209,7 @@ class TranscriptionOrchestrator @Inject constructor(
                 // (the signal is per-session and content-dependent), so a
                 // same-script sibling chunk pays its own one prefill before
                 // halving: accepted cost, bounded by the chunk count.
-                if (unit.canResplit && failure != null &&
-                    SummaryPolicy.isPrefillOverflow(failure)
-                ) {
+                if (unit.canResplit && failure is TranscriptionException.PrefillOverflow) {
                     val budget = (unit.text.length / 2).coerceAtLeast(RE_SPLIT_FLOOR_CHARS / 2)
                     val pieces = SummaryPolicy.reSplitPieces(unit.text, budget)
                     Log.i(TAG, "Summary map stage: unit of chunk ${index + 1}/${chunks.size} overflowed a fresh " +

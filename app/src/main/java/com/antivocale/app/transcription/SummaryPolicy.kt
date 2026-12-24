@@ -101,37 +101,6 @@ object SummaryPolicy {
     }
 
     /**
-     * TASK-659: recognizes the summary engine's state-entry overflow. The
-     * map stage budgets chunks in CHARS while a fresh LiteRT session holds
-     * a bounded number of TOKEN state entries, so a chunk from a script
-     * with a worse chars-per-token ratio (Thai, Indic, CJK) can overflow
-     * even a fresh session; the JNI surfaces it as LiteRtLmJniException
-     * "Prefill input length exceeds available state entries" (device
-     * evidence 2026-09-25), possibly wrapped, so the message chain is
-     * walked. The substring is the ONLY signal the engine gives; if
-     * sherpa-onnx/LiteRT ever exposes a typed error, switch there.
-     */
-    fun isPrefillOverflow(failure: Throwable?): Boolean {
-        // DRAFT-11: the typed verdict first (LlmManager wraps the JNI signal
-        // at the boundary); the string walk stays for legacy causes and any
-        // path the boundary wrap has not reached.
-        if (failure is TranscriptionException.PrefillOverflow) return true
-        // Cause chain AND suppressed exceptions (a wrapping layer may attach
-        // the real JNI failure as suppressed, the LlmManager cancellation
-        // path already uses addSuppressed), with a depth cap against cyclic
-        // chains some wrapping frameworks construct: the summary pass must
-        // never hang on a pathological chain.
-        fun match(t: Throwable?, depth: Int): Boolean {
-            if (t == null || depth > 8) return false
-            if (t is TranscriptionException.PrefillOverflow) return true
-            if (t.message?.contains(PREFILL_OVERFLOW_SIGNAL) == true) return true
-            if (match(t.cause, depth + 1)) return true
-            return t.suppressed.any { match(it, depth + 1) }
-        }
-        return match(failure, 0)
-    }
-
-    /**
      * TASK-659: the pieces one adaptive re-split of [text] yields at [budget]
      * chars, with a tail piece too short to ever pass the summary guards
      * merged into its predecessor (a sub-floor tail would burn a full
@@ -182,11 +151,4 @@ object SummaryPolicy {
 
     /** Ceiling relative to the transcript; see [acceptableSummary]. */
     const val MAX_SUMMARY_FRACTION = 1.2
-
-    /** TASK-659: the LiteRT JNI message on state-entry overflow; see
-     *  [isPrefillOverflow] (the only signal the engine gives). */
-    // Anchored to the full fixed phrase (the truncated prefix would also
-    // match a different future limit sharing the preamble); this is the
-    // only signal the engine gives (device wording 2026-09-25).
-    const val PREFILL_OVERFLOW_SIGNAL = "exceeds available state entries"
 }

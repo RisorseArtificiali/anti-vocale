@@ -609,10 +609,10 @@ class TranscriptionOrchestratorSummaryPassTest : TranscriptionOrchestratorTestBa
 
     // ---- TASK-659: prefill-overflow re-split in the map stage ----
 
-    /** The engine's state-entry overflow signal, wrapped the way a JNI
-     *  failure may reach the orchestrator (the detector walks causes). */
-    private fun prefillOverflow(): Throwable = IllegalStateException(
-        "text generation failed",
+    /** The engine's state-entry overflow as the orchestrator receives it:
+     *  the typed verdict LlmManager's boundary raises over the JNI failure
+     *  (the shape production delivers across the backend seam). */
+    private fun prefillOverflow(): Throwable = TranscriptionException.PrefillOverflow(
         RuntimeException(
             "Prefill input length exceeds available state entries (remaining capacity: 1398)"))
 

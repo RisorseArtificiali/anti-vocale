@@ -113,6 +113,62 @@ open class LlmManager @Inject constructor(
         private const val DEFAULT_NATIVE_CANCEL_TIMEOUT_MS = 5_000L
         private const val MAX_TOKENS = 2048
 
+        /**
+         * TASK-659/1263: the anchor of the LiteRT engine's state-entry
+         * overflow. The summary pass stages its map chunks in CHARS while a
+         * LiteRT conversation holds a bounded number of TOKEN state
+         * entries, so a chunk from a script with a worse chars-per-token
+         * ratio (Thai, Indic, CJK) can overflow even a fresh session; the
+         * JNI surfaces it as LiteRtLmJniException, possibly wrapped.
+         * TASK-1263 source lookup at v0.21.0: TWO producer wordings share
+         * this suffix ("Prefill input length exceeds available state
+         * entries" and "Chosen prefill work group size exceeds available
+         * state entries"); the full phrase anchors both, and a truncated
+         * prefix would also match a different future limit sharing the
+         * preamble. This substring is the only signal the JNI gives; if
+         * LiteRT ever exposes a typed error, switch there.
+         */
+        private const val STATE_ENTRY_OVERFLOW_ANCHOR = "exceeds available state entries"
+
+        /**
+         * TASK-1263: recognizes the engine's overflow signal ONCE, at the
+         * boundary where the JNI message exists before any wrapping. The
+         * cause chain AND suppressed exceptions are walked (a wrapping layer
+         * may attach the real JNI failure as suppressed) with a depth cap
+         * against cyclic chains: a generation path must never hang on a
+         * pathological chain. Every consumer dispatches on the typed
+         * [TranscriptionException.PrefillOverflow]
+         * verdict raised over a matching failure, never on this string.
+         */
+        internal fun hasPrefillOverflowSignal(failure: Throwable?): Boolean {
+            fun match(t: Throwable?, depth: Int): Boolean {
+                if (t == null || depth > 8) return false
+                if (t is TranscriptionException.PrefillOverflow) return true
+                if (t.message?.contains(STATE_ENTRY_OVERFLOW_ANCHOR) == true) return true
+                if (match(t.cause, depth + 1)) return true
+                return t.suppressed.any { match(it, depth + 1) }
+            }
+            return match(failure, 0)
+        }
+
+        /**
+         * TASK-1263: the boundary wrap every generation-failure exit of
+         * generateUnderCeiling rides: the typed
+         * [TranscriptionException.PrefillOverflow] verdict over a matching
+         * failure (original preserved as cause), the failure itself
+         * unchanged otherwise. Both catch arms route through here so a
+         * wrapped overflow is typed whichever Throwable face the engine's
+         * onError gave it, including a NATIVE cancellation carrying the JNI
+         * failure (the F4 arbitrary-Throwable channel). Internal for the
+         * pinned unit test.
+         */
+        internal fun wrapGenerationFailure(failure: Exception): Throwable =
+            if (hasPrefillOverflowSignal(failure)) {
+                TranscriptionException.PrefillOverflow(failure)
+            } else {
+                failure
+            }
+
         // Single source of truth for the LiteRT conversation/sampler config of TEXT
         // pass generations (each generation creates its own fresh conversation with
         // this config). Hoisted so the text path cannot drift. Internal for the
@@ -672,7 +728,7 @@ open class LlmManager @Inject constructor(
             } else {
                 // TASK-607 F5: the project's typed seam, not the raw JDK type
                 // (any future wrapping stays compiler-checkable).
-                Result.failure(com.antivocale.app.transcription.TranscriptionException.GenerationTimeout(
+                Result.failure(TranscriptionException.GenerationTimeout(
                     "LiteRT $label generation timed out after ${generationTimeoutMs / 1000}s"))
             }
         } else {
@@ -688,23 +744,21 @@ open class LlmManager @Inject constructor(
         // surfaces as a generation failure and degrades gracefully.
         if (kotlinx.coroutines.currentCoroutineContext().isActive) {
             Log.e(TAG, "LiteRT $label generation hit a NATIVE cancellation (caller job alive): treating as failure", e)
-            Result.failure(e)
+            // TASK-1263: the F4 channel is an arbitrary Throwable, so the
+            // native cancel may CARRY the JNI overflow in its chain; the
+            // boundary wrap types it here instead of letting the consumers
+            // string-match (the pre-1263 fallback this replaces).
+            Result.failure(wrapGenerationFailure(e))
         } else {
             throw e
         }
     } catch (e: Exception) {
         Log.e(TAG, "LiteRT $label generation failed", e)
-        // DRAFT-11: the ONE place the JNI overflow message exists unwrapped.
-        // The typed verdict replaces the consumers' string matching; the
-        // anchored phrase is the only signal the JNI gives.
-        if (e.message?.contains(
-                com.antivocale.app.transcription.SummaryPolicy.PREFILL_OVERFLOW_SIGNAL) == true
-        ) {
-            Result.failure(
-                com.antivocale.app.transcription.TranscriptionException.PrefillOverflow(e))
-        } else {
-            Result.failure(e)
-        }
+        // TASK-1263: the ONE place the JNI overflow message exists
+        // unwrapped; the anchored phrase, cause-chain walked in the wrap,
+        // is the only signal the JNI gives, and the typed verdict is what
+        // every consumer dispatches on.
+        Result.failure(wrapGenerationFailure(e))
     }
 
     /**

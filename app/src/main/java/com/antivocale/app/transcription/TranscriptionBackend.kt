@@ -277,11 +277,11 @@ sealed class BackendConfig {
 sealed class TranscriptionException(message: String, cause: Throwable? = null) :
     Exception(message, cause) {
     /**
-     * DRAFT-11 (TASK-659): the LLM engine rejected a generation because its
-     * fresh conversation's state entries cannot hold the prefill. Typed at
-     * the LlmManager boundary (the one place the JNI message exists before
-     * any wrapping) so consumers match the CLASS, with the string walk kept
-     * only as the legacy-cause fallback.
+     * TASK-659/1263: the LLM engine rejected a generation because the
+     * conversation's state entries cannot hold the prefill. Raised at the
+     * LlmManager boundary, the one place the JNI message exists before any
+     * wrapping (cause-chain walked there), so every consumer dispatches on
+     * the CLASS.
      */
     class PrefillOverflow(cause: Throwable? = null) :
         TranscriptionException("Prefill input length exceeds available state entries", cause)
