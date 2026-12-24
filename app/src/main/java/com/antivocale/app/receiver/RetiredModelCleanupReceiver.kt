@@ -31,9 +31,11 @@ import java.io.File
  * Models-tab startup lane posts ONE notice on the fixed id below: Keep
  * records the decision, Free up space opens the explicit confirm activity
  * whose Delete frees exactly the found retired artifacts. Either choice
- * records the decision permanently; the notice never posts again after a
- * recorded decision (the pure policy is [RetiredModelDirs.shouldPostNotice];
- * a dismissal without a choice leaves the decision unset so a later scan may
+ * records the decision permanently, except a Free whose delete pass
+ * leaves a survivor on disk (that records nothing, so the notice may
+ * re-offer); the notice never posts again after a recorded decision
+ * (the pure policy is [RetiredModelDirs.shouldPostNotice]; a dismissal
+ * without a choice leaves the decision unset so a later scan may
  * re-offer).
  *
  * Same fixed id, same channel and same best-effort post discipline as the
@@ -140,10 +142,15 @@ object RetiredModelCleanup {
     /**
      * The Free arm: delete exactly the named artifacts (every name must be
      * in the frozen retired set; anything else is dropped, so a crafted
-     * extra can never widen the delete), record the decision, retire the
-     * notice, and clear the generic llm modelPath preference when it
-     * pointed at or inside a deleted artifact (no dangling active path may
-     * survive its own files). Returns the freed byte total.
+     * extra can never widen the delete), then clear the generic llm
+     * modelPath preference when it pointed at or inside a deleted
+     * artifact (no dangling active path may survive its own files, partial
+     * pass included), and, only when the pass cleared every requested
+     * artifact (a partial failure leaves the offer alive so the survivor
+     * keeps its notice and retry surface), record the decision and retire
+     * the notice. Returns the freed byte total: the bytes of the targets
+     * that did go away, also on a partial pass (a partially emptied
+     * survivor contributes nothing).
      */
     suspend fun freeUp(
         context: Context,
@@ -153,11 +160,13 @@ object RetiredModelCleanup {
         val modelsDir = File(context.filesDir, RetiredModelDirs.MODELS_SUBDIR)
         var freed = 0L
         val deletedTargets = mutableListOf<File>()
+        val requestedTargets = mutableListOf<File>()
         for (name in names.distinct()) {
             // The delete boundary: only frozen retired names are eligible.
             if (name !in RetiredModelDirs.allArtifactNames) continue
             val target = File(modelsDir, name)
             if (!target.exists()) continue
+            requestedTargets += target
             val size = RetiredModelDirs.artifactSize(target)
             if (target.deleteRecursively()) {
                 freed += size
@@ -168,15 +177,20 @@ object RetiredModelCleanup {
                 Log.w(TAG, "Failed to delete retired model artifact '${target.name}'")
             }
         }
-        // The decision is the one-time anchor, so it records only when at
-        // least one target actually went away: a failed delete (a locked
-        // file, a partially deletable tree) must leave the offer alive, or
-        // the recorded choice would strand the artifact with no notice, no
-        // card and no retry surface.
+        // The active path must never outlive its own files, so it clears
+        // whenever anything actually went away, partial pass included.
         if (deletedTargets.isNotEmpty()) {
-            preferences.saveRetiredModelChoice(CHOICE_FREE)
             clearDanglingActivePath(preferences, deletedTargets)
-            RetiredModelNotice.cancel(context)
+            // The decision is the one-time anchor, so it records only when
+            // the pass actually cleared every requested artifact. The disk
+            // re-check, not the delete return values, is the witness: a
+            // partially deletable tree still exists, and a recorded choice
+            // over it would strand the survivor with no notice, no card
+            // and no retry surface.
+            if (requestedTargets.none { it.exists() }) {
+                preferences.saveRetiredModelChoice(CHOICE_FREE)
+                RetiredModelNotice.cancel(context)
+            }
         }
         return freed
     }
@@ -185,12 +199,15 @@ object RetiredModelCleanup {
      * The scripted free arm (the debug SPI): scan, refuse when nothing
      * retired is present (a decision must not be recorded for a delete
      * that did not happen), else free the found artifacts. Answers null
-     * when refused, the freed byte total otherwise; 0 means the artifacts
-     * were found but every delete failed, and no decision was recorded.
-     * The confirm dialog
-     * deliberately does NOT ride this: its Delete records the decision
-     * even on an empty delete, because there the user answered a notice
-     * that was actually delivered.
+     * when refused, the freed byte total otherwise; 0 means no target
+     * yielded bytes, either every delete failed or the found artifacts
+     * were themselves empty (a fully successful empty delete still
+     * records the decision). A partial pass answers the partial total
+     * and records no decision either; the decision is recorded exactly
+     * when no survivor remains. The confirm dialog rides the same
+     * [freeUp]: its Delete records the decision only when the pass
+     * cleared the found artifacts, so a delete that did not happen
+     * records nothing there too.
      */
     suspend fun freeFoundIfPresent(
         context: Context,

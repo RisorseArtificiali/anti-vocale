@@ -80,6 +80,57 @@ class RetiredModelCleanupTest {
     }
 
     @Test
+    fun `a partial delete failure leaves the offer alive`() = runTest {
+        val models = stagedModelsDir()
+        // The undeletable target: a read-only directory cannot lose its
+        // children (POSIX unlink needs the parent's write bit), so the
+        // tree cannot be fully removed however hard the pass tries.
+        val survivor = File(models, "gemma-3n-e2b")
+        assertTrue(survivor.setWritable(false))
+        try {
+            val freed = RetiredModelCleanup.freeUp(
+                context, preferences, artifacts(models).map { it.name })
+
+            // The deletable flat file went away and is accounted...
+            assertEquals(32L, freed)
+            assertFalse(File(models, "gemma-3n-E4B-it-int4.litertlm").exists())
+            // ...but the survivor is still on disk and the decision must
+            // stay unset: a recorded choice here would strand it with no
+            // notice, no card and no retry surface.
+            assertTrue(survivor.exists())
+            assertNull(preferences.retiredModelChoice.firstOrNull())
+        } finally {
+            // Give TemporaryFolder's cleanup back the write bit it needs.
+            survivor.setWritable(true)
+        }
+    }
+
+    @Test
+    fun `a partial delete failure still clears a path inside a deleted artifact`() = runTest {
+        val models = stagedModelsDir()
+        // The active path points AT the artifact this pass will delete,
+        // while the sibling directory survives read-only.
+        preferences._modelPath.value =
+            File(models, "gemma-3n-E4B-it-int4.litertlm").absolutePath
+        val survivor = File(models, "gemma-3n-e2b")
+        assertTrue(survivor.setWritable(false))
+        try {
+            val freed = RetiredModelCleanup.freeUp(
+                context, preferences, artifacts(models).map { it.name })
+
+            assertEquals(32L, freed)
+            assertTrue(survivor.exists())
+            // The decision stays unset (the survivor keeps its offer)...
+            assertNull(preferences.retiredModelChoice.firstOrNull())
+            // ...but the active path must not outlive the artifact that
+            // DID go away, or the retry pass can no longer see it.
+            assertNull(preferences._modelPath.value)
+        } finally {
+            survivor.setWritable(true)
+        }
+    }
+
+    @Test
     fun `free ignores names outside the frozen retired set`() = runTest {
         val models = stagedModelsDir()
 

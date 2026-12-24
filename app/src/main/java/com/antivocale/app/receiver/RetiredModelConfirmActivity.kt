@@ -25,8 +25,9 @@ import kotlinx.coroutines.withContext
  * not-exported activity holding one explicit dialog: what gets freed, its
  * size, Delete or Cancel. Cancel records nothing (the notice may re-offer
  * on a later scan); Delete drives the shared [RetiredModelCleanup.freeUp],
- * which records the decision permanently and frees exactly the named
- * retired artifacts.
+ * which frees exactly the named retired artifacts and records the decision
+ * when the pass clears them all (a partial failure leaves the offer
+ * alive).
  */
 @AndroidEntryPoint
 class RetiredModelConfirmActivity : ComponentActivity() {
