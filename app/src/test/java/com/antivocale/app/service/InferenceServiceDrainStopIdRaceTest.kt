@@ -66,9 +66,27 @@ import org.robolectric.annotation.Implements
  * id, which also proves no stranding: the service still stops, only
  * through the delivery that owns it.
  *
+ * TASK-1252 (the suite flake this class closed): the second stop is
+ * awaited as an EVENT, not through a currentProcessingJob handle. The
+ * drain tail's anti-stranding re-kick (the root-era
+ * requestQueue.isNotEmpty() -> processQueue() tail) can fire while
+ * delivery 2's drain has entered the batch gate but has not yet polled
+ * its request: the re-kick's launch bounces off the held gate, yet it
+ * still reassigns currentProcessingJob, and the handle read AFTER the
+ * re-kick is that completed no-op, not the drain that will actually
+ * serve the request. Joining the field's value asserted before the
+ * real drain's own stopSelf landed (five consecutive suite reds on
+ * main since 41a98e46, plus the instrumented confirmation recorded in
+ * TASK-1252's notes: joining the pre-reassignment handle turned the
+ * suite green with the reassignment recorded). The stop-event latch
+ * below pins the same claim without the
+ * handle model: whichever coroutine owns the second stop, the test
+ * waits for the stop itself and then pins both ids and their order.
+ *
  * Determinism: no sleeps, no polling. The park is a CountDownLatch gate,
- * every bounded await is a failure path, and the interleaving order is
- * pinned by the ordered event record.
+ * every bounded await is a failure path, the interleaving order is
+ * pinned by the ordered event record, and the second stop is a
+ * CountDownLatch the shadow counts down on the second stopSelf.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [31], shadows = [DrainStopWindowShadow::class])
@@ -84,7 +102,11 @@ class InferenceServiceDrainStopIdRaceTest {
         DrainStopWindowShadow.reset()
         val windowEntered = CountDownLatch(1)
         val windowRelease = CountDownLatch(1)
-        DrainStopWindowShadow.arm(windowEntered, windowRelease)
+        // The second stop's await gate, owned by THIS method and handed to
+        // the shadow through arm() like the park latches: no companion-held
+        // latch state, so no reset-ordering invariant to preserve.
+        val secondStop = CountDownLatch(1)
+        DrainStopWindowShadow.arm(windowEntered, windowRelease, secondStop)
 
         val controller = Robolectric.buildService(InferenceService::class.java)
         val service = controller.create().get()
@@ -136,8 +158,10 @@ class InferenceServiceDrainStopIdRaceTest {
 
         // Delivery 1 (startId 1): a fast single-chunk request whose drain
         // will park inside its stop window. The job handle is captured
-        // before anything can overwrite it: delivery 2's own processQueue
-        // reassigns currentProcessingJob while this drain is parked.
+        // before anything can overwrite it: the drain tail's re-kick
+        // (TASK-1252) reassigns currentProcessingJob after the park
+        // release, and a read at join time could return that re-kick's
+        // gate-bounced no-op instead of this drain.
         service.onStartCommand(request("drain-stop-1"), 0, 1)
         val drain1 = drainJobOf(service)
         assertTrue(
@@ -173,15 +197,24 @@ class InferenceServiceDrainStopIdRaceTest {
             DrainStopWindowShadow.stopSelfIds.first(),
         )
 
-        // The newer delivery's own drain owns its teardown: release its
-        // processing gate, let it serve the request, and its stop carries
-        // ITS id - the service still ends up stopped, only through the
-        // delivery that owns it (no stranding, no stop with a foreign id).
+        // The newer delivery's own teardown (TASK-1252): release its
+        // processing gate and await the second stop as an EVENT (the
+        // shadow counts the latch down on the second stopSelf). The stop's
+        // producer is NOT assumed: the drain tail's re-kick can reassign
+        // currentProcessingJob to a gate-bounced no-op before the real
+        // drain serves the request, so a handle join would race whichever
+        // launch the field happened to reference. The event wait pins the
+        // claim itself: the service still ends up stopped, only through
+        // the delivery that owns it (no stranding, no stop with a foreign
+        // id) - and a second stop that never arrives is a real finding,
+        // surfaced here as a named failure instead of a stale-read flake.
         secondDeliveryGate.complete(Unit)
-        val drain2 = drainJobOf(service)
-        runBlocking { withTimeout(TIMEOUT_MS) { drain2.join() } }
+        assertTrue(
+            "the second stopSelf never landed: the service would be stranded",
+            secondStop.await(TIMEOUT_MS, TimeUnit.MILLISECONDS),
+        )
         assertEquals(
-            "the second delivery's own drain must stop with its own id, after the stale first stop",
+            "the teardown must carry the newer delivery's own id, after the stale first stop",
             listOf(1, 2),
             DrainStopWindowShadow.stopSelfIds.toList(),
         )
@@ -206,9 +239,12 @@ class InferenceServiceDrainStopIdRaceTest {
     }
 
     /**
-     * The drain coroutine created by processQueue(). Delivery 2's
-     * processQueue reassigns it while drain 1 is parked, so the handle for
-     * each drain must be captured at its own onStartCommand.
+     * The drain coroutine created by processQueue(), captured at its own
+     * onStartCommand: the drain tail's re-kick (TASK-1252) can reassign
+     * the field to a gate-bounced no-op launch while a later drain is
+     * parked or in flight, so a handle read at join time is not the
+     * coroutine that owns the batch. Only the FIRST delivery's handle is
+     * ever read here, before any reassignment can exist.
      */
     private fun drainJobOf(service: InferenceService): Job {
         val field = InferenceService::class.java.getDeclaredField("currentProcessingJob")
@@ -225,7 +261,10 @@ class InferenceServiceDrainStopIdRaceTest {
  * ShadowService for the class-scoped @Config; the three methods below are
  * the only Service shadow behavior this test's flow touches (the stock
  * shadow's notification bookkeeping is not consulted by any assertion
- * here).
+ * here). TASK-1252: the shadow also counts a latch down on the SECOND
+ * stopSelf, so the test can await the second stop as an event instead of
+ * joining a currentProcessingJob handle the drain tail's re-kick may have
+ * reassigned to a no-op launch.
  */
 @Implements(Service::class)
 class DrainStopWindowShadow {
@@ -249,6 +288,9 @@ class DrainStopWindowShadow {
     fun stopSelf(startId: Int) {
         record(STOP_SELF)
         stopSelfIds.add(startId)
+        // The record precedes the count-down on this same thread, so a
+        // waiter that wakes reads a list that already carries this id.
+        if (stopSelfIds.size >= 2) secondStopLatch?.countDown()
     }
 
     companion object {
@@ -263,12 +305,18 @@ class DrainStopWindowShadow {
         @Volatile private var windowEntered: CountDownLatch? = null
         @Volatile private var windowRelease: CountDownLatch? = null
 
-        fun arm(entered: CountDownLatch, release: CountDownLatch) {
+        /** The test's second-stop await gate, handed over through arm(). */
+        @Volatile private var secondStopLatch: CountDownLatch? = null
+
+        fun arm(entered: CountDownLatch, release: CountDownLatch, secondStop: CountDownLatch) {
             windowEntered = entered
             windowRelease = release
+            secondStopLatch = secondStop
         }
 
-        /** Clears the park so later drains (delivery 2's) pass straight through. */
+        /** Clears the park so later drains (delivery 2's) pass straight
+         *  through. Deliberately leaves the second-stop gate alone: the
+         *  mid-test disarm must not disarm the stop it is waiting for. */
         fun disarm() {
             windowEntered = null
             windowRelease = null
@@ -277,6 +325,7 @@ class DrainStopWindowShadow {
         fun reset() {
             events.clear()
             stopSelfIds.clear()
+            secondStopLatch = null
             disarm()
         }
 
