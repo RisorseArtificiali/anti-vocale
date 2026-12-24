@@ -590,6 +590,10 @@
     <string name="reading_mode_option_sheet">חלונית מעל האפליקציה הנוכחית</string>
     <string name="reading_mode_option_notification">פתיחת האפליקציה</string>
     <string name="reading_mode_option_bubble">בועה מעל האפליקציה הנוכחית</string>
+    <!-- Settings Tab - Reading Mode bubble guidance (TASK-1221) -->
+    <string name="reading_mode_bubble_sheet_note">הקשה על ההתראה עדיין פותחת את החלונית.</string>
+    <string name="reading_mode_bubble_gate_hint">הגדרות הבועות של המערכת לא מאפשרות לתוצאות לרחף כבועות, ולכן הן ממשיכות להיפתח בחלונית.</string>
+    <string name="reading_mode_bubble_gate_action">פתיחת הגדרות הבועות של המערכת</string>
 
     <!-- Settings Tab - Output Folder -->
     <string name="output_folder_title">שמירה אוטומטית לתיקייה</string>

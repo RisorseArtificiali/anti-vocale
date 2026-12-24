@@ -500,6 +500,10 @@
     <string name="reading_mode_option_sheet">Panel sobre la app actual</string>
     <string name="reading_mode_option_notification">Abrir la app</string>
     <string name="reading_mode_option_bubble">Burbuja sobre la app actual</string>
+    <!-- Settings Tab - Reading Mode bubble guidance (TASK-1221) -->
+    <string name="reading_mode_bubble_sheet_note">Tocar la notificación sigue abriendo el panel.</string>
+    <string name="reading_mode_bubble_gate_hint">Los ajustes de burbujas del sistema no permiten que los resultados floten como burbujas, así que siguen abriéndose en el panel.</string>
+    <string name="reading_mode_bubble_gate_action">Abrir los ajustes de burbujas del sistema</string>
     <string name="output_folder_title">Autoguardado en carpeta</string>
     <string name="output_folder_description">Cada transcripción se guarda como archivo .txt independiente en la carpeta elegida (p. ej. Drive o Syncthing).</string>
     <string name="output_folder_choose">Elegir carpeta</string>

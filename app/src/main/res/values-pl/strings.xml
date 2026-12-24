@@ -597,6 +597,10 @@
     <string name="reading_mode_option_sheet">Karta nad bieżącą aplikacją</string>
     <string name="reading_mode_option_notification">Otwórz aplikację</string>
     <string name="reading_mode_option_bubble">Dymek nad bieżącą aplikacją</string>
+    <!-- Settings Tab - Reading Mode bubble guidance (TASK-1221) -->
+    <string name="reading_mode_bubble_sheet_note">Stuknięcie powiadomienia nadal otwiera kartę.</string>
+    <string name="reading_mode_bubble_gate_hint">Ustawienia dymków w systemie nie pozwalają wynikom unosić się jak dymki, więc nadal otwierają się na karcie.</string>
+    <string name="reading_mode_bubble_gate_action">Otwórz systemowe ustawienia dymków</string>
 
     <!-- Settings Tab - Output Folder -->
     <string name="output_folder_title">Automatyczny zapis do folderu</string>

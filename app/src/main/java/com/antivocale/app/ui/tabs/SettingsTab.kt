@@ -1043,6 +1043,56 @@ fun SettingsTab(
                         onOptionSelected = { viewModel.saveReadingMode(it) },
                         label = readingModeTitle
                     )
+                    if (currentReadingMode == ReadingMode.BUBBLE) {
+                        // TASK-1221: under BUBBLE the shade tap keeps the
+                        // sheet arm (ResultNotificationFactory's routedMode),
+                        // by design; the picker says so instead of letting a
+                        // working feature read as broken.
+                        Text(
+                            text = stringResource(R.string.reading_mode_bubble_sheet_note),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        // The system's bubble gates are silent: read them
+                        // once here and again whenever the user returns from
+                        // the screen the action below opens.
+                        var bubbleGate by remember {
+                            mutableStateOf<Pair<Boolean?, Int?>>(null to null)
+                        }
+                        RecheckOnResume { bubbleGate = readSystemBubbleGate(context) }
+                        if (ReadingMode.bubbleGateHintVisible(
+                                ReadingMode.BUBBLE,
+                                bubbleGate.first,
+                                bubbleGate.second,
+                            )
+                        ) {
+                            Text(
+                                text = stringResource(R.string.reading_mode_bubble_gate_hint),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                            TextButton(onClick = {
+                                // The action's target is the app-scoped
+                                // screen the framework documents for this
+                                // (EXTRA_APP_PACKAGE input); a skin without
+                                // the activity must fail quietly, so the
+                                // launch is guarded like every system
+                                // screen this tab opens.
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(
+                                            android.provider.Settings.ACTION_APP_NOTIFICATION_BUBBLE_SETTINGS
+                                        ).putExtra(
+                                            android.provider.Settings.EXTRA_APP_PACKAGE,
+                                            context.packageName
+                                        )
+                                    )
+                                }
+                            }) {
+                                Text(stringResource(R.string.reading_mode_bubble_gate_action))
+                            }
+                        }
+                    }
                 }
             }
 
@@ -3296,6 +3346,32 @@ private fun RecheckOnResume(probe: () -> Unit) {
 }
 
 /**
+ * TASK-1221: reads the two DETECTABLE system bubble gates
+ * (areBubblesEnabled + getBubblePreference, both API 31, verified against
+ * the Android docs; the decision owner is
+ * [ReadingMode.bubbleGateHintVisible]). One binder pair per probe, no
+ * caching across the ON_RESUME refresh; below the conversation-shortcut
+ * gate or on any failed read the pair stays unknown so the hint never
+ * shows on a guess. The reads run on the caller's thread deliberately:
+ * they are two cached settings lookups, the same main-thread scale the
+ * sibling grant probes (NotificationGrantHintRow, the notification-access
+ * probe) already pay per resume, and hoisting them onto a dispatcher
+ * would add state indirection for no observable gain.
+ */
+private fun readSystemBubbleGate(context: Context): Pair<Boolean?, Int?> {
+    // Inline, not ReadingMode.bubbleAvailableAt: the two reads below are
+    // raw API 31 calls, and lint's NewApi only follows a literal SDK_INT
+    // comparison (a parameterized helper guard is opaque to it, and the
+    // androidx parameter annotation has no Kotlin value-parameter target).
+    if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S) return null to null
+    return runCatching {
+        val notifications = context.getSystemService(android.app.NotificationManager::class.java)
+        if (notifications == null) null to null
+        else notifications.areBubblesEnabled() to notifications.getBubblePreference()
+    }.getOrDefault(null to null)
+}
+
+/**
  * TASK-882's pure gate, pinned by [NotificationGrantHintGateTest]: the hint
  * exists only where POST_NOTIFICATIONS can be missing at all (API 33+;
  * below it the permission does not exist and notifications are implicitly
@@ -4435,6 +4511,12 @@ internal val SETTINGS_SEARCH_CARDS: List<SettingsSearchCard> = listOf(
             R.string.reading_mode_title, R.string.reading_mode_description,
             R.string.reading_mode_option_notification, R.string.reading_mode_option_sheet,
             R.string.reading_mode_option_bubble,
+            // TASK-1221: the picker's bubble-mode copy joins the static
+            // union so a "bubble settings" query finds this row even while
+            // the mode is not BUBBLE and the lines are not composed.
+            R.string.reading_mode_bubble_sheet_note,
+            R.string.reading_mode_bubble_gate_hint,
+            R.string.reading_mode_bubble_gate_action,
         ),
         group = SettingsSearchGroup.OUTPUT,
     ),

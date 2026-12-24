@@ -605,6 +605,10 @@
     <string name="reading_mode_option_sheet">Venster boven de huidige app</string>
     <string name="reading_mode_option_notification">App openen</string>
     <string name="reading_mode_option_bubble">Bubble boven de huidige app</string>
+    <!-- Settings Tab - Reading Mode bubble guidance (TASK-1221) -->
+    <string name="reading_mode_bubble_sheet_note">Tikken op de melding opent nog steeds het venster.</string>
+    <string name="reading_mode_bubble_gate_hint">De bubble-instellingen van het systeem laten resultaten niet als bubble zweven, dus ze blijven in het venster openen.</string>
+    <string name="reading_mode_bubble_gate_action">Systeembubble-instellingen openen</string>
 
     <!-- Settings Tab - Output Folder -->
     <string name="output_folder_title">Automatisch opslaan in map</string>

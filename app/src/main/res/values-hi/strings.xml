@@ -547,6 +547,10 @@
     <string name="reading_mode_option_sheet">मौजूदा ऐप के ऊपर शीट</string>
     <string name="reading_mode_option_notification">ऐप खोलें</string>
     <string name="reading_mode_option_bubble">मौजूदा ऐप के ऊपर बबल</string>
+    <!-- Settings Tab - Reading Mode bubble guidance (TASK-1221) -->
+    <string name="reading_mode_bubble_sheet_note">सूचना पर टैप करने से फिर भी शीट खुलती है।</string>
+    <string name="reading_mode_bubble_gate_hint">सिस्टम की बबल सेटिंग नतीजों को बबल की तरह तैरने की अनुमति नहीं दे रही हैं, इसलिए वे अब भी शीट में खुलते हैं।</string>
+    <string name="reading_mode_bubble_gate_action">सिस्टम बबल सेटिंग खोलें</string>
 
     <!-- Settings Tab - Output Folder -->
     <string name="output_folder_title">फ़ोल्डर में ऑटो-सेव</string>

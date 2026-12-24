@@ -531,6 +531,10 @@
     <string name="reading_mode_option_sheet">Ikkuna nykyisen sovelluksen päällä</string>
     <string name="reading_mode_option_notification">Avaa sovellus</string>
     <string name="reading_mode_option_bubble">Kupla nykyisen sovelluksen päällä</string>
+    <!-- Settings Tab - Reading Mode bubble guidance (TASK-1221) -->
+    <string name="reading_mode_bubble_sheet_note">Ilmoituksen napauttaminen avaa edelleen ikkunan.</string>
+    <string name="reading_mode_bubble_gate_hint">Järjestelmän kupla-asetukset eivät anna tulosten leijua kuplina, joten ne avautuvat edelleen ikkunaan.</string>
+    <string name="reading_mode_bubble_gate_action">Avaa järjestelmän kupla-asetukset</string>
     <string name="output_folder_title">Automaattinen tallennus kansioon</string>
     <string name="output_folder_description">Jokainen transkriptio tallennetaan erilliseen .txt-tiedostoon valitsemaasi kansioon (esim. Drive tai Syncthing).</string>
     <string name="output_folder_choose">Valitse kansio</string>

@@ -500,6 +500,10 @@
     <string name="reading_mode_option_sheet">Volet au-dessus de l’application actuelle</string>
     <string name="reading_mode_option_notification">Ouvrir l’application</string>
     <string name="reading_mode_option_bubble">Bulle au-dessus de l’application actuelle</string>
+    <!-- Settings Tab - Reading Mode bubble guidance (TASK-1221) -->
+    <string name="reading_mode_bubble_sheet_note">Toucher la notification ouvre toujours le volet.</string>
+    <string name="reading_mode_bubble_gate_hint">Les paramètres de bulles du système ne permettent pas aux résultats de flotter, donc ils continuent de s’ouvrir dans le volet.</string>
+    <string name="reading_mode_bubble_gate_action">Ouvrir les paramètres de bulles du système</string>
     <string name="output_folder_title">Enregistrement automatique dans un dossier</string>
     <string name="output_folder_description">Chaque transcription est enregistrée en fichier .txt distinct dans le dossier choisi (ex. Drive ou Syncthing).</string>
     <string name="output_folder_choose">Choisir un dossier</string>

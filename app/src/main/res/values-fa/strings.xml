@@ -583,6 +583,10 @@
     <string name="reading_mode_option_sheet">برگه روی برنامهٔ فعلی</string>
     <string name="reading_mode_option_notification">باز کردن برنامه</string>
     <string name="reading_mode_option_bubble">حباب روی برنامهٔ فعلی</string>
+    <!-- Settings Tab - Reading Mode bubble guidance (TASK-1221) -->
+    <string name="reading_mode_bubble_sheet_note">لمس اعلان همچنان برگه را باز می‌کند.</string>
+    <string name="reading_mode_bubble_gate_hint">تنظیمات حباب سیستم اجازه نمی‌دهد نتایج به‌صورت حباب شناور باشند، بنابراین همچنان در برگه باز می‌شوند.</string>
+    <string name="reading_mode_bubble_gate_action">باز کردن تنظیمات حباب سیستم</string>
 
     <!-- Settings Tab - VAD -->
     <!-- Settings Tab - Punctuation (TASK-276) -->

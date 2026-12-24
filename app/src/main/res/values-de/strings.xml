@@ -548,6 +548,10 @@
     <string name="reading_mode_option_sheet">Ansicht über der aktuellen App</string>
     <string name="reading_mode_option_notification">App öffnen</string>
     <string name="reading_mode_option_bubble">Bubble über der aktuellen App</string>
+    <!-- Settings Tab - Reading Mode bubble guidance (TASK-1221) -->
+    <string name="reading_mode_bubble_sheet_note">Ein Tippen auf die Benachrichtigung öffnet weiterhin die Ansicht.</string>
+    <string name="reading_mode_bubble_gate_hint">Die Bubble-Einstellungen des Systems lassen Ergebnisse derzeit nicht als Bubble schweben, daher öffnen sie weiterhin in der Ansicht.</string>
+    <string name="reading_mode_bubble_gate_action">System-Bubble-Einstellungen öffnen</string>
 
     <!-- Settings Tab - Output Folder -->
     <string name="output_folder_title">Automatisches Speichern im Ordner</string>

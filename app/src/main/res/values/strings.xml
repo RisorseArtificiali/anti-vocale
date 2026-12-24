@@ -623,6 +623,13 @@
     <string name="reading_mode_option_sheet">Sheet over the current app</string>
     <string name="reading_mode_option_notification">Open the app</string>
     <string name="reading_mode_option_bubble">Floating bubble</string>
+    <!-- Settings Tab - Reading Mode bubble guidance (TASK-1221): the system's
+         bubble gates fail silently, so the picker names the setting while it
+         is closed; the OEM-only switch stays undetectable, so the hint never
+         promises a rendered bubble. -->
+    <string name="reading_mode_bubble_sheet_note">Tapping the notification still opens the sheet.</string>
+    <string name="reading_mode_bubble_gate_hint">The system\'s bubble settings are not letting results float as bubbles, so they keep opening as the sheet.</string>
+    <string name="reading_mode_bubble_gate_action">Open system bubble settings</string>
 
     <!-- Settings Tab - Output Folder -->
     <string name="output_folder_title">Auto-Save to Folder</string>

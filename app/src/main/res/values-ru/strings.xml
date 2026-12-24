@@ -569,6 +569,10 @@
     <string name="reading_mode_option_sheet">Панель поверх текущего приложения</string>
     <string name="reading_mode_option_notification">Открыть приложение</string>
     <string name="reading_mode_option_bubble">Пузырь поверх текущего приложения</string>
+    <!-- Settings Tab - Reading Mode bubble guidance (TASK-1221) -->
+    <string name="reading_mode_bubble_sheet_note">Нажатие на уведомление по-прежнему открывает панель.</string>
+    <string name="reading_mode_bubble_gate_hint">Системные настройки пузырей не позволяют результатам всплывать как пузыри, поэтому они по-прежнему открываются в панели.</string>
+    <string name="reading_mode_bubble_gate_action">Открыть системные настройки пузырей</string>
 
     <!-- Settings Tab - Output Folder -->
     <string name="output_folder_title">Автосохранение в папку</string>

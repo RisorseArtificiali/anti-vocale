@@ -479,6 +479,10 @@
     <string name="reading_mode_option_sheet">在当前应用上方显示浮层</string>
     <string name="reading_mode_option_notification">打开应用</string>
     <string name="reading_mode_option_bubble">在当前应用上方显示气泡</string>
+    <!-- Settings Tab - Reading Mode bubble guidance (TASK-1221) -->
+    <string name="reading_mode_bubble_sheet_note">点按通知仍会打开浮层。</string>
+    <string name="reading_mode_bubble_gate_hint">系统气泡设置目前不允许结果以气泡形式悬浮显示，因此结果仍会以浮层打开。</string>
+    <string name="reading_mode_bubble_gate_action">打开系统气泡设置</string>
     <string name="output_folder_title">自动保存到文件夹</string>
     <string name="output_folder_description">每条转写都保存为您所选文件夹中的独立 .txt 文件（例如“下载”）。</string>
     <string name="output_folder_choose">选择文件夹</string>

@@ -599,6 +599,10 @@
     <string name="reading_mode_option_sheet">Панель поверх поточної програми</string>
     <string name="reading_mode_option_notification">Відкрити програму</string>
     <string name="reading_mode_option_bubble">Бульбашка поверх поточної програми</string>
+    <!-- Settings Tab - Reading Mode bubble guidance (TASK-1221) -->
+    <string name="reading_mode_bubble_sheet_note">Торкання сповіщення все одно відкриває панель.</string>
+    <string name="reading_mode_bubble_gate_hint">Системні налаштування бульбашок не дозволяють результатам ширяти як бульбашки, тому вони, як і раніше, відкриваються в панелі.</string>
+    <string name="reading_mode_bubble_gate_action">Відкрити системні налаштування бульбашок</string>
 
     <!-- Settings Tab - Output Folder -->
     <string name="output_folder_title">Зберігати розшифровки в папку</string>

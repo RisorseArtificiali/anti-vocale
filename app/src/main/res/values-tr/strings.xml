@@ -589,6 +589,10 @@
     <string name="reading_mode_option_sheet">Geçerli uygulamanın üzerinde pano</string>
     <string name="reading_mode_option_notification">Uygulamayı aç</string>
     <string name="reading_mode_option_bubble">Geçerli uygulamanın üzerinde baloncuk</string>
+    <!-- Settings Tab - Reading Mode bubble guidance (TASK-1221) -->
+    <string name="reading_mode_bubble_sheet_note">Bildirime dokunmak yine de panoyu açar.</string>
+    <string name="reading_mode_bubble_gate_hint">Sistemin baloncuk ayarları sonuçların baloncuk olarak yüzmelerine izin vermiyor, bu yüzden sonuçlar yine panoda açılıyor.</string>
+    <string name="reading_mode_bubble_gate_action">Sistem baloncuk ayarlarını aç</string>
 
     <!-- Settings Tab - Output Folder -->
     <string name="output_folder_title">Klasöre otomatik kaydetme</string>

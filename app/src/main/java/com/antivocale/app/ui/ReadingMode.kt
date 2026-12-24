@@ -1,5 +1,6 @@
 package com.antivocale.app.ui
 
+import android.app.NotificationManager
 import android.os.Build
 import com.antivocale.app.R
 
@@ -40,7 +41,12 @@ enum class ReadingMode(val nameRes: Int) {
          * TASK-1201: the one owner of the bubble's availability fact.
          * BUBBLE rides the conversation-shortcut chain the proven
          * mechanism needs (API 31+). [offeredAt] and [fromName]'s degrade
-         * both derive from this.
+         * both derive from this. TASK-1221 note: a caller using this as
+         * the guard for RAW API 31 calls (SettingsTab's reader of the
+         * two bubble gates) must compare SDK_INT inline instead: lint's
+         * NewApi does not follow a parameterized helper guard, and the
+         * androidx annotation has no Kotlin value-parameter target to
+         * teach it.
          */
         fun bubbleAvailableAt(sdkInt: Int): Boolean =
             sdkInt >= Build.VERSION_CODES.S
@@ -53,5 +59,34 @@ enum class ReadingMode(val nameRes: Int) {
         fun offeredAt(sdkInt: Int = Build.VERSION.SDK_INT): List<ReadingMode> =
             if (bubbleAvailableAt(sdkInt)) entries
             else entries.filter { it != BUBBLE }
+
+        /**
+         * TASK-1221: whether the reading-mode picker shows its system
+         * bubble-gate hint. Pure and JVM-pinned in ReadingModeTest; the
+         * call site owns only the reads. The DETECTABLE system gates where
+         * BUBBLE is offered are [NotificationManager.areBubblesEnabled] and
+         * [NotificationManager.getBubblePreference] (both API 31, verified
+         * against the Android docs; the full record with URLs is in the
+         * TASK-1221 notes), so below [bubbleAvailableAt] the reads do not
+         * exist and there is no hint. Nulls are a failed read: the hint
+         * shows only on a gate the system positively reports as closed,
+         * never on a guess. SELECTED counts as closed because only
+         * BUBBLE_PREFERENCE_ALL floats a result without the user first
+         * tapping the shade's bubble affordance. The OEM-only master
+         * switch (ColorOS, device-proven 2026-12-10) is invisible to
+         * every framework read, so even an open gate never promises a
+         * rendered bubble: the hint's copy must not promise one either.
+         */
+        fun bubbleGateHintVisible(
+            mode: ReadingMode,
+            bubblesFeatureEnabled: Boolean?,
+            appBubblePreference: Int?,
+            sdkInt: Int = Build.VERSION.SDK_INT,
+        ): Boolean =
+            mode == BUBBLE &&
+                bubbleAvailableAt(sdkInt) &&
+                (bubblesFeatureEnabled == false ||
+                    (appBubblePreference != null &&
+                        appBubblePreference != NotificationManager.BUBBLE_PREFERENCE_ALL))
     }
 }

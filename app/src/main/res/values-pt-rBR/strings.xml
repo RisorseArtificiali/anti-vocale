@@ -500,6 +500,10 @@
     <string name="reading_mode_option_sheet">Painel sobre o app atual</string>
     <string name="reading_mode_option_notification">Abrir o app</string>
     <string name="reading_mode_option_bubble">Balão sobre o app atual</string>
+    <!-- Settings Tab - Reading Mode bubble guidance (TASK-1221) -->
+    <string name="reading_mode_bubble_sheet_note">Tocar na notificação continua abrindo o painel.</string>
+    <string name="reading_mode_bubble_gate_hint">As configurações de bolhas do sistema não deixam os resultados flutuar como balões, então eles continuam abrindo no painel.</string>
+    <string name="reading_mode_bubble_gate_action">Abrir as configurações de balões do sistema</string>
     <string name="output_folder_title">Salvamento automático em pasta</string>
     <string name="output_folder_description">Cada transcrição é salva como arquivo .txt separado na pasta escolhida (ex. Drive ou Syncthing).</string>
     <string name="output_folder_choose">Escolher pasta</string>

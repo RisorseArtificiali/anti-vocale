@@ -584,6 +584,10 @@
     <string name="reading_mode_option_sheet">Riquadro sopra l\'app corrente</string>
     <string name="reading_mode_option_notification">Apri l\'app</string>
     <string name="reading_mode_option_bubble">Bubble sopra l\'app corrente</string>
+    <!-- Settings Tab - Reading Mode bubble guidance (TASK-1221) -->
+    <string name="reading_mode_bubble_sheet_note">Toccare la notifica apre comunque il riquadro.</string>
+    <string name="reading_mode_bubble_gate_hint">Le impostazioni bubble di sistema non consentono ai risultati di fluttuare come bolle, quindi continuano ad aprirsi nel riquadro.</string>
+    <string name="reading_mode_bubble_gate_action">Apri le impostazioni bubble di sistema</string>
 
     <!-- Settings Tab - VAD -->
     <!-- Settings Tab - Punctuation (TASK-276) -->
