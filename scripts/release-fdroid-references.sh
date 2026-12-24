@@ -197,13 +197,14 @@ if [ "$PHASE" = "prepare" ]; then
   # mechanical. Two runs resolving the full dependency graph from one
   # runner IP inside the same minute get 429'd by Maven Central, and the
   # reference dispatch is exactly the second such run when a fresh main
-  # push is still mid-resolution. Wait for the newest main run to clear
+  # push is still mid-resolution. Wait for the newest main push run of
+  # ci.yml (the workflow a main push starts, TASK-1251) to clear
   # dependency resolution (bounded: the window is the first 12 minutes
   # of an in_progress run) before dispatching.
   newest_main_run() {
-    gh run list -R "$REPO" --branch main --workflow android-release.yml \
+    gh run list -R "$REPO" --branch main --workflow ci.yml --event push \
       --limit 1 --json status,createdAt \
-      --jq '.[0] | "\(.status) \(.createdAt)"' 2>/dev/null || true
+      --jq '.[0] | "\(.status) \(.createdAt)"'
   }
   # gh emits fractional seconds ("...T08:07:20.6764200Z") the strict date
   # parses choke on; strip them. BSD/GNU date pair (ci-triage's shape):
@@ -216,7 +217,12 @@ if [ "$PHASE" = "prepare" ]; then
     fi
     echo "$started_s"
   }
-  newest="$(newest_main_run)"
+  # The stagger is best-effort: a gh failure does not block the dispatch,
+  # but it is reported, never read as "nothing running".
+  if ! newest="$(newest_main_run)"; then
+    say "WARN: stagger NOT checked: gh run list failed for ci.yml (auth/network?); dispatching without the Maven 429 wait"
+    newest=""
+  fi
   if [ -n "$newest" ]; then
     status="${newest%% *}"
     started="$(sed 's/\.[0-9]*Z$/Z/' <<<"$(cut -d' ' -f2- <<<"$newest")")"
@@ -229,26 +235,39 @@ if [ "$PHASE" = "prepare" ]; then
         else
           say "stagger: newest main run is ${age_min}min old and in_progress; waiting out the Maven 429 window"
         polls=0
+        poll_failed=0
         while [ "$age_min" -lt 12 ] && [ "$polls" -lt 15 ]; do
           polls=$((polls + 1))
           sleep 60
-          newest="$(newest_main_run)"
+          if ! newest="$(newest_main_run)"; then
+            poll_failed=1
+            break
+          fi
           status="${newest%% *}"
           started="$(sed 's/\.[0-9]*Z$/Z/' <<<"$(cut -d' ' -f2- <<<"$newest")")"
           started_s="$(run_age_epoch "$started")"
-          # An empty poll (gh outage mid-wait) breaks, not spins: a stale
-          # age_min must not loop forever on a failed read.
+          # An unparsable poll breaks, not spins: a stale age_min must not
+          # loop forever.
           { [ "$status" != "in_progress" ] && [ "$status" != "queued" ]; } && break
           [ -z "$started_s" ] && break
           age_min=$(( ( $(date +%s) - started_s ) / 60 ))
         done
-        say "stagger window cleared (status: $status)"
+        if [ "$poll_failed" = "1" ]; then
+          say "WARN: stagger wait cut short: gh run list failed mid-wait; the Maven 429 window is NOT confirmed clear"
+        else
+          say "stagger window cleared (status: $status)"
+        fi
         fi
       fi
     fi
   fi
 
   say "phase 4/4: dispatch reference build"
+  # Taken BEFORE the dispatch (the run can be created before gh returns) and
+  # backdated 2s against clock skew; BSD date -r, GNU date -d @epoch.
+  t0_epoch=$(( $(date -u +%s) - 2 ))
+  DISPATCH_T0="$(date -u -r "$t0_epoch" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null ||
+    date -u -d "@$t0_epoch" +%Y-%m-%dT%H:%M:%SZ)"
   if [ -n "$COMMIT" ]; then
     run gh workflow run android-release.yml -f commit="$COMMIT" -R "$REPO"
   else
@@ -270,15 +289,26 @@ if [ "$PHASE" = "prepare" ]; then
       # dispatch is NOT the anchor: empirically it returned the PREVIOUS
       # no-op run at 1.14.0). The first run created at/after the dispatch
       # moment is ours; older entries are previous releases (2026-10-09).
-      DISPATCH_T0="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+      # gh --jq takes no --arg: the instant rides $ENV. A failing listing is
+      # retried and reported apart from "no run listed yet".
+      list_failed=0
       for _ in 1 2 3 4 5; do
         sleep 3
-        RUN_ID=$(gh run list --workflow=android-release.yml --event workflow_dispatch \
-          --limit 5 --json databaseId,createdAt \
-          --jq --arg t0 "$DISPATCH_T0" '[.[] | select(.createdAt >= $t0)][0].databaseId // empty' 2>/dev/null || true)
-        [ -n "$RUN_ID" ] && break
+        if RUN_ID=$(T0="$DISPATCH_T0" gh run list -R "$REPO" --workflow=android-release.yml \
+          --event workflow_dispatch --limit 5 --json databaseId,createdAt \
+          --jq '[.[] | select(.createdAt >= $ENV.T0)] | last | .databaseId // empty'); then
+          list_failed=0
+          [ -n "$RUN_ID" ] && break
+        else
+          list_failed=1
+          RUN_ID=""
+        fi
       done
-      say "dispatch run id: ${RUN_ID:-NOT CAPTURED (gh run list --event workflow_dispatch, first run created after $DISPATCH_T0)}"
+      if [ "$list_failed" = "1" ]; then
+        say "dispatch run id: CAPTURE FAILED (gh run list errored, see stderr above; the dispatch itself was sent)"
+      else
+        say "dispatch run id: ${RUN_ID:-NOT CAPTURED (gh run list --event workflow_dispatch, first run created after $DISPATCH_T0)}"
+      fi
       # Early no-op detection (2026-10-09, run 37921765037): a skipped signing
       # job keeps the RUN green, and gh run watch --exit-status exits 0 on it.
       # The verdict asserts the JOB verdict, not the run verdict: a skip is

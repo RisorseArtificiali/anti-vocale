@@ -4,7 +4,8 @@ Workflows live in `.github/workflows/`. Everything here is dispatch- or event-dr
 
 | Workflow | File | Trigger | What it does |
 |----------|------|---------|--------------|
-| Android CI/CD | `android-release.yml` | push/PR to main, release published/prereleased, manual dispatch | Unit tests + lint, fdroid release APK, per-ABI tester APKs, Play AAB upload, reproducible F-Droid reference APKs, release sanity gates (see `docs/release-runbook.md`) |
+| CI | `ci.yml` | push/PR to main | Unit tests, scripts tests, lint, and the sherpa/model-size/translation checks; its push run on main is what `scripts/release-preflight.sh` requires to be green |
+| Android Release | `android-release.yml` | release published/prereleased, manual dispatch | Unit tests + lint, fdroid release APK, per-ABI tester APKs, Play AAB upload, reproducible F-Droid reference APKs, release sanity gates (see `docs/release-runbook.md`) |
 | Store listing | `store-listing.yml` | manual dispatch | Uploads Play Store listing text + screenshots via `scripts/upload-store-listing.py` |
 | Nightly | `nightly.yml` | daily schedule (03:23 UTC) + manual dispatch | Builds playStore NIGHTLY APKs (the `.nightly` application id, labeled Anti-Vocale Nightly) from main and publishes them as a rolling `nightly` pre-release (TASK-465; the id change is GH #159) |
 

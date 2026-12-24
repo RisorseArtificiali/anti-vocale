@@ -34,7 +34,8 @@ cd "$APP_REPO"
 # fail the fetch; this check needs origin/main and the ONE release tag.
 git fetch -q origin main
 if ! git fetch -q origin "+refs/tags/$TAG:refs/tags/$TAG"; then
-  fail "the tag fetch failed (a locally diverged $TAG would refuse the update): fetch --force the tag or delete the stale local one, then re-run"
+  echo "FAIL: cannot fetch tag $TAG from origin (not pushed yet, or network/auth)" >&2
+  exit 1
 fi
 
 FAILURES=0

@@ -1,8 +1,9 @@
 # TASK-1229 (Fable epic, point 3): CI split from the release machinery.
 # This file owns the fast feedback loop: unit tests, scripts tests, and
 # lint on every push/PR to main. The release pipeline lives in
-# android-release.yml and invokes the test job through workflow_call
-# so the same suite gates both paths without duplication.
+# android-release.yml (release events and workflow_dispatch only) and runs
+# its own copy of the test job; nothing calls this file, so a change to the
+# test steps has to be made in both.
 name: CI
 
 on:

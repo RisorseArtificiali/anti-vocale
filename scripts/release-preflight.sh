@@ -34,7 +34,7 @@
 #     this release flow uses (current branch + main); the v1.13.2 incident
 #     burned a full runner cycle before the policy rejected release/* at the
 #     gate (TASK-683.4). Online only.
-#  9. The commit being tagged has a green Android CI/CD run (the v1.18.2
+#  9. The commit being tagged has a green CI (ci.yml) run (the v1.18.2
 #     lesson: a tag cut over a red base burns a full release cycle). Online
 #     only; --offline skips.
 set -uo pipefail
@@ -267,23 +267,23 @@ if [ "$OFFLINE" -eq 0 ]; then
   # result are distinct verdicts: a gh auth blip must not coach "push the
   # commit" for a commit that is pushed.
   if newest=$(REF="$ref" gh run list -R RisorseArtificiali/anti-vocale \
-      --workflow "$(basename "$workflow")" --limit 100 \
+      --workflow ci.yml --event push --limit 100 \
       --json databaseId,headSha,status,conclusion \
       --jq 'map(select(.headSha == $ENV.REF)) | max_by(.databaseId) | if . then "\(.databaseId)|\(.status)|\(.conclusion // "-")" else "" end' 2>/dev/null); then
     if [ -z "$newest" ]; then
       if [ -n "$branch" ] && [ "$branch" != "main" ]; then
-        fail "no Android CI/CD run for ${ref:0:8} on side branch '$branch' (the push trigger is main-only, a branch push starts nothing): dispatch a build-first run for the commit, or --offline to skip this check"
+        fail "no CI run for ${ref:0:8} on side branch '$branch' (only a push to main counts, and a release dispatch creates no CI run): run the local battery and pass --offline, which skips every online check"
       else
-        fail "no Android CI/CD run for ${ref:0:8}: push the commit and let CI finish before tagging (or --offline to skip this check)"
+        fail "no CI run for ${ref:0:8}: push the commit and let CI finish before tagging (or --offline to skip this check)"
       fi
     else
       IFS='|' read -r r_id r_status r_concl <<<"$newest"
       if [ "$r_status" != "completed" ]; then
-        fail "Android CI/CD run $r_id for ${ref:0:8} is $r_status: wait for it before tagging (or --offline)"
+        fail "CI run $r_id for ${ref:0:8} is $r_status: wait for it before tagging (or --offline)"
       elif [ "$r_concl" = "success" ]; then
-        ok "Android CI/CD run $r_id green on ${ref:0:8}"
+        ok "CI run $r_id green on ${ref:0:8}"
       else
-        fail "newest Android CI/CD run $r_id for ${ref:0:8} is $r_concl: triage it before tagging (scripts/ci-triage.sh, or --offline to skip)"
+        fail "newest CI run $r_id for ${ref:0:8} is $r_concl: triage it before tagging (scripts/ci-triage.sh, or --offline to skip)"
       fi
     fi
   else
