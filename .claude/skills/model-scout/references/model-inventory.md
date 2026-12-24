@@ -80,7 +80,7 @@ Detailed inventory of models currently used by Anti-Vocale. Built-ins below; the
 - **Format:** `.litertlm`
 - **Audio support:** `supportsAudio = true` via `llmManager.generateFromAudio()`
 - **Status:** Working path for Gemma audio transcription
-- **Models:** GEMMA_4_E2B, GEMMA_4_E4B, GEMMA_3N_E2B, GEMMA_3N_E4B via `ModelDownloader`
+- **Models:** GEMMA_4_E2B, GEMMA_4_E4B via `ModelDownloader` (the gemma-3n variants were removed in 1.20.0, TASK-1223; their retired names live in RetiredModelDirs)
 
 ## Source Files for Verification
 

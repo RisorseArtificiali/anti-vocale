@@ -133,6 +133,7 @@ class PreferencesManagerImpl(
         private val EXTERNAL_MIGRATION_DONE = booleanPreferencesKey("external_migration_done")
         private val PENDING_BACKEND_LOAD = stringPreferencesKey("pending_backend_load")
         private val AUTO_COPY_ENABLED = booleanPreferencesKey("auto_copy_enabled")
+        private val RETIRED_MODEL_CHOICE = stringPreferencesKey("retired_model_choice")
         private val SIGNATURE_ENABLED = booleanPreferencesKey("signature_enabled")
         private val SIGNATURE_TEXT = stringPreferencesKey("signature_text")
         private val SIGNATURE_POSITION = stringPreferencesKey("signature_position")
@@ -251,6 +252,8 @@ class PreferencesManagerImpl(
          *  plain autoCopyEnabled view DERIVES from this single stored fact
          *  (explicit ?: default); no parallel cached field to keep in sync. */
         val autoCopyEnabledExplicit: Boolean? = null,
+        /** TASK-1223: null = the retired-model notice was never decided. */
+        val retiredModelChoice: String? = null,
         val signatureEnabled: Boolean = PreferencesManager.DEFAULT_SIGNATURE_ENABLED,
         val signatureText: String = PreferencesManager.DEFAULT_SIGNATURE_TEXT,
         val signaturePosition: String = PreferencesManager.DEFAULT_SIGNATURE_POSITION,
@@ -340,6 +343,7 @@ class PreferencesManagerImpl(
         pendingBackendLoad = this[PENDING_BACKEND_LOAD],
         externalCatalogUrl = this[EXTERNAL_CATALOG_URL] ?: PreferencesManager.DEFAULT_EXTERNAL_CATALOG_URL,
         autoCopyEnabledExplicit = this[AUTO_COPY_ENABLED],
+        retiredModelChoice = this[RETIRED_MODEL_CHOICE],
         signatureEnabled = this[SIGNATURE_ENABLED] ?: PreferencesManager.DEFAULT_SIGNATURE_ENABLED,
         signatureText = this[SIGNATURE_TEXT] ?: PreferencesManager.DEFAULT_SIGNATURE_TEXT,
         signaturePosition = this[SIGNATURE_POSITION] ?: PreferencesManager.DEFAULT_SIGNATURE_POSITION,
@@ -733,6 +737,23 @@ class PreferencesManagerImpl(
             preferences.remove(AUTO_COPY_ENABLED)
         }
         cache.updateAndGet { it.copy(autoCopyEnabledExplicit = null) }
+    }
+
+    override val retiredModelChoice: Flow<String?> = prefFlowNullable(RETIRED_MODEL_CHOICE,
+            cached = { cache.get().retiredModelChoice })
+
+    override suspend fun saveRetiredModelChoice(choice: String) {
+        dataStore.edit { preferences ->
+            preferences[RETIRED_MODEL_CHOICE] = choice
+        }
+        cache.updateAndGet { it.copy(retiredModelChoice = choice) }
+    }
+
+    override suspend fun clearRetiredModelChoice() {
+        dataStore.edit { preferences ->
+            preferences.remove(RETIRED_MODEL_CHOICE)
+        }
+        cache.updateAndGet { it.copy(retiredModelChoice = null) }
     }
 
     override suspend fun saveSignatureEnabled(enabled: Boolean) {

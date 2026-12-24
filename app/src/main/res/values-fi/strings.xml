@@ -139,8 +139,6 @@
     <string name="time_hours_ago">%1$d t sitten</string>
     <string name="model_desc_gemma_4_e2b">2,6 Gt - Multimodaalinen (teksti + ääni), uusin sukupolvi, paras valinta useimmille laitteille</string>
     <string name="model_desc_gemma_4_e4b">3,7 Gt - Multimodaalinen (teksti + ääni), uusin sukupolvi, korkeampi laatu</string>
-    <string name="model_desc_gemma_3n_e2b">3,3 Gt - Multimodaalinen (teksti + ääni), paras valinta useimmille laitteille</string>
-    <string name="model_desc_gemma_3n_e4b">4,2 Gt - Multimodaalinen (teksti + ääni), korkeampi laatu</string>
     <string name="parakeet_title">Parakeet TDT</string>
     <string name="parakeet_description">25 kieltä • Nopea • Suositeltu</string>
     <string name="parakeet_download">Lataa Parakeet TDT</string>
@@ -369,8 +367,6 @@
     <string name="gemma_advanced_features_description">Täysin multimodaaliset LLM-mallit lisäominaisuuksilla: transkriptio, tekstin muuntaminen ja rikastaminen.</string>
     <string name="model_limit_chunked">Pitkä ääni jaetaan automaattisesti; ei pituusrajoitusta</string>
     <string name="model_limit_chunked_memory_capped">Pitkä ääni jaetaan automaattisesti; pituutta rajoittaa laitteen muisti</string>
-    <string name="requires_huggingface_token">Vaatii HuggingFace-tunnuksen.</string>
-    <string name="add_in_settings">Lisää Asetuksista</string>
     <string name="recommended">Suositeltu</string>
     <string name="best_italian_badge">Paras italian kielellä</string>
     <!-- TASK-1179: metric card strings; the comparison block itself was removed in TASK-1197 -->
@@ -830,8 +826,6 @@
     <string name="pip_enter_description">Näytä kuva kuvassa -ikkunassa</string>
     <string name="model_title_gemma_4_e2b">Gemma 4 E2B</string>
     <string name="model_title_gemma_4_e4b">Gemma 4 E4B</string>
-    <string name="model_title_gemma_3n_e2b">Gemma 3n E2B</string>
-    <string name="model_title_gemma_3n_e4b">Gemma 3n E4B</string>
     <string name="lang_filter_label">Suodata kielen mukaan</string>
     <string name="lang_filter_all">Kaikki kielet</string>
     <string name="lang_filter_no_results">Ei vastaavaa kieltä</string>
@@ -1348,4 +1342,12 @@
     <string name="models_fit_summary_off">Puhelimellesi sopivat mallit: %1$d/%2$d</string>
     <string name="models_fit_badge_heavy">Raskas</string>
     <string name="models_header_toggle_title">Suodattimet ja yhteensopivuus</string>
+    <!-- TASK-1223: the retired-model keep-or-free notice -->
+    <string name="retired_model_notice_title">Käytöstä poistettu malli löytyi</string>
+    <string name="retired_model_notice_text">Käytöstä poistetun Gemma 3n -mallin tiedostot ovat yhä laitteella. %1$s voidaan vapauttaa.</string>
+    <string name="retired_model_keep">Säilytä</string>
+    <string name="retired_model_free">Vapauta tilaa</string>
+    <string name="retired_model_confirm_title">Vapautetaanko tilaa?</string>
+    <string name="retired_model_confirm_text">Poistetaanko käytöstä poistetut Gemma 3n -tiedostot (%1$s)? Tämä vapauttaa %2$s.</string>
+    <string name="retired_model_delete">Poista</string>
 </resources>

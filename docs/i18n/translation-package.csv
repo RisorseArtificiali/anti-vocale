@@ -129,8 +129,6 @@ time_minutes_ago,%1$dm ago,formatted,keep verbatim: ['%1$d']
 time_hours_ago,%1$dh ago,formatted,keep verbatim: ['%1$d']
 model_desc_gemma_4_e2b,"2.6GB - Multimodal (text + audio), newest generation, best for most devices",plain,
 model_desc_gemma_4_e4b,"3.7GB - Multimodal (text + audio), newest generation, higher quality",plain,
-model_desc_gemma_3n_e2b,"3.3GB - Multimodal (text + audio), best for most devices",plain,
-model_desc_gemma_3n_e4b,"4.2GB - Multimodal (text + audio), higher quality",plain,
 parakeet_title,Parakeet TDT,plain,
 parakeet_description,25 languages • Fast • Recommended,plain,
 parakeet_download,Download Parakeet TDT,plain,
@@ -348,8 +346,6 @@ download_models,Gemma Models,plain,
 gemma_advanced_features_description,"Full multimodal LLMs with advanced features: transcription, text transformation, and enrichment.",plain,
 model_limit_chunked,Long audio is split automatically; no length limit,plain,
 model_limit_chunked_memory_capped,Long audio is split automatically; length is limited by device memory,plain,
-requires_huggingface_token,Requires HuggingFace token.,plain,
-add_in_settings,Add in Settings,plain,
 recommended,Recommended,plain,
 best_italian_badge,Best Italian,plain,
 metric_accuracy_label,Accuracy,plain,
@@ -797,8 +793,6 @@ pip_enter_button,PiP,plain,
 pip_enter_description,Show in Picture-in-Picture window,plain,
 model_title_gemma_4_e2b,Gemma 4 E2B,plain,
 model_title_gemma_4_e4b,Gemma 4 E4B,plain,
-model_title_gemma_3n_e2b,Gemma 3n E2B,plain,
-model_title_gemma_3n_e4b,Gemma 3n E4B,plain,
 lang_filter_label,Filter by language,plain,
 lang_filter_all,All languages,plain,
 lang_filter_no_results,No matching language,plain,
@@ -1257,6 +1251,13 @@ models_fit_summary_on,"Models that fit your phone: %1$d · the rest sit behind "
 models_fit_summary_off,Models that fit your phone: %1$d of %2$d,formatted,"keep verbatim: ['%1$d', '%2$d']"
 models_fit_badge_heavy,Heavy,plain,
 models_header_toggle_title,Filters and device fit,plain,
+retired_model_notice_title,Retired model found,plain,
+retired_model_notice_text,The retired Gemma 3n model files are still on this device. %1$s can be freed.,formatted,keep verbatim: ['%1$s']
+retired_model_keep,Keep,plain,
+retired_model_free,Free up space,plain,
+retired_model_confirm_title,Free up space?,plain,
+retired_model_confirm_text,Delete the retired Gemma 3n files (%1$s)? This frees %2$s.,formatted,"keep verbatim: ['%1$s', '%2$s']"
+retired_model_delete,Delete,plain,
 logs_entries_deleted [one],%d entry deleted,plural,supply only the quantities the locale table lists
 logs_entries_deleted [other],%d entries deleted,plural,supply only the quantities the locale table lists
 settings_search_matches [one],%1$d match,plural,supply only the quantities the locale table lists

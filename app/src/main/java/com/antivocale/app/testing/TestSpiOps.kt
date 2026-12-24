@@ -36,6 +36,7 @@ import kotlinx.coroutines.Job
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicBoolean
@@ -204,6 +205,8 @@ internal class TestSpiOps(
             OP_SESSION_CANCEL -> sessionCancel(value)
             OP_TRANSCRIBE_FILE -> transcribeFile(value, entry, mode)
             OP_AUTO_COPY_STATE -> autoCopyState(value, entry)
+            OP_RETIRED_MODEL_STATE -> retiredModelState()
+            OP_RETIRED_MODEL_CHOOSE -> retiredModelChoose(value)
             OP_EMBED_FILE -> embedFile(value)
             OP_TEXT_LINKS -> textLinks(value, entry)
             OP_HELP -> help()
@@ -1631,6 +1634,77 @@ internal class TestSpiOps(
         return json.toString()
     }
 
+    /**
+     * op=retired_model_state: the retired-model notice's read (TASK-1223).
+     * Scans files/models for retired artifacts exactly as the startup notice
+     * lane does (the frozen [RetiredModelDirs] sets), and reports the
+     * recorded keep-or-free decision (null = never decided, the state the
+     * notice keys on) and whether the notice is CURRENTLY posted (null when
+     * the shade cannot be reached). Under the unit fakes the context-derived
+     * fields degrade honestly, like voice_note_state's probes.
+     */
+    private suspend fun retiredModelState(): String {
+        val context = requireContext(OP_RETIRED_MODEL_STATE)
+        val found = com.antivocale.app.data.catalog.RetiredModelDirs.scan(
+            java.io.File(context.filesDir, com.antivocale.app.data.catalog.RetiredModelDirs.MODELS_SUBDIR))
+        val decision = preferences.retiredModelChoice.firstOrNull()
+        val posted = runCatching {
+            context.getSystemService(android.app.NotificationManager::class.java)
+                ?.activeNotifications
+                ?.any { it.id == com.antivocale.app.receiver.RetiredModelNotice.NOTIFICATION_ID }
+        }.getOrNull()
+        val foundJson = org.json.JSONArray()
+        for (artifact in found) {
+            foundJson.put(JSONObject()
+                .put("name", artifact.name)
+                .put("displayName", artifact.displayName)
+                .put("directory", artifact.isDirectory)
+                .put("sizeBytes", artifact.sizeBytes))
+        }
+        return JSONObject()
+            .put("op", OP_RETIRED_MODEL_STATE)
+            .put("found", foundJson)
+            .put("decision", decision ?: JSONObject.NULL)
+            .put("posted", posted ?: JSONObject.NULL)
+            .toString()
+    }
+
+    /**
+     * op=retired_model_choose, value=keep|free|reset: the retired-model
+     * notice's choice arms without the taps (TASK-1223). keep and free drive
+     * the SAME [com.antivocale.app.receiver.RetiredModelCleanup] handlers the
+     * notification actions and the confirm dialog drive; free re-scans first
+     * and refuses when nothing retired is present (a decision must not be
+     * recorded for a delete that did not happen). reset REMOVES the decision
+     * key so the never-decided state re-resolves (the auto_copy_state clear
+     * precedent: the scripted restore story).
+     */
+    private suspend fun retiredModelChoose(value: String?): String {
+        val context = requireContext(OP_RETIRED_MODEL_CHOOSE)
+        var freed: Long? = null
+        when (value) {
+            com.antivocale.app.receiver.RetiredModelCleanup.CHOICE_KEEP ->
+                com.antivocale.app.receiver.RetiredModelCleanup.keep(context, preferences)
+            com.antivocale.app.receiver.RetiredModelCleanup.CHOICE_FREE -> {
+                freed = com.antivocale.app.receiver.RetiredModelCleanup.freeFoundIfPresent(context, preferences)
+                    ?: return JSONObject().put("op", OP_RETIRED_MODEL_CHOOSE)
+                        .put("error", "no retired artifacts present; nothing to free").toString()
+                if (freed == 0L) {
+                    return JSONObject().put("op", OP_RETIRED_MODEL_CHOOSE)
+                        .put("error", "delete failed; nothing was freed").toString()
+                }
+            }
+            "reset" -> preferences.clearRetiredModelChoice()
+            else -> throw IllegalArgumentException("unsupported value '$value' for op=$OP_RETIRED_MODEL_CHOOSE (keep|free|reset)")
+        }
+        val json = JSONObject()
+            .put("op", OP_RETIRED_MODEL_CHOOSE)
+            .put("value", value)
+            .put("decision", preferences.retiredModelChoice.firstOrNull() ?: JSONObject.NULL)
+        freed?.let { json.put("freedBytes", it) }
+        return json.toString()
+    }
+
     private fun transcribeFile(path: String?, entry: String?, sourcePackage: String?): String {
         val context = appContext
             ?: throw IllegalArgumentException("transcribe dispatch needs the app context")
@@ -2289,9 +2363,10 @@ internal class TestSpiOps(
         val entryId = entry ?: error("validated")
         val variantName = variant ?: error("validated")
         // TASK-1222: the scripted twin of the UI's closed download lane; a
-        // deprecated variant (the gemma-3n repos answer 401 anonymously)
-        // refuses here, before any dispatch. clear_orphaned deliberately
-        // keeps working: it is the scripted form of the Clear affordance.
+        // deprecated variant (an anonymous-401 gated repo, the gemma-3n
+        // shape before the 1.20.0 removal, TASK-1223) refuses here, before
+        // any dispatch. clear_orphaned deliberately keeps working: it is
+        // the scripted form of the Clear affordance.
         val resolved = com.antivocale.app.data.catalog.BundledCatalog.byId(entryId)?.variant(variantName)
         if (resolved?.deprecated == true) {
             return JSONObject().put("op", OP_MODEL_DOWNLOAD)
@@ -2943,6 +3018,12 @@ internal class TestSpiOps(
         const val OP_CLIPBOARD = "clipboard"
         /** TASK-1220: read/write/clear the global and per-app auto-copy gates. */
         const val OP_AUTO_COPY_STATE = "auto_copy_state"
+        /** TASK-1223: read the retired-model notice's state (found artifacts,
+         *  recorded decision, posted flag). */
+        const val OP_RETIRED_MODEL_STATE = "retired_model_state"
+        /** TASK-1223: value=keep|free|reset, the notice's choice arms without
+         *  the taps (reset = the scripted restore story). */
+        const val OP_RETIRED_MODEL_CHOOSE = "retired_model_choose"
         const val OP_NOTIFICATIONS = "notifications"
         const val OP_UNLOAD = "unload"
         const val OP_RAM_TIER = "ram_tier"
@@ -3076,7 +3157,7 @@ internal class TestSpiOps(
          * both are intercepted receiver-side before handle() runs, so they
          * live in the receiver's own table.
          */
-        val OPS = listOf(OP_GET, OP_SET, OP_RECORDS, OP_RECORD_DELETE, OP_IDENTITY_CACHE, OP_IMPORT, OP_IMPORT_STATE, OP_IMPORT_CANCEL, OP_IMPORT_RETRY, OP_NOTIFY_MEMORY_ERROR, OP_CLIPBOARD, OP_NOTIFICATIONS, OP_RAM_TIER, OP_UNLOAD, OP_VOICE_NOTE_STATE, OP_MODEL_DOWNLOAD, OP_CLEAR_ORPHANED, OP_BUNDLE_EXPORT, OP_BUNDLE_IMPORT, OP_MODEL_PRESENT, OP_BACKUP_EXPORT, OP_BACKUP_IMPORT, OP_SEARCH, OP_LOG, OP_LOG_READ, OP_LOG_DELETE, OP_VOICE_NOTE_WATERMARK_RESET, OP_VOICE_NOTE_SIMULATE, OP_NOTIFY_TEXT, OP_NOTIFY_ROW, OP_BUBBLE_SPIKE, OP_DECODE_PROBE, OP_DECODE_PROBE2, OP_DECODE_PROBE2_STATE, OP_SESSION_STATE, OP_SESSION_RESUME, OP_SESSION_PAUSE, OP_SESSION_CANCEL, OP_TRANSCRIBE_FILE, OP_AUTO_COPY_STATE, OP_EMBED_FILE, OP_WORD_TAP, OP_PLAYBACK_TOGGLE, OP_PLAYBACK_STATE, OP_PLAYBACK_STOP, OP_BENCHMARK, OP_BENCHMARK_STATE, OP_BENCHMARK_CANCEL, OP_TEXT_LINKS, OP_HELP)
+        val OPS = listOf(OP_GET, OP_SET, OP_RECORDS, OP_RECORD_DELETE, OP_IDENTITY_CACHE, OP_IMPORT, OP_IMPORT_STATE, OP_IMPORT_CANCEL, OP_IMPORT_RETRY, OP_NOTIFY_MEMORY_ERROR, OP_CLIPBOARD, OP_NOTIFICATIONS, OP_RAM_TIER, OP_UNLOAD, OP_VOICE_NOTE_STATE, OP_MODEL_DOWNLOAD, OP_CLEAR_ORPHANED, OP_BUNDLE_EXPORT, OP_BUNDLE_IMPORT, OP_MODEL_PRESENT, OP_BACKUP_EXPORT, OP_BACKUP_IMPORT, OP_SEARCH, OP_LOG, OP_LOG_READ, OP_LOG_DELETE, OP_VOICE_NOTE_WATERMARK_RESET, OP_VOICE_NOTE_SIMULATE, OP_NOTIFY_TEXT, OP_NOTIFY_ROW, OP_BUBBLE_SPIKE, OP_DECODE_PROBE, OP_DECODE_PROBE2, OP_DECODE_PROBE2_STATE, OP_SESSION_STATE, OP_SESSION_RESUME, OP_SESSION_PAUSE, OP_SESSION_CANCEL, OP_TRANSCRIBE_FILE, OP_AUTO_COPY_STATE, OP_RETIRED_MODEL_STATE, OP_RETIRED_MODEL_CHOOSE, OP_EMBED_FILE, OP_WORD_TAP, OP_PLAYBACK_TOGGLE, OP_PLAYBACK_STATE, OP_PLAYBACK_STOP, OP_BENCHMARK, OP_BENCHMARK_STATE, OP_BENCHMARK_CANCEL, OP_TEXT_LINKS, OP_HELP)
         /** clipboard op cap: keeps the result string far under the binder limit (TASK-506 class). */
         const val CLIPBOARD_TEXT_CAP = 64 * 1024
 

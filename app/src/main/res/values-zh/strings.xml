@@ -131,8 +131,6 @@
     <string name="time_hours_ago">%1$d 小时前</string>
     <string name="model_desc_gemma_4_e2b">2.6GB - 多模态（文本 + 音频），最新一代，适合大多数设备</string>
     <string name="model_desc_gemma_4_e4b">3.7GB - 多模态（文本 + 音频），最新一代，质量更高</string>
-    <string name="model_desc_gemma_3n_e2b">3.3GB - 多模态（文本 + 音频），适合大多数设备</string>
-    <string name="model_desc_gemma_3n_e4b">4.2GB - 多模态（文本 + 音频），质量更高</string>
     <string name="parakeet_title">Parakeet TDT</string>
     <string name="parakeet_description">25 种语言 • 快速 • 推荐</string>
     <string name="parakeet_download">下载 Parakeet TDT</string>
@@ -353,8 +351,6 @@
     <string name="gemma_advanced_features_description">具备高级功能的多模态大语言模型：转写、文本转换与增强。</string>
     <string name="model_limit_chunked">长音频自动切分；长度不限</string>
     <string name="model_limit_chunked_memory_capped">长音频自动切分；长度受设备内存限制</string>
-    <string name="requires_huggingface_token">需要 HuggingFace 令牌。</string>
-    <string name="add_in_settings">在设置中添加</string>
     <string name="recommended">推荐</string>
     <string name="best_italian_badge">意大利语最佳</string>
     <!-- TASK-1179: metric card strings; the comparison block itself was removed in TASK-1197 -->
@@ -806,8 +802,6 @@
     <string name="pip_enter_description">在画中画窗口中显示</string>
     <string name="model_title_gemma_4_e2b">Gemma 4 E2B</string>
     <string name="model_title_gemma_4_e4b">Gemma 4 E4B</string>
-    <string name="model_title_gemma_3n_e2b">Gemma 3n E2B</string>
-    <string name="model_title_gemma_3n_e4b">Gemma 3n E4B</string>
     <string name="lang_filter_label">按语言筛选</string>
     <string name="lang_filter_all">所有语言</string>
     <string name="lang_filter_no_results">没有匹配的语言</string>
@@ -1331,4 +1325,12 @@
     <string name="models_fit_summary_off">适合你手机的模型：%2$d 个中的 %1$d 个</string>
     <string name="models_fit_badge_heavy">较重</string>
     <string name="models_header_toggle_title">筛选与设备适配</string>
+    <!-- TASK-1223: the retired-model keep-or-free notice -->
+    <string name="retired_model_notice_title">发现已停用的模型</string>
+    <string name="retired_model_notice_text">已停用的 Gemma 3n 模型文件仍在此设备上。可释放 %1$s 空间。</string>
+    <string name="retired_model_keep">保留</string>
+    <string name="retired_model_free">释放空间</string>
+    <string name="retired_model_confirm_title">释放空间？</string>
+    <string name="retired_model_confirm_text">删除已停用的 Gemma 3n 文件（%1$s）？这将释放 %2$s。</string>
+    <string name="retired_model_delete">删除</string>
 </resources>

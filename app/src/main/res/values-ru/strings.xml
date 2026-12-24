@@ -128,8 +128,6 @@
     <!-- Model descriptions -->
     <string name="model_desc_gemma_4_e2b">2,6 ГБ · мультимодальная (текст + аудио), новейшее поколение, лучше всего подходит для большинства устройств</string>
     <string name="model_desc_gemma_4_e4b">3,7 ГБ · мультимодальная (текст + аудио), новейшее поколение, более высокое качество</string>
-    <string name="model_desc_gemma_3n_e2b">3,3 ГБ · мультимодальная (текст + аудио), лучше всего подходит для большинства устройств</string>
-    <string name="model_desc_gemma_3n_e4b">4,2 ГБ · мультимодальная (текст + аудио), более высокое качество</string>
 
     <!-- Parakeet model -->
     <string name="parakeet_title">Parakeet TDT</string>
@@ -395,8 +393,6 @@
     <!-- Model Tab - Download section -->
     <string name="download_models">Модели Gemma</string>
     <string name="gemma_advanced_features_description">Полноценные мультимодальные LLM с расширенными возможностями: распознавание, преобразование и обогащение текста.</string>
-    <string name="requires_huggingface_token">Требуется токен HuggingFace.</string>
-    <string name="add_in_settings">Добавить в настройках</string>
     <string name="recommended">Рекомендуется</string>
     <string name="best_italian_badge">Лучший для итальянского</string>
     <!-- TASK-1179: metric card strings; the comparison block itself was removed in TASK-1197 -->
@@ -913,8 +909,6 @@
 
     <string name="model_title_gemma_4_e2b">Gemma 4 E2B</string>
     <string name="model_title_gemma_4_e4b">Gemma 4 E4B</string>
-    <string name="model_title_gemma_3n_e2b">Gemma 3n E2B</string>
-    <string name="model_title_gemma_3n_e4b">Gemma 3n E4B</string>
 
     <!-- Language filter -->
     <string name="lang_filter_label">Фильтр по языку</string>
@@ -1544,4 +1538,12 @@
     <string name="models_fit_summary_off">Модели, подходящие вашему телефону: %1$d из %2$d</string>
     <string name="models_fit_badge_heavy">Тяжёлый</string>
     <string name="models_header_toggle_title">Фильтры и совместимость</string>
+    <!-- TASK-1223: the retired-model keep-or-free notice -->
+    <string name="retired_model_notice_title">Обнаружена устаревшая модель</string>
+    <string name="retired_model_notice_text">Файлы снятой с поддержки модели Gemma 3n всё ещё на устройстве. Можно освободить %1$s.</string>
+    <string name="retired_model_keep">Оставить</string>
+    <string name="retired_model_free">Освободить место</string>
+    <string name="retired_model_confirm_title">Освободить место?</string>
+    <string name="retired_model_confirm_text">Удалить снятые с поддержки файлы Gemma 3n (%1$s)? Будет освобождено %2$s.</string>
+    <string name="retired_model_delete">Удалить</string>
 </resources>

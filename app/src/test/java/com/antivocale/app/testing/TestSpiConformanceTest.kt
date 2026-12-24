@@ -104,6 +104,9 @@ class TestSpiConformanceTest {
             "wipedRepairCapturedActive", "wipedRepairCapturedPin", "wipedRepairDeadSources",
             "modelPath", // rendered as activeModelPath/paths.llm
             "externalModelsJson", // op=records covers it
+            // TASK-1223: the retired-model decision reads through op
+            // retired_model_state, which owns the scan beside it.
+            "retiredModelChoice",
         )
         val flowProps = PreferencesManager::class.java.methods
             .filter { Flow::class.java.isAssignableFrom(it.returnType) && it.parameterCount == 0 }

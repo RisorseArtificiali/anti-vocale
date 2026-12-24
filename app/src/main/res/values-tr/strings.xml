@@ -151,8 +151,6 @@
     <!-- Model descriptions -->
     <string name="model_desc_gemma_4_e2b">2,6GB - Çok kipli (metin + ses), en yeni nesil, çoğu cihaz için en iyisi</string>
     <string name="model_desc_gemma_4_e4b">3,7GB - Çok kipli (metin + ses), en yeni nesil, daha yüksek kalite</string>
-    <string name="model_desc_gemma_3n_e2b">3,3GB - Çok kipli (metin + ses), çoğu cihaz için en iyisi</string>
-    <string name="model_desc_gemma_3n_e4b">4,2GB - Çok kipli (metin + ses), daha yüksek kalite</string>
 
     <!-- Parakeet model -->
     <string name="parakeet_title">Parakeet TDT</string>
@@ -417,8 +415,6 @@
     <!-- GH #49: audio-length capability, shown in the model list BEFORE download -->
     <string name="model_limit_chunked">Uzun sesler otomatik olarak bölünür; uzunluk sınırı yok</string>
     <string name="model_limit_chunked_memory_capped">Uzun sesler otomatik olarak bölünür; uzunluk cihaz belleğiyle sınırlıdır</string>
-    <string name="requires_huggingface_token">HuggingFace jetonu gerektirir.</string>
-    <string name="add_in_settings">Ayarlar\'da ekle</string>
     <string name="recommended">Önerilen</string>
     <string name="best_italian_badge">En İyi İtalyanca</string>
     <!-- TASK-1179: metric card strings; the comparison block itself was removed in TASK-1197 -->
@@ -931,8 +927,6 @@
 
     <string name="model_title_gemma_4_e2b">Gemma 4 E2B</string>
     <string name="model_title_gemma_4_e4b">Gemma 4 E4B</string>
-    <string name="model_title_gemma_3n_e2b">Gemma 3n E2B</string>
-    <string name="model_title_gemma_3n_e4b">Gemma 3n E4B</string>
 
     <!-- Language filter -->
     <string name="lang_filter_label">Dile göre filtrele</string>
@@ -1507,4 +1501,12 @@
     <string name="models_fit_summary_off">Telefonunuza uygun modeller: %2$d modelden %1$d</string>
     <string name="models_fit_badge_heavy">Ağır</string>
     <string name="models_header_toggle_title">Filtreler ve uyumluluk</string>
+    <!-- TASK-1223: the retired-model keep-or-free notice -->
+    <string name="retired_model_notice_title">Kullanımdan kaldırılmış model bulundu</string>
+    <string name="retired_model_notice_text">Kullanımdan kaldırılmış Gemma 3n model dosyaları hâlâ bu cihazda. %1$s alan boşaltılabilir.</string>
+    <string name="retired_model_keep">Tut</string>
+    <string name="retired_model_free">Alan boşalt</string>
+    <string name="retired_model_confirm_title">Alan boşaltılsın mı?</string>
+    <string name="retired_model_confirm_text">Kullanımdan kaldırılmış Gemma 3n dosyaları (%1$s) silinsin mi? Bu, %2$s alan boşaltır.</string>
+    <string name="retired_model_delete">Sil</string>
 </resources>

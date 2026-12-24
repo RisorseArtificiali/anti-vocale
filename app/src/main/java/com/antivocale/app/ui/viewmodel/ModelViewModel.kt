@@ -146,8 +146,6 @@ class ModelViewModel @Inject constructor(
     private val biasingVocabSupplement: com.antivocale.app.data.download.BiasingVocabSupplement? = null,
 ) : ViewModel() {
 
-    val tokenState = tokenManager.tokenState
-
     // ---- External catalog (TASK-401 catalog-URL architecture) ----
 
     /** UI state of the "Import from catalog" dialog. */
@@ -322,13 +320,6 @@ class ModelViewModel @Inject constructor(
     val filePickerEvent: SharedFlow<Unit> = _filePickerEvent.asSharedFlow()
 
 
-    // Declared BEFORE the init block: init calls refreshTokenState(), and
-    // Kotlin initializes properties and init blocks in source order.
-    private val _hasHuggingFaceToken = MutableStateFlow(tokenManager.hasToken())
-
-    /** TASK-365: gated variants' add-token warning (the catalog section reads this). */
-    val hasHuggingFaceToken: StateFlow<Boolean> = _hasHuggingFaceToken.asStateFlow()
-
     // Generic catalog model state (keyed by catalog entry id)
     private val _catalogStates = MutableStateFlow<Map<String, ModelEntryUiState>>(emptyMap())
     val catalogStates: StateFlow<Map<String, ModelEntryUiState>> = _catalogStates.asStateFlow()
@@ -390,8 +381,6 @@ class ModelViewModel @Inject constructor(
         }
         // Load saved model path on initialization
         loadSavedModelPath()
-        // Check for HuggingFace token
-        refreshTokenState()
         // Refresh all catalog-backed model entries
         refreshCatalogEntries()
         // TASK-801: the catalog cards re-derive presence whenever the valid
@@ -463,9 +452,20 @@ class ModelViewModel @Inject constructor(
                 context.filesDir, com.antivocale.app.data.EXTERNAL_MODELS_DIR_NAME)
             for (entryId in BuiltInBackendIds.ALL) {
                 val manager = SherpaModelManager.of(entryId)
+                // TASK-1223: the retired dir names join EVERY entry's valid
+                // set FOREVER (RetiredModelDirs is append-only). With the 3n
+                // variants gone from the catalog, validModelDirNames alone
+                // would classify every installed 3n dir as an orphan and the
+                // first post-upgrade sweep would delete a working multi-GB
+                // model. The names are gemma-3n-specific, so the
+                // unconditional union cannot shield anything but the retired
+                // installs, and SherpaModelManager stays purely
+                // catalog-derived.
+                val validNames = manager.validModelDirNames +
+                    com.antivocale.app.data.catalog.RetiredModelDirs.retiredDirNames
                 val reclaimed = cleanOrphanedModelDirs(
                     manager.getModelStorageDir(context),
-                    manager.validModelDirNames,
+                    validNames,
                     protectedDirs = setOf(externalImportsRoot),
                 )
                 perEntry[entryId] = reclaimed
@@ -755,13 +755,6 @@ class ModelViewModel @Inject constructor(
                 }
             }
         }
-    }
-
-    /**
-     * Refreshes the token state from the token manager.
-     */
-    fun refreshTokenState() {
-        _hasHuggingFaceToken.value = tokenManager.hasToken()
     }
 
     // ==================== Catalog model state refresh ====================

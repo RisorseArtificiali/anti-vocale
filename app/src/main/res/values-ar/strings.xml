@@ -131,8 +131,6 @@
     <string name="time_hours_ago">قبل %1$d س</string>
     <string name="model_desc_gemma_4_e2b">2.6GB، متعدد الوسائط (نص + صوت)، أحدث جيل، الأنسب لمعظم الأجهزة</string>
     <string name="model_desc_gemma_4_e4b">3.7GB، متعدد الوسائط (نص + صوت)، أحدث جيل، بجودة أعلى</string>
-    <string name="model_desc_gemma_3n_e2b">3.3GB، متعدد الوسائط (نص + صوت)، الأنسب لمعظم الأجهزة</string>
-    <string name="model_desc_gemma_3n_e4b">4.2GB، متعدد الوسائط (نص + صوت)، بجودة أعلى</string>
     <string name="parakeet_title">Parakeet TDT</string>
     <string name="parakeet_description">25 لغة • سريع • موصى به</string>
     <string name="parakeet_download">تنزيل Parakeet TDT</string>
@@ -353,8 +351,6 @@
     <string name="gemma_advanced_features_description">نماذج لغوية كبيرة متعددة الوسائط بالكامل مع ميزات متقدمة: النسخ، وتحويل النص، وإثرائه.</string>
     <string name="model_limit_chunked">يُقسَّم الصوت الطويل تلقائيًا؛ بلا حد للطول</string>
     <string name="model_limit_chunked_memory_capped">يُقسَّم الصوت الطويل تلقائيًا؛ الطول محدود بذاكرة الجهاز</string>
-    <string name="requires_huggingface_token">يتطلب رمز HuggingFace.</string>
-    <string name="add_in_settings">أضفه في الإعدادات</string>
     <string name="recommended">موصى به</string>
     <string name="best_italian_badge">الأفضل للإيطالية</string>
     <!-- TASK-1179: metric card strings; the comparison block itself was removed in TASK-1197 -->
@@ -806,8 +802,6 @@
     <string name="pip_enter_description">العرض في نافذة صورة داخل صورة</string>
     <string name="model_title_gemma_4_e2b">Gemma 4 E2B</string>
     <string name="model_title_gemma_4_e4b">Gemma 4 E4B</string>
-    <string name="model_title_gemma_3n_e2b">Gemma 3n E2B</string>
-    <string name="model_title_gemma_3n_e4b">Gemma 3n E4B</string>
     <string name="lang_filter_label">تصفية حسب اللغة</string>
     <string name="lang_filter_all">كل اللغات</string>
     <string name="lang_filter_no_results">لا توجد لغة مطابقة</string>
@@ -1421,4 +1415,12 @@
     <string name="models_fit_summary_off">الطُرز المناسبة لهاتفك: %1$d من %2$d</string>
     <string name="models_fit_badge_heavy">ثقيل</string>
     <string name="models_header_toggle_title">الفلاتر والتوافق</string>
+    <!-- TASK-1223: the retired-model keep-or-free notice -->
+    <string name="retired_model_notice_title">تم العثور على نموذج قديم</string>
+    <string name="retired_model_notice_text">لا تزال ملفات نموذج Gemma 3n القديم موجودة على هذا الجهاز. يمكن تحرير %1$s.</string>
+    <string name="retired_model_keep">إبقاء</string>
+    <string name="retired_model_free">تحرير مساحة</string>
+    <string name="retired_model_confirm_title">تحرير المساحة؟</string>
+    <string name="retired_model_confirm_text">حذف ملفات Gemma 3n القديمة (%1$s)؟ سيؤدي ذلك إلى تحرير %2$s.</string>
+    <string name="retired_model_delete">حذف</string>
 </resources>

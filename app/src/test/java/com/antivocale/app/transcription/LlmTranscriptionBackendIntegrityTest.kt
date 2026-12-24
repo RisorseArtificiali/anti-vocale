@@ -152,4 +152,25 @@ class LlmTranscriptionBackendIntegrityTest {
             result.exceptionOrNull() is TranscriptionException.CorruptModelFiles)
         coVerify(exactly = 0) { llmManager.initialize(any(), any()) }
     }
+
+    @Test
+    fun `a retired gemma-3n directory keeps the ungated path`() = runTest {
+        // TASK-1223 AC2's test leg: the gate self-selects on a catalog
+        // dirName match, and the 3n variants left the bundled catalog, so a
+        // dir named gemma-3n-e2b answers null (ungated) exactly like the
+        // legacy flat layout: an installed copy loads after the upgrade.
+        seedCatalogForTest()
+        val dir = File(tmp.getRoot(), "gemma-3n-e2b").apply { mkdirs() }
+        val bundle = File(dir, "gemma-3n-E2B-it-int4.litertlm").apply { writeText("staged stand-in") }
+        // Precondition the gate reads: the dir name matches NO litertlm
+        // catalog variant's dirName anymore.
+        assertTrue(BundledCatalog.entries().filter { it.runtime == "litertlm" }
+            .none { e -> e.variants.any { it.dirName == dir.name } })
+
+        val result = backend().initialize(context, BackendConfig.LiteRTConfig(
+            modelPath = bundle.absolutePath))
+
+        assertTrue(result.isSuccess)
+        coVerify(exactly = 1) { llmManager.initialize(any(), bundle.absolutePath) }
+    }
 }

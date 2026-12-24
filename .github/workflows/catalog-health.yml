@@ -12,15 +12,17 @@ name: Catalog health
 # schedule keeps watching the pins through those gaps, so the issue #207
 # class (a user discovering catalog rot first) is caught by this repo.
 #
-# GATED ENTRIES (2026-12-07 correction, maintainer review): the gemma-3n
-# litertlm variants declare requiresAuth in the catalog and the app
-# downloads them WITH the user's stored HF token (ModelDownloader's
-# checkPublicAccess -> getEffectiveToken flow, OAuth included; a missing
-# token surfaces the add-your-token error, not rot). The first wiring
-# misread the anonymous 401 as catalog rot; the checker now reads the
-# requiresAuth flag, prints an INFO line, and skips gated entries. The
-# check stays tokenless: it must catch broken pins on PUBLIC files, which
-# is the #207 class; gated health is the user's own token's business.
+# GATED ENTRIES (2026-12-07 correction, maintainer review): an entry
+# declaring requiresAuth in the catalog is downloaded WITH the user's
+# stored HF token (ModelDownloader's checkPublicAccess ->
+# getEffectiveToken flow, OAuth included; a missing token surfaces the
+# add-your-token error, not rot). The first wiring misread the anonymous
+# 401 as catalog rot; the checker reads the requiresAuth flag, prints an
+# INFO line, and skips gated entries, whatever entry carries the flag
+# (the bundled catalog carried none since the 1.20.0 gemma-3n removal,
+# TASK-1223, but external catalogs may, and the arm stays). The check
+# stays tokenless: it must catch broken pins on PUBLIC files, which is
+# the #207 class; gated health is the user's own token's business.
 #
 # Failure visibility: no notification plumbing. The failing exit code turns
 # the run red and GitHub notifies watchers of failed scheduled runs by

@@ -121,8 +121,6 @@
     <!-- Model descriptions -->
     <string name="model_desc_gemma_4_e2b">2,6 GB - Multimodal (Text + Audio), neueste Generation, am besten für die meisten Geräte</string>
     <string name="model_desc_gemma_4_e4b">3,7 GB - Multimodal (Text + Audio), neueste Generation, höhere Qualität</string>
-    <string name="model_desc_gemma_3n_e2b">3,3 GB - Multimodal (Text + Audio), am besten für die meisten Geräte</string>
-    <string name="model_desc_gemma_3n_e4b">4,2 GB - Multimodal (Text + Audio), höhere Qualität</string>
 
     <!-- Parakeet model -->
     <string name="parakeet_title">Parakeet TDT</string>
@@ -380,8 +378,6 @@
     <!-- Model Tab - Download section -->
     <string name="download_models">Gemma-Modelle</string>
     <string name="gemma_advanced_features_description">Vollwertige multimodale LLMs mit erweiterten Funktionen: Transkription, Textumwandlung und -anreicherung.</string>
-    <string name="requires_huggingface_token">Erfordert einen HuggingFace-Token.</string>
-    <string name="add_in_settings">In den Einstellungen hinzufügen</string>
     <string name="recommended">Empfohlen</string>
     <string name="best_italian_badge">Bestes Italienisch</string>
     <!-- TASK-1179: metric card strings; the comparison block itself was removed in TASK-1197 -->
@@ -886,8 +882,6 @@
 
     <string name="model_title_gemma_4_e2b">Gemma 4 E2B</string>
     <string name="model_title_gemma_4_e4b">Gemma 4 E4B</string>
-    <string name="model_title_gemma_3n_e2b">Gemma 3n E2B</string>
-    <string name="model_title_gemma_3n_e4b">Gemma 3n E4B</string>
 
     <!-- Language filter -->
     <string name="lang_filter_label">Nach Sprache filtern</string>
@@ -1507,4 +1501,12 @@
     <string name="models_fit_summary_off">Modelle, die zu deinem Handy passen: %1$d von %2$d</string>
     <string name="models_fit_badge_heavy">Schwer</string>
     <string name="models_header_toggle_title">Filter und Gerätetauglichkeit</string>
+    <!-- TASK-1223: the retired-model keep-or-free notice -->
+    <string name="retired_model_notice_title">Ausgedientes Modell gefunden</string>
+    <string name="retired_model_notice_text">Die Dateien des ausgedienten Gemma-3n-Modells sind noch auf dem Gerät. %1$s lassen sich freigeben.</string>
+    <string name="retired_model_keep">Behalten</string>
+    <string name="retired_model_free">Speicher freigeben</string>
+    <string name="retired_model_confirm_title">Speicher freigeben?</string>
+    <string name="retired_model_confirm_text">Die ausgedienten Gemma-3n-Dateien (%1$s) löschen? Das gibt %2$s frei.</string>
+    <string name="retired_model_delete">Löschen</string>
 </resources>

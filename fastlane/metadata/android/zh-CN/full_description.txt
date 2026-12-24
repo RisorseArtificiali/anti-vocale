@@ -9,7 +9,7 @@ Anti-Vocale 可直接在你的 Android 设备上转写来自 WhatsApp、Telegram
 - Nemotron 3.5 流式：解码时文字实时显现，支持 45 种语言
 - Qwen3-ASR：体积小，支持 59 种语言
 - GigaAM v3：俄语，极其小巧快速
-- Gemma 4 / 3n（LiteRT）：多模态 AI，提示词可自定义
+- Gemma 4（LiteRT）：多模态 AI，提示词可自定义
 
 导入你自己的模型
 
@@ -45,6 +45,7 @@ Apache 2.0 许可证。源代码：https://github.com/RisorseArtificiali/anti-vo
 
 系统要求
 
-Android 8.0+ | 建议 4GB 以上内存 | 每个模型需 326MB-4.7GB 存储空间
+Android 8.0+ | 建议 4GB 以上内存
+每个模型需 326MB-3.5GB 存储空间
 
 注意：在部分电池优化激进的手机上（Realme、OnePlus、Vivo），分享音频后请打开一次应用，以便转写能够完成。

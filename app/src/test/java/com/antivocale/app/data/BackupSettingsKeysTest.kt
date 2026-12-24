@@ -63,6 +63,9 @@ class BackupSettingsKeysTest {
         "remote_omnivoice_endpoint" to "secret-adjacent config",
         "remote_omnivoice_api_key" to "SECRET (bearer key)",
         "remote_omnivoice_model" to "secret-adjacent config",
+        // TASK-1223: device-local one-shot notice answer; a restored device
+        // that still holds retired artifacts must see its own offer.
+        "retired_model_choice" to "device-local housekeeping answer",
     )
 
     @Test

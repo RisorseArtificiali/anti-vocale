@@ -20,6 +20,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.After
 import org.junit.Before
 import org.junit.Test
 
@@ -112,6 +113,15 @@ class TestSpiOpsTest {
         fake = FakePreferencesManager()
         fakeImporter = FakeImporter(answer = { record(it) })
         ops = TestSpiOps(fake, ExternalModelStore(fake), fakeImporter)
+    }
+
+    @After
+    fun tearDown() {
+        // The deprecated-refusal test seeds a synthetic catalog into the
+        // process-global BundledCatalog cache; leaving it would poison
+        // classes that rely on the lazy real-asset parse (2026-12-24 suite:
+        // the refinement-gate test failed purely on this execution order).
+        com.antivocale.app.transcription.seedCatalogForTest()
     }
 
     private fun record(
@@ -563,7 +573,7 @@ class TestSpiOpsTest {
         // help is a known op: it must NOT carry the unknown-op error (device
         // verification 2026-09-03 caught the dispatch bug this pins).
         assertFalse(json.has("error"))
-        assertEquals(listOf("get", "set", "records", "record_delete", "identity_cache", "import", "import_state", "import_cancel", "import_retry", "notify_memory_error", "clipboard", "notifications", "ram_tier", "unload", "voice_note_state", "model_download", "clear_orphaned", "bundle_export", "bundle_import", "model_present", "backup_export", "backup_import", "search", "log", "log_read", "log_delete", "voice_note_watermark_reset", "voice_note_simulate", "notify_text", "notify_row", "bubble_spike", "decode_probe", "decode_probe2", "decode_probe2_state", "session_state", "session_resume", "session_pause", "session_cancel", "transcribe_file", "auto_copy_state", "embed_file", "word_tap", "playback_toggle", "playback_state", "playback_stop", "benchmark", "benchmark_state", "benchmark_cancel", "text_links", "help"), json.getJSONArray("ops").optStringList())
+        assertEquals(listOf("get", "set", "records", "record_delete", "identity_cache", "import", "import_state", "import_cancel", "import_retry", "notify_memory_error", "clipboard", "notifications", "ram_tier", "unload", "voice_note_state", "model_download", "clear_orphaned", "bundle_export", "bundle_import", "model_present", "backup_export", "backup_import", "search", "log", "log_read", "log_delete", "voice_note_watermark_reset", "voice_note_simulate", "notify_text", "notify_row", "bubble_spike", "decode_probe", "decode_probe2", "decode_probe2_state", "session_state", "session_resume", "session_pause", "session_cancel", "transcribe_file", "auto_copy_state", "retired_model_state", "retired_model_choose", "embed_file", "word_tap", "playback_toggle", "playback_state", "playback_stop", "benchmark", "benchmark_state", "benchmark_cancel", "text_links", "help"), json.getJSONArray("ops").optStringList())
         assertEquals(ops.SET_KEYS, json.getJSONArray("setKeys").optStringList())
         assertTrue(json.getString("usage").contains("com.antivocale.app.TEST_SPI"))
         assertTrue(json.getString("transcription").contains("com.antivocale.app.PROCESS_REQUEST"))
@@ -641,17 +651,53 @@ class TestSpiOpsTest {
     fun `model_download refuses a deprecated variant before any dispatch`() = runTest {
         // TASK-1222: with a context present the deprecated refusal must
         // fire in modelDownload before the foreground-service dispatch;
-        // the throwing stub makes a missed refusal fail loudly.
-        com.antivocale.app.transcription.seedCatalogForTest()
+        // the throwing stub makes a missed refusal fail loudly. The
+        // bundled catalog carries no deprecated variant since the 1.20.0
+        // gemma-3n removal (TASK-1223), so the deprecated shape is seeded
+        // synthetically (external catalogs may still carry it).
+        com.antivocale.app.data.catalog.BundledCatalog.seed(listOf(
+            com.antivocale.app.data.catalog.CatalogEntry(
+                id = "test-llm",
+                runtime = "litertlm",
+                modelType = "",
+                family = "",
+                display = com.antivocale.app.data.catalog.CatalogDisplay.Resource("llm_backend_name"),
+                variants = listOf(
+                    com.antivocale.app.data.catalog.CatalogVariant(
+                        name = "old-variant",
+                        dirName = "old-variant",
+                        estimatedSizeMB = 1L,
+                        deprecated = true,
+                        source = com.antivocale.app.data.catalog.CatalogSource(
+                            kind = "huggingface", repo = "test/old"),
+                        files = listOf(
+                            com.antivocale.app.data.catalog.CatalogFile(name = "old.litertlm")),
+                    )))))
         val context = io.mockk.mockk<android.content.Context>()
         io.mockk.every {
             androidx.core.content.ContextCompat.startForegroundService(context, any())
         } throws IllegalStateException("deprecated variant must not dispatch")
         val withContext = TestSpiOps(fake, com.antivocale.app.data.ExternalModelStore(fake), fakeImporter, context)
         val json = JSONObject(
-            withContext.handle(TestSpiOps.OP_MODEL_DOWNLOAD, entry = "llm", value = "gemma-3n-e2b"))
+            withContext.handle(TestSpiOps.OP_MODEL_DOWNLOAD, entry = "test-llm", value = "old-variant"))
         assertTrue(json.has("error"))
         assertTrue(json.getString("error").contains("deprecated"))
+    }
+
+    @Test
+    fun `model_download answers unknown for a removed gemma-3n variant`() = runTest {
+        // TASK-1223: the 3n variants left the bundled catalog, so the old
+        // scripted fixture now resolves as an unknown variant (the catalog
+        // validator's error arm), never as the deprecated refusal. A mock
+        // context passes requireContext so the validator's arm is the one
+        // under test.
+        com.antivocale.app.transcription.seedCatalogForTest()
+        val context = io.mockk.mockk<android.content.Context>()
+        val withContext = TestSpiOps(fake, com.antivocale.app.data.ExternalModelStore(fake), fakeImporter, context)
+        val json = JSONObject(
+            withContext.handle(TestSpiOps.OP_MODEL_DOWNLOAD, entry = "llm", value = "gemma-3n-e2b"))
+        assertTrue(json.has("error"))
+        assertTrue(json.getString("error").contains("has no variant"))
     }
 
     @Test
@@ -1127,6 +1173,118 @@ class TestSpiOpsTest {
             ExternalImportSpiBridge.cancel = null
             ExternalImportSpiBridge.retry = null
             ExternalImportSpiBridge.dispatchUrlImport = null
+        }
+    }
+
+    @Test
+    fun `retired_model_state answers the context-required error under the unit fakes`() = runTest {
+        val json = JSONObject(ops.handle(TestSpiOps.OP_RETIRED_MODEL_STATE))
+        assertEquals("retired_model_state", json.getString("op"))
+        assertTrue(json.getString("error").contains("Context"))
+    }
+
+    @Test
+    fun `retired_model_choose answers the context-required error under the unit fakes`() = runTest {
+        val json = JSONObject(ops.handle(TestSpiOps.OP_RETIRED_MODEL_CHOOSE, value = "keep"))
+        assertEquals("retired_model_choose", json.getString("op"))
+        assertTrue(json.getString("error").contains("Context"))
+    }
+
+    @Test
+    fun `retired_model_state reads found artifacts, decision and posted flag`() = runTest {
+        val context = io.mockk.mockk<android.content.Context>()
+        val files = org.junit.rules.TemporaryFolder()
+        files.create()
+        try {
+            val models = java.io.File(files.getRoot(), "models").apply { mkdirs() }
+            java.io.File(models, "gemma-3n-e2b").apply { mkdirs() }
+                .resolve("gemma-3n-E2B-it-int4.litertlm").writeBytes(ByteArray(64))
+            java.io.File(models, "gemma-3n-E4B-it-int4.litertlm").writeBytes(ByteArray(32))
+            io.mockk.every { context.filesDir } returns files.getRoot()
+            val withContext = TestSpiOps(fake, com.antivocale.app.data.ExternalModelStore(fake), fakeImporter, context)
+
+            val json = JSONObject(withContext.handle(TestSpiOps.OP_RETIRED_MODEL_STATE))
+            assertEquals("retired_model_state", json.getString("op"))
+            val found = json.getJSONArray("found")
+            assertEquals(2, found.length())
+            val dirArtifact = (0 until found.length())
+                .map { found.getJSONObject(it) }
+                .first { it.getString("name") == "gemma-3n-e2b" }
+            assertTrue(dirArtifact.getBoolean("directory"))
+            assertEquals(64L, dirArtifact.getLong("sizeBytes"))
+            assertEquals("Gemma 3n E2B", dirArtifact.getString("displayName"))
+            assertTrue(json.isNull("decision"))
+            // The shade is unreachable under the mocked context: the flag
+            // degrades to null instead of a guess.
+            assertTrue(json.isNull("posted"))
+
+            fake._retiredModelChoice.value = "keep"
+            val decided = JSONObject(withContext.handle(TestSpiOps.OP_RETIRED_MODEL_STATE))
+            assertEquals("keep", decided.getString("decision"))
+        } finally {
+            files.delete()
+        }
+    }
+
+    @Test
+    fun `retired_model_choose keep free and reset drive the shared handlers`() = runTest {
+        val context = io.mockk.mockk<android.content.Context>()
+        val files = org.junit.rules.TemporaryFolder()
+        files.create()
+        try {
+            val models = java.io.File(files.getRoot(), "models").apply { mkdirs() }
+            val dir = java.io.File(models, "gemma-3n-e2b").apply { mkdirs() }
+            java.io.File(dir, "gemma-3n-E2B-it-int4.litertlm").writeBytes(ByteArray(64))
+            io.mockk.every { context.filesDir } returns files.getRoot()
+            val withContext = TestSpiOps(fake, com.antivocale.app.data.ExternalModelStore(fake), fakeImporter, context)
+
+            val keep = JSONObject(withContext.handle(TestSpiOps.OP_RETIRED_MODEL_CHOOSE, value = "keep"))
+            assertEquals("keep", keep.getString("decision"))
+            assertTrue(dir.exists())
+
+            val reset = JSONObject(withContext.handle(TestSpiOps.OP_RETIRED_MODEL_CHOOSE, value = "reset"))
+            assertTrue(reset.isNull("decision"))
+            assertNull(fake._retiredModelChoice.value)
+
+            val free = JSONObject(withContext.handle(TestSpiOps.OP_RETIRED_MODEL_CHOOSE, value = "free"))
+            assertEquals("free", free.getString("decision"))
+            assertEquals(64L, free.getLong("freedBytes"))
+            assertFalse(dir.exists())
+        } finally {
+            files.delete()
+        }
+    }
+
+    @Test
+    fun `retired_model_choose free refuses when nothing retired is present`() = runTest {
+        val context = io.mockk.mockk<android.content.Context>()
+        val files = org.junit.rules.TemporaryFolder()
+        files.create()
+        try {
+            java.io.File(files.getRoot(), "models").mkdirs()
+            io.mockk.every { context.filesDir } returns files.getRoot()
+            val withContext = TestSpiOps(fake, com.antivocale.app.data.ExternalModelStore(fake), fakeImporter, context)
+            val json = JSONObject(withContext.handle(TestSpiOps.OP_RETIRED_MODEL_CHOOSE, value = "free"))
+            assertTrue(json.has("error"))
+            assertTrue(json.getString("error").contains("no retired artifacts"))
+        } finally {
+            files.delete()
+        }
+    }
+
+    @Test
+    fun `retired_model_choose answers the invalid-value envelope`() = runTest {
+        val context = io.mockk.mockk<android.content.Context>()
+        val files = org.junit.rules.TemporaryFolder()
+        files.create()
+        try {
+            io.mockk.every { context.filesDir } returns files.getRoot()
+            val withContext = TestSpiOps(fake, com.antivocale.app.data.ExternalModelStore(fake), fakeImporter, context)
+            val json = JSONObject(withContext.handle(TestSpiOps.OP_RETIRED_MODEL_CHOOSE, value = "nonsense"))
+            assertTrue(json.has("error"))
+            assertTrue(json.getString("error").contains("unsupported value"))
+        } finally {
+            files.delete()
         }
     }
 }

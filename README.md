@@ -168,8 +168,6 @@ Tapping a notification is where reading starts: by default a translucent half-sc
 |-------|------|-------|
 | **Gemma 4 E2B** | 2.5GB | Recommended, newest generation, best for most devices |
 | **Gemma 4 E4B** | 3.5GB | Newest generation, higher quality |
-| **Gemma 3n E2B** | 3.5GB | Previous generation |
-| **Gemma 3n E4B** | 4.7GB | Previous generation |
 
 ### ASR (Encoder-Decoder)
 
@@ -229,7 +227,7 @@ Common questions (model limits, chunking, queue behavior, where to find transcri
 
 - Android device with 4GB+ RAM
 - Android 8.0 (API 26) or higher
-- 500MB+ free storage (model size varies, up to 4.7GB for Gemma 3n E4B / 3.5GB for Gemma 4 E4B)
+- 500MB+ free storage (model size varies, up to 3.5GB for Gemma 4 E4B)
 
 ### Install
 

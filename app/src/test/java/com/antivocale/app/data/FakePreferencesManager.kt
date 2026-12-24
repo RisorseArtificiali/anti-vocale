@@ -38,6 +38,8 @@ internal class FakePreferencesManager : PreferencesManager {
     /** TASK-1220: null = never touched; saveAutoCopyEnabled makes it explicit.
      *  The plain enabled view derives from this single stored fact, like the impl. */
     val _autoCopyEnabledExplicit = MutableStateFlow<Boolean?>(null)
+    /** TASK-1223: null = the retired-model notice was never decided. */
+    val _retiredModelChoice = MutableStateFlow<String?>(null)
     val _signatureEnabled = MutableStateFlow(false)
     val _signatureText = MutableStateFlow("")
     val _signaturePosition = MutableStateFlow("append")
@@ -161,6 +163,7 @@ internal class FakePreferencesManager : PreferencesManager {
     override val autoCopyEnabled: Flow<Boolean> = _autoCopyEnabledExplicit
         .map { it ?: PreferencesManager.DEFAULT_AUTO_COPY_ENABLED }
     override val autoCopyEnabledExplicit: Flow<Boolean?> get() = _autoCopyEnabledExplicit
+    override val retiredModelChoice: Flow<String?> get() = _retiredModelChoice
     override val signatureEnabled: Flow<Boolean> get() = _signatureEnabled
     override val signatureText: Flow<String> get() = _signatureText
     override val signaturePosition: Flow<String> get() = _signaturePosition
@@ -267,6 +270,8 @@ internal class FakePreferencesManager : PreferencesManager {
     override suspend fun saveExternalMigrationDone(done: Boolean) { _externalMigrationDone.value = done }
     override suspend fun saveAutoCopyEnabled(enabled: Boolean) { _autoCopyEnabledExplicit.value = enabled }
     override suspend fun clearAutoCopyEnabled() { _autoCopyEnabledExplicit.value = null }
+    override suspend fun saveRetiredModelChoice(choice: String) { _retiredModelChoice.value = choice }
+    override suspend fun clearRetiredModelChoice() { _retiredModelChoice.value = null }
     override suspend fun saveSignatureEnabled(enabled: Boolean) { _signatureEnabled.value = enabled }
     override suspend fun saveSignatureText(text: String) { _signatureText.value = text.trim() }
     override suspend fun saveSignaturePosition(position: String) { _signaturePosition.value = position }

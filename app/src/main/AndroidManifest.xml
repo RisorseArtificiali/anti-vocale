@@ -301,6 +301,25 @@
             android:enabled="true"
             android:exported="false" />
 
+        <!-- TASK-1223: the retired-model notice's Keep action; not exported
+             and filterless, reached only through its explicit PendingIntent
+             (same shape as the wiped-imports receiver above). -->
+        <receiver
+            android:name=".receiver.RetiredModelCleanupReceiver"
+            android:enabled="true"
+            android:exported="false" />
+
+        <!-- TASK-1223: the retired-model notice's Free up space confirm. The
+             notification action targets this activity DIRECTLY (API 31+
+             trampoline rules forbid a receiver or service from starting one);
+             translucent, not exported, and outside recents so the confirm
+             never looks like a screen of its own. -->
+        <activity
+            android:name=".receiver.RetiredModelConfirmActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <!-- Activity for receiving shared audio files.
              TASK-927 review V6: configChanges keeps a mid-batch rotation from
              recreating this activity. The recreation guard would finish the

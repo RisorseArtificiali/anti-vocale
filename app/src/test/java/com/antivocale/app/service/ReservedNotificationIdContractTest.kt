@@ -55,6 +55,8 @@ class ReservedNotificationIdContractTest {
         assertTrue(com.antivocale.app.work.ScheduledFolderWorker.REFUSED_SUMMARY_NOTIFICATION_ID < base)
         // The voice-note arm's refused-note summary (the 2506 shape's own slot).
         assertTrue(com.antivocale.app.data.VoiceNoteAutoTranscriber.REFUSED_SUMMARY_NOTIFICATION_ID < base)
+        // TASK-1223: the retired-model keep-or-free notice.
+        assertTrue(com.antivocale.app.receiver.RetiredModelNotice.NOTIFICATION_ID < base)
         assertTrue(TranscriptionOrchestrator.MEMORY_MARGIN_WARNING_ID < base)
         assertTrue(com.antivocale.app.util.MemoryKillStartupCheck.NOTIFICATION_ID < base)
         assertTrue(SubtitleChoiceTimeoutWorker.NOTIFICATION_ID < base)
@@ -131,6 +133,11 @@ class ReservedNotificationIdContractTest {
             // overwrite each other.
             "voice-note-refused-fixed" to (com.antivocale.app.data.VoiceNoteAutoTranscriber.REFUSED_SUMMARY_NOTIFICATION_ID..
                 com.antivocale.app.data.VoiceNoteAutoTranscriber.REFUSED_SUMMARY_NOTIFICATION_ID),
+            // TASK-1223: the retired-model keep-or-free notice, the next
+            // documented free slot after 2507 (self-replacing, one live at
+            // a time by the shouldPostNotice policy).
+            "retired-model-notice-fixed" to (com.antivocale.app.receiver.RetiredModelNotice.NOTIFICATION_ID..
+                com.antivocale.app.receiver.RetiredModelNotice.NOTIFICATION_ID),
         )
         for (i in intervals.indices) for (j in i + 1 until intervals.size) {
             val (nameA, a) = intervals[i]

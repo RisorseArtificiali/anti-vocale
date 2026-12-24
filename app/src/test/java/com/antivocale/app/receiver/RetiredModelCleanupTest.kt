@@ -1,0 +1,127 @@
+package com.antivocale.app.receiver
+
+import com.antivocale.app.data.FakePreferencesManager
+import com.antivocale.app.data.catalog.RetiredModelDirs
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+
+/**
+ * TASK-1223: the shared choice handlers behind the notice's Keep action, the
+ * confirm activity's Delete and the SPI's retired_model_choose op. JVM-only:
+ * a mocked Context over a real temp dir exercises the delete boundary and
+ * the preference arms without Android.
+ */
+class RetiredModelCleanupTest {
+
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    private val preferences = FakePreferencesManager()
+    private val context = mockk<android.content.Context>()
+
+    private fun modelsDir(): File = File(tmp.getRoot(), RetiredModelDirs.MODELS_SUBDIR)
+        .apply { mkdirs() }
+
+    private fun stagedModelsDir(): File = modelsDir().also {
+        File(it, "gemma-3n-e2b").apply { mkdirs() }
+            .resolve("gemma-3n-E2B-it-int4.litertlm").writeBytes(ByteArray(64))
+        File(it, "gemma-3n-E4B-it-int4.litertlm").writeBytes(ByteArray(32))
+        // Not retired: must never be touched by a free.
+        File(it, "gemma-4-e2b").apply { mkdirs() }
+            .resolve("gemma-4-E2B-it.litertlm").writeBytes(ByteArray(8))
+    }
+
+    private fun artifacts(models: File) = RetiredModelDirs.scan(models)
+
+    @Before
+    fun setUp() {
+        every { context.filesDir } returns tmp.getRoot()
+    }
+
+    @Test
+    fun `free deletes exactly the retired artifacts and nothing else`() = runTest {
+        val models = stagedModelsDir()
+
+        val freed = RetiredModelCleanup.freeUp(context, preferences, artifacts(models).map { it.name })
+
+        assertEquals(96L, freed)
+        assertFalse(File(models, "gemma-3n-e2b").exists())
+        assertFalse(File(models, "gemma-3n-E4B-it-int4.litertlm").exists())
+        // The live neighbor survives: the frozen set is the whole boundary.
+        assertTrue(File(models, "gemma-4-e2b/gemma-4-E2B-it.litertlm").exists())
+        assertEquals(RetiredModelCleanup.CHOICE_FREE, preferences._retiredModelChoice.value)
+    }
+
+    @Test
+    fun `freeUp records nothing when no target could be deleted`() = runTest {
+        // The empty models dir: the frozen name resolves to an artifact
+        // that no longer exists on disk.
+        val models = modelsDir()
+
+        // A frozen name whose artifact vanished between the offer and the
+        // delete: freed 0, and the one-time decision must NOT record, or a
+        // failed delete would strand the artifact with no notice, no card
+        // and no retry surface.
+        val freed = RetiredModelCleanup.freeUp(context, preferences, listOf("gemma-3n-e2b"))
+
+        assertEquals(0L, freed)
+        assertNull(preferences.retiredModelChoice.firstOrNull())
+    }
+
+    @Test
+    fun `free ignores names outside the frozen retired set`() = runTest {
+        val models = stagedModelsDir()
+
+        val freed = RetiredModelCleanup.freeUp(
+            context, preferences, listOf("gemma-4-e2b", "gemma-3n-e2b"))
+
+        assertEquals(64L, freed)
+        assertFalse(File(models, "gemma-3n-e2b").exists())
+        assertTrue(File(models, "gemma-4-e2b").exists())
+    }
+
+    @Test
+    fun `free resets a modelPath that pointed inside a deleted artifact`() = runTest {
+        val models = stagedModelsDir()
+        preferences._modelPath.value =
+            File(models, "gemma-3n-e2b/gemma-3n-E2B-it-int4.litertlm").absolutePath
+
+        RetiredModelCleanup.freeUp(context, preferences, listOf("gemma-3n-e2b"))
+
+        assertNull(preferences._modelPath.value)
+        assertEquals(RetiredModelCleanup.CHOICE_FREE, preferences._retiredModelChoice.value)
+    }
+
+    @Test
+    fun `free keeps a modelPath that points at a live model`() = runTest {
+        val models = stagedModelsDir()
+        val live = File(models, "gemma-4-e2b/gemma-4-E2B-it.litertlm")
+        preferences._modelPath.value = live.absolutePath
+
+        RetiredModelCleanup.freeUp(context, preferences, listOf("gemma-3n-e2b"))
+
+        assertEquals(live.absolutePath, preferences._modelPath.value)
+    }
+
+    @Test
+    fun `keep records the decision and deletes nothing`() = runTest {
+        val models = stagedModelsDir()
+
+        RetiredModelCleanup.keep(context, preferences)
+
+        assertEquals(RetiredModelCleanup.CHOICE_KEEP, preferences._retiredModelChoice.value)
+        assertTrue(File(models, "gemma-3n-e2b").exists())
+        assertTrue(File(models, "gemma-3n-E4B-it-int4.litertlm").exists())
+    }
+}

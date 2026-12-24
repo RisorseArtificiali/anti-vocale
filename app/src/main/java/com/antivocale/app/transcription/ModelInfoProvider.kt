@@ -219,12 +219,6 @@ object ModelInfoProvider {
 
             put("gemma-4-e4b", gemmaInfoBase.copy(
                 recommendedThreads = 6..8))
-
-            put("gemma-3n-e2b", gemmaInfoBase.copy(
-                quantizationLevel = "INT4"))
-
-            put("gemma-3n-e4b", gemmaInfoBase.copy(
-                recommendedThreads = 6..8, quantizationLevel = "INT4"))
         }
     }
 

@@ -154,8 +154,6 @@
     <!-- Model descriptions -->
     <string name="model_desc_gemma_4_e2b">2,6 GB - Multimodaal (tekst + audio), nieuwste generatie, het beste voor de meeste apparaten</string>
     <string name="model_desc_gemma_4_e4b">3,7 GB - Multimodaal (tekst + audio), nieuwste generatie, hogere kwaliteit</string>
-    <string name="model_desc_gemma_3n_e2b">3,3 GB - Multimodaal (tekst + audio), het beste voor de meeste apparaten</string>
-    <string name="model_desc_gemma_3n_e4b">4,2 GB - Multimodaal (tekst + audio), hogere kwaliteit</string>
 
     <!-- Parakeet model -->
     <string name="parakeet_title">Parakeet TDT</string>
@@ -419,8 +417,6 @@
     <!-- GH #49: audio-length capability, shown in the model list BEFORE download -->
     <string name="model_limit_chunked">Lange audio wordt automatisch gesplitst; geen lengtelimiet</string>
     <string name="model_limit_chunked_memory_capped">Lange audio wordt automatisch gesplitst; de lengte wordt begrensd door het apparaatgeheugen</string>
-    <string name="requires_huggingface_token">Vereist een HuggingFace-token.</string>
-    <string name="add_in_settings">Toevoegen in Instellingen</string>
     <string name="recommended">Aanbevolen</string>
     <string name="best_italian_badge">Beste Italiaans</string>
     <!-- TASK-1179: metric card strings; the comparison block itself was removed in TASK-1197 -->
@@ -953,8 +949,6 @@
 
     <string name="model_title_gemma_4_e2b">Gemma 4 E2B</string>
     <string name="model_title_gemma_4_e4b">Gemma 4 E4B</string>
-    <string name="model_title_gemma_3n_e2b">Gemma 3n E2B</string>
-    <string name="model_title_gemma_3n_e4b">Gemma 3n E4B</string>
 
     <!-- Language filter -->
     <string name="lang_filter_label">Op taal filteren</string>
@@ -1523,4 +1517,12 @@
     <string name="models_fit_summary_off">Modellen die geschikt zijn voor je telefoon: %1$d van %2$d</string>
     <string name="models_fit_badge_heavy">Zwaar</string>
     <string name="models_header_toggle_title">Filters en apparaatgeschiktheid</string>
+    <!-- TASK-1223: the retired-model keep-or-free notice -->
+    <string name="retired_model_notice_title">Buiten gebruik gesteld model gevonden</string>
+    <string name="retired_model_notice_text">De bestanden van het buiten gebruik gestelde Gemma 3n-model staan nog op dit apparaat. Er kan %1$s worden vrijgemaakt.</string>
+    <string name="retired_model_keep">Bewaren</string>
+    <string name="retired_model_free">Ruimte vrijmaken</string>
+    <string name="retired_model_confirm_title">Ruimte vrijmaken?</string>
+    <string name="retired_model_confirm_text">De buiten gebruik gestelde Gemma 3n-bestanden (%1$s) verwijderen? Dit maakt %2$s vrij.</string>
+    <string name="retired_model_delete">Verwijderen</string>
 </resources>

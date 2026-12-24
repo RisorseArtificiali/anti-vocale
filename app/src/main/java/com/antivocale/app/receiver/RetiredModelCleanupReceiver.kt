@@ -1,0 +1,251 @@
+package com.antivocale.app.receiver
+
+import android.app.Notification
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.util.Log
+import androidx.core.app.NotificationCompat
+import com.antivocale.app.R
+import com.antivocale.app.data.PreferencesManager
+import com.antivocale.app.data.catalog.RetiredModelDirs
+import com.antivocale.app.di.ApplicationScope
+import com.antivocale.app.service.ResultNotificationFactory
+import com.antivocale.app.util.AppNotificationChannel
+import com.antivocale.app.util.formatFileSize
+import com.antivocale.app.util.postBestEffort
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.firstOrNull
+import java.io.File
+
+/**
+ * TASK-1223: the retired-model notice family. When the startup scan finds a
+ * gemma-3n artifact the removal left on disk (a per-variant directory or a
+ * flat-layout file, both named in the frozen [RetiredModelDirs] set), the
+ * Models-tab startup lane posts ONE notice on the fixed id below: Keep
+ * records the decision, Free up space opens the explicit confirm activity
+ * whose Delete frees exactly the found retired artifacts. Either choice
+ * records the decision permanently; the notice never posts again after a
+ * recorded decision (the pure policy is [RetiredModelDirs.shouldPostNotice];
+ * a dismissal without a choice leaves the decision unset so a later scan may
+ * re-offer).
+ *
+ * Same fixed id, same channel and same best-effort post discipline as the
+ * wiped-imports family, whose receiver file this mirrors.
+ */
+object RetiredModelNotice {
+
+    /** Fixed id below the result allocator's 3000 base (the next documented
+     *  free slot after 2507); registered in ReservedNotificationIdContractTest
+     *  and the factory's contract table. */
+    const val NOTIFICATION_ID = 2508
+
+    private const val TAG = "RetiredModelNotice"
+
+    private const val RC_KEEP = 1
+    private const val RC_CONFIRM_FREE = 2
+
+    /** The one post. Kept NOT auto-cancel: a body tap must not swallow the
+     *  choice; the recorded decision's own cancel retires it. */
+    fun postNotice(context: Context, artifacts: List<RetiredModelDirs.RetiredArtifact>) {
+        post(context) { notification(context, artifacts) }
+    }
+
+    fun notification(
+        context: Context,
+        artifacts: List<RetiredModelDirs.RetiredArtifact>,
+    ): Notification {
+        val totalBytes = artifacts.sumOf { it.sizeBytes }
+        val text = context.getString(
+            R.string.retired_model_notice_text, formatFileSize(totalBytes))
+        return baseBuilder(context)
+            .setContentTitle(context.getString(R.string.retired_model_notice_title))
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .addAction(
+                android.R.drawable.ic_menu_save,
+                context.getString(R.string.retired_model_keep),
+                keepPendingIntent(context))
+            .addAction(
+                android.R.drawable.ic_menu_delete,
+                context.getString(R.string.retired_model_free),
+                confirmFreePendingIntent(context, artifacts))
+            .build()
+    }
+
+    /** Retires the notice (the recorded decision's own arm). */
+    fun cancel(context: Context) = runCatching {
+        context.getSystemService(NotificationManager::class.java)
+            ?.cancel(NOTIFICATION_ID)
+    }
+
+    private fun keepPendingIntent(context: Context): PendingIntent =
+        PendingIntent.getBroadcast(
+            context, RC_KEEP,
+            Intent(context, RetiredModelCleanupReceiver::class.java).apply {
+                action = RetiredModelCleanupReceiver.ACTION_KEEP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+
+    /** API 31+ trampoline rules forbid a receiver or service starting the
+     *  confirm dialog, so the Free up space action targets the activity
+     *  directly (explicit component: the activity is not exported). */
+    private fun confirmFreePendingIntent(
+        context: Context,
+        artifacts: List<RetiredModelDirs.RetiredArtifact>,
+    ): PendingIntent = PendingIntent.getActivity(
+        context, RC_CONFIRM_FREE,
+        RetiredModelConfirmActivity.intent(context, artifacts.map { it.name }),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+
+    private fun baseBuilder(context: Context): NotificationCompat.Builder =
+        NotificationCompat.Builder(context, AppNotificationChannel.MODEL_REPAIR.id)
+            .setSmallIcon(android.R.drawable.ic_dialog_alert)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setContentIntent(ResultNotificationFactory(context).modelsTabPendingIntent())
+            .setAutoCancel(false)
+
+    private fun post(context: Context, build: () -> Notification) =
+        postBestEffort(context, AppNotificationChannel.MODEL_REPAIR, NOTIFICATION_ID, TAG, build)
+}
+
+/**
+ * TASK-1223: the two choice handlers, the ONE implementations the notice's
+ * Keep action, the confirm activity's Delete and the debug SPI's
+ * retired_model_choose op all drive. An object, not a service: both choices
+ * are seconds-scale (one pref write; a bounded delete of exactly the frozen
+ * named artifacts) and nothing here needs a foreground lifetime.
+ */
+object RetiredModelCleanup {
+
+    private const val TAG = "RetiredModelCleanup"
+
+    /** The recorded decision values (also the SPI's accepted `value`s). */
+    const val CHOICE_KEEP = "keep"
+    const val CHOICE_FREE = "free"
+
+    /** The Keep arm: record the decision permanently, retire the notice.
+     *  Deletes nothing. */
+    suspend fun keep(context: Context, preferences: PreferencesManager) {
+        preferences.saveRetiredModelChoice(CHOICE_KEEP)
+        RetiredModelNotice.cancel(context)
+    }
+
+    /**
+     * The Free arm: delete exactly the named artifacts (every name must be
+     * in the frozen retired set; anything else is dropped, so a crafted
+     * extra can never widen the delete), record the decision, retire the
+     * notice, and clear the generic llm modelPath preference when it
+     * pointed at or inside a deleted artifact (no dangling active path may
+     * survive its own files). Returns the freed byte total.
+     */
+    suspend fun freeUp(
+        context: Context,
+        preferences: PreferencesManager,
+        names: Collection<String>,
+    ): Long {
+        val modelsDir = File(context.filesDir, RetiredModelDirs.MODELS_SUBDIR)
+        var freed = 0L
+        val deletedTargets = mutableListOf<File>()
+        for (name in names.distinct()) {
+            // The delete boundary: only frozen retired names are eligible.
+            if (name !in RetiredModelDirs.allArtifactNames) continue
+            val target = File(modelsDir, name)
+            if (!target.exists()) continue
+            val size = RetiredModelDirs.artifactSize(target)
+            if (target.deleteRecursively()) {
+                freed += size
+                deletedTargets += target
+                Log.i(TAG, "Freed retired model artifact '${target.name}' " +
+                    "(${formatFileSize(size)})")
+            } else {
+                Log.w(TAG, "Failed to delete retired model artifact '${target.name}'")
+            }
+        }
+        // The decision is the one-time anchor, so it records only when at
+        // least one target actually went away: a failed delete (a locked
+        // file, a partially deletable tree) must leave the offer alive, or
+        // the recorded choice would strand the artifact with no notice, no
+        // card and no retry surface.
+        if (deletedTargets.isNotEmpty()) {
+            preferences.saveRetiredModelChoice(CHOICE_FREE)
+            clearDanglingActivePath(preferences, deletedTargets)
+            RetiredModelNotice.cancel(context)
+        }
+        return freed
+    }
+
+    /**
+     * The scripted free arm (the debug SPI): scan, refuse when nothing
+     * retired is present (a decision must not be recorded for a delete
+     * that did not happen), else free the found artifacts. Answers null
+     * when refused, the freed byte total otherwise; 0 means the artifacts
+     * were found but every delete failed, and no decision was recorded.
+     * The confirm dialog
+     * deliberately does NOT ride this: its Delete records the decision
+     * even on an empty delete, because there the user answered a notice
+     * that was actually delivered.
+     */
+    suspend fun freeFoundIfPresent(
+        context: Context,
+        preferences: PreferencesManager,
+    ): Long? {
+        val found = RetiredModelDirs.scan(
+            File(context.filesDir, RetiredModelDirs.MODELS_SUBDIR))
+        if (found.isEmpty()) return null
+        return freeUp(context, preferences, found.map { it.name })
+    }
+
+    /** The generic llm modelPath is a FILE path. It dangles when it IS a
+     *  deleted artifact's own path or lives inside a deleted directory;
+     *  the path-prefix check covers both layouts without remembering the
+     *  pre-deletion shape. */
+    private suspend fun clearDanglingActivePath(
+        preferences: PreferencesManager,
+        deletedTargets: List<File>,
+    ) {
+        if (deletedTargets.isEmpty()) return
+        val active = File(preferences.modelPath.firstOrNull() ?: return).absolutePath
+        val dangles = deletedTargets.any { deleted ->
+            active == deleted.absolutePath ||
+                active.startsWith(deleted.absolutePath + File.separator)
+        }
+        if (dangles) {
+            preferences.clearModelPath()
+            Log.i(TAG, "Cleared the active model path: it pointed inside a freed artifact")
+        }
+    }
+}
+
+/**
+ * TASK-1223: the notice's Keep action. Not exported and filterless, reached
+ * only through its explicit PendingIntent (the wiped-imports receiver's
+ * pattern). No goAsync: the one pref write rides the application scope.
+ */
+@AndroidEntryPoint
+class RetiredModelCleanupReceiver : BroadcastReceiver() {
+
+    @Inject lateinit var preferences: PreferencesManager
+    @Inject @ApplicationScope lateinit var applicationScope: CoroutineScope
+
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != ACTION_KEEP) return
+        runCatching {
+            applicationScope.launch(Dispatchers.IO) {
+                runCatching { RetiredModelCleanup.keep(context.applicationContext, preferences) }
+                    .onFailure { e -> Log.e(TAG, "Retired-model keep failed", e) }
+            }
+        }.onFailure { e -> Log.e(TAG, "Failed to launch the retired-model keep", e) }
+    }
+
+    companion object {
+        private const val TAG = "RetiredModelCleanup"
+        const val ACTION_KEEP = "com.antivocale.app.RETIRED_MODEL_KEEP"
+    }
+}

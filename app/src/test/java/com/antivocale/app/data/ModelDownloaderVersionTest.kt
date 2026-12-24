@@ -70,13 +70,6 @@ class ModelDownloaderVersionTest {
         assertFalse(ModelDownloader.isModelUpdateAvailable(modelsDir, ModelVariant.GEMMA_4_E2B))
     }
 
-    /** Gemma 3n (modelVersion 1, no content migration) is NEVER flagged, even without a marker. */
-    @Test
-    fun isModelUpdateAvailable_gemma3n_isNeverStale() {
-        File(modelsDir, ModelVariant.GEMMA_3N_E2B.fileName).writeText("fake") // no marker
-        assertFalse(ModelDownloader.isModelUpdateAvailable(modelsDir, ModelVariant.GEMMA_3N_E2B))
-    }
-
     /** Missing file → never stale (nothing installed to update). */
     @Test
     fun isModelUpdateAvailable_missingFile_isNotStale() {

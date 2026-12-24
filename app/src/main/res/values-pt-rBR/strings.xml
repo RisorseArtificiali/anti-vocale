@@ -108,8 +108,6 @@
     <string name="time_hours_ago">há %1$dh</string>
     <string name="model_desc_gemma_4_e2b">2,6 GB • Multimodal (texto + áudio), geração mais recente, ideal para a maioria dos dispositivos</string>
     <string name="model_desc_gemma_4_e4b">3,7 GB • Multimodal (texto + áudio), geração mais recente, maior qualidade</string>
-    <string name="model_desc_gemma_3n_e2b">3,3 GB • Multimodal (texto + áudio), ideal para a maioria dos dispositivos</string>
-    <string name="model_desc_gemma_3n_e4b">4,2 GB • Multimodal (texto + áudio), maior qualidade</string>
     <string name="parakeet_title">Parakeet TDT</string>
     <string name="parakeet_description">25 idiomas • Rápido • Recomendado</string>
     <string name="parakeet_download">Baixar Parakeet TDT</string>
@@ -351,8 +349,6 @@
     <string name="generating_text">Gerando resposta de texto…</string>
     <string name="download_models">Modelos Gemma</string>
     <string name="gemma_advanced_features_description">LLMs multimodais completos com recursos avançados: transcrição, transformação e enriquecimento de texto.</string>
-    <string name="requires_huggingface_token">Requer token HuggingFace.</string>
-    <string name="add_in_settings">Adicionar nas Configurações</string>
     <string name="recommended">Recomendado</string>
     <string name="best_italian_badge">Melhor italiano</string>
     <!-- TASK-1179: metric card strings; the comparison block itself was removed in TASK-1197 -->
@@ -788,8 +784,6 @@
     <string name="pip_enter_description">Mostrar em janela Picture-in-Picture</string>
     <string name="model_title_gemma_4_e2b">Gemma 4 E2B</string>
     <string name="model_title_gemma_4_e4b">Gemma 4 E4B</string>
-    <string name="model_title_gemma_3n_e2b">Gemma 3n E2B</string>
-    <string name="model_title_gemma_3n_e4b">Gemma 3n E4B</string>
     <string name="lang_filter_label">Filtrar por idioma</string>
     <string name="lang_filter_all">Todos os idiomas</string>
     <string name="lang_filter_no_results">Nenhum idioma correspondente</string>
@@ -1375,4 +1369,12 @@
     <string name="models_fit_summary_off">Modelos adequados ao seu telefone: %1$d de %2$d</string>
     <string name="models_fit_badge_heavy">Pesado</string>
     <string name="models_header_toggle_title">Filtros e compatibilidade</string>
+    <!-- TASK-1223: the retired-model keep-or-free notice -->
+    <string name="retired_model_notice_title">Modelo descontinuado encontrado</string>
+    <string name="retired_model_notice_text">Os arquivos do modelo Gemma 3n descontinuado ainda estão no dispositivo. É possível liberar %1$s.</string>
+    <string name="retired_model_keep">Manter</string>
+    <string name="retired_model_free">Liberar espaço</string>
+    <string name="retired_model_confirm_title">Liberar espaço?</string>
+    <string name="retired_model_confirm_text">Apagar os arquivos do Gemma 3n descontinuado (%1$s)? Isso libera %2$s.</string>
+    <string name="retired_model_delete">Apagar</string>
 </resources>

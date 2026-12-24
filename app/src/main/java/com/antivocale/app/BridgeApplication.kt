@@ -361,6 +361,29 @@ class BridgeApplication : Application(), Configuration.Provider {
                 android.util.Log.e("BridgeApplication", "Wiped-imports scan or notification failed", e)
             }
         }
+        // TASK-1223: the retired-model notice scan, the same lane shape as
+        // the wiped-imports scan above: scan at process start (a user with a
+        // multi-GB retired install sees the offer without ever opening the
+        // Models tab), post the family's one notice while a retired artifact
+        // exists and no keep-or-free decision is recorded, all best-effort
+        // (a scan failure must never break startup). The pure policy lives
+        // in RetiredModelDirs.shouldPostNotice; a recorded choice is the
+        // permanent anchor, a bare dismissal leaves the offer able to repost.
+        applicationScope.launch(Dispatchers.IO) {
+            runCatching {
+                val found = com.antivocale.app.data.catalog.RetiredModelDirs.scan(
+                    java.io.File(filesDir,
+                        com.antivocale.app.data.catalog.RetiredModelDirs.MODELS_SUBDIR))
+                val decided = preferencesManager.retiredModelChoice.first()
+                if (com.antivocale.app.data.catalog.RetiredModelDirs
+                        .shouldPostNotice(found, decided)) {
+                    com.antivocale.app.receiver.RetiredModelNotice
+                        .postNotice(this@BridgeApplication, found)
+                }
+            }.onFailure { e ->
+                android.util.Log.e("BridgeApplication", "Retired-model notice scan failed", e)
+            }
+        }
         // GH #51: rows left QUEUED/PROCESSING by a process death can never complete
         // (START_NOT_STICKY restores nothing); fail them so they don't render as a
         // permanently in-flight queue. Runs at process start; the sweep is the

@@ -149,8 +149,6 @@
     <!-- Model descriptions -->
     <string name="model_desc_gemma_4_e2b">2.6GB · מולטימודלי (טקסט + אודיו), הדור החדש ביותר, הטוב ביותר לרוב המכשירים</string>
     <string name="model_desc_gemma_4_e4b">3.7GB · מולטימודלי (טקסט + אודיו), הדור החדש ביותר, איכות גבוהה יותר</string>
-    <string name="model_desc_gemma_3n_e2b">3.3GB · מולטימודלי (טקסט + אודיו), הטוב ביותר לרוב המכשירים</string>
-    <string name="model_desc_gemma_3n_e4b">4.2GB · מולטימודלי (טקסט + אודיו), איכות גבוהה יותר</string>
 
     <!-- Parakeet model -->
     <string name="parakeet_title">Parakeet TDT</string>
@@ -417,8 +415,6 @@
     <!-- GH #49: audio-length capability, shown in the model list BEFORE download -->
     <string name="model_limit_chunked">אודיו ארוך מפוצל אוטומטית; ללא הגבלת אורך</string>
     <string name="model_limit_chunked_memory_capped">אודיו ארוך מפוצל אוטומטית; האורך מוגבל בזיכרון המכשיר</string>
-    <string name="requires_huggingface_token">דורש טוקן של HuggingFace.</string>
-    <string name="add_in_settings">הוספה בהגדרות</string>
     <string name="recommended">מומלץ</string>
     <string name="best_italian_badge">הטוב ביותר לאיטלקית</string>
     <!-- TASK-1179: metric card strings; the comparison block itself was removed in TASK-1197 -->
@@ -933,8 +929,6 @@
 
     <string name="model_title_gemma_4_e2b">Gemma 4 E2B</string>
     <string name="model_title_gemma_4_e4b">Gemma 4 E4B</string>
-    <string name="model_title_gemma_3n_e2b">Gemma 3n E2B</string>
-    <string name="model_title_gemma_3n_e4b">Gemma 3n E4B</string>
 
     <!-- Language filter -->
     <string name="lang_filter_label">סינון לפי שפה</string>
@@ -1523,4 +1517,12 @@
     <string name="models_fit_summary_off">דגמים המתאימים לטלפון שלך: %1$d מתוך %2$d</string>
     <string name="models_fit_badge_heavy">כבד</string>
     <string name="models_header_toggle_title">מסננים והתאמה</string>
+    <!-- TASK-1223: the retired-model keep-or-free notice -->
+    <string name="retired_model_notice_title">נמצא מודל שהוצא משימוש</string>
+    <string name="retired_model_notice_text">קובצי המודל Gemma 3n שהוצא משימוש עדיין במכשיר. ניתן לפנות %1$s.</string>
+    <string name="retired_model_keep">השאר</string>
+    <string name="retired_model_free">פנה מקום</string>
+    <string name="retired_model_confirm_title">לפנות מקום?</string>
+    <string name="retired_model_confirm_text">למחוק את קובצי Gemma 3n שהוצאו משימוש (%1$s)? פעולה זו מפנה %2$s.</string>
+    <string name="retired_model_delete">מחק</string>
 </resources>

@@ -318,7 +318,7 @@ adb shell am broadcast \
 
 **No transcription output**
 - Check the audio file format is supported
-- Check the model supports audio (Gemma 4/3n E2B/E4B, not text-only models)
+- Check the model supports audio (Gemma 4 E2B/E4B, not text-only models)
 - Check logcat for preprocessing errors
 
 ## Auto-Load and Preload
@@ -413,8 +413,6 @@ Future versions will support direct download from HuggingFace within the app.
 For **audio transcription**, you need a **multimodal model** that supports audio:
 - ✅ **Gemma 4 E2B** (2.5GB) - Recommended, newest generation
 - ✅ **Gemma 4 E4B** (3.5GB) - Higher quality, newest generation
-- ⚠️ **Gemma 3n E2B** (3.5GB): deprecated, existing installs only (removed in 1.20.0)
-- ⚠️ **Gemma 3n E4B** (4.7GB): deprecated, existing installs only (removed in 1.20.0)
 - ❌ **Gemma3 1B** - Text only, no audio support
 
 The model file must have `.litertlm` extension for LiteRT-LM multimodal inference.
@@ -484,4 +482,3 @@ gradle wrapper
 - [LiteRT-LM Kotlin API Docs](https://github.com/google-ai-edge/LiteRT-LM/blob/main/docs/api/kotlin/getting_started.md)
 - [Google Maven - litertlm-android](https://maven.google.com/web/index.html#com.google.ai.edge.litertlm:litertlm-android)
 - [Gemma 4 Models](https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm)
-- [Gemma 3n Models](https://huggingface.co/google/gemma-3n-E2B-it-litert-lm-preview)

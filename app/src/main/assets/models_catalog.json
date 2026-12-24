@@ -1488,46 +1488,6 @@
               "sha256": "5fe10535721076d52470ace26f54952b1648fbbaf5e56f707e5432a74dc5bd1d"
             }
           ]
-        },
-        {
-          "name": "gemma-3n-e2b",
-          "title": {
-            "resourceKey": "model_title_gemma_3n_e2b"
-          },
-          "dirName": "gemma-3n-e2b",
-          "estimatedSizeMB": 3486,
-          "deprecated": true,
-          "requiresAuth": true,
-          "source": {
-            "kind": "huggingface",
-            "repo": "google/gemma-3n-E2B-it-litert-lm"
-          },
-          "files": [
-            {
-              "name": "gemma-3n-E2B-it-int4.litertlm",
-              "sha256": "2ed7bc3a0026c93d5b8a4544b352d9d00cd66ff0bac3ef6a20ac3d2cba4010d6"
-            }
-          ]
-        },
-        {
-          "name": "gemma-3n-e4b",
-          "title": {
-            "resourceKey": "model_title_gemma_3n_e4b"
-          },
-          "dirName": "gemma-3n-e4b",
-          "estimatedSizeMB": 4691,
-          "deprecated": true,
-          "requiresAuth": true,
-          "source": {
-            "kind": "huggingface",
-            "repo": "google/gemma-3n-E4B-it-litert-lm"
-          },
-          "files": [
-            {
-              "name": "gemma-3n-E4B-it-int4.litertlm",
-              "sha256": "2e67a6cd51dfe0f793431e6bd4ed8d029c88e10f52ca0469ad38445e3cd3c1f4"
-            }
-          ]
         }
       ]
     }

@@ -53,10 +53,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.text.style.TextDecoration
 import com.antivocale.app.R
 import com.antivocale.app.ui.TestTags
 import com.antivocale.app.ui.DeviceFitSuggestion
@@ -358,12 +355,6 @@ fun ModelTab(
 
     // Snackbar host state for displaying errors
     val snackbarHostState = remember { SnackbarHostState() }
-
-    // Observe token state changes and refresh ModelViewModel
-    val tokenState by viewModel.tokenState.collectAsState()
-    LaunchedEffect(tokenState) {
-        viewModel.refreshTokenState()
-    }
 
     // File picker launcher
     val filePickerLauncher = rememberLauncherForActivityResult(
@@ -790,7 +781,6 @@ fun ModelTab(
                 )
             }
         }
-        val hasToken by viewModel.hasHuggingFaceToken.collectAsState()
         if (showCuratedSection) {
             CuratedLanguageSection(
                 profile = curatedProfile,
@@ -888,8 +878,6 @@ fun ModelTab(
                     visibleVariants = visibleVariants,
                     guardedModelSwitch = guardedSwitch,
                     onInfoClick = { modelInfoVariant = it },
-                    hasToken = hasToken,
-                    onNavigateToSettings = onNavigateToSettings,
                 )
                 // TASK-365 (2b): the .litertlm import card, relocated VERBATIM
                 // from the deleted Gemma sub-page (my placement call: directly
@@ -1648,8 +1636,6 @@ private fun CatalogModelSection(
     heavyFitBudgetMb: Long? = null,
     guardedModelSwitch: (() -> Unit) -> Unit,
     onInfoClick: (ModelVariant) -> Unit,
-    hasToken: Boolean = true,
-    onNavigateToSettings: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val savedPath by viewModel.savedModelPath(entry.id).collectAsState()
@@ -1973,34 +1959,6 @@ private fun CatalogModelSection(
                         }
                     } else null,
                 )
-                // TASK-365: the gated-repo warning (the pre-fold bespoke
-                // section's row, generalized): a requiresAuth variant with no
-                // stored token shows the add-in-settings pointer.
-                if (variant.requiresAuth && !hasToken) {
-                    val tokenWarning = stringResource(R.string.requires_huggingface_token)
-                    val addSettings = stringResource(R.string.add_in_settings)
-                    val errorColor = MaterialTheme.colorScheme.error
-                    val primaryColor = MaterialTheme.colorScheme.primary
-                    val authWarningText = remember(tokenWarning, addSettings, errorColor, primaryColor) {
-                        buildAnnotatedString {
-                            withStyle(SpanStyle(color = errorColor)) {
-                                append(tokenWarning + " ")
-                            }
-                            withStyle(SpanStyle(
-                                color = primaryColor,
-                                textDecoration = TextDecoration.Underline
-                            )) {
-                                append(addSettings)
-                            }
-                        }
-                    }
-                    // TASK-384: Text+clickable with Button role; ClickableText has no role for talkback
-                    Text(
-                        text = authWarningText,
-                        style = MaterialTheme.typography.labelSmall,
-                        modifier = Modifier.clickable(role = Role.Button) { onNavigateToSettings() }
-                    )
-                }
                 Spacer(modifier = Modifier.height(8.dp))
             }
         }

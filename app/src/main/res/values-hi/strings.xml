@@ -120,8 +120,6 @@
     <!-- Model descriptions -->
     <string name="model_desc_gemma_4_e2b">2.6GB - मल्टीमॉडल (टेक्स्ट + ऑडियो), नई पीढ़ी, ज़्यादातर डिवाइस के लिए सबसे बेहतर</string>
     <string name="model_desc_gemma_4_e4b">3.7GB - मल्टीमॉडल (टेक्स्ट + ऑडियो), नई पीढ़ी, बेहतर क्वालिटी</string>
-    <string name="model_desc_gemma_3n_e2b">3.3GB - मल्टीमॉडल (टेक्स्ट + ऑडियो), ज़्यादातर डिवाइस के लिए सबसे बेहतर</string>
-    <string name="model_desc_gemma_3n_e4b">4.2GB - मल्टीमॉडल (टेक्स्ट + ऑडियो), बेहतर क्वालिटी</string>
 
     <!-- Parakeet model -->
     <string name="parakeet_title">Parakeet TDT</string>
@@ -379,8 +377,6 @@
     <!-- Model Tab - Download section -->
     <string name="download_models">Gemma मॉडल</string>
     <string name="gemma_advanced_features_description">बेहतर सुविधाओं वाले पूरे मल्टीमॉडल LLM: ट्रांसक्रिप्शन, टेक्स्ट बदलाव और समृद्धि।</string>
-    <string name="requires_huggingface_token">HuggingFace टोकन चाहिए।</string>
-    <string name="add_in_settings">सेटिंग में जोड़ें</string>
     <string name="recommended">अनुशंसित</string>
     <string name="best_italian_badge">सबसे बेहतर इतालवी</string>
     <!-- TASK-1179: metric card strings; the comparison block itself was removed in TASK-1197 -->
@@ -885,8 +881,6 @@
 
     <string name="model_title_gemma_4_e2b">Gemma 4 E2B</string>
     <string name="model_title_gemma_4_e4b">Gemma 4 E4B</string>
-    <string name="model_title_gemma_3n_e2b">Gemma 3n E2B</string>
-    <string name="model_title_gemma_3n_e4b">Gemma 3n E4B</string>
 
     <!-- Language filter (native language names, kept in native form per glossary) -->
     <string name="lang_filter_label">भाषा से फ़िल्टर करें</string>
@@ -1506,4 +1500,12 @@
     <string name="models_fit_summary_off">आपके फ़ोन के लिए उपयुक्त मॉडल: %2$d में से %1$d</string>
     <string name="models_fit_badge_heavy">भारी</string>
     <string name="models_header_toggle_title">फ़िल्टर और अनुकूलता</string>
+    <!-- TASK-1223: the retired-model keep-or-free notice -->
+    <string name="retired_model_notice_title">बंद किया गया मॉडल मिला</string>
+    <string name="retired_model_notice_text">बंद किया गया Gemma 3n मॉडल अभी भी इस डिवाइस पर मौजूद है। %1$s जगह खाली की जा सकती है।</string>
+    <string name="retired_model_keep">रखें</string>
+    <string name="retired_model_free">जगह खाली करें</string>
+    <string name="retired_model_confirm_title">जगह खाली करें?</string>
+    <string name="retired_model_confirm_text">बंद की गई Gemma 3n फ़ाइलें (%1$s) हटाएँ? इससे %2$s जगह खाली होगी।</string>
+    <string name="retired_model_delete">हटाएँ</string>
 </resources>

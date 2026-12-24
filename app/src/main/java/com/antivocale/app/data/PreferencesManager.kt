@@ -123,6 +123,20 @@ interface PreferencesManager {
     /** TASK-1220: reset by REMOVING the key, restoring the never-touched state. */
     suspend fun clearAutoCopyEnabled()
 
+    /**
+     * TASK-1223: the retired-model notice's recorded decision ("keep" or
+     * "free", values owned by [com.antivocale.app.data.catalog.RetiredModelDirs]'s
+     * consumers). Null = never decided, the state the one-time notice keys on:
+     * the notice posts while an artifact exists and this is null, and the
+     * recorded choice anchors the never-again contract.
+     */
+    val retiredModelChoice: Flow<String?>
+    suspend fun saveRetiredModelChoice(choice: String)
+
+    /** TASK-1223: reset by REMOVING the key, restoring the not-decided state
+     *  (the scripted restore story). */
+    suspend fun clearRetiredModelChoice()
+
     /** TASK-647: AI-disclaimer signature applied to every exit surface (copy/share/export). */
     val signatureEnabled: Flow<Boolean>
     val signatureText: Flow<String>

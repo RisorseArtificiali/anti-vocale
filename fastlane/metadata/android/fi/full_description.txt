@@ -9,7 +9,7 @@ SISÄÄNRAKENNETUT MALLIT
 - Nemotron 3.5 suoratoistona: teksti ilmestyy reaaliajassa dekoodauksen edetessä, 45 kieltä
 - Qwen3-ASR: kevyt, 59 kieltä
 - GigaAM v3: venäjän kieli, erittäin pieni ja nopea
-- Gemma 4 / 3n (LiteRT): multimodaalinen tekoäly muokattavilla kehotteilla
+- Gemma 4 (LiteRT): multimodaalinen tekoäly muokattavilla kehotteilla
 
 OTA OMAT MALLISI KÄYTTÖÖN
 
@@ -45,6 +45,7 @@ Apache 2.0. Lähdekoodi: https://github.com/RisorseArtificiali/anti-vocale
 
 VAATIMUKSET
 
-Android 8.0+ | Suositus: vähintään 4GB RAM | 326MB-4.7GB tallennustilaa per malli
+Android 8.0+ | Suositus: vähintään 4GB RAM
+326MB-3.5GB tallennustilaa per malli
 
 HUOM: Joillakin aggressiivista virransäästöä käyttävillä puhelimilla (Realme, OnePlus, Vivo) avaa sovellus kerran äänen jakamisen jälkeen, jotta transkriptio ehtii valmistua.

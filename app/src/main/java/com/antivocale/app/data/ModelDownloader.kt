@@ -23,8 +23,10 @@ import java.net.URL
  * Available models:
  * - **Gemma 4 E2B**: 2.6GB, recommended for most devices (multimodal: text + audio)
  * - **Gemma 4 E4B**: 3.7GB, higher quality at more RAM cost (multimodal: text + audio)
- * - **Gemma 3n E2B**: 3.3GB, previous generation (multimodal: text + audio)
- * - **Gemma 3n E4B**: 4.2GB, previous generation (multimodal: text + audio)
+ *
+ * The gemma-3n variants left the catalog in 1.20.0 (TASK-1223); their retired
+ * directory and file names live in RetiredModelDirs so installed copies keep
+ * loading and are never swept as orphans.
  *
  * Features:
  * - Pre-flight check: tries downloading without auth first (like Google AI Edge Gallery)
@@ -90,30 +92,6 @@ object ModelDownloader {
             dirName = "gemma-4-e4b",
             // v2 = monolithic .litertlm refreshed 2026-05-05 to bundle the MTP drafter.
             modelVersion = 2
-        ),
-        GEMMA_3N_E2B(
-            displayName = "Gemma 3n E2B",
-            huggingFaceRepo = "google/gemma-3n-E2B-it-litert-lm",
-            fileName = "gemma-3n-E2B-it-int4.litertlm",
-            descriptionResId = R.string.model_desc_gemma_3n_e2b,
-            estimatedSizeMB = 3300L,
-            supportsAudio = true,
-            requiresAuth = true,
-            supportedLanguageCodes = com.antivocale.app.transcription.Language.GEMMA,
-            titleResId = R.string.model_title_gemma_3n_e2b,
-            dirName = "gemma-3n-e2b"
-        ),
-        GEMMA_3N_E4B(
-            displayName = "Gemma 3n E4B",
-            huggingFaceRepo = "google/gemma-3n-E4B-it-litert-lm",
-            fileName = "gemma-3n-E4B-it-int4.litertlm",
-            descriptionResId = R.string.model_desc_gemma_3n_e4b,
-            estimatedSizeMB = 4235L,
-            supportsAudio = true,
-            requiresAuth = true,
-            supportedLanguageCodes = com.antivocale.app.transcription.Language.GEMMA,
-            titleResId = R.string.model_title_gemma_3n_e4b,
-            dirName = "gemma-3n-e4b"
         )
     }
 

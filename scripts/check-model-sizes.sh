@@ -176,8 +176,7 @@ for label, (e, v) in readme_rows.items():
         errors.append(f'README.md: {label} says {m.group(1)}MB, catalog says {size_of(e, v)}MB')
 
 # README LLM table (GB rows) and the prerequisites ceiling.
-llm_rows = {'Gemma 4 E2B': ('llm', 'gemma-4-e2b'), 'Gemma 4 E4B': ('llm', 'gemma-4-e4b'),
-            'Gemma 3n E2B': ('llm', 'gemma-3n-e2b'), 'Gemma 3n E4B': ('llm', 'gemma-3n-e4b')}
+llm_rows = {'Gemma 4 E2B': ('llm', 'gemma-4-e2b'), 'Gemma 4 E4B': ('llm', 'gemma-4-e4b')}
 for label, (e, v) in llm_rows.items():
     m = re.search(r'^\| \*\*' + re.escape(label) + r'\*\* \| ~?([\d.]+)GB', readme, re.M)
     want = size_of(e, v) / 1000
@@ -210,11 +209,11 @@ for p in [repo / 'docs/play-store/store-listing.md'] + sorted((repo / 'fastlane/
     for line in p.read_text().splitlines():
         if MB_TOKEN.search(line) and GB_TOKEN.search(line):
             check_ceiling(p.relative_to(repo), line)
-m = re.search(r'up to ([\d.]+)GB for Gemma 3n E4B', readme)
+m = re.search(r'up to ([\d.]+)GB for Gemma 4 E4B', readme)
 if not m:
     errors.append('README.md: prerequisites ceiling not found')
 else:
-    check_ceiling('README.md (prerequisites)', f'up to {m.group(1)}GB for Gemma 3n E4B')
+    check_ceiling('README.md (prerequisites)', f'up to {m.group(1)}GB for Gemma 4 E4B')
 
 # BUILD.md is @import-ed into the project CLAUDE.md; its Gemma rows must
 # match the catalog like README's.

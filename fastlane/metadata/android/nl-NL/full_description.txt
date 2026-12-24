@@ -9,7 +9,7 @@ INGEBOUWDE MODELLEN
 - Nemotron 3.5 streaming: tekst verschijnt in realtime terwijl hij decodeert, 45 talen
 - Qwen3-ASR: compact, 59 talen
 - GigaAM v3: Russisch, heel klein en snel
-- Gemma 4 / 3n (LiteRT): multimodale AI met aanpasbare prompts
+- Gemma 4 (LiteRT): multimodale AI met aanpasbare prompts
 
 BRENG JE EIGEN MODELLEN MEE
 
@@ -46,6 +46,7 @@ Apache 2.0. Broncode: https://github.com/RisorseArtificiali/anti-vocale
 
 VEREISTEN
 
-Android 8.0+ | 4GB+ RAM aanbevolen | 326MB-4.7GB opslag per model
+Android 8.0+ | 4GB+ RAM aanbevolen
+326MB-3.5GB opslag per model
 
 LET OP: op sommige telefoons met agressieve batterijbespaarders (Realme, OnePlus, Vivo), open de app één keer na het delen van audio zodat de transcriptie kan afmaken.
