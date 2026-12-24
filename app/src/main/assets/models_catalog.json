@@ -108,12 +108,12 @@
           "estimatedSizeMB": 640,
           "source": {
             "kind": "huggingface",
-            "repo": "pantinor/parakeet-tdt-0.6b-v3-int8"
+            "repo": "pantinor/parakeet-tdt-0.6b-v3-int8-20261214"
           },
           "files": [
             {
               "name": "encoder.int8.onnx",
-              "sha256": "1afbe69c1ffdabee94755f42e4daf1d93549131a3da11356bda84fcef0f2c479"
+              "sha256": "269c3819b33395c9a85b68afa6378d76cb52ccb2f38cb9e657285c23e0a1ebe8"
             },
             {
               "name": "decoder.int8.onnx",
@@ -131,7 +131,8 @@
           "supplements": [
             {
               "name": "bpe.vocab",
-              "sha256": "41130ff456706304a1adec782ccc9e003c4d417e8e324353d281be958cac4e17"
+              "sha256": "41130ff456706304a1adec782ccc9e003c4d417e8e324353d281be958cac4e17",
+              "repo": "pantinor/parakeet-tdt-0.6b-v3-int8"
             }
           ]
         }
