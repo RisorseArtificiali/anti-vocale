@@ -152,15 +152,17 @@ open class LlmManager @Inject constructor(
         }
 
         /**
-         * TASK-1263: the boundary wrap every generation-failure exit of
-         * generateUnderCeiling rides: the typed
+         * TASK-1263: the boundary wrap every generation-failure catch arm
+         * of the LiteRT generation path rides (generateUnderCeiling's two
+         * arms, generateInFreshConversation's own Exception arm, and the
+         * VibeVoice multi-turn arm): the typed
          * [TranscriptionException.PrefillOverflow] verdict over a matching
          * failure (original preserved as cause), the failure itself
-         * unchanged otherwise. Both catch arms route through here so a
-         * wrapped overflow is typed whichever Throwable face the engine's
-         * onError gave it, including a NATIVE cancellation carrying the JNI
-         * failure (the F4 arbitrary-Throwable channel). Internal for the
-         * pinned unit test.
+         * unchanged otherwise. Every arm routes through here so a wrapped
+         * overflow is typed whichever Throwable face the engine's onError
+         * gave it, including a NATIVE cancellation carrying the JNI failure
+         * (the F4 arbitrary-Throwable channel). Internal for the pinned
+         * unit test.
          */
         internal fun wrapGenerationFailure(failure: Exception): Throwable =
             if (hasPrefillOverflowSignal(failure)) {
@@ -813,7 +815,11 @@ open class LlmManager @Inject constructor(
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "LiteRT $label generation failed", e)
-            outcome = Result.failure(e)
+            // TASK-1263: the same boundary wrap generateUnderCeiling's
+            // failure exits ride, so an overflow thrown rather than returned
+            // (createConversation, a thrown escape) is typed on this exit
+            // too instead of arriving raw at the consumers.
+            outcome = Result.failure(wrapGenerationFailure(e))
         } catch (e: Error) {
             // Native errors (SIGSEGV, etc.): preserve the original as the
             // cause, and LATCH the wedge (the MediaPipe-timeout precedent):
@@ -1039,7 +1045,10 @@ open class LlmManager @Inject constructor(
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "VibeVoice multi-turn failed", e)
-            Result.failure(e)
+            // TASK-1263: same boundary wrap as the fresh path; no audio
+            // consumer dispatches on the typed class today, but the arm
+            // must not be the one raw exit if one ever appears.
+            Result.failure(wrapGenerationFailure(e))
         } catch (e: Error) {
             engineWedged = true
             Log.e(TAG, "VibeVoice native error; engine marked wedged", e)

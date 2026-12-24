@@ -1,6 +1,12 @@
 package com.antivocale.app.manager
 
 import com.antivocale.app.transcription.TranscriptionException
+import com.google.ai.edge.litertlm.Engine
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertSame
@@ -81,5 +87,39 @@ class LlmManagerPrefillOverflowTest {
             LlmManager.wrapGenerationFailure(nativeCancel) is TranscriptionException.PrefillOverflow)
         val plain = IllegalStateException("generation died")
         assertSame(plain, LlmManager.wrapGenerationFailure(plain))
+    }
+
+    @Test
+    fun `an overflow thrown out of createConversation surfaces typed through generateText`() {
+        // The coordinator-review gap (2026-12-24): generateInFreshConversation's
+        // own Exception catch covers what generateUnderCeiling THROWS past it
+        // (createConversation failing before any send). Engine is final and
+        // native-backed, so the throw is injected with mockk and the private
+        // readiness state is seeded by reflection; the public generateText
+        // path then proves the catch routes through the same boundary wrap
+        // instead of returning the raw engine failure.
+        val jni = RuntimeException(
+            "Prefill input length exceeds available state entries (remaining capacity: 1398)")
+        val engine = mockk<Engine>()
+        every { engine.createConversation(any()) } throws jni
+        val manager = LlmManager(
+            managerScope = CoroutineScope(Dispatchers.Unconfined),
+        )
+        fun seed(name: String, value: Any?) {
+            val field = LlmManager::class.java.getDeclaredField(name)
+            field.isAccessible = true
+            field.set(manager, value)
+        }
+        seed("litertEngine", engine)
+        seed("currentBackend", LlmManager.Backend.LITERT_LM)
+        seed("isInitialized", true)
+
+        val outcome = runBlocking { manager.generateText("prompt") }
+
+        val failure = outcome.exceptionOrNull()
+        assertTrue(
+            "expected PrefillOverflow, got $failure",
+            failure is TranscriptionException.PrefillOverflow)
+        assertSame(jni, failure!!.cause)
     }
 }
