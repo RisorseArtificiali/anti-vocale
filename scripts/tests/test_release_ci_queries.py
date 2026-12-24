@@ -23,7 +23,7 @@ state = os.environ["STUB_STATE"]
 args = sys.argv[1:]
 with open(state + "/gh.log", "a") as log:
     log.write(json.dumps(args) + "\\n")
-if args[:2] == ["workflow", "run"]:
+if args[:2] in (["workflow", "run"], ["release", "view"]):
     sys.exit(0)
 if args[:1] == ["api"]:
     if "deployment-branch-policies" in args[1]:
@@ -124,12 +124,15 @@ def test_preflight_ci_verdict(tmp_path, response, verdict):
     assert query[query.index("--event") + 1] == "push"
 
 
-def _prepare(tmp_path: Path, ci: list, release: list) -> str:
+def _prepare(tmp_path: Path, ci: list, release: list,
+             args: tuple = ("prepare", "v1.0.0", SHA)) -> str:
     env = _sandbox(tmp_path, "release-fdroid-references.sh",
                    {"ci.yml": ci, "android-release.yml": release})
     scripts = tmp_path / "repo" / "scripts"
-    for name in ("release-preflight.sh", "sync-fdroid-mirror.sh",
-                 "check-fdroid-release.sh", "release-run-verdict.sh"):
+    _exe(scripts / "release-preflight.sh",
+         '#!/bin/sh\necho "$@" > "$STUB_STATE/preflight.args"\n')
+    for name in ("sync-fdroid-mirror.sh", "check-fdroid-release.sh",
+                 "release-run-verdict.sh"):
         _exe(scripts / name, "#!/bin/sh\nexit 0\n")
     _exe(scripts / "check-upstream-recipe.sh", "#!/bin/sh\nexit 3\n")
     (scripts / "fossil-guard.sh").write_text("")
@@ -140,8 +143,7 @@ def _prepare(tmp_path: Path, ci: list, release: list) -> str:
     _git(fork, "remote", "add", "upstream", str(fork))
     env["FORK_CHECKOUT"] = str(fork)
     out = subprocess.run(
-        ["bash", str(scripts / "release-fdroid-references.sh"),
-         "prepare", "v1.0.0", SHA],
+        ["bash", str(scripts / "release-fdroid-references.sh"), *args],
         env=env, capture_output=True, text=True)
     assert out.returncode == 0, out.stdout + out.stderr
     return out.stdout + out.stderr
@@ -194,6 +196,32 @@ def test_stagger_gh_failure_is_reported(tmp_path, ci, warning):
 def test_dispatch_run_id_capture(tmp_path, release, verdict):
     out = _prepare(tmp_path, ci=[[]], release=release)
     assert verdict in out, out
+
+
+@pytest.mark.parametrize("args,commit", [
+    (("prepare", "v1.0.0", "--offline"), None),
+    (("prepare", "--offline", "v1.0.0"), None),
+    (("prepare", "v1.0.0", "--offline", SHA), SHA),
+    (("prepare", "v1.0.0", SHA, "--offline"), SHA),
+], ids=["no-commit", "before-tag", "before-commit", "after-commit"])
+def test_prepare_accepts_offline_in_any_position(tmp_path, args, commit):
+    _prepare(tmp_path, ci=[[]], release=[_dispatched()], args=args)
+    expected = "--tag v1.0.0 " + (f"--commit {commit} " if commit else "") + "--offline"
+    assert (tmp_path / "preflight.args").read_text().strip() == expected
+    dispatch = next(c for c in _gh_calls(tmp_path) if c[:2] == ["workflow", "run"])
+    assert (f"commit={commit}" if commit else "tag=v1.0.0") in dispatch
+
+
+def test_finalize_still_refuses_offline(tmp_path):
+    env = _sandbox(tmp_path, "release-fdroid-references.sh", {})
+    scripts = tmp_path / "repo" / "scripts"
+    (scripts / "fossil-guard.sh").write_text("")
+    out = subprocess.run(
+        ["bash", str(scripts / "release-fdroid-references.sh"),
+         "finalize", "v1.0.0", "--offline"],
+        env=env, capture_output=True, text=True)
+    assert out.returncode == 2, out.stdout + out.stderr
+    assert "usage:" in out.stderr
 
 
 def _green_side_branch(tmp_path: Path) -> dict:

@@ -12,6 +12,7 @@
 #             for THIS recipe SHA (+ retry if a write token is configured)
 #
 # Usage: scripts/release-fdroid-references.sh {prepare|finalize} vX.Y.Z [commit]
+#        (prepare also takes --offline, in any position)
 #   prepare vX.Y.Z <sha>   BUILD-FIRST (TASK-446, the default flow): dispatch
 #                          `-f commit=<sha>` before any tag exists; the run
 #                          uploads every release asset as artifacts. Afterwards
@@ -59,24 +60,29 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 run() {
   if [ "${DRY_RUN:-0}" = "1" ]; then echo "DRY: $*"; else "$@"; fi
 }
-usage() { echo "usage: $0 {prepare vX.Y.Z [commit] | finalize vX.Y.Z}" >&2; exit 2; }
+usage() { echo "usage: $0 {prepare vX.Y.Z [commit] [--offline] | finalize vX.Y.Z}" >&2; exit 2; }
 
-PHASE="${1:-}"
-TAG="${2:-}"
-COMMIT="${3:-}"
 OFFLINE=0
 # 2026-12-22: --offline forwards to release-preflight.sh (side-branch
 # releases have no CI run for the SHA; the maintainer runs the local
 # battery instead, as the premortem record documents).
+# The flag is taken out of the positionals, so it can never be read as one.
+POSITIONAL=()
 for arg in "$@"; do
-  [ "$arg" = "--offline" ] && OFFLINE=1
+  if [ "$arg" = "--offline" ]; then OFFLINE=1; else POSITIONAL+=("$arg"); fi
 done
+# The + form: an empty array under set -u aborts bash 3.2.
+set -- ${POSITIONAL[@]+"${POSITIONAL[@]}"}
+PHASE="${1:-}"
+TAG="${2:-}"
+COMMIT="${3:-}"
 [ -n "$PHASE" ] && [ -n "$TAG" ] || usage
-[ "$#" -le 4 ] || usage
+[ "$#" -le 3 ] || usage
 case "$PHASE" in prepare | finalize) ;; *) usage ;; esac
 # finalize takes no commit arg: by then tag + release exist (release-create.sh
 # ran), and gate C resolves everything from the tag.
 [ "$PHASE" = "finalize" ] && [ -n "$COMMIT" ] && usage
+[ "$PHASE" = "finalize" ] && [ "$OFFLINE" = "1" ] && usage
 # A short hash fails the workflow's checkout-by-name two refspecs and burns a
 # ~3h dispatch (the 1.13.0 first-dispatch incident): require the full SHA.
 if [ -n "$COMMIT" ] && ! printf '%s' "$COMMIT" | grep -qE '^[0-9a-f]{40}$'; then
