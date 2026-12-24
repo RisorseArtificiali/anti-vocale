@@ -26,22 +26,32 @@ appauth = "0.11.1"
 reveal = "3.2.2"
 # TASK-783 bump 2026-12-11: >=0.19.0 knows the Speech2Text (whisper) model
 # type the Cohere lane needs; 0.17.1 aborted the process on it. 0.19.0 is
-# the version litert-community validated the on-phone run with. 0.20.0's
-# AAR ships Java 25 bytecode (class 69), which the JDK 21 unit-test JVMs
-# (local and CI) cannot read, so the pin sits on 0.19.0 unless the test
-# toolchain moves to 25 first. The Kotlin Speech2TextSession API is
-# main-only as of 2026-12-07 either way.
-litertlm = "0.19.0"
+# the version litert-community validated the on-phone run with.
+# TASK-1193 bump 2026-12-24: 0.21.0's AAR ships Java 25 bytecode (class
+# major 69), so the test JVM moves to a JDK 25 Gradle toolchain launcher
+# (see the Test-task block in app/build.gradle.kts). The MAIN bytecode
+# target stays 21 (compileOptions + jvmTarget below); only the JVM that
+# READS the AAR classes at compile and test time is 25. The Kotlin
+# Speech2TextSession API is main-only as of 2026-12-07 either way.
+litertlm = "0.21.0"
 mediapipeGenai = "0.10.33"
 commonsCompress = "1.26.1"
 work = "2.10.0"
 room = "2.7.1"
 junit = "4.13.2"
 orgJson = "20231013"
-mockk = "1.13.10"
+# TASK-1193: JDK 25 needs a byte-buddy that redefines classes on it.
+# Current is 1.13.10 (byte-buddy 1.14.6: Java 24 ceiling). The first MockK
+# shipping a Java-25-capable byte-buddy (1.17.5) is 1.14.3; 1.14.13 is the
+# latest stable (byte-buddy 1.18.2) and the chosen landing point.
+mockk = "1.14.13"
 androidxTestCore = "1.5.0"
 androidxTestExtJunit = "1.1.5"
-robolectric = "4.12.1"
+# TASK-1193: Robolectric instruments classpath classes through ASM; the
+# sandbox needs an ASM that reads Java 25 bytecode (class major 69).
+# 4.16.1 ships ASM 9.8 (Java 24 ceiling); the first Java-25-capable
+# release is 4.17 (ASM 9.10.1). 4.17 is the chosen minimum jump.
+robolectric = "4.17"
 espresso = "3.5.1"
 firebaseBom = "34.19.0" # TASK-429: maps firebase-crashlytics 20.1.1 (the OOM/memory-limiter debug-data release)
 googleServices = "4.4.4"

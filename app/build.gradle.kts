@@ -392,6 +392,44 @@ kotlin {
     }
 }
 
+// TASK-1193 (LiteRT-LM 0.21.0): the 0.21.0 AAR ships Java 25 bytecode
+// (class major 69), which a JDK 21 javac refuses to read on the classpath
+// ("bad class file ... class file has wrong version 69.0"). The bytecode
+// TARGETS stay 21 everywhere (compileOptions + jvmTarget above): what
+// moves to a JDK 25 Gradle toolchain launcher is only the JVM that READS
+// the AAR classes, i.e. the unit-test run and the unit-test compile tasks
+// that put the AAR on their classpath. The maintainer's JAVA_HOME
+// sdkman-21 flow stays untouched for everything else: the Gradle daemon,
+// the main compile, D8 and the release assembles never see a second
+// JAVA_HOME. The launcher resolves by toolchain detection (SDKMAN), never
+// from PATH java, so the wrapper-breaking PATH-25 is irrelevant here.
+// ONE shared toolchain spec decision: the Test tasks take the launcher,
+// the unit-test javac takes the compiler from the same JDK 25 spec.
+// (JavaCompile has no javaLauncher, only javaCompiler, so this is two
+// lookups of one version, not one: proven 2026-12-24 when collapsing them
+// to a single launcherFor broke the script build.)
+// SCOPE NOTE: the unit-test KOTLIN compile tasks (compile<Variant>UnitTestKotlin)
+// are deliberately NOT wired: the spike proved the Kotlin 2.4.10 compiler
+// running on the JDK 21 daemon reads the class-69 AAR fine. If a future
+// Kotlin or AAR bump breaks that, the failure is loud at test-compile
+// time, not silent; wire them then, do not speculate now.
+val jdk25Toolchain = javaToolchains.launcherFor {
+    languageVersion.set(JavaLanguageVersion.of(25))
+}
+tasks.withType<Test>().configureEach {
+    javaLauncher.set(jdk25Toolchain)
+}
+tasks.withType<JavaCompile>().configureEach {
+    // Only the unit-test javac reads the AAR; the main JavaCompile keeps
+    // the daemon JDK 21. The unit-test javac task names all contain
+    // "UnitTestJavaWithJavac" (AGP: compile<Variant>UnitTestJavaWithJavac).
+    if (name.contains("UnitTestJavaWithJavac")) {
+        javaCompiler.set(javaToolchains.compilerFor {
+            languageVersion.set(JavaLanguageVersion.of(25))
+        })
+    }
+}
+
 // TASK-387: Byteman race-injection profile. Resolved but NOT on any classpath:
 // the agent jar is only referenced as a -javaagent path when -Pbyteman is set,
 // so the standard suite stays byte-identical (guide: byteman-guide-for-agents).

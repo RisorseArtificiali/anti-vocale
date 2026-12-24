@@ -79,6 +79,18 @@ jobs:
           # the Build job's checkout below.
           ref: ${{ github.event.inputs.commit || github.event.inputs.tag || github.ref }}
 
+      # TASK-1193: the unit-test JVM runs on a JDK 25 Gradle toolchain
+      # launcher (mechanism + rationale in app/build.gradle.kts). JDK 25 is
+      # installed FIRST so toolchain detection finds it; the LAST
+      # setup-java below leaves JAVA_HOME on 21, so the Gradle daemon and
+      # the build stay on 21 exactly like the local flow. No second
+      # cache: the Gradle cache already landed on 21.
+      - name: Set up JDK 25 (unit-test toolchain)
+        uses: actions/setup-java@v6
+        with:
+          distribution: 'temurin'
+          java-version: '25'
+
       - name: Set up JDK 21
         uses: actions/setup-java@v6
         with:
@@ -99,8 +111,9 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~/.m2/repository/org/robolectric
-          key: robolectric-androidall-4.12.1-sdk31-34
-          
+          key: robolectric-androidall-4.17-sdk31-34
+          restore-keys: robolectric-androidall-
+
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
@@ -205,8 +218,9 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~/.m2/repository/org/robolectric
-          key: robolectric-androidall-4.12.1-sdk31-34
-          
+          key: robolectric-androidall-4.17-sdk31-34
+          restore-keys: robolectric-androidall-
+
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
