@@ -76,11 +76,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.merge
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -394,19 +393,34 @@ class ModelViewModel @Inject constructor(
         }
         // TASK-1156: presence now also derives from the saved model path (the
         // legacy-layout join in refreshCatalogEntry), so a path write
-        // re-derives the cards exactly like a records write. merge serializes
-        // THESE path sweeps among themselves (the pre-existing records
-        // collector remains a separate coroutine: two sweeps can interleave
-        // and the last writer wins transiently, the documented TASK-801
-        // freshness class); the per-entry flows are
-        // distinctUntilChanged, so unrelated preference writes cost nothing.
-        // drop(1): every flow's initial (cache-served) emission would replay
-        // the startup snapshot once more per entry; the init sweep and the
-        // records collector's first emission already cover it. The emission's
-        // own value rides into the sweep as that entry's fresh input: the
-        // writer's in-memory cache updates only AFTER the DataStore commit
-        // that fired this collector, so a cache-served re-read inside the
-        // sweep could still see the pre-write path and pin stale presence.
+        // re-derives the cards exactly like a records write. The sweeps run
+        // inline in this collector (serialized among themselves; the
+        // pre-existing records collector remains a separate coroutine: two
+        // sweeps can interleave and the last writer wins transiently, the
+        // documented TASK-801 freshness class).
+        // combine, not merge, and NO drop(1) (TASK-1271): the per-entry
+        // flow's first emission is the cache-served onStart warm-up
+        // (PreferencesManagerImpl.sherpaModelPath), which carries any path
+        // write that landed between ViewModel construction and this
+        // collector's subscription. drop(1) discarded exactly that emission,
+        // and the flow's own distinctUntilChanged then suppressed the
+        // identical DataStore re-emission, so the write never re-emitted and
+        // the cards kept stale presence until the next trigger; a slow host
+        // can lose the subscription race to a fast first write (the CI
+        // forensics sit in the TASK-1271 notes). combine closes the window
+        // with one combined snapshot: its first emission reads every entry's
+        // current value at subscription (a pre-subscription write is
+        // captured, not swallowed), and every later write re-emits the whole
+        // map, so each sweep carries ALL entries as fresh inputs. Cold-start
+        // cost stays near the pre-change baseline (the old drop(1) still let
+        // each entry's first DataStore value through to a sweep once the
+        // cache started empty), and distinctUntilChanged keeps an equal-map
+        // re-emission from paying another sweep.
+        // The emission's values ride into the sweep as the entries' fresh
+        // inputs: the writer's in-memory cache updates only AFTER the
+        // DataStore commit that fired this collector, so a cache-served
+        // re-read inside the sweep could still see the pre-write path and
+        // pin stale presence.
         // The Cohere entry is excluded: it saves the GENERIC model-path
         // preference, never its sherpaModelPath key, so its card re-derives
         // from the other triggers alone.
@@ -414,13 +428,12 @@ class ModelViewModel @Inject constructor(
             val savedPathFlows: List<Flow<Pair<String, String?>>> = BuiltInBackendIds.ALL
                 .filterNot { BuiltInBackendIds.isLlm(it) || BuiltInBackendIds.isCohereTranscribe(it) }
                 .map { entryId ->
-                    preferencesManager.sherpaModelPath(entryId).drop(1)
+                    preferencesManager.sherpaModelPath(entryId)
                         .map { path -> entryId to path }
                 }
-            merge(*savedPathFlows.toTypedArray())
-                .collect { (entryId, path) ->
-                    refreshAllCatalogEntries(freshSavedPaths = mapOf(entryId to path))
-                }
+            combine(*savedPathFlows.toTypedArray()) { pairs -> pairs.toMap() }
+                .distinctUntilChanged()
+                .collect { fresh -> refreshAllCatalogEntries(freshSavedPaths = fresh) }
         }
         // Detect partial downloads
         detectPartialDownloads()
