@@ -615,7 +615,7 @@
 
     <!-- Settings Tab - Auto-Copy -->
     <string name="auto_copy_title">Auto-Copy</string>
-    <string name="auto_copy_description">Copy the finished text to the clipboard. Manual copying from the notification is still available.</string>
+    <string name="auto_copy_description">Copy the finished text to the clipboard. Manual copying from the notification is still available. Turning this off also blocks copying for apps with their own copy setting.</string>
 
     <!-- Settings Tab - Reading mode (TASK-1200: what a notification tap opens) -->
     <string name="reading_mode_title">Open results from notifications</string>
@@ -786,7 +786,7 @@
     <string name="per_app_settings_sound">Sound: %1$s</string>
     <string name="per_app_settings_dialog_title">Settings for %1$s</string>
     <string name="per_app_settings_auto_copy_title">Auto-Copy</string>
-    <string name="per_app_settings_auto_copy_description">Copy the message text to the clipboard</string>
+    <string name="per_app_settings_auto_copy_description">Copy the message text to the clipboard. Copied only when the global Auto-copy setting is not explicitly turned off.</string>
     <string name="per_app_settings_show_share_title">Show share button</string>
     <string name="per_app_settings_show_share_description">Display share button in notification</string>
     <string name="per_app_settings_notification_sound">Notification sound</string>

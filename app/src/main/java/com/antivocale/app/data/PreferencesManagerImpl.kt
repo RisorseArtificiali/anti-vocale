@@ -247,7 +247,10 @@ class PreferencesManagerImpl(
         val externalMigrationDone: Boolean = false,
         val pendingBackendLoad: String? = null,
         val externalCatalogUrl: String = PreferencesManager.DEFAULT_EXTERNAL_CATALOG_URL,
-        val autoCopyEnabled: Boolean = PreferencesManager.DEFAULT_AUTO_COPY_ENABLED,
+        /** TASK-1220: null = the key was never written (never touched). The
+         *  plain autoCopyEnabled view DERIVES from this single stored fact
+         *  (explicit ?: default); no parallel cached field to keep in sync. */
+        val autoCopyEnabledExplicit: Boolean? = null,
         val signatureEnabled: Boolean = PreferencesManager.DEFAULT_SIGNATURE_ENABLED,
         val signatureText: String = PreferencesManager.DEFAULT_SIGNATURE_TEXT,
         val signaturePosition: String = PreferencesManager.DEFAULT_SIGNATURE_POSITION,
@@ -336,7 +339,7 @@ class PreferencesManagerImpl(
         externalMigrationDone = this[EXTERNAL_MIGRATION_DONE] ?: false,
         pendingBackendLoad = this[PENDING_BACKEND_LOAD],
         externalCatalogUrl = this[EXTERNAL_CATALOG_URL] ?: PreferencesManager.DEFAULT_EXTERNAL_CATALOG_URL,
-        autoCopyEnabled = this[AUTO_COPY_ENABLED] ?: PreferencesManager.DEFAULT_AUTO_COPY_ENABLED,
+        autoCopyEnabledExplicit = this[AUTO_COPY_ENABLED],
         signatureEnabled = this[SIGNATURE_ENABLED] ?: PreferencesManager.DEFAULT_SIGNATURE_ENABLED,
         signatureText = this[SIGNATURE_TEXT] ?: PreferencesManager.DEFAULT_SIGNATURE_TEXT,
         signaturePosition = this[SIGNATURE_POSITION] ?: PreferencesManager.DEFAULT_SIGNATURE_POSITION,
@@ -705,7 +708,9 @@ class PreferencesManagerImpl(
     }
 
     override val autoCopyEnabled: Flow<Boolean> = prefFlow(AUTO_COPY_ENABLED, default = PreferencesManager.DEFAULT_AUTO_COPY_ENABLED,
-            cached = { cache.get().autoCopyEnabled })
+            cached = { cache.get().autoCopyEnabledExplicit ?: PreferencesManager.DEFAULT_AUTO_COPY_ENABLED })
+    override val autoCopyEnabledExplicit: Flow<Boolean?> = prefFlowNullable(AUTO_COPY_ENABLED,
+            cached = { cache.get().autoCopyEnabledExplicit })
 
     override val signatureEnabled: Flow<Boolean> = prefFlow(SIGNATURE_ENABLED, default = PreferencesManager.DEFAULT_SIGNATURE_ENABLED,
             cached = { cache.get().signatureEnabled })
@@ -718,7 +723,16 @@ class PreferencesManagerImpl(
         dataStore.edit { preferences ->
             preferences[AUTO_COPY_ENABLED] = enabled
         }
-        cache.updateAndGet { it.copy(autoCopyEnabled = enabled) }
+        cache.updateAndGet { it.copy(autoCopyEnabledExplicit = enabled) }
+    }
+
+    override suspend fun clearAutoCopyEnabled() {
+        // TASK-1220: reset by REMOVING the key, so the never-touched state the
+        // policy keys on re-resolves (the clearExternalCatalogUrl pattern).
+        dataStore.edit { preferences ->
+            preferences.remove(AUTO_COPY_ENABLED)
+        }
+        cache.updateAndGet { it.copy(autoCopyEnabledExplicit = null) }
     }
 
     override suspend fun saveSignatureEnabled(enabled: Boolean) {

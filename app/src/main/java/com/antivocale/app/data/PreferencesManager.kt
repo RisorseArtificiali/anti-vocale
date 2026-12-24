@@ -110,6 +110,19 @@ interface PreferencesManager {
     suspend fun clearExternalCatalogUrl()
     val autoCopyEnabled: Flow<Boolean>
 
+    /**
+     * TASK-1220: the global auto-copy key's EXPRESSED state. Null = the key
+     * was never written (the user never touched the toggle), which the plain
+     * [autoCopyEnabled] flow cannot tell from an explicit OFF because the
+     * written default is false. AutoCopyPolicy's three-state decision keys on
+     * exactly this distinction; both delivery lanes read the state through
+     * the policy, not through this flow directly.
+     */
+    val autoCopyEnabledExplicit: Flow<Boolean?>
+
+    /** TASK-1220: reset by REMOVING the key, restoring the never-touched state. */
+    suspend fun clearAutoCopyEnabled()
+
     /** TASK-647: AI-disclaimer signature applied to every exit surface (copy/share/export). */
     val signatureEnabled: Flow<Boolean>
     val signatureText: Flow<String>

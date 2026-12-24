@@ -584,7 +584,7 @@
 
     <!-- Settings Tab - Auto-Copy -->
     <string name="auto_copy_title">העתקה אוטומטית</string>
-    <string name="auto_copy_description">מעתיק את הטקסט המוגמן ללוח. העתקה ידנית מההתראה עדיין זמינה.</string>
+    <string name="auto_copy_description">מעתיק את הטקסט המוגמן ללוח. העתקה ידנית מההתראה עדיין זמינה. כיבוי אפשרות זו חוסם גם העתקה עבור אפליקציות עם הגדרת העתקה משלהן.</string>
     <string name="reading_mode_title">פתיחת תוצאות מההתראות</string>
     <string name="reading_mode_description">החלונית מציגה את התמליל בשכבת חצי מסך מעל האפליקציה שהשתמשת בה. בועה מציגה את התמליל בבועת צ׳אט מעל השיחה. אפליקציה פותחת את רשימת התמלילים כמו קודם. בחלק מהמכשירים (ColorOS) הבועה נפתחת פעם אחת בתצוגה מורחבת ולא משאירה בועה צפה לאחר מכן.</string>
     <string name="reading_mode_option_sheet">חלונית מעל האפליקציה הנוכחית</string>
@@ -735,7 +735,7 @@
     <string name="per_app_settings_sound">צליל: %1$s</string>
     <string name="per_app_settings_dialog_title">הגדרות עבור %1$s</string>
     <string name="per_app_settings_auto_copy_title">העתקה אוטומטית</string>
-    <string name="per_app_settings_auto_copy_description">מעתיק את טקסט ההודעה ללוח</string>
+    <string name="per_app_settings_auto_copy_description">מעתיק את טקסט ההודעה ללוח. מועתק רק כאשר הגדרת ההעתקה האוטומטית הגלובלית אינה כבויה במפורש.</string>
     <string name="per_app_settings_show_share_title">הצגת כפתור שיתוף</string>
     <string name="per_app_settings_show_share_description">מציג כפתור שיתוף בהתראה</string>
     <string name="per_app_settings_notification_sound">צליל התראה</string>

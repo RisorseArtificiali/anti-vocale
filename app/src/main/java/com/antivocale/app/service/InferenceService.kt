@@ -9,8 +9,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.IBinder
-import android.os.Handler
-import android.os.Looper
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.antivocale.app.R
@@ -28,7 +26,6 @@ import com.antivocale.app.transcription.TimedSegment
 import com.antivocale.app.transcription.TranscriptionBackendManager
 import com.antivocale.app.transcription.TranscriptionOrchestrator
 import com.antivocale.app.util.CrashReporter
-import com.antivocale.app.util.ClipboardWriter
 import com.antivocale.app.util.ProgressThrottler
 import com.antivocale.app.util.SubtitleFormatter
 import com.antivocale.app.util.MarkdownExport
@@ -1848,7 +1845,9 @@ class InferenceService : Service(), TranscriptionListener {
                 // Auto-copy stays share-only: an automatic voice note
                 // arriving in the background must not overwrite the
                 // clipboard unasked.
-                val copied = isShareRequest && autoCopyIfEnabled(annotatedResult, sourcePackage)
+                val copied = isShareRequest && TranscriptionAutoCopy.maybeCopy(
+                    this@InferenceService, preferencesManager, perAppPreferencesManager,
+                    annotatedResult, sourcePackage)
                 val refinedFrom = refinementOutcome?.takeIf { it != DualRefinementPolicy.NOT_REFINED }
                 resultNotificationFactory.postResult(
                     preferencesManager, perAppPreferencesManager,
@@ -1940,49 +1939,6 @@ class InferenceService : Service(), TranscriptionListener {
             request?.requesterPackage?.let { setPackage(it) }
         }
         sendBroadcast(replyIntent)
-    }
-
-    // ---- Auto-Copy ----
-
-    /** @return true when the text was copied (TASK-385: rides the result notification subText). */
-    private suspend fun autoCopyIfEnabled(transcriptionText: String, sourcePackage: String?): Boolean {
-        // Effective auto-copy = global toggle OR per-app preference (issue #13). The global
-        // "Auto-Copy Transcription" toggle is the master enable; per-app preferences add their
-        // own defaults/overrides on top. Previously the per-app value shadowed the global for
-        // app-shared audio, so enabling the global toggle had no effect except for WhatsApp.
-        val globalAutoCopy = preferencesManager.autoCopyEnabled.first()
-        val perAppAutoCopy = sourcePackage?.let { pkg ->
-            try {
-                perAppPreferencesManager.getCurrentPreferences(pkg).autoCopy
-            } catch (e: Exception) {
-                Log.w(TAG, "Failed to get per-app preferences for $pkg", e)
-                false
-            }
-        } ?: false
-
-        if (globalAutoCopy || perAppAutoCopy) {
-            // TASK-647: the clipboard is an exit surface; the AI-disclaimer
-            // signature (when enabled) rides exactly here.
-            val sig = TranscriptSignature.effectiveSpec(
-                preferencesManager, getString(R.string.signature_default_text))
-            val signedText = TranscriptSignature.apply(transcriptionText, sig.text, sig.position)
-            // TASK-688: the write itself is the shared ClipboardWriter; the
-            // signature above stays here (its single owner).
-            ClipboardWriter.copy(
-                this@InferenceService,
-                getString(R.string.clipboard_label_transcription),
-                signedText)
-            Log.i(TAG, "Auto-copied transcription to clipboard (${transcriptionText.length} chars), source=$sourcePackage, global=$globalAutoCopy, perApp=$perAppAutoCopy")
-
-            Handler(Looper.getMainLooper()).post {
-                com.antivocale.app.util.ToastCompat.show(
-                    this@InferenceService,
-                    R.string.copied_to_clipboard
-                )
-            }
-            return true
-        }
-        return false
     }
 
     // ---- Auto-save to folder (issue #14) ----

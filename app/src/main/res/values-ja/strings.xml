@@ -30,7 +30,7 @@
     <string name="app_name">Anti-Vocale</string>
     <string name="audio_received_for_transcription">文字起こし用の音声を受信しました</string>
     <string name="authenticating">HuggingFace に認証中…</string>
-    <string name="auto_copy_description">完了したテキストをクリップボードにコピーします。通知からの手動コピーも引き続き利用できます。</string>
+    <string name="auto_copy_description">完了したテキストをクリップボードにコピーします。通知からの手動コピーも引き続き利用できます。オフにすると、アプリごとのコピー設定があるアプリでもコピーは行われません。</string>
     <string name="reading_mode_title">通知から結果を開く</string>
     <string name="reading_mode_description">シートは、使っていたアプリの上に半画面のオーバーレイで文字起こしを表示します。バブルは会話の上にチャットバブルで文字起こしを表示します。アプリはこれまでどおり文字起こしの一覧を開きます。一部の端末（ColorOS）ではバブルは一度だけ展開状態で開き、その後にふきだしは残りません。</string>
     <string name="reading_mode_option_sheet">現在のアプリの上にシート</string>
@@ -596,7 +596,7 @@
     <string name="per_app_onboarding_message">アプリをタップすると、そのアプリごとの自動コピー、共有操作、通知音を設定できます。</string>
     <string name="per_app_onboarding_title">アプリごとの動作をカスタマイズ</string>
     <string name="per_app_settings_add_app">アプリを追加</string>
-    <string name="per_app_settings_auto_copy_description">メッセージのテキストをクリップボードにコピー</string>
+    <string name="per_app_settings_auto_copy_description">メッセージのテキストをクリップボードにコピー。グローバルの自動コピー設定が明示的にオフになっていない場合にのみコピーします。</string>
     <string name="per_app_settings_auto_copy_off">自動コピー オフ</string>
     <string name="per_app_settings_auto_copy_on">自動コピー オン</string>
     <string name="per_app_settings_auto_copy_title">自動コピー</string>

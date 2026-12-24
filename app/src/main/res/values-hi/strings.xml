@@ -541,7 +541,7 @@
 
     <!-- Settings Tab - Auto-Copy -->
     <string name="auto_copy_title">ऑटो-कॉपी</string>
-    <string name="auto_copy_description">तैयार टेक्स्ट क्लिपबोर्ड पर कॉपी हो जाएगा। सूचना से मैन्युअल कॉपी भी उपलब्ध है।</string>
+    <string name="auto_copy_description">तैयार टेक्स्ट क्लिपबोर्ड पर कॉपी हो जाएगा। सूचना से मैन्युअल कॉपी भी उपलब्ध है। इसे बंद करने से अपनी कॉपी सेटिंग वाले ऐप्स के लिए कॉपी भी बंद हो जाती है।</string>
     <string name="reading_mode_title">नोटिफ़िकेशन से नतीजे खोलें</string>
     <string name="reading_mode_description">शीट आपके इस्तेमाल किए ऐप के ऊपर आधी स्क्रीन की परत में प्रतिलेख दिखाती है। बबल प्रतिलेख को बातचीत के ऊपर चैट बबल में दिखाती है। ऐप पहले की तरह प्रतिलेख सूची खोलता है। कुछ फ़ोन (ColorOS) पर बबल एक बार खुले रूप में खुलती है और बाद में कोई तैरती बबल नहीं छोड़ती।</string>
     <string name="reading_mode_option_sheet">मौजूदा ऐप के ऊपर शीट</string>
@@ -692,7 +692,7 @@
     <string name="per_app_settings_sound">ध्वनि: %1$s</string>
     <string name="per_app_settings_dialog_title">%1$s की सेटिंग</string>
     <string name="per_app_settings_auto_copy_title">ऑटो-कॉपी</string>
-    <string name="per_app_settings_auto_copy_description">मैसेज का टेक्स्ट क्लिपबोर्ड पर कॉपी करें</string>
+    <string name="per_app_settings_auto_copy_description">मैसेज का टेक्स्ट क्लिपबोर्ड पर कॉपी करें। केवल तब कॉपी होता है जब वैश्विक ऑटो-कॉपी सेटिंग स्पष्ट रूप से बंद न हो।</string>
     <string name="per_app_settings_show_share_title">शेयर बटन दिखाएं</string>
     <string name="per_app_settings_show_share_description">सूचना में शेयर बटन दिखाएं</string>
     <string name="per_app_settings_notification_sound">सूचना की ध्वनि</string>

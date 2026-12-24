@@ -577,7 +577,7 @@
 
     <!-- Settings Tab - Auto-Copy -->
     <string name="auto_copy_title">کپی خودکار</string>
-    <string name="auto_copy_description">متن نهایی را در کلیپ‌بورد کپی می‌کند. کپی دستی از اعلان همچنان در دسترس است.</string>
+    <string name="auto_copy_description">متن نهایی را در کلیپ‌بورد کپی می‌کند. کپی دستی از اعلان همچنان در دسترس است. خاموش کردن این گزینه، کپی را برای برنامه‌هایی که تنظیم کپی خودشان را دارند هم متوقف می‌کند.</string>
     <string name="reading_mode_title">باز کردن نتایج از اعلان‌ها</string>
     <string name="reading_mode_description">برگه، متن را در پنجره‌ای روی نیم صفحه و بالای برنامه‌ای که در آن بودید نشان می‌دهد. حباب متن را در حباب چت شناوری روی گفتگو نشان می‌دهد. برنامه فهرست متن‌ها را مثل قبل باز می‌کند. روی برخی گوشی‌ها (ColorOS) حباب فقط یک‌بار بازشده نمایش داده می‌شود و سر شناوری باقی نمی‌گذارد.</string>
     <string name="reading_mode_option_sheet">برگه روی برنامهٔ فعلی</string>
@@ -700,7 +700,7 @@
     <string name="per_app_settings_sound">صدا: %1$s</string>
     <string name="per_app_settings_dialog_title">تنظیمات %1$s</string>
     <string name="per_app_settings_auto_copy_title">کپی خودکار</string>
-    <string name="per_app_settings_auto_copy_description">متن پیام را در کلیپ‌بورد کپی می‌کند</string>
+    <string name="per_app_settings_auto_copy_description">متن پیام را در کلیپ‌بورد کپی می‌کند. فقط زمانی کپی می‌شود که تنظیم سراسری کپی خودکار به‌طور صریح خاموش نشده باشد.</string>
     <string name="per_app_settings_show_share_title">نمایش دکمه هم‌رسانی</string>
     <string name="per_app_settings_show_share_description">دکمه هم‌رسانی را در اعلان نشان می‌دهد</string>
     <string name="per_app_settings_notification_sound">صدای اعلان</string>

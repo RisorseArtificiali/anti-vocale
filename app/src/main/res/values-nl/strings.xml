@@ -599,7 +599,7 @@
 
     <!-- Settings Tab - Auto-Copy -->
     <string name="auto_copy_title">Automatisch kopiëren</string>
-    <string name="auto_copy_description">Kopieert de afgeronde tekst naar het klembord. Handmatig kopiëren vanuit de melding blijft mogelijk.</string>
+    <string name="auto_copy_description">Kopieert de afgeronde tekst naar het klembord. Handmatig kopiëren vanuit de melding blijft mogelijk. Uitschakelen blokkeert ook het kopiëren voor apps met hun eigen kopieerinstelling.</string>
     <string name="reading_mode_title">Resultaten uit meldingen openen</string>
     <string name="reading_mode_description">Venster toont de transcriptie in een halfscherm-overlay boven de app die je gebruikte. Bubble toont de transcriptie als chatballon boven het gesprek. App opent de transcriptielijst, zoals voorheen. Op sommige telefoons (ColorOS) opent de bubble één keer uitgeklapt en laat daarna geen zwevende bubble achter.</string>
     <string name="reading_mode_option_sheet">Venster boven de huidige app</string>
@@ -756,7 +756,7 @@
     <string name="per_app_settings_sound">Geluid: %1$s</string>
     <string name="per_app_settings_dialog_title">Instellingen voor %1$s</string>
     <string name="per_app_settings_auto_copy_title">Automatisch kopiëren</string>
-    <string name="per_app_settings_auto_copy_description">Kopieer de berichttekst naar het klembord</string>
+    <string name="per_app_settings_auto_copy_description">Kopieer de berichttekst naar het klembord. Wordt alleen gekopieerd wanneer de algemene instelling voor automatisch kopiëren niet expliciet is uitgeschakeld.</string>
     <string name="per_app_settings_show_share_title">Deelknop tonen</string>
     <string name="per_app_settings_show_share_description">Toon de deelknop in de melding</string>
     <string name="per_app_settings_notification_sound">Meldingsgeluid</string>

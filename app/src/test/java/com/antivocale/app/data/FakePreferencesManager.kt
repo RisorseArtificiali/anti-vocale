@@ -35,7 +35,9 @@ internal class FakePreferencesManager : PreferencesManager {
     val _externalMigrationDone = MutableStateFlow(false)
     val _customTransducerModelPath = MutableStateFlow<String?>(null)
     val _customTransducerModelType = MutableStateFlow(PreferencesManager.DEFAULT_CUSTOM_TRANSDUCER_MODEL_TYPE)
-    val _autoCopyEnabled = MutableStateFlow(false)
+    /** TASK-1220: null = never touched; saveAutoCopyEnabled makes it explicit.
+     *  The plain enabled view derives from this single stored fact, like the impl. */
+    val _autoCopyEnabledExplicit = MutableStateFlow<Boolean?>(null)
     val _signatureEnabled = MutableStateFlow(false)
     val _signatureText = MutableStateFlow("")
     val _signaturePosition = MutableStateFlow("append")
@@ -156,7 +158,9 @@ internal class FakePreferencesManager : PreferencesManager {
     override val externalMigrationDone: Flow<Boolean> get() = _externalMigrationDone
     override val customTransducerModelPath: Flow<String?> get() = _customTransducerModelPath
     override val customTransducerModelType: Flow<String> get() = _customTransducerModelType
-    override val autoCopyEnabled: Flow<Boolean> get() = _autoCopyEnabled
+    override val autoCopyEnabled: Flow<Boolean> = _autoCopyEnabledExplicit
+        .map { it ?: PreferencesManager.DEFAULT_AUTO_COPY_ENABLED }
+    override val autoCopyEnabledExplicit: Flow<Boolean?> get() = _autoCopyEnabledExplicit
     override val signatureEnabled: Flow<Boolean> get() = _signatureEnabled
     override val signatureText: Flow<String> get() = _signatureText
     override val signaturePosition: Flow<String> get() = _signaturePosition
@@ -261,7 +265,8 @@ internal class FakePreferencesManager : PreferencesManager {
     override suspend fun saveSherpaModelPath(entryId: String, path: String) { _sherpaModelPath(entryId).value = path }
     override suspend fun clearSherpaModelPath(entryId: String) { _sherpaModelPath(entryId).value = null }
     override suspend fun saveExternalMigrationDone(done: Boolean) { _externalMigrationDone.value = done }
-    override suspend fun saveAutoCopyEnabled(enabled: Boolean) { _autoCopyEnabled.value = enabled }
+    override suspend fun saveAutoCopyEnabled(enabled: Boolean) { _autoCopyEnabledExplicit.value = enabled }
+    override suspend fun clearAutoCopyEnabled() { _autoCopyEnabledExplicit.value = null }
     override suspend fun saveSignatureEnabled(enabled: Boolean) { _signatureEnabled.value = enabled }
     override suspend fun saveSignatureText(text: String) { _signatureText.value = text.trim() }
     override suspend fun saveSignaturePosition(position: String) { _signaturePosition.value = position }

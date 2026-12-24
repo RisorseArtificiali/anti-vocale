@@ -173,16 +173,18 @@ class InferenceServiceTeardownRaceTest {
         val controller = Robolectric.buildService(InferenceService::class.java)
         val service = controller.create().get()
 
-        // The freeze: autoCopyIfEnabled's autoCopyEnabled.first() is the
-        // notification coroutine's first suspension. The mocked flow parks
-        // the coroutine there until the test releases it.
+        // The freeze: TranscriptionAutoCopy.maybeCopy's
+        // autoCopyEnabledExplicit.first() is the notification coroutine's
+        // first suspension (TASK-1220 moved the read to the explicit-state
+        // flow the GLOBAL-WINS policy keys on). The mocked flow parks the
+        // coroutine there until the test releases it.
         val autoCopyArrived = CountDownLatch(1)
         val releaseAutoCopy = CompletableDeferred<Unit>()
         val preferences = mockk<PreferencesManager>()
-        every { preferences.autoCopyEnabled } returns flow {
+        every { preferences.autoCopyEnabledExplicit } returns flow {
             autoCopyArrived.countDown()
             releaseAutoCopy.await()
-            emit(false) // auto-copy off: skip the clipboard/toast machinery
+            emit(null) // never touched + no source app: skip the clipboard/toast machinery
         }
         every { preferences.freezeProtectionEnabled } returns flowOf(false) // keepalive gate off: this race never starts one
         every { preferences.outputFolderUri } returns flowOf(null) // auto-save disabled

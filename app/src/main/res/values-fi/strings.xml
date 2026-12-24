@@ -525,7 +525,7 @@
     <string name="settings_saved">Asetukset tallennettu</string>
     <string name="save">Tallenna</string>
     <string name="auto_copy_title">Automaattinen kopiointi</string>
-    <string name="auto_copy_description">Kopioi valmis teksti leikepöydälle. Ilmoituksesta voi kopioida edelleen käsin.</string>
+    <string name="auto_copy_description">Kopioi valmis teksti leikepöydälle. Ilmoituksesta voi kopioida edelleen käsin. Tämän pois kytkeminen estää myös kopioinnin sovelluksissa, joilla on oma kopioinnin asetus.</string>
     <string name="reading_mode_title">Avaa tulokset ilmoituksista</string>
     <string name="reading_mode_description">Ikkuna näyttää transkription puolen näytön kokoisena kerroksena sen sovelluksen päällä, jota käytit. Kupla näyttää transkription keskustelun päällä leijuvana chat-kuplana. Sovellus avaa transkriptilistan kuten ennen. Joillakin puhelimilla (ColorOS) kupla avautuu laajennettuna kerran eikä jätä leijuvaa kuplapäätä näkyviin.</string>
     <string name="reading_mode_option_sheet">Ikkuna nykyisen sovelluksen päällä</string>
@@ -670,7 +670,7 @@
     <string name="per_app_settings_sound">Ääni: %1$s</string>
     <string name="per_app_settings_dialog_title">Sovelluksen %1$s asetukset</string>
     <string name="per_app_settings_auto_copy_title">Automaattinen kopiointi</string>
-    <string name="per_app_settings_auto_copy_description">Kopioi viestin teksti leikepöydälle</string>
+    <string name="per_app_settings_auto_copy_description">Kopioi viestin teksti leikepöydälle. Kopioidaan vain, kun yleistä automaattisen kopioinnin asetusta ei ole erikseen kytketty pois.</string>
     <string name="per_app_settings_show_share_title">Näytä Jaa-painike</string>
     <string name="per_app_settings_show_share_description">Näyttää Jaa-painikkeen ilmoituksessa</string>
     <string name="per_app_settings_notification_sound">Ilmoitusääni</string>

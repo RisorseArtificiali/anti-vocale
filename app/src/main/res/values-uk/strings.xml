@@ -593,7 +593,7 @@
 
     <!-- Settings Tab - Auto-Copy -->
     <string name="auto_copy_title">Автокопіювання розшифровки</string>
-    <string name="auto_copy_description">Автоматично копіює результати розшифровки в буфер обміну. Ви все одно можете скопіювати вручну з повідомлення.</string>
+    <string name="auto_copy_description">Автоматично копіює результати розшифровки в буфер обміну. Ви все одно можете скопіювати вручну з повідомлення. Вимкнення також блокує копіювання для програм із власним параметром копіювання.</string>
     <string name="reading_mode_title">Відкриття результатів зі сповіщень</string>
     <string name="reading_mode_description">Панель показує розшифровку у вікні на половині екрана поверх програми, у якій ви перебували. Бульбашка показує розшифровку плаваючою бульбашкою чату над розмовою. Програма відкриває список розшифровок, як раніше. На деяких телефонах (ColorOS) бульбашка один раз відкривається розгорнутою і не залишає плаваючої бульбашки.</string>
     <string name="reading_mode_option_sheet">Панель поверх поточної програми</string>
@@ -744,7 +744,7 @@
     <string name="per_app_settings_sound">Звук: %1$s</string>
     <string name="per_app_settings_dialog_title">Налаштування для %1$s</string>
     <string name="per_app_settings_auto_copy_title">Автокопіювання розшифровки</string>
-    <string name="per_app_settings_auto_copy_description">Автоматично копіювати розшифровку в буфер обміну</string>
+    <string name="per_app_settings_auto_copy_description">Автоматично копіювати розшифровку в буфер обміну. Копіюється, лише якщо глобальний параметр автокопіювання не вимкнено явно.</string>
     <string name="per_app_settings_show_share_title">Показувати кнопку «Поділитися»</string>
     <string name="per_app_settings_show_share_description">Показувати кнопку «Поділитися» в повідомленні</string>
     <string name="per_app_settings_notification_sound">Звук повідомлення</string>

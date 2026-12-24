@@ -505,7 +505,7 @@
     <string name="settings_saved">تم حفظ الإعدادات</string>
     <string name="save">حفظ</string>
     <string name="auto_copy_title">النسخ التلقائي</string>
-    <string name="auto_copy_description">نسخ النص المكتمل إلى الحافظة. ويظل النسخ اليدوي من الإشعار متاحًا.</string>
+    <string name="auto_copy_description">نسخ النص المكتمل إلى الحافظة. ويظل النسخ اليدوي من الإشعار متاحًا. إيقاف هذا الخيار يمنع أيضًا النسخ في التطبيقات التي لها إعداد نسخ خاص بها.</string>
     <string name="reading_mode_title">فتح النتائج من الإشعارات</string>
     <string name="reading_mode_description">اللوحة تعرض النص في نافذة تغطي نصف الشاشة فوق التطبيق الذي كنت تستخدمه. الفقاعة تعرض النص في فقاعة دردشة تطفو فوق المحادثة. التطبيق يفتح قائمة النصوص كما كان من قبل. على بعض الهواتف (ColorOS) تُفتح الفقاعة موسّعة مرة واحدة ولا تترك رأساً عائماً بعد ذلك.</string>
     <string name="reading_mode_option_sheet">لوحة فوق التطبيق الحالي</string>
@@ -650,7 +650,7 @@
     <string name="per_app_settings_sound">الصوت: %1$s</string>
     <string name="per_app_settings_dialog_title">إعدادات %1$s</string>
     <string name="per_app_settings_auto_copy_title">النسخ التلقائي</string>
-    <string name="per_app_settings_auto_copy_description">نسخ نص الرسالة إلى الحافظة</string>
+    <string name="per_app_settings_auto_copy_description">نسخ نص الرسالة إلى الحافظة. يُنسخ فقط عندما لا يكون إعداد النسخ التلقائي العام موقوفًا صراحةً.</string>
     <string name="per_app_settings_show_share_title">إظهار زر المشاركة</string>
     <string name="per_app_settings_show_share_description">عرض زر المشاركة في الإشعار</string>
     <string name="per_app_settings_notification_sound">صوت الإشعار</string>

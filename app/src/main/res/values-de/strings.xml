@@ -542,7 +542,7 @@
 
     <!-- Settings Tab - Auto-Copy -->
     <string name="auto_copy_title">Automatisches Kopieren</string>
-    <string name="auto_copy_description">Kopiert den fertigen Text in die Zwischenablage. Manuelles Kopieren aus der Benachrichtigung bleibt möglich.</string>
+    <string name="auto_copy_description">Kopiert den fertigen Text in die Zwischenablage. Manuelles Kopieren aus der Benachrichtigung bleibt möglich. Deaktivieren blockiert auch das Kopieren für Apps mit eigener Kopiereinstellung.</string>
     <string name="reading_mode_title">Ergebnisse aus Benachrichtigungen öffnen</string>
     <string name="reading_mode_description">Ansicht zeigt das Transkript als halbseitiges Overlay über der App, die du gerade benutzt. Bubble zeigt das Transkript in einer Chat-Bubble über der Unterhaltung. App öffnet die Transkriptliste wie bisher. Auf manchen Handys (ColorOS) öffnet sich die Bubble einmal ausgeklappt und hinterlässt keine schwebende Bubble.</string>
     <string name="reading_mode_option_sheet">Ansicht über der aktuellen App</string>
@@ -693,7 +693,7 @@
     <string name="per_app_settings_sound">Ton: %1$s</string>
     <string name="per_app_settings_dialog_title">Einstellungen für %1$s</string>
     <string name="per_app_settings_auto_copy_title">Automatisches Kopieren</string>
-    <string name="per_app_settings_auto_copy_description">Nachrichtentext in die Zwischenablage kopieren</string>
+    <string name="per_app_settings_auto_copy_description">Nachrichtentext in die Zwischenablage kopieren. Wird nur kopiert, wenn die globale Einstellung zum automatischen Kopieren nicht explizit deaktiviert ist.</string>
     <string name="per_app_settings_show_share_title">Teilen-Schaltfläche anzeigen</string>
     <string name="per_app_settings_show_share_description">Teilen-Schaltfläche in der Benachrichtigung anzeigen</string>
     <string name="per_app_settings_notification_sound">Benachrichtigungston</string>

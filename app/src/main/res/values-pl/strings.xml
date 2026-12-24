@@ -591,7 +591,7 @@
 
     <!-- Settings Tab - Auto-Copy -->
     <string name="auto_copy_title">Automatyczne kopiowanie</string>
-    <string name="auto_copy_description">Kopiuje gotowy tekst do schowka. Ręczne kopiowanie z powiadomienia nadal dostępne.</string>
+    <string name="auto_copy_description">Kopiuje gotowy tekst do schowka. Ręczne kopiowanie z powiadomienia nadal dostępne. Wyłączenie tej opcji blokuje też kopiowanie w aplikacjach z własnym ustawieniem kopiowania.</string>
     <string name="reading_mode_title">Otwieranie wyników z powiadomień</string>
     <string name="reading_mode_description">Karta pokazuje transkrypcję w nakładce na pół ekranu nad aplikacją, z której korzystasz. Dymek pokazuje transkrypcję jako dymek czatu nad rozmową. Aplikacja otwiera listę transkrypcji jak wcześniej. Na niektórych telefonach (ColorOS) dymek otwiera się raz rozwinięty i nie zostawia po sobie pływającego dymku.</string>
     <string name="reading_mode_option_sheet">Karta nad bieżącą aplikacją</string>
@@ -742,7 +742,7 @@
     <string name="per_app_settings_sound">Dźwięk: %1$s</string>
     <string name="per_app_settings_dialog_title">Ustawienia dla %1$s</string>
     <string name="per_app_settings_auto_copy_title">Automatyczne kopiowanie</string>
-    <string name="per_app_settings_auto_copy_description">Kopiuj tekst wiadomości do schowka</string>
+    <string name="per_app_settings_auto_copy_description">Kopiuj tekst wiadomości do schowka. Kopiowane tylko wtedy, gdy globalne ustawienie automatycznego kopiowania nie jest wyraźnie wyłączone.</string>
     <string name="per_app_settings_show_share_title">Pokazuj przycisk udostępniania</string>
     <string name="per_app_settings_show_share_description">Wyświetlaj przycisk udostępniania w powiadomieniu</string>
     <string name="per_app_settings_notification_sound">Dźwięk powiadomienia</string>

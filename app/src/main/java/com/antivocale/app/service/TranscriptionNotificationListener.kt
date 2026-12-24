@@ -3,8 +3,6 @@ package com.antivocale.app.service
 import com.antivocale.app.data.local.LogDao
 import android.app.NotificationManager
 import android.content.Context
-import android.os.Handler
-import android.os.Looper
 import android.util.Log
 import com.antivocale.app.R
 import com.antivocale.app.data.PerAppPreferencesManager
@@ -12,7 +10,6 @@ import com.antivocale.app.data.PreferencesManager
 import com.antivocale.app.transcription.DualRefinementPolicy
 import com.antivocale.app.transcription.TimedSegment
 import com.antivocale.app.util.AppNotificationChannel
-import com.antivocale.app.util.ClipboardWriter
 import com.antivocale.app.util.SubtitleFormatter
 import com.antivocale.app.util.TranscriptSignature
 import com.antivocale.app.util.MarkdownExport
@@ -144,7 +141,9 @@ class TranscriptionNotificationListener(
             if (isShareRequest) {
                 // TASK-598 review F3: same derivation as the notification Copy action.
                 val annotatedText = SubtitleFormatter.annotatedOrStored(resultText, segments)
-                val copied = autoCopyIfEnabled(annotatedText, sourcePackage)
+                val copied = TranscriptionAutoCopy.maybeCopy(
+                    appContext, preferencesManager, perAppPreferencesManager,
+                    annotatedText, sourcePackage)
                 // TASK-758 review: this route used to drop the clipboard
                 // note and the refinement verdicts the service route shows
                 // (the worker twin of the same facts).
@@ -178,43 +177,6 @@ class TranscriptionNotificationListener(
         if (!isShareRequest) return
         if (isNoModelError) showNoModelNotification()
         else showErrorNotification(errorMessage, isMemoryFailure, noSpeech)
-    }
-
-    // ---- Auto-Copy (ported from InferenceService to keep the service untouched) ----
-
-    private suspend fun autoCopyIfEnabled(transcriptionText: String, sourcePackage: String?): Boolean {
-        // Effective auto-copy = global toggle OR per-app preference (issue #13). Mirrors
-        // InferenceService.autoCopyIfEnabled — keep the two paths in sync.
-        val globalAutoCopy = preferencesManager.autoCopyEnabled.first()
-        val perAppAutoCopy = sourcePackage?.let { pkg ->
-            try {
-                perAppPreferencesManager.getCurrentPreferences(pkg).autoCopy
-            } catch (e: Exception) {
-                Log.w(TAG, "Failed to get per-app preferences for $pkg", e)
-                false
-            }
-        } ?: false
-
-        if (globalAutoCopy || perAppAutoCopy) {
-            // TASK-647: the clipboard is an exit surface on this route too
-            // (code review F2: this twin of InferenceService.autoCopyIfEnabled
-            // must stay in sync with it, signature included).
-            val sig = TranscriptSignature.effectiveSpec(
-                preferencesManager, appContext.getString(R.string.signature_default_text))
-            // TASK-688: the write itself is the shared ClipboardWriter; the
-            // signature above stays here (its single owner).
-            ClipboardWriter.copy(
-                appContext,
-                appContext.getString(R.string.clipboard_label_transcription),
-                TranscriptSignature.apply(transcriptionText, sig.text, sig.position)
-            )
-            Log.i(TAG, "Auto-copied transcription (${transcriptionText.length} chars), source=$sourcePackage, global=$globalAutoCopy, perApp=$perAppAutoCopy")
-            Handler(Looper.getMainLooper()).post {
-                com.antivocale.app.util.ToastCompat.show(appContext, R.string.copied_to_clipboard)
-            }
-            return true
-        }
-        return false
     }
 
     // ---- Auto-save to folder (issue #14) ----

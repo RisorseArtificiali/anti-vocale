@@ -494,7 +494,7 @@
     <string name="settings_saved">Configurações salvas</string>
     <string name="save">Salvar</string>
     <string name="auto_copy_title">Cópia automática</string>
-    <string name="auto_copy_description">Copia o texto pronto para a área de transferência. A cópia manual pela notificação continua disponível.</string>
+    <string name="auto_copy_description">Copia o texto pronto para a área de transferência. A cópia manual pela notificação continua disponível. Desativar também impede a cópia em apps com a própria configuração de cópia.</string>
     <string name="reading_mode_title">Abrir resultados das notificações</string>
     <string name="reading_mode_description">Painel mostra a transcrição em uma sobreposição de meia tela sobre o app que você estava usando. Bubble mostra a transcrição em um balão de chat sobre a conversa. App abre a lista de transcrições, como antes. Em alguns aparelhos (ColorOS), o balão abre expandido uma vez e não deixa um balão flutuante depois.</string>
     <string name="reading_mode_option_sheet">Painel sobre o app atual</string>
@@ -628,7 +628,7 @@
     <string name="per_app_settings_sound">Som: %1$s</string>
     <string name="per_app_settings_dialog_title">Configurações de %1$s</string>
     <string name="per_app_settings_auto_copy_title">Cópia automática</string>
-    <string name="per_app_settings_auto_copy_description">Copiar o texto da mensagem para a área de transferência</string>
+    <string name="per_app_settings_auto_copy_description">Copiar o texto da mensagem para a área de transferência. Copiado apenas quando a configuração global de cópia automática não estiver explicitamente desativada.</string>
     <string name="per_app_settings_show_share_title">Mostrar botão compartilhar</string>
     <string name="per_app_settings_show_share_description">Exibe o botão compartilhar na notificação</string>
     <string name="per_app_settings_notification_sound">Som de notificação</string>

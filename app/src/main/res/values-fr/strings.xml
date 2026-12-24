@@ -494,7 +494,7 @@
     <string name="settings_saved">Paramètres enregistrés</string>
     <string name="save">Enregistrer</string>
     <string name="auto_copy_title">Copie automatique</string>
-    <string name="auto_copy_description">Copie le texte terminé dans le presse-papiers. La copie manuelle depuis la notification reste disponible.</string>
+    <string name="auto_copy_description">Copie le texte terminé dans le presse-papiers. La copie manuelle depuis la notification reste disponible. La désactiver bloque aussi la copie pour les applications ayant leur propre réglage de copie.</string>
     <string name="reading_mode_title">Ouvrir les résultats depuis les notifications</string>
     <string name="reading_mode_description">Le volet affiche la transcription dans une superposition demi-écran au-dessus de l’application que vous utilisiez. La bulle affiche la transcription dans une bulle de conversation flottante. App ouvre la liste des transcriptions, comme avant. Sur certains téléphones (ColorOS), la bulle s’ouvre une fois en grand et ne laisse pas de bulle flottante ensuite.</string>
     <string name="reading_mode_option_sheet">Volet au-dessus de l’application actuelle</string>
@@ -628,7 +628,7 @@
     <string name="per_app_settings_sound">Son : %1$s</string>
     <string name="per_app_settings_dialog_title">Paramètres pour %1$s</string>
     <string name="per_app_settings_auto_copy_title">Copie automatique</string>
-    <string name="per_app_settings_auto_copy_description">Copier le texte du message dans le presse-papiers</string>
+    <string name="per_app_settings_auto_copy_description">Copier le texte du message dans le presse-papiers. Copié uniquement lorsque le réglage global de copie automatique n\'est pas désactivé explicitement.</string>
     <string name="per_app_settings_show_share_title">Afficher le bouton partager</string>
     <string name="per_app_settings_show_share_description">Affiche le bouton partager dans la notification</string>
     <string name="per_app_settings_notification_sound">Son de notification</string>

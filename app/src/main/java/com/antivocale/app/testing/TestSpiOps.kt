@@ -202,7 +202,8 @@ internal class TestSpiOps(
             OP_BENCHMARK_CANCEL -> benchmarkCancel()
             OP_SESSION_PAUSE -> sessionPause(value)
             OP_SESSION_CANCEL -> sessionCancel(value)
-            OP_TRANSCRIBE_FILE -> transcribeFile(value, entry)
+            OP_TRANSCRIBE_FILE -> transcribeFile(value, entry, mode)
+            OP_AUTO_COPY_STATE -> autoCopyState(value, entry)
             OP_EMBED_FILE -> embedFile(value)
             OP_TEXT_LINKS -> textLinks(value, entry)
             OP_HELP -> help()
@@ -249,6 +250,8 @@ internal class TestSpiOps(
             .put("keywordBiasing", preferences.keywordBiasing.first())
             .put("biasingScore", preferences.biasingScore.first())
             .put("autoCopyEnabled", preferences.autoCopyEnabled.first())
+            // TASK-1220: null = key never written (never touched), the state the policy keys on.
+            .put("autoCopyEnabledExplicit", preferences.autoCopyEnabledExplicit.first() ?: JSONObject.NULL)
             .put("signatureEnabled", preferences.signatureEnabled.first())
             .put("signatureText", preferences.signatureText.first())
             .put("signaturePosition", preferences.signaturePosition.first())
@@ -1585,7 +1588,50 @@ internal class TestSpiOps(
      * spi-tr-prefixed so scripted runs stay identifiable in History beside
      * real ones. Errors: missing path, or the path is not a readable file.
      */
-    private fun transcribeFile(path: String?, entry: String?): String {
+    /**
+     * TASK-1220: op=auto_copy_state reads, writes or clears the auto-copy
+     * gates the new GLOBAL-WINS policy consumes. `entry` absent = the GLOBAL
+     * lane: `value` absent reads (`explicit` is null = key never written,
+     * i.e. never touched), "true"/"false" writes, "clear" removes the key so
+     * the never-touched state re-resolves (the restore story; a plain write
+     * of false would leave the device in the explicit-OFF state, which the
+     * three-state semantic distinguishes). `entry` = package = the PER-APP
+     * lane: `value` absent reads, "true"/"false" writes. Both lanes ack with
+     * the resulting state.
+     */
+    private suspend fun autoCopyState(value: String?, entry: String?): String {
+        val json = if (entry.isNullOrBlank()) {
+            when (value) {
+                null -> {}
+                "true", "false" -> preferences.saveAutoCopyEnabled(value.toBoolean())
+                "clear" -> preferences.clearAutoCopyEnabled()
+                else -> throw IllegalArgumentException("unsupported value '$value' for op=$OP_AUTO_COPY_STATE (absent=read, true|false=write, clear=remove the key)")
+            }
+            JSONObject()
+                .put("op", OP_AUTO_COPY_STATE).put("lane", "global")
+                .put("explicit", preferences.autoCopyEnabledExplicit.first() ?: JSONObject.NULL)
+                .put("enabled", preferences.autoCopyEnabled.first())
+                .put("cleared", value == "clear")
+        } else {
+            val context = requireContext(OP_AUTO_COPY_STATE)
+            val pkg = entry.trim()
+            val perApp = com.antivocale.app.data.PerAppPreferencesManager(context)
+            when (value) {
+                null, "true", "false" -> {
+                    if (value != null) {
+                        perApp.updatePreferencesForPackage(pkg) { copy(autoCopy = value.toBoolean()) }
+                    }
+                    JSONObject()
+                        .put("op", OP_AUTO_COPY_STATE).put("lane", "per_app").put("entry", pkg)
+                        .put("autoCopy", perApp.getCurrentPreferences(pkg).autoCopy)
+                }
+                else -> throw IllegalArgumentException("unsupported value '$value' for the per-app lane (absent=read, true|false=write)")
+            }
+        }
+        return json.toString()
+    }
+
+    private fun transcribeFile(path: String?, entry: String?, sourcePackage: String?): String {
         val context = appContext
             ?: throw IllegalArgumentException("transcribe dispatch needs the app context")
         if (path.isNullOrBlank()) {
@@ -1602,7 +1648,12 @@ internal class TestSpiOps(
         val speakerHint = entry?.trim()?.toIntOrNull()?.coerceAtLeast(0) ?: 0
         val intent = com.antivocale.app.service.AudioRequestIntent.make(
             context, com.antivocale.app.service.InferenceService.SOURCE_SHARE,
-            taskId, file.absolutePath, speakerCountHint = speakerHint)
+            taskId, file.absolutePath,
+            // TASK-1220 emulator leg: mode optionally carries the source
+            // package, so the per-app auto-copy arm of the gate is exercised
+            // (absent = no source app, exactly the production share shape).
+            sourcePackage = sourcePackage?.takeIf { it.isNotBlank() },
+            speakerCountHint = speakerHint)
         val outcome = com.antivocale.app.service.InferenceEnqueue.start(context, intent)
         return JSONObject()
             .put("op", OP_TRANSCRIBE_FILE)
@@ -2890,6 +2941,8 @@ internal class TestSpiOps(
         const val OP_IMPORT_RETRY = "import_retry"
         const val OP_NOTIFY_MEMORY_ERROR = "notify_memory_error"
         const val OP_CLIPBOARD = "clipboard"
+        /** TASK-1220: read/write/clear the global and per-app auto-copy gates. */
+        const val OP_AUTO_COPY_STATE = "auto_copy_state"
         const val OP_NOTIFICATIONS = "notifications"
         const val OP_UNLOAD = "unload"
         const val OP_RAM_TIER = "ram_tier"
@@ -3023,7 +3076,7 @@ internal class TestSpiOps(
          * both are intercepted receiver-side before handle() runs, so they
          * live in the receiver's own table.
          */
-        val OPS = listOf(OP_GET, OP_SET, OP_RECORDS, OP_RECORD_DELETE, OP_IDENTITY_CACHE, OP_IMPORT, OP_IMPORT_STATE, OP_IMPORT_CANCEL, OP_IMPORT_RETRY, OP_NOTIFY_MEMORY_ERROR, OP_CLIPBOARD, OP_NOTIFICATIONS, OP_RAM_TIER, OP_UNLOAD, OP_VOICE_NOTE_STATE, OP_MODEL_DOWNLOAD, OP_CLEAR_ORPHANED, OP_BUNDLE_EXPORT, OP_BUNDLE_IMPORT, OP_MODEL_PRESENT, OP_BACKUP_EXPORT, OP_BACKUP_IMPORT, OP_SEARCH, OP_LOG, OP_LOG_READ, OP_LOG_DELETE, OP_VOICE_NOTE_WATERMARK_RESET, OP_VOICE_NOTE_SIMULATE, OP_NOTIFY_TEXT, OP_NOTIFY_ROW, OP_BUBBLE_SPIKE, OP_DECODE_PROBE, OP_DECODE_PROBE2, OP_DECODE_PROBE2_STATE, OP_SESSION_STATE, OP_SESSION_RESUME, OP_SESSION_PAUSE, OP_SESSION_CANCEL, OP_TRANSCRIBE_FILE, OP_EMBED_FILE, OP_WORD_TAP, OP_PLAYBACK_TOGGLE, OP_PLAYBACK_STATE, OP_PLAYBACK_STOP, OP_BENCHMARK, OP_BENCHMARK_STATE, OP_BENCHMARK_CANCEL, OP_TEXT_LINKS, OP_HELP)
+        val OPS = listOf(OP_GET, OP_SET, OP_RECORDS, OP_RECORD_DELETE, OP_IDENTITY_CACHE, OP_IMPORT, OP_IMPORT_STATE, OP_IMPORT_CANCEL, OP_IMPORT_RETRY, OP_NOTIFY_MEMORY_ERROR, OP_CLIPBOARD, OP_NOTIFICATIONS, OP_RAM_TIER, OP_UNLOAD, OP_VOICE_NOTE_STATE, OP_MODEL_DOWNLOAD, OP_CLEAR_ORPHANED, OP_BUNDLE_EXPORT, OP_BUNDLE_IMPORT, OP_MODEL_PRESENT, OP_BACKUP_EXPORT, OP_BACKUP_IMPORT, OP_SEARCH, OP_LOG, OP_LOG_READ, OP_LOG_DELETE, OP_VOICE_NOTE_WATERMARK_RESET, OP_VOICE_NOTE_SIMULATE, OP_NOTIFY_TEXT, OP_NOTIFY_ROW, OP_BUBBLE_SPIKE, OP_DECODE_PROBE, OP_DECODE_PROBE2, OP_DECODE_PROBE2_STATE, OP_SESSION_STATE, OP_SESSION_RESUME, OP_SESSION_PAUSE, OP_SESSION_CANCEL, OP_TRANSCRIBE_FILE, OP_AUTO_COPY_STATE, OP_EMBED_FILE, OP_WORD_TAP, OP_PLAYBACK_TOGGLE, OP_PLAYBACK_STATE, OP_PLAYBACK_STOP, OP_BENCHMARK, OP_BENCHMARK_STATE, OP_BENCHMARK_CANCEL, OP_TEXT_LINKS, OP_HELP)
         /** clipboard op cap: keeps the result string far under the binder limit (TASK-506 class). */
         const val CLIPBOARD_TEXT_CAP = 64 * 1024
 

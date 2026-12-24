@@ -583,7 +583,7 @@
 
     <!-- Settings Tab - Auto-Copy -->
     <string name="auto_copy_title">Otomatik Kopyalama</string>
-    <string name="auto_copy_description">Hazır metni panoya kopyalar. Bildirimden manuel kopyalama da mümkündür.</string>
+    <string name="auto_copy_description">Hazır metni panoya kopyalar. Bildirimden manuel kopyalama da mümkündür. Bunu kapatmak, kendi kopyalama ayarı olan uygulamalar için kopyalamayı da engeller.</string>
     <string name="reading_mode_title">Bildirimlerden sonuçları açma</string>
     <string name="reading_mode_description">Pano, transkripti kullandığın uygulamanın üzerinde yarım ekran katman olarak gösterir. Baloncuk, transkripti sohbetin üzerinde yüzen bir sohbet baloncuğunda gösterir. Uygulama, eskisi gibi transkript listesini açar. Bazı telefonlarda (ColorOS) baloncuk bir kez genişletilmiş olarak açılır ve sonrasında yüzen bir baloncuk bırakmaz.</string>
     <string name="reading_mode_option_sheet">Geçerli uygulamanın üzerinde pano</string>
@@ -734,7 +734,7 @@
     <string name="per_app_settings_sound">Ses: %1$s</string>
     <string name="per_app_settings_dialog_title">%1$s ayarları</string>
     <string name="per_app_settings_auto_copy_title">Otomatik Kopyalama</string>
-    <string name="per_app_settings_auto_copy_description">Mesaj metnini panoya kopyala</string>
+    <string name="per_app_settings_auto_copy_description">Mesaj metnini panoya kopyala. Yalnızca genel otomatik kopyalama ayarı açıkça kapatılmamışsa kopyalanır.</string>
     <string name="per_app_settings_show_share_title">Paylaş düğmesini göster</string>
     <string name="per_app_settings_show_share_description">Bildirimde paylaş düğmesini göster</string>
     <string name="per_app_settings_notification_sound">Bildirim sesi</string>

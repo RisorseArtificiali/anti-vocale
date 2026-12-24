@@ -494,7 +494,7 @@
     <string name="settings_saved">Ajustes guardados</string>
     <string name="save">Guardar</string>
     <string name="auto_copy_title">Copia automática</string>
-    <string name="auto_copy_description">Copia el texto terminado al portapapeles. La copia manual desde la notificación sigue disponible.</string>
+    <string name="auto_copy_description">Copia el texto terminado al portapapeles. La copia manual desde la notificación sigue disponible. Desactivarla también bloquea la copia en las apps con su propio ajuste de copia.</string>
     <string name="reading_mode_title">Abrir resultados desde las notificaciones</string>
     <string name="reading_mode_description">Panel muestra la transcripción en una superposición de media pantalla sobre la app que estabas usando. Bubble muestra la transcripción en una burbuja de chat sobre la conversación. App abre la lista de transcripciones, como antes. En algunos móviles (ColorOS) la burbuja se abre expandida una vez y no deja burbuja flotante después.</string>
     <string name="reading_mode_option_sheet">Panel sobre la app actual</string>
@@ -628,7 +628,7 @@
     <string name="per_app_settings_sound">Sonido: %1$s</string>
     <string name="per_app_settings_dialog_title">Ajustes de %1$s</string>
     <string name="per_app_settings_auto_copy_title">Copia automática</string>
-    <string name="per_app_settings_auto_copy_description">Copiar el texto del mensaje al portapapeles</string>
+    <string name="per_app_settings_auto_copy_description">Copiar el texto del mensaje al portapapeles. Se copia solo cuando el ajuste global de copia automática no está desactivado explícitamente.</string>
     <string name="per_app_settings_show_share_title">Mostrar botón compartir</string>
     <string name="per_app_settings_show_share_description">Muestra el botón compartir en la notificación</string>
     <string name="per_app_settings_notification_sound">Sonido de notificación</string>

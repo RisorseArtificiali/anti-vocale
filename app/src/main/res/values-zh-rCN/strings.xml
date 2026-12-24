@@ -473,7 +473,7 @@
     <string name="settings_saved">设置已保存</string>
     <string name="save">保存</string>
     <string name="auto_copy_title">自动复制</string>
-    <string name="auto_copy_description">把完成的文本复制到剪贴板。仍可从通知手动复制。</string>
+    <string name="auto_copy_description">把完成的文本复制到剪贴板。仍可从通知手动复制。关闭此选项也会阻止具有自己的复制设置的应用复制。</string>
     <string name="reading_mode_title">从通知打开结果</string>
     <string name="reading_mode_description">浮层会在你正在使用的应用上方以半屏形式显示转写内容。气泡会在会话上方以聊天气泡形式显示转写内容。应用则会像以前一样打开转写列表。部分手机（ColorOS）上气泡只会以展开状态打开一次，之后不会留下悬浮气泡。</string>
     <string name="reading_mode_option_sheet">在当前应用上方显示浮层</string>
@@ -579,7 +579,7 @@
     <string name="per_app_settings_sound">声音：%1$s</string>
     <string name="per_app_settings_dialog_title">%1$s 的设置</string>
     <string name="per_app_settings_auto_copy_title">自动复制</string>
-    <string name="per_app_settings_auto_copy_description">把消息文本复制到剪贴板</string>
+    <string name="per_app_settings_auto_copy_description">把消息文本复制到剪贴板。仅在全球自动复制设置未被明确关闭时才会复制。</string>
     <string name="per_app_settings_show_share_title">显示分享按钮</string>
     <string name="per_app_settings_show_share_description">在通知中显示分享按钮</string>
     <string name="per_app_settings_notification_sound">通知铃声</string>
