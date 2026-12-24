@@ -223,7 +223,7 @@ internal fun CappedTranscriptText(
     // hosts and undercount lines. A host that hands the node unbounded
     // width reports infinity, which sizingFor parks at the maximal
     // estimate so the guard fails safe. One subcomposition per transcript
-    // node (up to three on an expanded card) is the price.
+    // node (up to four on an expanded card) is the price.
     val localDensity = LocalDensity.current
     val effectiveScale = localDensity.fontScale * LocalTextScaleMultiplier.current
     val density = localDensity.density
