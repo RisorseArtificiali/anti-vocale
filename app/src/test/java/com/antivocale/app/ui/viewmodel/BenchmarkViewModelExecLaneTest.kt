@@ -187,6 +187,54 @@ class BenchmarkViewModelExecLaneTest : ViewModelTeardownTest() {
     }
 
     /**
+     * TASK-1273: the bare llm backend id (the SPI op's value=llm dispatch)
+     * gets the whistle root refusal. The generic arm would hand the llm
+     * catalog entry a SherpaOnnxConfig (the config-type failure the op
+     * surfaced on device) only after the manager displaced any warm
+     * engine, so the gate fires before any config assembly: the attached
+     * catalog proves the rejection precedes the entry lookup, and the
+     * dead rerun pins the rejected-engine-never-reruns rule.
+     */
+    @Test
+    fun `the bare llm backend id is refused at the root like whistle`() = kotlinx.coroutines.test.runTest {
+        com.antivocale.app.testing.attachBundledCatalog(appContext)
+        val dir = tmp.newFolder("gemma-4-e2b")
+        File(dir, "gemma-4-E2B-it.litertlm").writeText("stub")
+        every {
+            appContext.getString(com.antivocale.app.R.string.benchmark_unsupported_engine)
+        } returns "unsupported engine"
+
+        val vm = vm()
+        vm.startBenchmark("llm", dir.absolutePath, "Gemma 4 E2B")
+        val state = awaitErrorState(vm)
+        assertEquals("unsupported engine", state.message)
+        // Nothing measured (the queue stays empty through the rerun too: a
+        // rejected engine never becomes a rerunnable target).
+        vm.rerunBenchmark()
+        assertNull(capturedConfigs.peek())
+    }
+
+    /**
+     * TASK-1273 review nit: the gate line's whistle half, pinned. The llm
+     * disjunct joined an existing condition; a future gate merge that drops
+     * the whistle arm would re-open the TASK-853 unload-then-fail trap
+     * silently, so both halves of the line carry a refusal pin.
+     */
+    @Test
+    fun `the whistle id stays refused at the same root`() = kotlinx.coroutines.test.runTest {
+        coEvery { backendManager.getBackend("whistle") } returns llmBackend
+        every {
+            appContext.getString(com.antivocale.app.R.string.benchmark_unsupported_engine)
+        } returns "unsupported engine"
+
+        val vm = vm()
+        vm.startBenchmark("whistle", "/whistle-dir", "Whistle")
+        val state = awaitErrorState(vm)
+        assertEquals("unsupported engine", state.message)
+        assertNull(capturedConfigs.peek())
+    }
+
+    /**
      * TASK-1178: a mid-flight cancel stops the run through JOB cancellation
      * (the executor's per-call watchdog destroys the subprocess); the
      * coordinator never touches the shared runner lane itself. This test

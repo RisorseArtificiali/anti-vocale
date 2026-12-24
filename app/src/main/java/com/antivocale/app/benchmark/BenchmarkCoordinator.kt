@@ -150,7 +150,13 @@ class BenchmarkCoordinator @Inject constructor(
             // TASK-853: the harness builds a SHERPA config; whistle (its own
             // engine) is rejected HERE, at the root, so any future entry
             // point cannot re-open the unload-then-fail trap.
-            if (BuiltInBackendIds.isWhistle(backendId)) {
+            // TASK-1273: the bare llm backend id joins the gate. The generic
+            // arm would hand LlmTranscriptionBackend a SherpaOnnxConfig (the
+            // config-type failure the SPI op surfaced) only after the manager
+            // displaced any warm engine, so the id gets the whistle refusal
+            // instead; the Cohere ENTRY id keeps its exec lane above (it
+            // resolves THROUGH the llm backend, never as this id).
+            if (BuiltInBackendIds.isWhistle(backendId) || BuiltInBackendIds.isLlm(backendId)) {
                 if (!cancelled()) {
                     _state.value = BenchmarkState.Error(
                         appContext.getString(R.string.benchmark_unsupported_engine))

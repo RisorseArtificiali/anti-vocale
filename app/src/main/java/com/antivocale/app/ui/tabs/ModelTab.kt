@@ -1916,12 +1916,17 @@ private fun CatalogModelSection(
                     // whistle would unload the warm engine and then fail the
                     // config-type check. TASK-365: the LLM entry joins the
                     // same gate (no benchmark config builder for it either).
+                    // TASK-1273: the coordinator now refuses the bare llm id
+                    // at the same root, so the op (the only arm that can
+                    // dispatch it) and this hidden button agree.
                     // TASK-1176: the Cohere entry's gate is FLIPPED (the
                     // TASK-1164 interim removed): the benchmark drives the
                     // exec lane through the llm backend instance routed to
-                    // the omni_runner subprocess (BenchmarkViewModel).
+                    // the omni_runner subprocess (BenchmarkCoordinator's
+                    // cohere arm since TASK-912; BenchmarkViewModel is the
+                    // thin relay).
                     onBenchmarkClick = if (BuiltInBackendIds.isWhistle(entry.id)
-                        || entry.id == com.antivocale.app.transcription.LlmTranscriptionBackend.BACKEND_ID) null else {
+                        || BuiltInBackendIds.isLlm(entry.id)) null else {
                         {
                         val path = SherpaModelDownloader.of(entry.id).getModelPath(context, variant.variantName)
                         if (path != null) {
