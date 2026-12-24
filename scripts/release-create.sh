@@ -26,12 +26,14 @@ fi
 # the completion is `gh release upload vX.Y.Z <remaining files>`.
 #
 # Usage: scripts/release-create.sh vX.Y.Z --run-id <id> --commit <sha> --notes-file F
+#        [--offline] [--skip-ci-check]
 #   --run-id      the dispatch run to download artifacts from (REQUIRED: run
 #                 inputs are not queryable afterwards, so the id is explicit)
 #   --commit      the future tag target: the bump commit the run was dispatched
 #                 with (verified to be on origin/main and to carry the tag's
 #                 versionName)
 #   --notes-file  the curated GitHub release body (runbook Step 2.2)
+#   --skip-ci-check  forwarded to preflight: skips only its CI verdict
 # Env:
 #   DRY_RUN=1     print the side-effecting actions instead of running them
 #
@@ -45,6 +47,12 @@ REPO="RisorseArtificiali/anti-vocale"
 REPO_URL="https://github.com/$REPO"
 
 say() { echo "== $*"; }
+# Repeated on every exit (EXIT trap, bash 5 here) so a skipped CI verdict cannot
+# scroll away, also when set -e aborts a half-done publish.
+warn_ci_skipped() {
+  if [ -n "${SKIP_CI:-}" ]; then echo "WARN CI verdict NOT checked (--skip-ci-check)"; fi
+}
+trap warn_ci_skipped EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
 run() {
   if [ "${DRY_RUN:-0}" = "1" ]; then echo "DRY: $*"; else "$@"; fi
@@ -69,9 +77,11 @@ RUN_ID=""
 COMMIT=""
 NOTES_FILE=""
 OFFLINE=""
+SKIP_CI=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --offline) OFFLINE=1; shift ;; # flag, forwarded to preflight below
+    --skip-ci-check) SKIP_CI=1; shift ;; # flag, forwarded to preflight below
     --run-id | --commit | --notes-file)
       [ $# -ge 2 ] || fail "$1 needs a value"
       case "$1" in
@@ -123,8 +133,9 @@ say "guard 0/5: release preflight (refusal here costs seconds, not runner hours)
 # 2026-12-22: --offline forwards to preflight (side-branch releases have no
 # CI push run for the SHA; the Reproducible dispatch is the CI evidence).
 "$HERE/release-preflight.sh" --tag "$TAG" --commit "$COMMIT" \
-  ${OFFLINE:+--offline} \
+  ${OFFLINE:+--offline} ${SKIP_CI:+--skip-ci-check} \
   || fail "release-preflight.sh exited nonzero: fix the named blocker(s) above before publishing (the exit code, not the text, is the verdict)"
+warn_ci_skipped
 
 say "guard 1/5: tag $TAG must not exist yet"
 EXISTING=$(tag_commit "$TAG")
@@ -206,7 +217,7 @@ REPRO=$(echo "$RUN_JSON" | jq -r '[.jobs[] | select(.name | contains("reproducib
 
 say "guard 5/5: artifacts carry the full ${#ASSETS[@]}-asset set"
 STAGE=$(mktemp -d)
-trap 'rm -rf "$STAGE"' EXIT
+trap 'rm -rf "$STAGE"; warn_ci_skipped' EXIT
 # ONE artifact per call, deliberately: a single -n downloads FLAT into -D
 # (verified against gh 2.97.0 on a live run), while multiple -n in one call
 # nest each artifact under $STAGE/<name>/ and break the flat manifest check

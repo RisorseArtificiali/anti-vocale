@@ -12,7 +12,7 @@
 #             for THIS recipe SHA (+ retry if a write token is configured)
 #
 # Usage: scripts/release-fdroid-references.sh {prepare|finalize} vX.Y.Z [commit]
-#        (prepare also takes --offline, in any position)
+#        (prepare also takes --offline and --skip-ci-check, in any position)
 #   prepare vX.Y.Z <sha>   BUILD-FIRST (TASK-446, the default flow): dispatch
 #                          `-f commit=<sha>` before any tag exists; the run
 #                          uploads every release asset as artifacts. Afterwards
@@ -56,20 +56,32 @@ RECIPE_REL="metadata/com.antivocale.app.yml"
 GL_TOKEN_READ="${GL_TOKEN_READ:-$HOME/.config/gl-token}"
 
 say() { echo "== $*"; }
-fail() { echo "FAIL: $*" >&2; exit 1; }
+# Repeated by fail() and the success exit so a skipped CI verdict cannot scroll
+# away (a bare set -e abort skips it). Not an EXIT trap: bash 3.2 then exits 0
+# on an unbound-variable abort.
+warn_ci_skipped() {
+  if [ "${SKIP_CI:-0}" = "1" ]; then echo "WARN CI verdict NOT checked (--skip-ci-check)"; fi
+}
+fail() { echo "FAIL: $*" >&2; warn_ci_skipped; exit 1; }
 run() {
   if [ "${DRY_RUN:-0}" = "1" ]; then echo "DRY: $*"; else "$@"; fi
 }
-usage() { echo "usage: $0 {prepare vX.Y.Z [commit] [--offline] | finalize vX.Y.Z}" >&2; exit 2; }
+usage() { echo "usage: $0 {prepare vX.Y.Z [commit] [--offline] [--skip-ci-check] | finalize vX.Y.Z}" >&2; exit 2; }
 
 OFFLINE=0
+SKIP_CI=0
 # 2026-12-22: --offline forwards to release-preflight.sh (side-branch
 # releases have no CI run for the SHA; the maintainer runs the local
-# battery instead, as the premortem record documents).
-# The flag is taken out of the positionals, so it can never be read as one.
+# battery instead, as the premortem record documents). --skip-ci-check
+# forwards too and is the narrower one: it skips only the CI verdict.
+# Flags are taken out of the positionals, so they can never be read as one.
 POSITIONAL=()
 for arg in "$@"; do
-  if [ "$arg" = "--offline" ]; then OFFLINE=1; else POSITIONAL+=("$arg"); fi
+  case "$arg" in
+    --offline) OFFLINE=1 ;;
+    --skip-ci-check) SKIP_CI=1 ;;
+    *) POSITIONAL+=("$arg") ;;
+  esac
 done
 # The + form: an empty array under set -u aborts bash 3.2.
 set -- ${POSITIONAL[@]+"${POSITIONAL[@]}"}
@@ -82,7 +94,7 @@ case "$PHASE" in prepare | finalize) ;; *) usage ;; esac
 # finalize takes no commit arg: by then tag + release exist (release-create.sh
 # ran), and gate C resolves everything from the tag.
 [ "$PHASE" = "finalize" ] && [ -n "$COMMIT" ] && usage
-[ "$PHASE" = "finalize" ] && [ "$OFFLINE" = "1" ] && usage
+[ "$PHASE" = "finalize" ] && [ "$OFFLINE$SKIP_CI" != "00" ] && usage
 # A short hash fails the workflow's checkout-by-name two refspecs and burns a
 # ~3h dispatch (the 1.13.0 first-dispatch incident): require the full SHA.
 if [ -n "$COMMIT" ] && ! printf '%s' "$COMMIT" | grep -qE '^[0-9a-f]{40}$'; then
@@ -102,9 +114,11 @@ if [ "$PHASE" = "prepare" ]; then
     PREFLIGHT_ARGS+=(--commit "$COMMIT")
   fi
   [ "$OFFLINE" = "1" ] && PREFLIGHT_ARGS+=(--offline)
+  [ "$SKIP_CI" = "1" ] && PREFLIGHT_ARGS+=(--skip-ci-check)
   if ! "$HERE/release-preflight.sh" "${PREFLIGHT_ARGS[@]}"; then
     fail "release-preflight.sh exited nonzero: fix the named blocker(s) above before dispatching (the exit code, not the text, is the verdict)"
   fi
+  warn_ci_skipped
 
   # TASK-976 phase 0.5: the upstream probe and the lane-base guard. The
   # v1.16.0 incident: our lane rode the fork's FOSSIL master, duplicated
@@ -202,15 +216,31 @@ if [ "$PHASE" = "prepare" ]; then
   # TASK-1214: the Maven 429 stagger (v1.17.0, run 44831005775) made
   # mechanical. Two runs resolving the full dependency graph from one
   # runner IP inside the same minute get 429'd by Maven Central, and the
-  # reference dispatch is exactly the second such run when a fresh main
-  # push is still mid-resolution. Wait for the newest main push run of
-  # ci.yml (the workflow a main push starts, TASK-1251) to clear
-  # dependency resolution (bounded: the window is the first 12 minutes
-  # of an in_progress run) before dispatching.
+  # reference dispatch is exactly the second such run when another one is
+  # still mid-resolution. Both workflows that do this on main count: a push
+  # run of ci.yml (TASK-1251) and a dispatch of android-release.yml (its
+  # test and build jobs run on every dispatch). Wait for the youngest active
+  # one to clear dependency resolution (bounded: the window is the first 12
+  # minutes of an in_progress run) before dispatching.
+  newest_run_of() {
+    gh run list -R "$REPO" --branch main --workflow "$1" --event "$2" \
+      --limit 5 --json status,createdAt \
+      --jq '.[] | "\(.status) \(.createdAt)"'
+  }
+  # Prints "status createdAt" of the youngest active run of the two, or of the
+  # youngest run when neither is active (ISO instants sort as strings).
   newest_main_run() {
-    gh run list -R "$REPO" --branch main --workflow ci.yml --event push \
-      --limit 1 --json status,createdAt \
-      --jq '.[0] | "\(.status) \(.createdAt)"'
+    local ci dispatch
+    ci="$(newest_run_of ci.yml push)" || return 1
+    dispatch="$(newest_run_of android-release.yml workflow_dispatch)" || return 1
+    printf '%s\n%s\n' "$ci" "$dispatch" | awk '
+      NF {
+        active = ($1 == "in_progress" || $1 == "queued")
+        if (best == "" || active > best_active || (active == best_active && $2 > best_at)) {
+          best = $0; best_active = active; best_at = $2
+        }
+      }
+      END { print best }'
   }
   # gh emits fractional seconds ("...T08:07:20.6764200Z") the strict date
   # parses choke on; strip them. BSD/GNU date pair (ci-triage's shape):
@@ -226,7 +256,7 @@ if [ "$PHASE" = "prepare" ]; then
   # The stagger is best-effort: a gh failure does not block the dispatch,
   # but it is reported, never read as "nothing running".
   if ! newest="$(newest_main_run)"; then
-    say "WARN: stagger NOT checked: gh run list failed for ci.yml (auth/network?); dispatching without the Maven 429 wait"
+    say "WARN: stagger NOT checked: gh run list failed for ci.yml or android-release.yml (auth/network?); dispatching without the Maven 429 wait"
     newest=""
   fi
   if [ -n "$newest" ]; then
@@ -239,7 +269,7 @@ if [ "$PHASE" = "prepare" ]; then
         if [ "${DRY_RUN:-0}" = "1" ]; then
           say "DRY: would wait out the Maven 429 stagger window (run is ${age_min}min old)"
         else
-          say "stagger: newest main run is ${age_min}min old and in_progress; waiting out the Maven 429 window"
+          say "stagger: newest main run is ${age_min}min old and $status; waiting out the Maven 429 window"
         polls=0
         poll_failed=0
         while [ "$age_min" -lt 12 ] && [ "$polls" -lt 15 ]; do
@@ -338,6 +368,7 @@ if [ "$PHASE" = "prepare" ]; then
   else
     say "when green: scripts/release-fdroid-references.sh finalize $TAG"
   fi
+  warn_ci_skipped
   exit 0
 fi
 

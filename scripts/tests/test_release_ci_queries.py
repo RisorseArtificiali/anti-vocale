@@ -42,6 +42,9 @@ while rest:
     name, eq, value = rest.pop(0).partition("=")
     flags[name] = value if eq else rest.pop(0)
 workflow = flags.get("--workflow")
+# The stagger's dispatch query is told apart from the run-id capture by --branch.
+if workflow == "android-release.yml" and "--branch" in flags:
+    workflow += "@main"
 with open(state + "/fixtures.json") as f:
     fixtures = json.load(f)
 # One response per call, the last one repeats; null means gh fails.
@@ -119,15 +122,19 @@ def test_preflight_ci_verdict(tmp_path, response, verdict):
          "--tag", "v1.0.0", "--commit", SHA],
         env=env, capture_output=True, text=True)
     assert verdict in out.stdout, out.stdout + out.stderr
+    # On main no verdict may coach a skip: wait, triage or fix gh.
+    assert "--offline" not in out.stdout and "--skip-ci" not in out.stdout
     query = next(c for c in _gh_calls(tmp_path) if c[:2] == ["run", "list"])
     assert query[query.index("--workflow") + 1] == "ci.yml"
     assert query[query.index("--event") + 1] == "push"
 
 
 def _prepare(tmp_path: Path, ci: list, release: list,
-             args: tuple = ("prepare", "v1.0.0", SHA)) -> str:
+             args: tuple = ("prepare", "v1.0.0", SHA),
+             dispatch_on_main: list = [[]]) -> str:
     env = _sandbox(tmp_path, "release-fdroid-references.sh",
-                   {"ci.yml": ci, "android-release.yml": release})
+                   {"ci.yml": ci, "android-release.yml": release,
+                    "android-release.yml@main": dispatch_on_main})
     scripts = tmp_path / "repo" / "scripts"
     _exe(scripts / "release-preflight.sh",
          '#!/bin/sh\necho "$@" > "$STUB_STATE/preflight.args"\n')
@@ -212,13 +219,14 @@ def test_prepare_accepts_offline_in_any_position(tmp_path, args, commit):
     assert (f"commit={commit}" if commit else "tag=v1.0.0") in dispatch
 
 
-def test_finalize_still_refuses_offline(tmp_path):
+@pytest.mark.parametrize("flag", ["--offline", "--skip-ci-check"])
+def test_finalize_still_refuses_preflight_flags(tmp_path, flag):
     env = _sandbox(tmp_path, "release-fdroid-references.sh", {})
     scripts = tmp_path / "repo" / "scripts"
     (scripts / "fossil-guard.sh").write_text("")
     out = subprocess.run(
         ["bash", str(scripts / "release-fdroid-references.sh"),
-         "finalize", "v1.0.0", "--offline"],
+         "finalize", "v1.0.0", flag],
         env=env, capture_output=True, text=True)
     assert out.returncode == 2, out.stdout + out.stderr
     assert "usage:" in out.stderr
@@ -278,6 +286,7 @@ def test_preflight_side_branch_without_ci_run_names_skip_flag(tmp_path):
     failure = next(l for l in out.stdout.splitlines() if l.startswith("FAIL"))
     assert "--skip-ci-check" in failure
     assert "--offline" not in failure
+    assert "forward" not in failure
 
 
 def test_preflight_skip_ci_check_skips_only_check_9(tmp_path):
@@ -294,3 +303,122 @@ def test_preflight_skip_ci_check_skips_only_check_9(tmp_path):
         assert any(l.startswith(ran) for l in lines), ran + "\n" + out.stdout
     assert not any(l.startswith("OK") and "CI " in l for l in lines), out.stdout
     assert not any(c[:2] == ["run", "list"] for c in _gh_calls(tmp_path))
+
+
+SKIPPED = "WARN CI verdict NOT checked (--skip-ci-check)"
+
+
+@pytest.mark.parametrize("args", [
+    ("prepare", "v1.0.0", SHA, "--skip-ci-check"),
+    ("prepare", "--skip-ci-check", "v1.0.0"),
+], ids=["after-commit", "before-tag"])
+def test_prepare_forwards_skip_ci_check(tmp_path, args):
+    out = _prepare(tmp_path, ci=[[]], release=[_dispatched()], args=args)
+    assert "--skip-ci-check" in (tmp_path / "preflight.args").read_text().split()
+    lines = out.splitlines()
+    assert lines.count(SKIPPED) == 2, out
+    assert lines[-1] == SKIPPED, out
+
+
+RELEASE_CREATE_GH = """#!/bin/sh
+case "$1 $2" in
+  "run view") echo '{"status":"completed","conclusion":"success","headSha":"__SHA__","jobs":[{"name":"reproducible","conclusion":"success","steps":[]}]}' ;;
+  "run download")
+    while [ "$1" != "-n" ]; do shift; done
+    [ "$2" = app-fdroid-release ] || exit 0
+    cd "$4" && touch app-fdroid-arm64-v8a-release-unsigned.apk \
+      app-fdroid-arm64-v8a-release.apk antivocale-debug-arm64-v8a.apk \
+      antivocale-fdroid-testsigned-arm64-v8a.apk ;;
+  *) exit 1 ;;
+esac
+"""
+
+RELEASE_CREATE_GIT = """#!/bin/sh
+case "$1" in
+  show) echo 'versionName = "1.0.0"' ;;
+  ls-remote | fetch | merge-base) exit 0 ;;
+  *) exit 1 ;;
+esac
+"""
+
+
+@pytest.mark.parametrize("flags,preflight_rc,dry_run,rc", [
+    (["--skip-ci-check"], 0, "1", 0),
+    (["--skip-ci-check"], 1, "1", 1),
+    # "gh release create" fails here and set -e aborts, bypassing fail().
+    (["--skip-ci-check"], 0, "0", 1),
+    ([], 0, "1", 0),
+], ids=["dry-run", "preflight-red", "publish-dies", "no-flag"])
+def test_release_create_forwards_skip_ci_check(tmp_path, flags, preflight_rc,
+                                               dry_run, rc):
+    env = _sandbox(tmp_path, "release-create.sh", {})
+    repo = tmp_path / "repo"
+    (repo / "app").mkdir()
+    (repo / "app" / "build.gradle.kts").write_text(
+        'val abiCode = when (abi) {\n"arm64-v8a" -> 1\nelse -> 0\n}\n')
+    (repo / "notes.md").write_text("notes")
+    _exe(repo / "scripts" / "release-preflight.sh",
+         '#!/bin/sh\necho "$@" > "$STUB_STATE/preflight.args"\n'
+         f"exit {preflight_rc}\n")
+    _exe(tmp_path / "bin" / "gh", RELEASE_CREATE_GH.replace("__SHA__", SHA))
+    _exe(tmp_path / "bin" / "git", RELEASE_CREATE_GIT)
+    env["DRY_RUN"] = dry_run
+    out = subprocess.run(
+        ["bash", str(repo / "scripts" / "release-create.sh"), "v1.0.0",
+         "--run-id", "7", "--commit", SHA, "--notes-file",
+         str(repo / "notes.md"), *flags],
+        env=env, capture_output=True, text=True)
+    assert out.returncode == rc, out.stdout + out.stderr
+    forwarded = (tmp_path / "preflight.args").read_text().split()
+    assert ("--skip-ci-check" in forwarded) == bool(flags), forwarded
+    lines = out.stdout.splitlines()
+    if not flags:
+        assert SKIPPED not in lines
+    else:
+        assert lines.count(SKIPPED) == (1 if preflight_rc else 2), out.stdout
+        assert lines[-1] == SKIPPED, out.stdout
+
+
+def _main_run(status: str, age_seconds: int = 0) -> list:
+    return [{"status": status, "createdAt": _iso(-age_seconds)}]
+
+
+@pytest.mark.parametrize("ci", [
+    _main_run("completed"),
+    _main_run("in_progress", 1200),
+], ids=["ci-done", "ci-past-the-window"])
+def test_stagger_waits_on_a_younger_dispatch_run(tmp_path, ci):
+    out = _prepare(
+        tmp_path, ci=[ci], release=[_dispatched()],
+        dispatch_on_main=[_main_run("in_progress"), _main_run("completed")])
+    assert "waiting out the Maven 429 window" in out, out
+    assert "stagger window cleared" in out, out
+    query = next(c for c in _gh_calls(tmp_path)
+                 if "android-release.yml" in c and "--branch" in c)
+    assert query[query.index("--branch") + 1] == "main"
+    assert query[query.index("--event") + 1] == "workflow_dispatch"
+
+
+def test_stagger_dispatch_query_failure_is_reported(tmp_path):
+    out = _prepare(tmp_path, ci=[[]], release=[_dispatched()],
+                   dispatch_on_main=[None])
+    assert "WARN: stagger NOT checked" in out
+    assert "stagger window cleared" not in out
+
+
+def test_stagger_sees_an_active_run_behind_a_finished_one(tmp_path):
+    listed = _main_run("completed") + _main_run("in_progress", 300)
+    out = _prepare(
+        tmp_path, ci=[[]], release=[_dispatched()],
+        dispatch_on_main=[listed, _main_run("completed")])
+    assert "waiting out the Maven 429 window" in out, out
+    query = next(c for c in _gh_calls(tmp_path)
+                 if "android-release.yml" in c and "--branch" in c)
+    assert int(query[query.index("--limit") + 1]) > 1
+
+
+def test_stagger_names_a_queued_run_as_queued(tmp_path):
+    out = _prepare(
+        tmp_path, ci=[[]], release=[_dispatched()],
+        dispatch_on_main=[_main_run("queued"), _main_run("completed")])
+    assert "old and queued; waiting out" in out, out

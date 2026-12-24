@@ -279,22 +279,22 @@ elif [ "$OFFLINE" -eq 0 ]; then
       --jq 'map(select(.headSha == $ENV.REF)) | max_by(.databaseId) | if . then "\(.databaseId)|\(.status)|\(.conclusion // "-")" else "" end' 2>/dev/null); then
     if [ -z "$newest" ]; then
       if [ -n "$branch" ] && [ "$branch" != "main" ]; then
-        fail "no CI run for ${ref:0:8} on side branch '$branch' (only a push to main counts, and a release dispatch creates no CI run): run the local battery and pass --skip-ci-check to release-preflight.sh, which skips only this check (release-fdroid-references.sh prepare and release-create.sh do not forward it)"
+        fail "no CI run for ${ref:0:8} on side branch '$branch' (only a push to main counts, and a release dispatch creates no CI run): run the local battery and pass --skip-ci-check, which skips only this check"
       else
-        fail "no CI run for ${ref:0:8}: push the commit and let CI finish before tagging (or --offline to skip this check)"
+        fail "no CI run for ${ref:0:8}: push the commit and let CI finish before tagging"
       fi
     else
       IFS='|' read -r r_id r_status r_concl <<<"$newest"
       if [ "$r_status" != "completed" ]; then
-        fail "CI run $r_id for ${ref:0:8} is $r_status: wait for it before tagging (or --offline)"
+        fail "CI run $r_id for ${ref:0:8} is $r_status: wait for it before tagging"
       elif [ "$r_concl" = "success" ]; then
         ok "CI run $r_id green on ${ref:0:8}"
       else
-        fail "newest CI run $r_id for ${ref:0:8} is $r_concl: triage it before tagging (scripts/ci-triage.sh, or --offline to skip)"
+        fail "newest CI run $r_id for ${ref:0:8} is $r_concl: triage it before tagging (scripts/ci-triage.sh)"
       fi
     fi
   else
-    fail "cannot query CI runs for ${ref:0:8} (gh run list failed: auth/network?); --offline skips this check"
+    fail "cannot query CI runs for ${ref:0:8} (gh run list failed): fix gh auth or the network and re-run"
   fi
 fi
 
