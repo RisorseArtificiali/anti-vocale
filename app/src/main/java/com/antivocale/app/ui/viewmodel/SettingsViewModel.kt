@@ -498,12 +498,11 @@ class SettingsViewModel @Inject constructor(
             initialValue = PreferencesManager.DEFAULT_SUMMARIZE_ENABLED
         )
 
-    // GH #43: two-pass refinement. The toggle's availability needs the
-    // installed-streaming check (a disk probe), so it is its own flow.
+    // GH #43: two-pass refinement. The toggle's own flag is a plain
+    // preference; the availability (the installed-streaming disk probe)
+    // rides the gate snapshot below (TASK-1271).
     private val _refinementEnabled = MutableStateFlow(false)
     val refinementEnabled: StateFlow<Boolean> = _refinementEnabled.asStateFlow()
-    private val _refinementAvailable = MutableStateFlow(false)
-    val refinementAvailable: StateFlow<Boolean> = _refinementAvailable.asStateFlow()
 
     // TASK-740.1: the installed backends for the refine-model picker (the
     // repository owns the derivation; the dropdown adds the inherit option).
@@ -513,18 +512,39 @@ class SettingsViewModel @Inject constructor(
     private val _refinementModelBackendId = MutableStateFlow("")
     val refinementModelBackendId: StateFlow<String> = _refinementModelBackendId.asStateFlow()
 
-    /** TASK-932: the FAST arm's resolved backend id (the streaming entry
-     *  when installed, else the smallest installed catalog entry); null
-     *  when no candidate resolves. */
-    private val _fastBackendId = MutableStateFlow<String?>(null)
-    val fastBackendId: StateFlow<String?> = _fastBackendId.asStateFlow()
+    /** TASK-1271: the refinement gate (GH #43 two-pass) as ONE atomic
+     *  snapshot: the gate's combine collector derives the fast arm
+     *  ([RefinementGateState.fastBackendId], TASK-932), the refine target
+     *  ([RefinementGateState.refinementTargetBackendId], TASK-937: pin if
+     *  usable, else the selected backend) and the availability from the
+     *  same inputs, and publishes them in a single assignment. The
+     *  pre-1271 shape was three sibling StateFlows written sequentially on
+     *  a Dispatchers.Default block, so a reader keyed on the fast arm
+     *  could pass INSIDE an emission, before the availability write
+     *  landed (CI run 51657234311: the assert after the await read the
+     *  pre-emission locked state while the arm had already resolved). */
+    private val _refinementGate = MutableStateFlow(RefinementGateState())
+    val refinementGate: StateFlow<RefinementGateState> = _refinementGate.asStateFlow()
 
-    /** TASK-937: the refine target the gate resolved (pin if usable, else
-     *  the selected backend) from the SAME combine as [fastBackendId], so
-     *  the card's two-pass description names exactly what will run. */
-    private val _refinementTargetBackendId = MutableStateFlow<String?>(null)
-    val refinementTargetBackendId: StateFlow<String?> =
-        _refinementTargetBackendId.asStateFlow()
+    /** TASK-1271: the gate's published triple. Defaults are the locked
+     *  gate (no arm, no target, unavailable), the state a test predicate
+     *  must distinguish from a settled gate by naming a derived field
+     *  (the resolved arm on unlock, the resolved target on lock). */
+    data class RefinementGateState(
+        /** TASK-932: the FAST arm's resolved backend id (the streaming
+         *  entry when installed, else the smallest installed catalog
+         *  entry); null when no candidate resolves. */
+        val fastBackendId: String? = null,
+        /** TASK-937: the refine target the gate resolved (pin if usable,
+         *  else the selected backend) from the SAME snapshot as
+         *  [fastBackendId], so the card's two-pass description names
+         *  exactly what will run. */
+        val refinementTargetBackendId: String? = null,
+        /** TASK-937: available implies a resolved fast arm in the SAME
+         *  snapshot; the card description pairs the two arms from it. */
+        val available: Boolean = false,
+    )
+
     fun saveRefinementModelBackendId(backendId: String) {
         viewModelScope.launch {
             try {
@@ -1150,18 +1170,19 @@ class SettingsViewModel @Inject constructor(
                                 .of(pin)
                                 .resolveActiveModelPath(getApplication<Application>()) != null
                         }.getOrDefault(false)
-                    _fastBackendId.value = fastId
-                    // TASK-937: available implies a resolved fast arm (the
-                    // same assignment block); the card description pairs the
-                    // two arms from these sibling flows.
-                    _refinementTargetBackendId.value = accurate
                     // TASK-937 review: the remote-offload accurate side never
                     // two-passes (the policy returns null for it), so the
                     // gate locks there instead of advertising a dead toggle.
                     val accurateIsRemoteOffload =
                         accurate == com.antivocale.app.transcription.RemoteOmnivoiceBackend.BACKEND_ID
-                    _refinementAvailable.value =
-                        pinUsable && fastId != null && !accurateIsRemoteOffload
+                    // TASK-1271: ONE snapshot assignment per emission (the
+                    // race the pre-1271 sequential sibling writes opened is
+                    // documented on [refinementGate]).
+                    _refinementGate.value = RefinementGateState(
+                        fastBackendId = fastId,
+                        refinementTargetBackendId = accurate,
+                        available = pinUsable && fastId != null && !accurateIsRemoteOffload,
+                    )
                 }
         }
         // Load text size from preferences (TASK-576)

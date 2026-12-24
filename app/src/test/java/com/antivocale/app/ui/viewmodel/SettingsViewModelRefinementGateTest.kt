@@ -34,6 +34,13 @@ import org.junit.Test
  * is polled with the shared com.antivocale.app.testing.await. Every
  * predicate names the state that proves the combine actually ran (the
  * gate's initial value is the same false/null a locked gate reports).
+ *
+ * TASK-1271: the gate publishes ONE snapshot (RefinementGateState), so a
+ * predicate that passes on the fast arm and the assertion that follows
+ * read the SAME emission by construction; the sequential-sibling-flow
+ * window this closes (CI run 51657234311 failed the post-await assert in
+ * 0.118s, not an await timeout) is documented on the ViewModel's
+ * refinementGate.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class SettingsViewModelRefinementGateTest : ViewModelTeardownTest() {
@@ -71,9 +78,9 @@ class SettingsViewModelRefinementGateTest : ViewModelTeardownTest() {
         coEvery { SherpaModelManager.installedFastEntryId(any(), any(), any<com.antivocale.app.data.PreferencesManager>()) } returns "whisper"
         installTwoBackends()
         fakePrefs._transcriptionBackend.value = "sherpa-onnx"
-        await("the fast arm to resolve to whisper") { viewModel.fastBackendId.value == "whisper" }
-        assertTrue(viewModel.refinementAvailable.value)
-        assertEquals("whisper", viewModel.fastBackendId.value)
+        await("the fast arm to resolve to whisper") { viewModel.refinementGate.value.fastBackendId == "whisper" }
+        assertTrue(viewModel.refinementGate.value.available)
+        assertEquals("whisper", viewModel.refinementGate.value.fastBackendId)
     }
 
     @Test
@@ -85,10 +92,14 @@ class SettingsViewModelRefinementGateTest : ViewModelTeardownTest() {
         fakePrefs._sherpaModelPath("whisper").value = "/models/whisper"
         fakePrefs._transcriptionBackend.value = "whisper"
         await("the locked gate to settle with no fast arm") {
-            viewModel.refinementAvailable.value == false &&
-                viewModel.fastBackendId.value == null
+            // Naming the emission's target, not just the locked defaults:
+            // the initial snapshot IS this locked triple, so a
+            // defaults-only predicate stays green with the collector dead
+            // (review 2026-12-24).
+            viewModel.refinementGate.value.refinementTargetBackendId == "whisper" &&
+                viewModel.refinementGate.value.fastBackendId == null
         }
-        assertFalse(viewModel.refinementAvailable.value)
+        assertFalse(viewModel.refinementGate.value.available)
     }
 
     @Test
@@ -102,8 +113,8 @@ class SettingsViewModelRefinementGateTest : ViewModelTeardownTest() {
         } returns "whisper"
         installTwoBackends()
         fakePrefs._transcriptionBackend.value = "sherpa-onnx"
-        await("the fast arm to resolve to whisper") { viewModel.fastBackendId.value == "whisper" }
-        assertTrue(viewModel.refinementAvailable.value)
+        await("the fast arm to resolve to whisper") { viewModel.refinementGate.value.fastBackendId == "whisper" }
+        assertTrue(viewModel.refinementGate.value.available)
     }
 
     @Test
@@ -113,9 +124,9 @@ class SettingsViewModelRefinementGateTest : ViewModelTeardownTest() {
         } returns "whisper"
         installTwoBackends()
         fakePrefs._transcriptionBackend.value = "nemotron-streaming"
-        await("the fast arm to resolve to whisper") { viewModel.fastBackendId.value == "whisper" }
-        assertTrue(viewModel.refinementAvailable.value)
-        assertEquals("whisper", viewModel.fastBackendId.value)
+        await("the fast arm to resolve to whisper") { viewModel.refinementGate.value.fastBackendId == "whisper" }
+        assertTrue(viewModel.refinementGate.value.available)
+        assertEquals("whisper", viewModel.refinementGate.value.fastBackendId)
     }
 
     @Test
@@ -128,9 +139,9 @@ class SettingsViewModelRefinementGateTest : ViewModelTeardownTest() {
         installTwoBackends()
         fakePrefs._transcriptionBackend.value = "sherpa-onnx"
         fakePrefs._refinementModelBackendId.value = "whisper"
-        await("the fast arm to resolve to sherpa-onnx") { viewModel.fastBackendId.value == "sherpa-onnx" }
-        assertTrue(viewModel.refinementAvailable.value)
-        assertEquals("sherpa-onnx", viewModel.fastBackendId.value)
+        await("the fast arm to resolve to sherpa-onnx") { viewModel.refinementGate.value.fastBackendId == "sherpa-onnx" }
+        assertTrue(viewModel.refinementGate.value.available)
+        assertEquals("sherpa-onnx", viewModel.refinementGate.value.fastBackendId)
     }
 
     @Test
@@ -145,10 +156,10 @@ class SettingsViewModelRefinementGateTest : ViewModelTeardownTest() {
         fakePrefs._transcriptionBackend.value = "whisper"
         fakePrefs._refinementModelBackendId.value = "gigaam"
         await("the fast arm to resolve while the stale pin holds the gate") {
-            viewModel.fastBackendId.value == "whisper"
+            viewModel.refinementGate.value.fastBackendId == "whisper"
         }
-        assertEquals("whisper", viewModel.fastBackendId.value)
-        assertFalse(viewModel.refinementAvailable.value)
+        assertEquals("whisper", viewModel.refinementGate.value.fastBackendId)
+        assertFalse(viewModel.refinementGate.value.available)
     }
 
     @Test
@@ -156,15 +167,15 @@ class SettingsViewModelRefinementGateTest : ViewModelTeardownTest() {
         coEvery { SherpaModelManager.installedFastEntryId(any(), any(), any<com.antivocale.app.data.PreferencesManager>()) } returns "whisper"
         installTwoBackends()
         fakePrefs._transcriptionBackend.value = "sherpa-onnx"
-        await("the toggle to unlock") { viewModel.refinementAvailable.value }
-        assertTrue(viewModel.refinementAvailable.value)
+        await("the toggle to unlock") { viewModel.refinementGate.value.available }
+        assertTrue(viewModel.refinementGate.value.available)
 
         // The uninstall shape: the resolution goes away, a backend
         // switch forces the next combine emission, and the gate locks.
         coEvery { SherpaModelManager.installedFastEntryId(any(), any(), any<com.antivocale.app.data.PreferencesManager>()) } returns null
         fakePrefs._transcriptionBackend.value = "qwen3-asr"
-        await("the fast arm to clear after the uninstall shape") { viewModel.fastBackendId.value == null }
-        assertFalse(viewModel.refinementAvailable.value)
-        assertNull(viewModel.fastBackendId.value)
+        await("the fast arm to clear after the uninstall shape") { viewModel.refinementGate.value.fastBackendId == null }
+        assertFalse(viewModel.refinementGate.value.available)
+        assertNull(viewModel.refinementGate.value.fastBackendId)
     }
 }

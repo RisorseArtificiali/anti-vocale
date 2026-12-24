@@ -495,8 +495,10 @@ fun SettingsTab(
         val offerBatteryExemption = backgroundKills > 0 || viewModel.proactiveBatteryExemption
         // TASK-740.1: hoisted above the search state (the registry's
         // refinementOn gate and the card's own if read the same pair).
+        // TASK-1271: one snapshot flow, so availability, fast arm and
+        // target can never disagree mid-emission.
         val refinementEnabled by viewModel.refinementEnabled.collectAsState()
-        val refinementAvailable by viewModel.refinementAvailable.collectAsState()
+        val refinementGate by viewModel.refinementGate.collectAsState()
 
         // TASK-689 contract (full text on SETTINGS_SEARCH_CARDS' KDoc): every
         // gate and the count below read that ONE registry, so the match
@@ -508,8 +510,8 @@ fun SettingsTab(
             punctuationPromptForced = currentPunctuationMode == PunctuationPolicy.PREF_ALWAYS,
             summarizeOn = summarizeOn,
             batteryExemptionOffered = offerBatteryExemption,
-            refinementOn = refinementEnabled && refinementAvailable,
-            refinementAvailable = refinementAvailable,
+            refinementOn = refinementEnabled && refinementGate.available,
+            refinementAvailable = refinementGate.available,
             speakerIdEnabled = speakerIdEnabled,
             speakerLabelsEnabled = speakerLabelsEnabled,
             transcriptionHintRes = transcriptionHintRes,
@@ -874,12 +876,6 @@ fun SettingsTab(
             // that the fast arm auto-resolves (streaming preferred, else the
             // smallest installed besides the target); the available-state
             // description NAMES both arms so the user sees who runs what.
-            // Both arm ids come from the gate's own combine (the target
-            // rule lives in the ViewModel, exactly where the runtime
-            // resolves it); available implies a resolved fast arm because
-            // the same assignment block sets both.
-            val refinementFastId by viewModel.fastBackendId.collectAsState()
-            val refinementTargetId by viewModel.refinementTargetBackendId.collectAsState()
             // TASK-937 simplify: one collector set for the whole card; the
             // picker below reuses these instead of recollecting.
             val refinementInstalled by viewModel.installedBackends.collectAsState()
@@ -903,10 +899,14 @@ fun SettingsTab(
                 } ?: id
             }
 
-            val refinementFast = refinementFastId
-            val refinementTarget = refinementTargetId
+            // Both arms come from the gate snapshot (the target rule lives
+            // in the ViewModel, exactly where the runtime resolves it);
+            // available implies a resolved arm in the same snapshot
+            // (TASK-1271).
+            val refinementFast = refinementGate.fastBackendId
+            val refinementTarget = refinementGate.refinementTargetBackendId
             val refinementDescription =
-                if (refinementFast != null && refinementTarget != null && refinementAvailable) {
+                if (refinementFast != null && refinementTarget != null && refinementGate.available) {
                     stringResource(
                         R.string.refinement_description_dynamic,
                         refinementArmLabel(refinementFast),
@@ -928,15 +928,15 @@ fun SettingsTab(
                     // Greyed out until a fast arm resolves besides the
                     // refinement target (the pinned model, else the selected
                     // one; the orchestrator enforces the same gate).
-                    supportingText = refinementLockedReason.takeIf { !refinementAvailable },
-                    enabled = refinementAvailable,
-                    checked = refinementEnabled && refinementAvailable,
+                    supportingText = refinementLockedReason.takeIf { !refinementGate.available },
+                    enabled = refinementGate.available,
+                    checked = refinementEnabled && refinementGate.available,
                     onCheckedChange = { enabled -> viewModel.saveRefinementEnabled(enabled) }
                 )
                 // TASK-740.1 (GH #127): the refine-model picker, visible only
                 // when the pass it configures can run. Blank = inherit the
                 // active backend (the pre-feature behavior).
-                if (refinementEnabled && refinementAvailable) {
+                if (refinementEnabled && refinementGate.available) {
                     SearchFilterRow(searchQuery, SettingsSearchId.REFINEMENT_MODEL, searchState) {
                     val installed = refinementInstalled
                     val pinned = refinementPinned
