@@ -116,6 +116,7 @@ A single-model manifest with integrity pins. This is how third parties share a m
 | `files[].url` | yes | Direct download URL (must support HTTP Range for resume) |
 | `files[].sha256` | yes | 64-hex SHA-256 pin; **hashless entries are rejected** |
 | `files[].size` | yes | Size in bytes (feeds the disk pre-flight) |
+| `files[].history` | no | Superseded pins of the same file (TASK-1226): array of `{name, sha256, size?}` rows, newest-superseded first, at most 3. `name` must equal the file's own name and each `sha256` must be a distinct 64-hex value (not the current pin); `size` is the old revision's byte count when known. The current `sha256`/`size` stay the offered revision: downloads always fetch and verify against them. For the app's built-in catalog the load gates also accept bytes matching a history row, so an install made on an older shipped revision keeps loading after a re-pin; entry imports do not need this (the import record pins the bytes actually downloaded, so an entry install already survives a later re-pin) and the field is schema surface the later revision-aware features read. Entries without `history` behave exactly as before (history of one) |
 
 Host the JSON anywhere reachable (GitHub gist, HF repo, personal site); share the URL.
 

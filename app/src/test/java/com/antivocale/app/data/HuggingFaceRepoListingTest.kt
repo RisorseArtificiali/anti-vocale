@@ -347,6 +347,49 @@ class HuggingFaceRepoListingTest {
     }
 
     @Test
+    fun `entry file history parses with the shared validation`() {
+        // TASK-1226 slice 1: the community-entry schema carries the same
+        // per-file superseded-pin history the built-in catalog does. The
+        // import still verifies against the CURRENT pin; the record pins the
+        // actual bytes, so this is schema surface for the reading slices.
+        val entry = ExternalModelEntryJson.parse("""
+            {"name":"GigaAM v3","modelType":"nemo_transducer","languages":["ru"],
+             "files":[{"name":"encoder.onnx","url":"https://x/e.onnx","sha256":"${"a".repeat(64)}","size":100,
+                       "history":[{"name":"encoder.onnx","sha256":"${"b".repeat(64)}","size":99},
+                                  {"name":"encoder.onnx","sha256":"${"c".repeat(64)}"}]},
+                      {"name":"tokens.txt","url":"https://x/t.txt","sha256":"${"d".repeat(64)}","size":10}]}
+        """.trimIndent())
+        val encoder = entry.files.first()
+        assertEquals(
+            listOf(
+                com.antivocale.app.data.catalog.CatalogPin("encoder.onnx", "b".repeat(64), 99L),
+                com.antivocale.app.data.catalog.CatalogPin("encoder.onnx", "c".repeat(64), null),
+            ),
+            encoder.pinHistory)
+        assertEquals(emptyList<com.antivocale.app.data.catalog.CatalogPin>(), entry.files[1].pinHistory)
+
+        // A row naming another file is rejected through the shared parser.
+        val misnamed = runCatching {
+            ExternalModelEntryJson.parse("""
+                {"name":"x","files":[{"name":"encoder.onnx","url":"https://x/e","sha256":"${"a".repeat(64)}","size":1,
+                  "history":[{"name":"other.onnx","sha256":"${"b".repeat(64)}"}]}]}
+            """)
+        }
+        assertTrue(misnamed.isFailure)
+        assertTrue(misnamed.exceptionOrNull()?.message?.contains("history row names another file") == true)
+
+        // A row duplicating the current pin is rejected too (the acceptance
+        // set never grows from a duplicate).
+        val duplicated = runCatching {
+            ExternalModelEntryJson.parse("""
+                {"name":"x","files":[{"name":"encoder.onnx","url":"https://x/e","sha256":"${"a".repeat(64)}","size":1,
+                  "history":[{"name":"encoder.onnx","sha256":"${"A".repeat(64)}"}]}]}
+            """)
+        }
+        assertTrue(duplicated.isFailure)
+    }
+
+    @Test
     fun `entry without family parses as TRANSDUCER`() {
         val entry = ExternalModelEntryJson.parse("""
             {"name":"Old Model","languages":["en"],"modelType":"nemo_transducer",

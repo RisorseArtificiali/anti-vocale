@@ -23,9 +23,11 @@ import java.io.File
 import java.nio.file.Files
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -98,7 +100,7 @@ class ModelViewModelBundleRestoreTest : ViewModelTeardownTest() {
         // (tokenizer/ tree). BOTH entries patch here because the catalog
         // singleton loads once per class: a per-test override would load
         // after the first attach and never take effect.
-        qwen3SourceDir = qwen3SourceDir()
+        qwen3SourceDir = qwen3SourceDir(0, 'm')
         val realCatalogJson = RepoFiles.readText("src/main/assets/models_catalog.json")
         nextCatalogJson = patchCatalogPins(realCatalogJson, "qwen3-asr", pinsOf(qwen3SourceDir))
         nextCatalogJson = patchCatalogPins(
@@ -173,19 +175,31 @@ class ModelViewModelBundleRestoreTest : ViewModelTeardownTest() {
         scratch.forEach { it.deleteRecursively() }
     }
 
-    /** The real download path's qwen3 directory shape: files + tokenizer/ tree. */
-    private fun qwen3SourceDir(): File {
-        val dir = newTempDir("qwen3-src")
-        File(dir, "conv_frontend.onnx").writeBytes(ByteArray(2048) { if (it == 0) 8 else 1 })
-        File(dir, "encoder.int4.onnx").writeBytes(ByteArray(2048) { if (it == 0) 8 else 2 })
-        File(dir, "encoder.int4.weights").writeBytes(ByteArray(2048) { if (it == 0) 8 else 4 })
-        File(dir, "decoder.int4.onnx").writeBytes(ByteArray(2048) { if (it == 0) 8 else 3 })
-        File(dir, "decoder.int4.weights").writeBytes(ByteArray(2048) { if (it == 0) 8 else 5 })
-        File(dir, "tokenizer").mkdirs()
-        File(dir, "tokenizer/vocab.json").writeText("""{"t":1}""")
-        File(dir, "tokenizer/merges.txt").writeText((0..99).joinToString("\n") { "m$it" })
-        File(dir, "tokenizer/tokenizer_config.json").writeText("""{"m":1}""")
-        return dir
+    /** The real download path's qwen3 directory shape: files + tokenizer/
+     *  tree. ONE builder for both revisions (TASK-1226 slice 1): [salt]
+     *  varies every non-header byte of every file and [prefix] the merges
+     *  lines, so the current-revision (0, 'm') and predecessor (10, 'n')
+     *  fixtures cannot drift apart in file set - the history test needs
+     *  the old bytes to hash differently from their new counterparts.
+     *  runBlocking keeps setUp non-suspend while the fixture writes ride
+     *  Dispatchers.IO (the io-guard contract: blocking writes under ui/
+     *  carry their dispatcher). */
+    private fun qwen3SourceDir(salt: Int, prefix: Char): File = runBlocking {
+        withContext(Dispatchers.IO) {
+            val dir = newTempDir("qwen3-src-$prefix")
+            // conv, encoder, encoder weights, decoder, decoder weights.
+            val filler = intArrayOf(1, 2, 4, 3, 5)
+            File(dir, "conv_frontend.onnx").writeBytes(ByteArray(2048) { if (it == 0) 8 else (salt + filler[0]).toByte() })
+            File(dir, "encoder.int4.onnx").writeBytes(ByteArray(2048) { if (it == 0) 8 else (salt + filler[1]).toByte() })
+            File(dir, "encoder.int4.weights").writeBytes(ByteArray(2048) { if (it == 0) 8 else (salt + filler[2]).toByte() })
+            File(dir, "decoder.int4.onnx").writeBytes(ByteArray(2048) { if (it == 0) 8 else (salt + filler[3]).toByte() })
+            File(dir, "decoder.int4.weights").writeBytes(ByteArray(2048) { if (it == 0) 8 else (salt + filler[4]).toByte() })
+            File(dir, "tokenizer").mkdirs()
+            File(dir, "tokenizer/vocab.json").writeText("""{"t":${salt + 1}}""")
+            File(dir, "tokenizer/merges.txt").writeText((0..99).joinToString("\n") { "$prefix$it" })
+            File(dir, "tokenizer/tokenizer_config.json").writeText("""{"m":${salt + 1}}""")
+            dir
+        }
     }
 
     /** relative-path -> sha256 over the fixture tree (catalog pin vocabulary). */
@@ -300,6 +314,62 @@ class ModelViewModelBundleRestoreTest : ViewModelTeardownTest() {
         await("streaming dir restored") { restored.isDirectory }
         await("no record written") { storedRecords().isEmpty() }
         assertTrue(File(restored, "encoder.int8.onnx").isFile)
+    }
+
+    // ---- (a2b) the shipped-pin history (TASK-1226 slice 1) ----
+
+    /** Appends a superseded-revision row per file of [entryId]'s variants
+     *  (the pre-repin pins): the shipped-history fixture shape. */
+    private fun addCatalogHistory(catalogJson: String, entryId: String, pins: Map<String, String>): String {
+        val catalog = org.json.JSONObject(catalogJson)
+        val entry = catalog.getJSONArray("models")
+            .let { arr -> (0 until arr.length()).map { arr.getJSONObject(it) } }
+            .first { it.optString("id") == entryId }
+        entry.getJSONArray("variants").let { variants ->
+            (0 until variants.length()).forEach { v ->
+                val files = variants.getJSONObject(v).getJSONArray("files")
+                (0 until files.length()).forEach { i ->
+                    val file = files.optJSONObject(i) ?: return@forEach
+                    val name = file.optString("name")
+                    pins[name]?.let { pin ->
+                        val rows = file.optJSONArray("history")
+                            ?: org.json.JSONArray().also { file.put("history", it) }
+                        rows.put(org.json.JSONObject().put("name", name).put("sha256", pin))
+                    }
+                }
+            }
+        }
+        return catalog.toString()
+    }
+
+    @Test
+    fun `a bundle holding an older shipped revision restores onto the built-in dir`() = runTest {
+        // The catalog's CURRENT pins are the new revision's bytes (patched
+        // in setUp); the shipped history carries the OLD revision. A bundle
+        // exported from an old-revision install still restores onto the
+        // built-in card through the history row instead of stranding as a
+        // plain import after a re-pin.
+        val oldDir = qwen3SourceDir(10, 'n')
+        nextCatalogJson = addCatalogHistory(nextCatalogJson, "qwen3-asr", pinsOf(oldDir))
+        com.antivocale.app.data.catalog.BundledCatalog.seed(
+            com.antivocale.app.data.catalog.ModelCatalogJson.parseCatalog(nextCatalogJson))
+
+        importBundle(bundleFrom(
+            oldDir, "qwen3_asr",
+            entryId = "qwen3-asr", variantDir = "sherpa-onnx-qwen3-asr-0.6b-int4"))
+
+        await("old-revision restore finished") {
+            viewModel.externalImportState.value == ModelViewModel.ExternalImportState.Idle &&
+                restoredDir().isDirectory
+        }
+        await("no record written") { storedRecords().isEmpty() }
+        assertTrue(File(restoredDir(), "encoder.int4.onnx").isFile)
+        // The restored bytes are the OLD revision's (reads dispatched off
+        // the test main, per the io-guard contract).
+        withContext(Dispatchers.IO) {
+            assertTrue(File(restoredDir(), "encoder.int4.onnx").readBytes().contentEquals(
+                File(oldDir, "encoder.int4.onnx").readBytes()))
+        }
     }
 
     /** The streaming Nemotron fixture: the catalog variant's four file

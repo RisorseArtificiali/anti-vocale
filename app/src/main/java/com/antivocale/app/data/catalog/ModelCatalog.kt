@@ -31,11 +31,25 @@ object ModelCatalogJson {
     const val SCHEMA_VERSION = 1
 
     /**
+     * TASK-1226 slice 1: the per-file pin-history bound (AC #1). At most
+     * this many superseded revisions ride a file object; scripts/
+     * check-catalog-health.py mirrors the same bound offline.
+     */
+    internal const val MAX_PIN_HISTORY = 3
+
+    /**
      * The runtime values a built-in entry may declare (message derives, no
      * drift). Internal-visible so the bundled-catalog pin test asserts the
      * SAME set instead of a drifting mirror.
      */
     internal val KNOWN_RUNTIMES = setOf("offline", "online", "litertlm")
+
+    /**
+     * The wire keys a pin-history row may carry: the history-row analogue
+     * of [CONSUMED_FLAG_KEYS] (a dead key must fail at the parse boundary
+     * instead of re-entering the schema silently - PR #28's rule).
+     */
+    private val KNOWN_PIN_HISTORY_KEYS = setOf("name", "sha256", "size")
 
     /**
      * Flag keys the engine actually consumes, by field of [CatalogFlags]. A key not
@@ -247,10 +261,18 @@ object ModelCatalogJson {
             require(allowRepo || repo == null) {
                 "entry $entryId variant $variantName: per-file repo is supplements-only"
             }
+            val name = raw.getString("name")
+            val sha = raw.optString("sha256", "").ifBlank { null }
             CatalogFile(
-                name = raw.getString("name"),
-                sha256 = raw.optString("sha256", "").ifBlank { null },
+                name = name,
+                sha256 = sha,
                 repo = repo,
+                pinHistory = parsePinHistory(
+                    raw.optJSONArray("history"),
+                    "entry $entryId variant $variantName",
+                    name,
+                    sha,
+                ),
             )
         }
         else -> throw IllegalArgumentException(
@@ -270,7 +292,74 @@ object ModelCatalogJson {
         }
         val url = o.optString("url", "")
         require(url.isNotBlank()) { "external entry '$entryName' file $name is missing its url" }
-        return CatalogFile(name = name, url = url, sha256 = sha, size = o.getLong("size"))
+        return CatalogFile(
+            name = name,
+            url = url,
+            sha256 = sha,
+            size = o.getLong("size"),
+            pinHistory = parsePinHistory(
+                o.optJSONArray("history"),
+                "external entry '$entryName'",
+                name,
+                sha,
+            ),
+        )
+    }
+
+    /**
+     * TASK-1226 slice 1: a file's superseded-pin history, wire rows
+     * {name, sha256, size?}, newest-superseded first, at most
+     * [MAX_PIN_HISTORY] rows. The current pin stays the file's own
+     * sha256/size fields, so a JSON without a history is a history of one
+     * (backward-compatible default) and every existing consumer of the
+     * current pin parses unchanged. Strict like the rest of the parser:
+     * a row naming another file, a non-64-hex sha, a sha duplicating the
+     * current pin or an earlier row, more rows than the bound, or a
+     * non-positive size fail at the parse boundary with the file named.
+     * The row's size is OPTIONAL: a superseded revision's byte count is
+     * not always recoverable (upstream re-exports replace bytes), and a
+     * mandatory size would invite fabricated numbers. Unknown row keys
+     * are rejected like dead flags ([KNOWN_PIN_HISTORY_KEYS], PR #28's
+     * rule). [scope] is the entry/variant prefix of the error message;
+     * the file name is appended here (one fact, one parameter).
+     */
+    internal fun parsePinHistory(
+        arr: JSONArray?,
+        scope: String,
+        fileName: String,
+        currentSha: String?,
+    ): List<CatalogPin> {
+        if (arr == null) return emptyList()
+        val where = "$scope file $fileName"
+        require(arr.length() <= MAX_PIN_HISTORY) {
+            "$where: pin history exceeds the $MAX_PIN_HISTORY-revision bound"
+        }
+        val seen = mutableSetOf<String>()
+        if (currentSha != null) seen.add(currentSha.lowercase())
+        return buildList {
+            for (i in 0 until arr.length()) {
+                val row = arr.getJSONObject(i)
+                val unknown = row.keys().asSequence().filterNot { it in KNOWN_PIN_HISTORY_KEYS }.toList()
+                require(unknown.isEmpty()) {
+                    "$where: history row carries unknown key(s): ${unknown.joinToString()}"
+                }
+                require(row.has("name") && row.has("sha256")) {
+                    "$where: history row must carry name and sha256"
+                }
+                val name = row.getString("name")
+                require(name == fileName) { "$where: history row names another file '$name'" }
+                val sha = row.getString("sha256")
+                require(sha.length == 64 && sha.all { it in "0123456789abcdefABCDEF" }) {
+                    "$where: history sha256 is not 64-hex"
+                }
+                require(seen.add(sha.lowercase())) {
+                    "$where: history sha256 duplicates the current pin or an earlier row"
+                }
+                val size = if (row.has("size") && !row.isNull("size")) row.getLong("size") else null
+                require(size == null || size > 0) { "$where: history size must be positive" }
+                add(CatalogPin(name, sha, size))
+            }
+        }
     }
 
     private fun parseSource(o: JSONObject, entryId: String, variantName: String): CatalogSource {
@@ -427,6 +516,20 @@ data class CatalogSource(
     }
 }
 
+/**
+ * One superseded revision of a catalog file's shipped bytes (TASK-1226
+ * slice 1). The current revision stays [CatalogFile.sha256]/[CatalogFile.size];
+ * these rows are the pin history a load gate accepts alongside it, so an
+ * install made on an older shipped pin keeps loading when the catalog
+ * re-pins. [size] is null when that revision's byte count was not recorded
+ * (only its hash shipped).
+ */
+data class CatalogPin(
+    val name: String,
+    val sha256: String,
+    val size: Long? = null,
+)
+
 /** One file of a variant: destination name (may include a subdir), optional pin/size. */
 data class CatalogFile(
     val name: String,
@@ -438,7 +541,27 @@ data class CatalogFile(
      *  Nemotron's bpe.vocab sits on our mirror while the model stays on
      *  csukuangfj2's repo). */
     val repo: String? = null,
-)
+    /**
+     * TASK-1226 slice 1: superseded revisions of this file's bytes, newest
+     * first, at most [ModelCatalogJson.MAX_PIN_HISTORY]. Downloads and
+     * completion checks validate against the CURRENT pin only; load gates
+     * and the bundle-restore identity accept [acceptableShas].
+     */
+    val pinHistory: List<CatalogPin> = emptyList(),
+) {
+    /**
+     * The shas a gate accepts for this file's bytes, newest revision first:
+     * [currentSha] (the file's own pin, or a gate-supplied replacement such
+     * as a healed pin), then the shipped history. Empty = unpinned (no
+     * content check); a file with history but no current pin stays
+     * content-checked against its shipped history. The ONE home of the
+     * newest-first acceptance rule: the load gates and the bundle-restore
+     * identity both derive through it, so the ordering cannot drift
+     * between them.
+     */
+    fun acceptableShas(currentSha: String? = sha256): List<String> =
+        listOfNotNull(currentSha) + pinHistory.map { it.sha256 }
+}
 
 /** One downloadable variant of an entry (e.g. Parakeet SmoothQuant vs Stock int8). */
 data class CatalogVariant(

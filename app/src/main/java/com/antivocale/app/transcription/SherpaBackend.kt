@@ -667,17 +667,20 @@ class SherpaBackend(
             // catalog pins here, so a model accepted at download time keeps loading
             // with no network (the load-time pass re-hashes against the catalog pin
             // and would otherwise re-open the GH #187 verdict on a healed dir).
-            // PinHeals.init is idempotent.
+            // PinHeals.init is idempotent. TASK-1226 slice 1: the gate accepts
+            // the file's shipped-pin HISTORY after the heal overlay (current
+            // pin, then superseded revisions), so an install made on an older
+            // shipped pin keeps loading when the catalog re-pins (the 1.19.2
+            // transition class); bytes matching no accepted sha still fail.
             PinHeals.init(context.filesDir)
-            val pinnedFiles =
+            val pinSets =
                 if (variantMatchesDir) {
-                    variant.files.filter { it.sha256 != null }.associate { it.name to it.sha256!! }
+                    ModelDirIntegrity.healedAcceptablePinSets(variant)
                 } else {
                     emptyMap()
                 }
-            val pins = PinHeals.overlay(variant.dirName, pinnedFiles)
             val gateVerdict = ModelDirIntegrity.split(
-                ModelDirIntegrity.verify(dir, pins))
+                ModelDirIntegrity.verifyAccepted(dir, pinSets))
 
             if (gateVerdict.unreadable.isNotEmpty()) {
                 val unreadable = gateVerdict.unreadable

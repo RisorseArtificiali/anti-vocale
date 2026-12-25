@@ -49,6 +49,49 @@ def entry_requires_auth(entry, f):
     return bool(f.get("requiresAuth") or entry.get("requiresAuth"))
 
 
+def history_findings(catalog, entry, f):
+    """TASK-1226 slice 1: the offline pin-history schema check. History rows
+    name SUPERSEDED revisions (accepted by the BUILT-IN catalog's load gates
+    alongside the current pin; entry imports pin their own records, so the
+    rows are schema surface there); their bytes are historical facts a
+    mutable resolve/ path can no longer serve, so they are validated
+    structurally here and NEVER probed against the network (a HEAD would
+    answer with whatever the path serves today, proving nothing about the
+    superseded pin)."""
+    if not isinstance(f, dict):
+        return []
+    rows = f.get("history")
+    if rows is None:
+        return []
+    name = f.get("name") or "?"
+    out = []
+    if not isinstance(rows, list):
+        return [f"{catalog} {entry} {name} HISTORY-NOT-A-LIST"]
+    if len(rows) > 3:
+        out.append(f"{catalog} {entry} {name} HISTORY-EXCEEDS-BOUND rows={len(rows)} (max 3)")
+    seen = {(f.get("sha256") or "").lower()}
+    for row in rows:
+        if not isinstance(row, dict):
+            out.append(f"{catalog} {entry} {name} HISTORY-ROW-NOT-OBJECT")
+            continue
+        unknown = [k for k in row.keys() if k not in ("name", "sha256", "size")]
+        if unknown:
+            out.append(f"{catalog} {entry} {name} HISTORY-UNKNOWN-KEY {','.join(unknown)}")
+        if row.get("name") != name:
+            out.append(f"{catalog} {entry} {name} HISTORY-ROW-MISNAMED row={row.get('name')}")
+        sha = row.get("sha256") or ""
+        if len(sha) != 64 or any(c not in "0123456789abcdefABCDEF" for c in sha):
+            out.append(f"{catalog} {entry} {name} HISTORY-SHA-NOT-64-HEX")
+        elif sha.lower() in seen:
+            out.append(f"{catalog} {entry} {name} HISTORY-SHA-DUPLICATE {sha[:12]}")
+        else:
+            seen.add(sha.lower())
+        size = row.get("size")
+        if size is not None and (not isinstance(size, int) or isinstance(size, bool) or size <= 0):
+            out.append(f"{catalog} {entry} {name} HISTORY-SIZE-INVALID size={size}")
+    return out
+
+
 def catalog_entries():
     """Yield (catalog_name, entry_dict, file_dict) for every pinned file."""
     bundled = json.load(open(os.path.join(ASSETS, "models_catalog.json")))
@@ -129,6 +172,9 @@ def main():
     for i, (cat, entry, f) in enumerate(catalog_entries()):
         url = resolve_url(entry, f)
         entry_name = entry_name_of(entry)
+        # TASK-1226: the pin-history schema is validated offline for every
+        # file, gated or not (the rows are historical facts, never probed).
+        findings.extend(history_findings(cat, entry_name, f))
         if not url:
             findings.append(f"{cat} {entry_name} {f.get('name')} NO-URL (no url and no repo)")
             continue

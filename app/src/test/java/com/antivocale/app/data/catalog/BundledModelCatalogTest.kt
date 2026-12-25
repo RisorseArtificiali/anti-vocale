@@ -159,6 +159,31 @@ class BundledModelCatalogTest {
     }
 
     @Test
+    fun `the gemma-4 variants carry the TASK-1222 predecessor pins in history`() {
+        // TASK-1226 slice 1: the real two-revision fixture. The 1.19.2 re-pin
+        // (32f66eaa) would have failed every install made on the pre-repin
+        // bytes at the llm load gate; the history rows keep those installs
+        // loading. Byte sizes stay absent (the old bundles are gone upstream;
+        // only the shas ever shipped).
+        val llm = catalog().first { it.id == "llm" }
+        val e2b = llm.variant("gemma-4-e2b") ?: error("gemma-4-e2b variant missing")
+        val e4b = llm.variant("gemma-4-e4b") ?: error("gemma-4-e4b variant missing")
+        assertEquals(
+            listOf(CatalogPin("gemma-4-E2B-it.litertlm",
+                "181938105e0eefd105961417e8da75903eacda102c4fce9ce90f50b97139a63c", null)),
+            e2b.files.single().pinHistory)
+        assertEquals(
+            listOf(CatalogPin("gemma-4-E4B-it.litertlm",
+                "0b2a8980ce155fd97673d8e820b4d29d9c7d99b8fa6806f425d969b145bd52e0", null)),
+            e4b.files.single().pinHistory)
+        // The current pins stay the re-pinned bytes (the offered revision).
+        assertEquals("3bbd6af6e175fec302cf1a0ebbbf13a0dd15a446215e20abec980042d9f27415",
+            e2b.files.single().sha256)
+        assertEquals("5fe10535721076d52470ace26f54952b1648fbbaf5e56f707e5432a74dc5bd1d",
+            e4b.files.single().sha256)
+    }
+
+    @Test
     fun `whisper variants carry their exact files and sizes`() {
         val whisper = catalog().first { it.id == "whisper" }
         assertEquals("small", whisper.flags.defaultVariant)

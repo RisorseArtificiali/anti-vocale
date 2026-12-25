@@ -5,6 +5,7 @@ import com.antivocale.app.data.catalog.BundledCatalog
 import com.antivocale.app.data.catalog.CatalogDisplay
 import com.antivocale.app.data.catalog.CatalogEntry
 import com.antivocale.app.data.catalog.CatalogFile
+import com.antivocale.app.data.catalog.CatalogPin
 import com.antivocale.app.data.catalog.CatalogSource
 import com.antivocale.app.data.catalog.CatalogVariant
 import com.antivocale.app.manager.LlmManager
@@ -62,8 +63,10 @@ class LlmTranscriptionBackendIntegrityTest {
     private fun sha256(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
-    /** A catalog whose single entry pins [bundleName] under dirName [dirName]. */
-    private fun seedCatalog(dirName: String) {
+    /** A catalog whose single entry pins [bundleName] under dirName
+     *  [dirName]; [pinHistory] rides the file (TASK-1226's post-repin
+     *  fixture shape, empty for the plain-pin tests). */
+    private fun seedCatalog(dirName: String, pinHistory: List<CatalogPin> = emptyList()) {
         val entry = CatalogEntry(
             id = "test-cohere",
             runtime = "litertlm",
@@ -75,7 +78,7 @@ class LlmTranscriptionBackendIntegrityTest {
                 dirName = dirName,
                 estimatedSizeMB = 1L,
                 source = CatalogSource(kind = "huggingface", repo = "test/cohere"),
-                files = listOf(CatalogFile(name = bundleName, sha256 = pin)),
+                files = listOf(CatalogFile(name = bundleName, sha256 = pin, pinHistory = pinHistory)),
             )),
         )
         BundledCatalog.seed(listOf(entry))
@@ -172,5 +175,42 @@ class LlmTranscriptionBackendIntegrityTest {
 
         assertTrue(result.isSuccess)
         coVerify(exactly = 1) { llmManager.initialize(any(), bundle.absolutePath) }
+    }
+
+    // ---- shipped-pin history (TASK-1226 slice 1) ----
+
+    /** The pre-repin revision's bytes, superseded by [goodBytes]. */
+    private val oldBytes = "old-revision bundle payload".toByteArray()
+
+    @Test
+    fun `a bundle whose bytes match an older shipped pin initializes through the history`() = runTest {
+        // The catalog re-pinned to newBytes, the install holds the OLD
+        // shipped revision (the gemma-4 transition class, TASK-1222): the
+        // load gate accepts the history row, so the native lane runs.
+        val dir = tmp.newFolder("cohere-dir")
+        seedCatalog(dir.name, listOf(CatalogPin(bundleName, sha256(oldBytes))))
+        File(dir, bundleName).writeBytes(oldBytes)
+
+        val result = backend().initialize(context, BackendConfig.LiteRTConfig(
+            modelPath = File(dir, bundleName).absolutePath))
+
+        assertTrue("an old-pin install must keep loading, got: ${result.exceptionOrNull()}",
+            result.isSuccess)
+        coVerify(exactly = 1) { llmManager.initialize(any(), File(dir, bundleName).absolutePath) }
+    }
+
+    @Test
+    fun `bytes matching no shipped revision still fail CorruptModelFiles with the history present`() = runTest {
+        val dir = tmp.newFolder("cohere-dir")
+        seedCatalog(dir.name, listOf(CatalogPin(bundleName, sha256(oldBytes))))
+        File(dir, bundleName).writeBytes("0nknown-revision payload".toByteArray())
+
+        val result = backend().initialize(context, BackendConfig.LiteRTConfig(
+            modelPath = File(dir, bundleName).absolutePath))
+
+        assertTrue(result.isFailure)
+        assertTrue("expected CorruptModelFiles, got: ${result.exceptionOrNull()}",
+            result.exceptionOrNull() is TranscriptionException.CorruptModelFiles)
+        coVerify(exactly = 0) { llmManager.initialize(any(), any()) }
     }
 }

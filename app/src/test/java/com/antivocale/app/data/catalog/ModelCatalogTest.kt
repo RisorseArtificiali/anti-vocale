@@ -356,4 +356,93 @@ class ModelCatalogTest {
             parakeet.variantForDirName("unknown-dir").dirName,
         )
     }
+
+    // ---- shipped-pin history (TASK-1226 slice 1) ----
+
+    private fun historyDoc(fileJson: String): String = """
+        {"schemaVersion":1,"models":[
+          {"id":"llm-h","runtime":"litertlm","modelType":"","family":"","display":{"resourceKey":"gemma_name"},
+           "storageDir":"models","variants":[
+             {"name":"v","dirName":"h-v1","estimatedSizeMB":1,
+              "source":{"kind":"huggingface","repo":"example/h"},
+              "files":[ $fileJson ]}]}]}
+    """.trimIndent()
+
+    @Test
+    fun `built-in file history parses rows and feeds acceptableShas newest first`() {
+        val pin = "c".repeat(64)
+        val newerRow = "b".repeat(64)
+        val olderRow = "a".repeat(64)
+        val file = ModelCatalogJson.parseCatalog(historyDoc("""
+            {"name":"model.litertlm","sha256":"$pin","history":[
+              {"name":"model.litertlm","sha256":"$newerRow","size":10},
+              {"name":"model.litertlm","sha256":"$olderRow"}]}
+        """)).single().variants.single().files.single()
+
+        assertEquals(
+            listOf(CatalogPin("model.litertlm", newerRow, 10L), CatalogPin("model.litertlm", olderRow, null)),
+            file.pinHistory)
+        assertEquals(listOf(pin, newerRow, olderRow), file.acceptableShas())
+    }
+
+    @Test
+    fun `a file without history parses unchanged - the history of one default`() {
+        val file = ModelCatalogJson.parseCatalog(
+            historyDoc("""{"name":"model.litertlm","sha256":"${"c".repeat(64)}"}"""))
+            .single().variants.single().files.single()
+
+        assertEquals(emptyList<CatalogPin>(), file.pinHistory)
+        assertEquals(listOf("c".repeat(64)), file.acceptableShas())
+    }
+
+    @Test
+    fun `the history bound stays mirrored by the offline health check`() {
+        // scripts/check-catalog-health.py history_findings hardcodes the
+        // same bound: moving it here must move it there too (the repo's
+        // mechanical sync-pin convention, cf. check-sherpa-sync.sh).
+        assertEquals(
+            "bound moved: mirror it in scripts/check-catalog-health.py history_findings",
+            3, ModelCatalogJson.MAX_PIN_HISTORY)
+    }
+
+    @Test
+    fun `external entry files parse the history in the same shape`() {
+        val entry = ModelCatalogJson.parseEntry("""
+            {"name":"M","files":[
+              {"name":"e.onnx","url":"https://x/e","sha256":"${"c".repeat(64)}","size":1,
+               "history":[{"name":"e.onnx","sha256":"${"b".repeat(64)}","size":2}]}]}
+        """)
+        val file = entry.variants.single().files.single()
+        assertEquals(listOf(CatalogPin("e.onnx", "b".repeat(64), 2L)), file.pinHistory)
+        assertEquals(listOf("c".repeat(64), "b".repeat(64)), file.acceptableShas())
+    }
+
+    @Test
+    fun `history rejects over-bound, misnamed, duplicate and malformed rows`() {
+        fun historyFails(rows: String) = runCatching {
+            ModelCatalogJson.parseCatalog(historyDoc(
+                """{"name":"model.litertlm","sha256":"${"c".repeat(64)}","history":[$rows]}"""))
+        }.isFailure
+
+        // Over the 3-revision bound.
+        assertTrue(historyFails(
+            (1..4).joinToString(",") { """{"name":"model.litertlm","sha256":"${it.toString().repeat(64)}"}""" }))
+        // A row naming another file.
+        assertTrue(historyFails("""{"name":"other.onnx","sha256":"${"b".repeat(64)}"}"""))
+        // A sha duplicating the current pin (case-insensitive).
+        assertTrue(historyFails("""{"name":"model.litertlm","sha256":"${"C".repeat(64)}"}"""))
+        // A duplicate row sha.
+        assertTrue(historyFails(
+            """{"name":"model.litertlm","sha256":"${"b".repeat(64)}"},""" +
+                """{"name":"model.litertlm","sha256":"${"b".repeat(64)}"}"""))
+        // A non-64-hex sha.
+        assertTrue(historyFails("""{"name":"model.litertlm","sha256":"abc"}"""))
+        // A non-positive size.
+        assertTrue(historyFails("""{"name":"model.litertlm","sha256":"${"b".repeat(64)}","size":0}"""))
+        // An unknown row key (dead keys must fail the parse, PR #28's rule).
+        assertTrue(historyFails("""{"name":"model.litertlm","sha256":"${"b".repeat(64)}","note":"x"}"""))
+        // A row missing its name or sha256.
+        assertTrue(historyFails("""{"name":"model.litertlm"}"""))
+        assertTrue(historyFails("""{"sha256":"${"b".repeat(64)}"}"""))
+    }
 }

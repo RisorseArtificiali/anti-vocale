@@ -1,5 +1,7 @@
 package com.antivocale.app.data
 
+import com.antivocale.app.data.catalog.CatalogPin
+import com.antivocale.app.data.catalog.ModelCatalogJson
 import com.antivocale.app.transcription.ModelFamilySupport
 import okhttp3.OkHttpClient
 import org.json.JSONArray
@@ -245,7 +247,21 @@ class HuggingFaceRepoListing(
  */
 object ExternalModelEntryJson {
 
-    data class EntryFile(val name: String, val url: String, val sha256: String, val size: Long)
+    /**
+     * TASK-1226 slice 1: [pinHistory] carries the entry's superseded pins
+     * (same wire shape as the built-in catalog file objects). The import
+     * itself still downloads and verifies against the CURRENT
+     * [sha256]/[size]; the record it writes pins the actual imported
+     * bytes, so the load gate never consults the catalog. The field is
+     * schema completeness for the slices that read it.
+     */
+    data class EntryFile(
+        val name: String,
+        val url: String,
+        val sha256: String,
+        val size: Long,
+        val pinHistory: List<CatalogPin> = emptyList(),
+    )
 
     /**
      * TASK-1007: a supplement rides OUTSIDE [Entry.files] (completeness is
@@ -293,7 +309,15 @@ object ExternalModelEntryJson {
                     throw IllegalArgumentException(
                         "entry file ${f.optString("name")} is missing its size; entries must declare it")
                 }
-                add(EntryFile(f.getString("name"), f.getString("url"), sha, f.getLong("size")))
+                add(EntryFile(
+                    f.getString("name"), f.getString("url"), sha, f.getLong("size"),
+                    pinHistory = ModelCatalogJson.parsePinHistory(
+                        f.optJSONArray("history"),
+                        "entry '${o.optString("name")}'",
+                        f.getString("name"),
+                        sha,
+                    ),
+                ))
             }
         }
         if (files.isEmpty()) throw IllegalArgumentException("entry has no files")

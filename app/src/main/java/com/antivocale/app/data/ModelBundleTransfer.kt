@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.antivocale.app.data.catalog.BundledCatalog
 import com.antivocale.app.data.catalog.CatalogEntry
+import com.antivocale.app.data.catalog.CatalogFile
 import com.antivocale.app.data.catalog.CatalogVariant
 import com.antivocale.app.data.download.CatalogModelValidator
 import com.antivocale.app.transcription.SherpaModelManager
@@ -168,8 +169,9 @@ object ModelBundleTransfer {
      * hijack an unrelated card), the variant resolves (the manifest's
      * dirName when it names one of the entry's variants, else the entry's
      * only variant), AND the bundle's pinned bytes are the catalog
-     * variant's pinned bytes: the card must not vouch for weights the
-     * catalog never named.
+     * variant's pinned bytes (the current pin or a shipped-history
+     * revision, TASK-1226 slice 1): the card must not vouch for weights
+     * the catalog never named.
      */
     private fun linkedCatalogRefFor(params: ModelBundleCodec.RecordParams): LinkedCatalogRef? {
         val entryId = params.catalogEntryId ?: return null
@@ -195,13 +197,16 @@ object ModelBundleTransfer {
             // Files are guaranteed present by the key-set rule; a supplement
             // is pin-checked only when the bundle carries it (an install that
             // never armed biasing legitimately exports without one).
-            return variant.files.all { catalogFile ->
+            fun bundlePinIsAccepted(catalogFile: CatalogFile): Boolean {
                 // Unpinned catalog files (none today, TASK-661 pins all)
                 // ride unconstrained.
-                catalogFile.sha256 == null || params.filePins[catalogFile.name] == catalogFile.sha256
-            } && variant.supplements
-                .filter { it.name in keys }
-                .all { it.sha256 == null || params.filePins[it.name] == it.sha256 }
+                val accepted = catalogFile.acceptableShas()
+                if (accepted.isEmpty()) return true
+                val bundlePin = params.filePins[catalogFile.name] ?: return false
+                return bundlePin in accepted
+            }
+            return variant.files.all(::bundlePinIsAccepted) &&
+                variant.supplements.filter { it.name in keys }.all(::bundlePinIsAccepted)
         }
 
         // TASK-1155: an unstamped (pre-variant) manifest resolves by PINS on a

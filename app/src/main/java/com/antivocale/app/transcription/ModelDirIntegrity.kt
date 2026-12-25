@@ -3,6 +3,7 @@ package com.antivocale.app.transcription
 import com.antivocale.app.data.catalog.CatalogVariant
 import com.antivocale.app.data.download.DownloadedModelIntegrity
 import com.antivocale.app.data.download.HashVerifier
+import com.antivocale.app.data.download.PinHeals
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
@@ -23,10 +24,18 @@ import java.util.concurrent.ConcurrentHashMap
  *   seconds).
  *
  * TASK-482: the pin pass is shared with the external-model backend
- * ([verifyPins]) and its verdicts are cached per (path, length, lastModified)
+ * ([verifyPins]) and its verdicts are cached per (path, length,
+ * lastModified, accepted-sha set)
  * so a re-initialize (keep-alive unload, backend switch, benchmark) does not
  * re-hash ~862MB on the request hot path; the boundary lives on
  * [PinVerdictCache].
+ *
+ * TASK-1226 slice 1: catalog-backed gates accept the file's SHIPPED-PIN
+ * HISTORY ([acceptablePinSets]: the current pin, possibly the PinHeals
+ * overlay replacement, then the superseded revisions), so an install made
+ * on an older shipped pin keeps loading when the catalog re-pins; bytes
+ * matching no accepted sha fail exactly as before. Download and completion
+ * checks stay latest-only (their callers build single-sha maps).
  *
  * [verify] is pure I/O (no Android types) so the decision is unit-testable;
  * the caller owns the failure UX and the heal.
@@ -43,25 +52,26 @@ object ModelDirIntegrity {
 
     /**
      * TASK-482: remembers which files already passed the SHA-pin check, one
-     * entry per path holding the (length, lastModified, pin) descriptor it
-     * verified (so a stats change or a different pin re-verifies, and no
-     * superseded generation accumulates). CONSCIOUS BOUNDARY (the measured
-     * decision the task asked for): same-length bit rot that also preserves
-     * mtime after one clean verify stays undetected until the next process
-     * start, exactly the marker-sidecar boundary the unpinned-file test below
-     * documents; the alternative (re-hashing every load) costs 1.7-3.4s per
-     * reload of the default model.
+     * entry per path holding the (length, lastModified, accepted-shas)
+     * descriptor it verified (so a stats change or a different acceptance
+     * set re-verifies, and no superseded generation accumulates). CONSCIOUS
+     * BOUNDARY (the measured decision the task asked for): same-length bit
+     * rot that also preserves mtime after one clean verify stays undetected
+     * until the next process start, exactly the marker-sidecar boundary the
+     * unpinned-file test below documents; the alternative (re-hashing every
+     * load) costs 1.7-3.4s per reload of the default model.
      */
     class PinVerdictCache {
         private val verified = ConcurrentHashMap<String, String>()
 
-        private fun descriptor(f: File, pin: String) = "${f.length()}:${f.lastModified()}:$pin"
+        private fun descriptor(f: File, accepted: List<String>) =
+            "${f.length()}:${f.lastModified()}:${accepted.joinToString(",")}"
 
-        fun isVerified(f: File, pin: String): Boolean =
-            verified[f.path] == descriptor(f, pin)
+        fun isVerified(f: File, accepted: List<String>): Boolean =
+            verified[f.path] == descriptor(f, accepted)
 
-        fun rememberVerified(f: File, pin: String) {
-            verified[f.path] = descriptor(f, pin)
+        fun rememberVerified(f: File, accepted: List<String>) {
+            verified[f.path] = descriptor(f, accepted)
         }
     }
 
@@ -69,15 +79,27 @@ object ModelDirIntegrity {
     private val defaultPinCache = PinVerdictCache()
 
     /**
-     * TASK-482: the ONE load gate: structural checks for every file plus
-     * SHA-pin verification, as the external-model backend consumes it
-     * (its records pin every file at import: server pin or
-     * trust-on-first-use). Missing files are the completeness layer's job,
-     * not a gate failure.
+     * The gate with single-sha pins (an external record's import-time pins,
+     * a hand-built map): each sha is the file's one accepted revision.
+     * Catalog variants must NOT go through this adapter - it narrows
+     * acceptance to one sha; they compose [healedAcceptablePinSets] and
+     * [verifyAccepted] instead. Missing files are the completeness layer's
+     * job, not a gate failure.
      */
     fun verify(
         dir: File,
         pins: Map<String, String>,
+        pinCache: PinVerdictCache = defaultPinCache,
+    ): List<Failure> = verifyAccepted(dir, pins.mapValues { listOf(it.value) }, pinCache)
+
+    /**
+     * TASK-1226 slice 1: the gate with a per-file acceptance set, the
+     * catalog-backed form ([acceptablePinSets] output): a file passes when
+     * its bytes match ANY accepted sha, newest revision first.
+     */
+    fun verifyAccepted(
+        dir: File,
+        pinSets: Map<String, List<String>>,
         pinCache: PinVerdictCache = defaultPinCache,
     ): List<Failure> {
         val structural = runCatching {
@@ -87,32 +109,68 @@ object ModelDirIntegrity {
             // crash out of the Result contract (review F5).
             return listOf(Failure(dir, "unreadable: ${e.message}", unreadable = true))
         }.map { Failure(it.file, it.reason, it.unreadable) }
-        return (structural + verifyPins(dir, pins, pinCache)).distinctBy { it.file.path }
+        return (structural + verifyPinsAccepted(dir, pinSets, pinCache)).distinctBy { it.file.path }
     }
 
     /**
-     * The variant's sha-pinned files as a name-to-sha map. TASK-1177: the
-     * ONE builder, shared by this gate and the llm lane's pin gate (the
-     * sherpa loader and the downloader carry their own copies; consolidate
-     * them here the next time those files open).
+     * The variant's sha-pinned files as a name-to-sha map (the CURRENT
+     * revisions only; the load gates overlay this with PinHeals and feed
+     * the result to [acceptablePinSets]). TASK-1177: the ONE builder,
+     * shared by the llm lane's pin gate (the sherpa loader's inline copy
+     * was consolidated onto it by TASK-1226; the downloader keeps its own
+     * latest-only build by design, the completion check's contract).
      */
     fun pinnedFiles(variant: CatalogVariant): Map<String, String> =
         variant.files.filter { it.sha256 != null }.associate { it.name to it.sha256!! }
 
     /**
-     * Verifies [dir] against [variant]. Returns the failures (empty = healthy).
-     * Files with extensions other than .onnx/.txt are not content-checked
-     * here; their existence is the completeness layer's job
-     * ([CatalogModelValidator]).
+     * TASK-1226 slice 1: the load gate's acceptance map for a catalog
+     * variant - each pinned file's acceptable shas, newest revision first:
+     * [latest] (the catalog's current pin, possibly a gate-supplied
+     * replacement) then the shipped history. A working install made on an
+     * older shipped pin keeps passing. The per-file rule derives through
+     * [CatalogFile.acceptableShas], its one home.
+     */
+    fun acceptablePinSets(
+        variant: CatalogVariant,
+        latest: Map<String, String> = pinnedFiles(variant),
+    ): Map<String, List<String>> = buildMap {
+        for (f in variant.files) {
+            val accepted = f.acceptableShas(latest[f.name])
+            if (accepted.isNotEmpty()) put(f.name, accepted)
+        }
+    }
+
+    /**
+     * TASK-1226 slice 1: the composition BOTH catalog-backed load gates
+     * consume - the current pins with this device's PinHeals replacements
+     * applied, then the shipped history - so a third gate copies the right
+     * sequence instead of re-deriving it. Pure: the heal-store init stays
+     * with the call sites (they own the Context).
+     */
+    fun healedAcceptablePinSets(
+        variant: CatalogVariant,
+        latest: Map<String, String> = pinnedFiles(variant),
+    ): Map<String, List<String>> =
+        acceptablePinSets(variant, PinHeals.overlay(variant.dirName, latest))
+
+    /**
+     * Verifies [dir] against [variant], history-aware. TEST-FACING
+     * convenience: it does NOT apply the PinHeals overlay (the production
+     * gates compose [healedAcceptablePinSets] so a healed dir keeps
+     * loading); a production caller must not use it. Returns the failures
+     * (empty = healthy). Files with extensions other than .onnx/.txt are
+     * not content-checked here; their existence is the completeness
+     * layer's job ([CatalogModelValidator]).
      */
     fun verify(
         dir: File,
         variant: CatalogVariant,
         verifyPins: Boolean = true,
         pinCache: PinVerdictCache = defaultPinCache,
-    ): List<Failure> = verify(
+    ): List<Failure> = verifyAccepted(
         dir,
-        if (verifyPins) pinnedFiles(variant) else emptyMap(),
+        if (verifyPins) acceptablePinSets(variant) else emptyMap(),
         pinCache,
     )
 
@@ -133,25 +191,37 @@ object ModelDirIntegrity {
     )
 
     /**
-     * TASK-482: the SHA-pin half of the gate, exposed for the pin-map
-     * contract test. Missing files are the completeness layer's job, not a
-     * pin failure.
+     * TASK-482: the SHA-pin half of the gate with single-sha pins, exposed
+     * for the pin-map contract test. Missing files are the completeness
+     * layer's job, not a pin failure.
      */
     fun verifyPins(
         dir: File,
         pins: Map<String, String>,
         pinCache: PinVerdictCache = defaultPinCache,
+    ): List<Failure> = verifyPinsAccepted(dir, pins.mapValues { listOf(it.value) }, pinCache)
+
+    /**
+     * The SHA-pin half of the gate over acceptance sets: a file passes
+     * when its bytes match ANY accepted sha (newest first). Missing files
+     * are the completeness layer's job, not a pin failure.
+     */
+    fun verifyPinsAccepted(
+        dir: File,
+        pinSets: Map<String, List<String>>,
+        pinCache: PinVerdictCache = defaultPinCache,
     ): List<Failure> =
-        pins.mapNotNull { (name, expected) ->
+        pinSets.mapNotNull { (name, accepted) ->
             val onDisk = File(dir, name)
             if (!onDisk.isFile) return@mapNotNull null
-            if (pinCache.isVerified(onDisk, expected)) return@mapNotNull null
+            if (pinCache.isVerified(onDisk, accepted)) return@mapNotNull null
             val actual = runCatching { HashVerifier.sha256(onDisk) }.getOrNull()
                 ?: return@mapNotNull Failure(onDisk, "unreadable", unreadable = true)
-            if (!actual.equals(expected, ignoreCase = true)) {
-                Failure(onDisk, "SHA-256 mismatch (pinned $expected)")
+            if (accepted.none { actual.equals(it, ignoreCase = true) }) {
+                Failure(onDisk, "SHA-256 mismatch (pinned ${accepted.first()}; " +
+                    "${accepted.size} shipped revision(s) accepted)")
             } else {
-                pinCache.rememberVerified(onDisk, expected)
+                pinCache.rememberVerified(onDisk, accepted)
                 null
             }
         }

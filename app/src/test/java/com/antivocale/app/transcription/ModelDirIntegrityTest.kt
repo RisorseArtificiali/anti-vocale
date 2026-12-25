@@ -1,6 +1,7 @@
 package com.antivocale.app.transcription
 
 import com.antivocale.app.data.catalog.CatalogFile
+import com.antivocale.app.data.catalog.CatalogPin
 import com.antivocale.app.data.catalog.CatalogVariant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -214,5 +215,87 @@ class ModelDirIntegrityTest {
 
         assertEquals(listOf("encoder.int8.onnx"), failures.map { it.file.name })
         assertTrue(failures.single().reason.contains("SHA-256"))
+    }
+
+    // ---- shipped-pin history (TASK-1226 slice 1) ----
+
+    @Test
+    fun `bytes matching an older shipped pin in the history pass the gate`() {
+        val dir = tmp.newFolder()
+        // The install holds the OLD shipped revision; the catalog re-pinned
+        // to new bytes. The history row keeps the install loading (the
+        // 1.19.2 transition class, TASK-1222's cost made moot).
+        val oldBytes = onnxBytes().also { it[1000] = 0x41 }
+        val newBytes = onnxBytes().also { it[1000] = 0x42 }
+        writeOnnx(dir, "encoder.int8.onnx", oldBytes)
+        File(dir, "encoder.int8.onnx.size").writeText(oldBytes.size.toString())
+
+        val failures = ModelDirIntegrity.verify(dir, variant(
+            CatalogFile(
+                "encoder.int8.onnx",
+                sha256 = sha256(newBytes),
+                pinHistory = listOf(
+                    CatalogPin("encoder.int8.onnx", sha256(oldBytes), oldBytes.size.toLong())),
+            )))
+
+        assertTrue("an old-pin install must keep loading, got $failures", failures.isEmpty())
+    }
+
+    @Test
+    fun `bytes matching no accepted sha still fail with the history present`() {
+        val dir = tmp.newFolder()
+        val oldBytes = onnxBytes().also { it[1000] = 0x41 }
+        // Neither the current pin nor the history row: unknown bytes fail
+        // exactly as before (the history widens acceptance, never removes
+        // the mismatch verdict).
+        writeOnnx(dir, "encoder.int8.onnx", onnxBytes().also { it[1000] = 0x7f })
+        File(dir, "encoder.int8.onnx.size").writeText(oldBytes.size.toString())
+
+        val failures = ModelDirIntegrity.verify(dir, variant(
+            CatalogFile(
+                "encoder.int8.onnx",
+                sha256 = sha256(onnxBytes().also { it[1000] = 0x42 }),
+                pinHistory = listOf(CatalogPin("encoder.int8.onnx", sha256(oldBytes))),
+            )))
+
+        assertEquals(listOf("encoder.int8.onnx"), failures.map { it.file.name })
+        assertTrue(failures.single().reason.contains("SHA-256"))
+    }
+
+    @Test
+    fun `acceptablePinSets lists current-then-history and skips unpinned files`() {
+        val variant = variant(
+            CatalogFile(
+                "encoder.int8.onnx",
+                sha256 = "c".repeat(64),
+                pinHistory = listOf(CatalogPin("encoder.int8.onnx", "b".repeat(64))),
+            ),
+            CatalogFile("unpinned.onnx"),
+        )
+
+        assertEquals(
+            mapOf("encoder.int8.onnx" to listOf("c".repeat(64), "b".repeat(64))),
+            ModelDirIntegrity.acceptablePinSets(variant))
+    }
+
+    @Test
+    fun `verifyPinsAccepted accepts any revision and a changed set re-verifies on the warm cache`() {
+        val dir = tmp.newFolder()
+        val oldBytes = onnxBytes().also { it[1000] = 0x11 }
+        writeOnnx(dir, "encoder.int8.onnx", oldBytes)
+        val cache = ModelDirIntegrity.PinVerdictCache()
+
+        val oldSet = mapOf("encoder.int8.onnx" to listOf("b".repeat(64), sha256(oldBytes)))
+        assertTrue(ModelDirIntegrity.verifyPinsAccepted(dir, oldSet, cache).isEmpty())
+
+        // A warm cache answers only for the set it verified: a GROWN set
+        // (a new shipped revision appended) re-hashes and still accepts.
+        val grownSet = mapOf(
+            "encoder.int8.onnx" to listOf("b".repeat(64), sha256(oldBytes), "d".repeat(64)))
+        assertTrue(ModelDirIntegrity.verifyPinsAccepted(dir, grownSet, cache).isEmpty())
+
+        // A set that no longer contains the on-disk sha re-verifies and fails.
+        val wrongSet = mapOf("encoder.int8.onnx" to listOf("b".repeat(64)))
+        assertEquals(1, ModelDirIntegrity.verifyPinsAccepted(dir, wrongSet, cache).size)
     }
 }

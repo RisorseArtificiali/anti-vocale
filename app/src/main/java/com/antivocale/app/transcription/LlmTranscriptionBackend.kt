@@ -161,9 +161,14 @@ class LlmTranscriptionBackend @Inject constructor(
                 ?: return@withContext null
             val pins = ModelDirIntegrity.pinnedFiles(variant)
             if (pins.isEmpty()) return@withContext null
+            // TASK-1226 slice 1: the acceptance map rides the shipped-pin
+            // history after the heal overlay, so an install made on an older
+            // shipped pin keeps loading when the catalog re-pins (the gemma-4
+            // class, TASK-1222); bytes matching no accepted sha still fail.
             PinHeals.init(context.filesDir)
             val verdict = ModelDirIntegrity.split(
-                ModelDirIntegrity.verify(dir, PinHeals.overlay(variant.dirName, pins)))
+                ModelDirIntegrity.verifyAccepted(dir,
+                    ModelDirIntegrity.healedAcceptablePinSets(variant, pins)))
             when {
                 verdict.unreadable.isNotEmpty() -> Result.failure(TranscriptionException.ModelLoadError(
                     "could not read the model files in ${dir.name}: " +
