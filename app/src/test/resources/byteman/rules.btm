@@ -17,3 +17,11 @@ IF java.lang.Boolean.getBoolean("byteman.nka.race") == true
 DO java.lang.System.setProperty("byteman.nka.froze", "1"),
    waitFor(key, 5000)
 ENDRULE
+RULE hold the dispatch-race drain at its in-window notification post
+CLASS com.antivocale.app.service.InferenceService
+METHOD updateNotification
+AT ENTRY
+IF java.lang.Boolean.getBoolean("byteman.drain.hold") == true && java.lang.System.getProperty("byteman.drain.held") == null
+DO java.lang.System.setProperty("byteman.drain.held", "1"),
+   waitFor("drain-hold", 5000)
+ENDRULE
