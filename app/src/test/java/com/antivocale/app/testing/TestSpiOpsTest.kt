@@ -1280,7 +1280,7 @@ class TestSpiOpsTest {
         try {
             val models = java.io.File(files.getRoot(), "models").apply { mkdirs() }
             // TASK-1281: zero bytes freed, decision still recorded; the
-            // ack's verdict is the decision, not the total.
+            // ack's verdict is the clean disk, not the total.
             java.io.File(models, "gemma-3n-E4B-it-int4.litertlm").writeBytes(ByteArray(0))
             io.mockk.every { context.filesDir } returns files.getRoot()
             val withContext = TestSpiOps(fake, com.antivocale.app.data.ExternalModelStore(fake), fakeImporter, context)
@@ -1299,6 +1299,78 @@ class TestSpiOpsTest {
             assertEquals(0, state.getJSONArray("found").length())
             assertEquals("free", state.getString("decision"))
         } finally {
+            files.delete()
+        }
+    }
+
+    @Test
+    fun `retired_model_choose free answers the error envelope over a stale recorded decision`() = runTest {
+        val context = io.mockk.mockk<android.content.Context>()
+        val files = org.junit.rules.TemporaryFolder()
+        files.create()
+        val models = java.io.File(files.getRoot(), "models").apply { mkdirs() }
+        // The undeletable reappeared artifact: a read-only directory cannot
+        // lose its children (POSIX unlink needs the parent's write bit), so
+        // the pass frees nothing however hard it tries.
+        val survivor = java.io.File(models, "gemma-3n-e2b").apply { mkdirs() }
+        java.io.File(survivor, "gemma-3n-E2B-it-int4.litertlm").writeBytes(ByteArray(64))
+        assertTrue(survivor.setWritable(false))
+        try {
+            // The stale decision: an earlier clean pass recorded CHOICE_FREE
+            // and the artifact reappeared after it (the import card copies
+            // the picked file under its display name, so a retired-named
+            // re-import recreates exactly this state).
+            fake._retiredModelChoice.value = "free"
+            io.mockk.every { context.filesDir } returns files.getRoot()
+            val withContext = TestSpiOps(fake, com.antivocale.app.data.ExternalModelStore(fake), fakeImporter, context)
+
+            val free = JSONObject(withContext.handle(TestSpiOps.OP_RETIRED_MODEL_CHOOSE, value = "free"))
+
+            // TASK-1284: the verdict keys on the post-pass disk state, not
+            // the recorded decision; the survivor answers the error envelope
+            // and the stale free cannot mask a pass that freed nothing.
+            assertTrue(free.has("error"))
+            assertTrue(free.getString("error").contains("retired artifacts remain"))
+            assertTrue(survivor.exists())
+            // The read instrument exposes the survivor and the untouched
+            // stale decision: the ack fields stay truthful either way.
+            val state = JSONObject(withContext.handle(TestSpiOps.OP_RETIRED_MODEL_STATE))
+            assertEquals(1, state.getJSONArray("found").length())
+            assertEquals("free", state.getString("decision"))
+        } finally {
+            // Give TemporaryFolder's cleanup back the write bit it needs.
+            survivor.setWritable(true)
+            files.delete()
+        }
+    }
+
+    @Test
+    fun `retired_model_choose free answers the error envelope for a byte-ful partial pass`() = runTest {
+        val context = io.mockk.mockk<android.content.Context>()
+        val files = org.junit.rules.TemporaryFolder()
+        files.create()
+        val models = java.io.File(files.getRoot(), "models").apply { mkdirs() }
+        java.io.File(models, "gemma-3n-E4B-it-int4.litertlm").writeBytes(ByteArray(32))
+        val survivor = java.io.File(models, "gemma-3n-e2b").apply { mkdirs() }
+        java.io.File(survivor, "gemma-3n-E2B-it-int4.litertlm").writeBytes(ByteArray(64))
+        assertTrue(survivor.setWritable(false))
+        try {
+            io.mockk.every { context.filesDir } returns files.getRoot()
+            val withContext = TestSpiOps(fake, com.antivocale.app.data.ExternalModelStore(fake), fakeImporter, context)
+
+            val free = JSONObject(withContext.handle(TestSpiOps.OP_RETIRED_MODEL_CHOOSE, value = "free"))
+
+            // The verdict is the survivor, never the freed total: the error
+            // envelope carries the bytes that did go away (TASK-1270's
+            // accounting) while no decision is recorded over the remains.
+            assertTrue(free.has("error"))
+            assertEquals(32L, free.getLong("freedBytes"))
+            assertFalse(java.io.File(models, "gemma-3n-E4B-it-int4.litertlm").exists())
+            assertTrue(survivor.exists())
+            assertNull(fake._retiredModelChoice.value)
+        } finally {
+            // Give TemporaryFolder's cleanup back the write bit it needs.
+            survivor.setWritable(true)
             files.delete()
         }
     }

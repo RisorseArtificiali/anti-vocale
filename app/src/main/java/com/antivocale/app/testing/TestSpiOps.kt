@@ -1689,15 +1689,22 @@ internal class TestSpiOps(
                 freed = com.antivocale.app.receiver.RetiredModelCleanup.freeFoundIfPresent(context, preferences)
                     ?: return JSONObject().put("op", OP_RETIRED_MODEL_CHOOSE)
                         .put("error", "no retired artifacts present; nothing to free").toString()
-                // TASK-1281: freedBytes 0 alone is ambiguous (an empty
-                // artifact deletes successfully), so the gate reads the
-                // recorded decision; a byte-ful partial pass keeps its
-                // success envelope (TASK-1270), a partial that freed
-                // nothing answers the error envelope.
-                val decision = preferences.retiredModelChoice.firstOrNull()
-                if (freed == 0L && decision != com.antivocale.app.receiver.RetiredModelCleanup.CHOICE_FREE) {
-                    return JSONObject().put("op", OP_RETIRED_MODEL_CHOOSE)
-                        .put("error", "delete failed; nothing was freed").toString()
+                // TASK-1284: the verdict keys on the post-pass disk state,
+                // the same re-check discipline freeUp itself uses to record
+                // the decision (existence on disk, never the delete return
+                // values). A persisted free attests an EARLIER pass, so a
+                // reappeared artifact whose delete fails or frees nothing
+                // must answer the error envelope instead of riding the stale
+                // decision; a byte-ful partial carries the bytes that did go
+                // away, and a clean disk answers success even at 0 bytes (an
+                // empty artifact deletes successfully, TASK-1281).
+                val survivors = com.antivocale.app.data.catalog.RetiredModelDirs.scan(
+                    java.io.File(context.filesDir, com.antivocale.app.data.catalog.RetiredModelDirs.MODELS_SUBDIR))
+                if (survivors.isNotEmpty()) {
+                    val envelope = JSONObject().put("op", OP_RETIRED_MODEL_CHOOSE)
+                        .put("error", "delete incomplete; retired artifacts remain")
+                    if (freed > 0L) envelope.put("freedBytes", freed)
+                    return envelope.toString()
                 }
             }
             "reset" -> preferences.clearRetiredModelChoice()
