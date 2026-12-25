@@ -9,7 +9,7 @@ DO debug("BYTEMAN: writer frozen inside window"),
    waitFor(key, 5000)
 ENDRULE
 RULE freeze worker before it claims work
-CLASS com.antivocale.app.transcription.NativeKeepAlive
+CLASS com.antivocale.app.util.NativeKeepAlive
 METHOD beginWork
 AT ENTRY
 BIND key = "nka-begin-" + System.identityHashCode($0)
