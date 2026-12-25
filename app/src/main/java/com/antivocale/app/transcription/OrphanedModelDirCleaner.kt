@@ -35,7 +35,10 @@ private const val TAG = "OrphanedModelDirCleaner"
  *                      parent of the external-import root `files/models/external`
  *                      ([com.antivocale.app.data.EXTERNAL_MODELS_DIR_NAME]); without the guard
  *                      every startup sweep deleted all imported models. Compared by canonical path.
- * @return Total bytes reclaimed across all deleted directories.
+ * @return Total bytes that actually left the disk: each fully deleted dir contributes
+ *         its measured size, and a partially emptied one the bytes its own failed pass
+ *         did remove (measured before vs after; the boolean only says something
+ *         survived, TASK-1293).
  */
 fun cleanOrphanedModelDirs(
     storageDir: File,
@@ -65,6 +68,13 @@ fun cleanOrphanedModelDirs(
                     totalReclaimed += size
                     Log.i(TAG, "Deleted orphaned model dir '${dir.name}' (${formatFileSize(size)})")
                 } else {
+                    // TASK-1293: deleteRecursively may have removed some
+                    // children before failing; the count is the dir's own
+                    // before/after size, not the boolean.
+                    val remaining = runCatching {
+                        dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+                    }.getOrDefault(0L)
+                    totalReclaimed += (size - remaining).coerceAtLeast(0L)
                     Log.w(TAG, "Failed to delete orphaned model dir '${dir.name}' (deleteRecursively returned false)")
                 }
             } catch (e: Exception) {

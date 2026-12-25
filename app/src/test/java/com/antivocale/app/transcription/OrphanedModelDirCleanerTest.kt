@@ -43,6 +43,35 @@ class OrphanedModelDirCleanerTest {
     }
 
     @Test
+    fun `a partially emptied orphan counts the bytes its failed pass did remove`() {
+        val storage = tmp.newFolder("models")
+        dirWithFile(storage, "gemma-4-e2b")
+        // The partially deletable tree: the writable top-level child goes
+        // away, but the read-only grandchild dir cannot lose its own
+        // children (POSIX unlink needs the parent's write bit), so the
+        // sweep removes some children, fails on the locked one and the
+        // survivor stays on disk.
+        val survivor = File(storage, "stale-variant").apply { mkdirs() }
+        File(survivor, "removable.bin").writeBytes(ByteArray(64))
+        val lockedDir = File(survivor, "locked").apply { mkdirs() }
+        File(lockedDir, "weights.bin").writeBytes(ByteArray(128))
+        assertTrue(lockedDir.setWritable(false))
+        try {
+            val reclaimed = cleanOrphanedModelDirs(storage, setOf("gemma-4-e2b"))
+
+            // TASK-1293: the boolean only says something survived, so the
+            // count is the dir's own before/after size: the 64 bytes DID
+            // leave the disk and must be counted, the locked 128 must not.
+            assertEquals(64L, reclaimed)
+            assertFalse(File(survivor, "removable.bin").exists())
+            assertTrue(File(lockedDir, "weights.bin").exists())
+        } finally {
+            // Give TemporaryFolder's cleanup back the write bit it needs.
+            lockedDir.setWritable(true)
+        }
+    }
+
+    @Test
     fun `protected dirs are matched by canonical path, not by spelling`() {
         val storage = tmp.newFolder("models")
         val external = dirWithFile(storage, "external")
