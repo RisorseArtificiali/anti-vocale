@@ -1,5 +1,5 @@
 {
-  "encoderSha256": "b43072e1b721f18a3df03fcfeb763ff7c4debdf29843598a3aba2f703e2780a3",
+  "encoderSha256": "11c856ea0e80397aeff33bdb14ff80e7adf67d331da1797626a9c57b16aa1250",
   "entry": "parakeet-ultra.json",
   "family": "TRANSDUCER",
   "generatedBy": "scripts/extract-metadata-fixtures.py --community",
