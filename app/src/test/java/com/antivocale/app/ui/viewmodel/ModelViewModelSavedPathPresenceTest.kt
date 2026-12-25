@@ -2,6 +2,7 @@ package com.antivocale.app.ui.viewmodel
 
 import com.antivocale.app.testing.attachBundledCatalog
 import com.antivocale.app.testing.await
+import com.antivocale.app.testing.awaitTimeoutMessage
 import com.antivocale.app.testing.mockStrContext
 import android.content.Context
 import com.antivocale.app.data.ActiveModelRepository
@@ -21,6 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
@@ -120,13 +122,50 @@ class ModelViewModelSavedPathPresenceTest : ViewModelTeardownTest() {
     private fun gigaamVariants(): Set<String>? =
         viewModel.catalogStates.value[BuiltInBackendIds.GIGAAM]?.downloadedVariants
 
+    /** TASK-1271 AC7: the observable state of the hops the presence awaits
+     *  poll (the saved-path preference -> the ViewModel's re-derivation ->
+     *  catalogStates), rendered for the await timeout message ONLY (the
+     *  helper never evaluates this on the green path). The saved path
+     *  renders relative to this test's filesRoot sandbox, so no absolute
+     *  path can reach a log a public CI run keeps. */
+    private fun chainState(): String = buildString {
+        val savedPath = fakePrefs._sherpaModelPath(BuiltInBackendIds.GIGAAM).value
+        append("savedPath=").append(sandboxRelative(savedPath))
+        append('\n')
+        append("provider.records=").append(recordsProvider.records.value.size).append(" records")
+        append('\n')
+        append("catalogStates=")
+        viewModel.catalogStates.value.entries
+            .joinTo(this, separator = ", ") { (id, s) -> "$id=${s.downloadedVariants}" }
+        append('\n')
+        append("backend=").append(fakePrefs._transcriptionBackend.value)
+    }
+
+    /** Sandbox-relative rendering of a path for the timeout message: null
+     *  stays null, a path inside [filesRoot] loses the sandbox prefix, and
+     *  anything outside keeps only its file name. */
+    private fun sandboxRelative(path: String?): String {
+        if (path == null) return "null"
+        val file = File(path)
+        return file.relativeToOrNull(filesRoot)?.path ?: file.name
+    }
+
+    /** TASK-1271 AC7: the class's one await shape; binding the renderer
+     *  HERE means a future await cannot silently ship without the hop
+     *  state. Deliberate opt-outs still call the raw [await]. */
+    private suspend fun TestScope.awaitChain(
+        what: String,
+        budgetMs: Long = 30_000,
+        predicate: suspend () -> Boolean,
+    ) = await(what, budgetMs = budgetMs, state = ::chainState, predicate = predicate)
+
     // ---- (a) the presence join (AC#1) ----
 
     @Test
     fun `a saved-path legacy v3 marks the variant present and resolves the card path`() = runTest {
         val legacy = legacyV3Dir()
         viewModel = buildViewModel(legacy.absolutePath)
-        await("v3 present via the saved path, no storage copy") {
+        awaitChain("v3 present via the saved path, no storage copy") {
             gigaamVariants() == setOf("v3")
         }
         // The card's path slot carries the legacy location (Use's stale-path
@@ -140,7 +179,7 @@ class ModelViewModelSavedPathPresenceTest : ViewModelTeardownTest() {
     fun `a null saved path joins nothing`() = runTest {
         legacyV3Dir()
         viewModel = buildViewModel(null)
-        await("the gigaam entry state to land") {
+        awaitChain("the gigaam entry state to land") {
             viewModel.catalogStates.value.containsKey(BuiltInBackendIds.GIGAAM)
         }
         assertTrue("a null preference must not mark any variant present",
@@ -151,7 +190,7 @@ class ModelViewModelSavedPathPresenceTest : ViewModelTeardownTest() {
     @Test
     fun `a dangling saved path joins nothing`() = runTest {
         viewModel = buildViewModel(File(filesRoot, "gone/gigaam-v3").absolutePath)
-        await("the gigaam entry state to land") {
+        awaitChain("the gigaam entry state to land") {
             viewModel.catalogStates.value.containsKey(BuiltInBackendIds.GIGAAM)
         }
         assertTrue("a dangling preference must not mark any variant present",
@@ -164,7 +203,7 @@ class ModelViewModelSavedPathPresenceTest : ViewModelTeardownTest() {
         junk.mkdirs()
         File(junk, "junk.txt").writeText("right name, not a model")
         viewModel = buildViewModel(junk.absolutePath)
-        await("the gigaam entry state to land") {
+        awaitChain("the gigaam entry state to land") {
             viewModel.catalogStates.value.containsKey(BuiltInBackendIds.GIGAAM)
         }
         assertTrue("a dir failing variant validation must not mark the variant present",
@@ -178,11 +217,11 @@ class ModelViewModelSavedPathPresenceTest : ViewModelTeardownTest() {
         val legacy = legacyV3Dir()
         val v4 = v4StorageDir()
         viewModel = buildViewModel(legacy.absolutePath)
-        await("both variants present before the switch") {
+        awaitChain("both variants present before the switch") {
             gigaamVariants() == setOf("v3", "v4")
         }
         fakePrefs._sherpaModelPath(BuiltInBackendIds.GIGAAM).value = v4.absolutePath
-        await("the join reverts v3 after the switch") {
+        awaitChain("the join reverts v3 after the switch") {
             gigaamVariants() == setOf("v4")
         }
     }
@@ -193,15 +232,33 @@ class ModelViewModelSavedPathPresenceTest : ViewModelTeardownTest() {
     fun `deleting the legacy variant reclaims the dir, the parent and the saved path`() = runTest {
         val legacy = legacyV3Dir()
         viewModel = buildViewModel(legacy.absolutePath)
-        await("v3 present via the saved path") { gigaamVariants()?.contains("v3") == true }
+        awaitChain("v3 present via the saved path") { gigaamVariants()?.contains("v3") == true }
 
         viewModel.deleteModel(BuiltInBackendIds.GIGAAM, "v3")
-        await("the legacy dir reclaimed") { !legacy.exists() }
-        await("the pre-swap parent reclaimed") { !File(filesRoot, "gigaam-v3").exists() }
-        await("the saved path cleared") {
+        awaitChain("the legacy dir reclaimed") { !legacy.exists() }
+        awaitChain("the pre-swap parent reclaimed") { !File(filesRoot, "gigaam-v3").exists() }
+        awaitChain("the saved path cleared") {
             fakePrefs._sherpaModelPath(BuiltInBackendIds.GIGAAM).value == null
         }
-        await("the card reverted") { gigaamVariants()?.isEmpty() == true }
+        awaitChain("the card reverted") { gigaamVariants()?.isEmpty() == true }
+    }
+
+    /** TASK-1271 AC7: the presence chain, forced to expire, must show every
+     *  hop's observable state in the failure itself, with the saved path
+     * rendered relative to the sandbox (no absolute path in a public CI
+     * log). */
+    @Test
+    fun `a timeout failure carries each hop's state and no absolute path`() = runTest {
+        val legacy = legacyV3Dir()
+        viewModel = buildViewModel(legacy.absolutePath)
+        val message = awaitTimeoutMessage("a predicate that never holds", 60, ::chainState)
+        assertTrue("the saved-path hop must be present and non-null: $message",
+            message.contains("savedPath=") && !message.contains("savedPath=null"))
+        assertTrue("the provider hop must be present: $message", message.contains("provider.records="))
+        assertTrue("the catalog hop must be present: $message", message.contains("catalogStates="))
+        assertTrue("the backend hop must be present: $message", message.contains("\nbackend="))
+        assertTrue("the sandbox's absolute path must not leak: $message",
+            !message.contains(filesRoot.absolutePath))
     }
 
     // ---- (d) the AC#3 recorded decision, pinned mechanically ----
@@ -214,7 +271,7 @@ class ModelViewModelSavedPathPresenceTest : ViewModelTeardownTest() {
         // v4 storage copy; the legacy dir keeps a validating layout no live
         // reference points at anymore.
         viewModel = buildViewModel(v4.absolutePath)
-        await("v4 present via storage, v3 absent via the join") {
+        awaitChain("v4 present via storage, v3 absent via the join") {
             gigaamVariants() == setOf("v4")
         }
         // Let the init-time orphan sweep settle: it stays storage-dir-scoped
@@ -233,13 +290,13 @@ class ModelViewModelSavedPathPresenceTest : ViewModelTeardownTest() {
         val legacy = legacyV3Dir()
         v4StorageDir()
         viewModel = buildViewModel(legacy.absolutePath)
-        await("both variants present") { gigaamVariants() == setOf("v3", "v4") }
+        awaitChain("both variants present") { gigaamVariants() == setOf("v3", "v4") }
 
         viewModel.useModel(BuiltInBackendIds.GIGAAM, "v3")
         // The backend write is the activation's LAST preference write, so
         // waiting on it guarantees the path resolution already ran (the
         // path pref equals the legacy location from construction here).
-        await("the activation completed") {
+        awaitChain("the activation completed") {
             fakePrefs._transcriptionBackend.value == BuiltInBackendIds.GIGAAM
         }
         assertEquals("the tapped v3's saved copy wins over the v4 storage copy",
@@ -251,10 +308,10 @@ class ModelViewModelSavedPathPresenceTest : ViewModelTeardownTest() {
         val legacy = legacyV3Dir()
         val v4 = v4StorageDir()
         viewModel = buildViewModel(legacy.absolutePath)
-        await("both variants present") { gigaamVariants() == setOf("v3", "v4") }
+        awaitChain("both variants present") { gigaamVariants() == setOf("v3", "v4") }
 
         viewModel.useModel(BuiltInBackendIds.GIGAAM, "v4")
-        await("the activation completed") {
+        awaitChain("the activation completed") {
             fakePrefs._transcriptionBackend.value == BuiltInBackendIds.GIGAAM
         }
         // The negative direction of the affinity gate: a saved path that
@@ -273,12 +330,12 @@ class ModelViewModelSavedPathPresenceTest : ViewModelTeardownTest() {
         val v3Storage = variantDir(
             SherpaModelManager.of(BuiltInBackendIds.GIGAAM).getModelStorageDir(mockContext), "v3")
         viewModel = buildViewModel(legacy.absolutePath)
-        await("storage copies present beside the join") {
+        awaitChain("storage copies present beside the join") {
             gigaamVariants() == setOf("v3", "v4")
         }
         // The saved path dangles: presence survives through the storage scan.
         fakePrefs._sherpaModelPath(BuiltInBackendIds.GIGAAM).value = null
-        await("presence survives the join turning off") {
+        awaitChain("presence survives the join turning off") {
             gigaamVariants() == setOf("v3", "v4")
         }
         assertTrue(v3Storage.isDirectory)

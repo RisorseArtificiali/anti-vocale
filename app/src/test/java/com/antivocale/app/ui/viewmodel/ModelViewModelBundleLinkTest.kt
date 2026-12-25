@@ -2,10 +2,12 @@ package com.antivocale.app.ui.viewmodel
 
 import com.antivocale.app.testing.RepoFiles
 import com.antivocale.app.testing.await
+import com.antivocale.app.testing.awaitTimeoutMessage
 import android.app.Application
 import android.content.Context
 import android.net.Uri
 import com.antivocale.app.data.ActiveModelRepository
+import com.antivocale.app.data.DefaultExternalModelRecordsProvider
 import com.antivocale.app.data.ExternalModelImporter
 import com.antivocale.app.data.ExternalModelRecord
 import com.antivocale.app.data.ExternalModelSource
@@ -26,6 +28,7 @@ import java.nio.file.Files
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertEquals
@@ -60,6 +63,8 @@ class ModelViewModelBundleLinkTest : ViewModelTeardownTest() {
     private val applicationScope = register(CoroutineScope(SupervisorJob()))
     private lateinit var fakePrefs: FakePreferencesManager
     private lateinit var store: ExternalModelStore
+    // A field so chainState() can read the hop the catalog awaits wait on.
+    private lateinit var recordsProvider: DefaultExternalModelRecordsProvider
     private lateinit var viewModel: ModelViewModel
     private lateinit var mockContext: Context
     private lateinit var importerRoot: File
@@ -80,6 +85,17 @@ class ModelViewModelBundleLinkTest : ViewModelTeardownTest() {
         Dispatchers.setMain(testDispatcher)
         fakePrefs = FakePreferencesManager()
         store = ExternalModelStore(fakePrefs)
+        // The production provider over the real store: the record-driven
+        // refreshes this file pins ride the same hot seam the app uses.
+        // Deliberately NOT registered with the teardown harness: the
+        // provider's collectors observe the store; cancelling the scope at
+        // teardown races the dir-missing records refresh and, on CI timing,
+        // crashes pending jobs into the NEXT class's Main (the 783de4fa red
+        // run). The scope is test-JVM-lifetime bounded either way.
+        recordsProvider = DefaultExternalModelRecordsProvider(
+            store = store,
+            scope = CoroutineScope(SupervisorJob()),
+        )
         importerRoot = Files.createTempDirectory("bundle-link-ext").toFile()
         val appFilesDir = Files.createTempDirectory("bundle-link-files").toFile()
         val appCacheDir = Files.createTempDirectory("bundle-link-cache").toFile()
@@ -133,18 +149,7 @@ class ModelViewModelBundleLinkTest : ViewModelTeardownTest() {
                 com.antivocale.app.data.ExternalModelStore(fakePrefs),
                 object : com.antivocale.app.data.ExternalModelRecordsProvider { override val records = kotlinx.coroutines.flow.MutableStateFlow(emptyList<com.antivocale.app.data.ExternalModelRecord>()) }),
             externalModelStore = store,
-            // The production provider over the real store: the record-driven
-            // refreshes this file pins ride the same hot seam the app uses.
-            recordsProvider = com.antivocale.app.data.DefaultExternalModelRecordsProvider(
-                store = store,
-                // Deliberately NOT registered with the teardown harness: the
-                // provider's collectors observe the store; cancelling the
-                // scope at teardown races the dir-missing records refresh
-                // and, on CI timing, crashes pending jobs into the NEXT
-                // class's Main (the 783de4fa red run). The scope is
-                // test-JVM-lifetime bounded either way.
-                scope = CoroutineScope(SupervisorJob()),
-            ),
+            recordsProvider = recordsProvider,
             externalModelImporter = ExternalModelImporter(store = store, filesRoot = { importerRoot }),
             litertLmUrlImporter = mockk(relaxed = true),
             externalCatalogRepository = mockk(relaxed = true),
@@ -265,6 +270,60 @@ class ModelViewModelBundleLinkTest : ViewModelTeardownTest() {
     private fun storedRecords(): List<ExternalModelRecord> =
         BundleImportTestSupport.storedRecords(fakePrefs._externalModelsJson.value)
 
+    /** TASK-1271 AC7: the observable state of every hop the catalog awaits
+     *  poll (the delete test's chain: the store write -> the preference
+     *  JSON -> the provider's snapshot -> the catalog sweep ->
+     *  catalogStates), rendered for the await timeout message ONLY (the
+     *  helper never evaluates this on the green path). Ids, booleans,
+     *  counts and file NAMES only; never a dir's absolute path or the raw
+     *  JSON, so the message is safe for public CI logs. CAVEAT when
+     *  reading a red: the provider hop's FIRST emission runs on
+     *  Dispatchers.Default, so under load it can lag the preference hop;
+     *  a prefs-record + empty provider pair means "collector has not
+     *  emitted yet", not "the write was lost" (a lost write shows as the
+     *  preference itself missing the record). */
+    private fun chainState(): String = buildString {
+        val raw = fakePrefs._externalModelsJson.value
+        append("prefs.externalModelsJson=")
+        if (raw == null) {
+            append("null")
+        } else {
+            val records = storedRecords()
+            if (records.isEmpty()) {
+                append("empty(${raw.length} chars)")
+            } else {
+                records.joinTo(this, prefix = "[", postfix = "]", separator = "; ") { describeRecord(it) }
+            }
+        }
+        append('\n')
+        append("provider.records=")
+        recordsProvider.records.value.joinTo(this, prefix = "[", postfix = "]", separator = "; ") { describeRecord(it) }
+        append('\n')
+        append("catalogStates=")
+        viewModel.catalogStates.value.entries
+            .joinTo(this, separator = ", ") { (id, s) -> "$id=${s.downloadedVariants}" }
+        append('\n')
+        append("backend=").append(fakePrefs._transcriptionBackend.value)
+    }
+
+    /** One record as the timeout message may show it: identity, flags, the
+     *  link, and the dir as its NAME plus an existence boolean. */
+    private fun describeRecord(record: ExternalModelRecord): String {
+        val dir = File(record.dir)
+        return "id=${record.id} backend=${record.backendId} quarantined=${record.quarantined} " +
+            "dir=${dir.name}(exists=${dir.exists()})" +
+            (record.linkedCatalog?.let { " linked=${it.catalogEntryId}/${it.variantDir}" } ?: "")
+    }
+
+    /** TASK-1271 AC7: the class's one await shape; binding the renderer
+     *  HERE means a future await cannot silently ship without the hop
+     *  state. Deliberate opt-outs still call the raw [await]. */
+    private suspend fun TestScope.awaitChain(
+        what: String,
+        budgetMs: Long = 30_000,
+        predicate: suspend () -> Boolean,
+    ) = await(what, budgetMs = budgetMs, state = ::chainState, predicate = predicate)
+
     private fun whisperSmallPresent(): Boolean =
         viewModel.catalogStates.value["whisper"]?.downloadedVariants?.contains("small") == true
 
@@ -284,8 +343,8 @@ class ModelViewModelBundleLinkTest : ViewModelTeardownTest() {
         importBundle(entryId = "gigaam", variantDir = "gigaam-v4")
         val restored = File(
             SherpaModelManager.of("gigaam").getModelStorageDir(mockContext), "gigaam-v4")
-        await("restored dir present") { restored.isDirectory }
-        await("no record written") { storedRecords().isEmpty() }
+        awaitChain("restored dir present") { restored.isDirectory }
+        awaitChain("no record written") { storedRecords().isEmpty() }
         // The TASK-797 alias stays reverted: the restore never writes a
         // saved model path.
         assertEquals(null, fakePrefs._sherpaModelPath("gigaam").value)
@@ -293,7 +352,7 @@ class ModelViewModelBundleLinkTest : ViewModelTeardownTest() {
         // TASK-1150: post v4-slot-swap the restored variant's NAME is "v4"
         // (dirName gigaam-v4; "v3" is the legacy second variant on the
         // gigaam-v3 dir), so presence derives for "v4".
-        await("gigaam card present via the restored dir") {
+        awaitChain("gigaam card present via the restored dir") {
             viewModel.catalogStates.value["gigaam"]?.downloadedVariants?.contains("v4") == true
         }
     }
@@ -305,20 +364,20 @@ class ModelViewModelBundleLinkTest : ViewModelTeardownTest() {
         val dir = Files.createTempDirectory("linked-rec").toFile()
         val record = linkedWhisperRecord(dir)
         store.add(record)
-        await("linked record marks whisper small present") { whisperSmallPresent() }
+        awaitChain("linked record marks whisper small present") { whisperSmallPresent() }
 
         // Quarantine (the load killed the process): the card must revert.
         store.update(record.copy(quarantined = true))
-        await("quarantined record reverts the card") { !whisperSmallPresent() }
+        awaitChain("quarantined record reverts the card") { !whisperSmallPresent() }
 
         // Un-quarantined: present again (the flow re-derives both ways).
         store.update(record.copy(quarantined = false))
-        await("un-quarantined record restores the card") { whisperSmallPresent() }
+        awaitChain("un-quarantined record restores the card") { whisperSmallPresent() }
 
         // Valid flags but a deleted dir: the store's loadability predicate
         // still excludes the record, so the card must stay reverted.
         store.update(record.copy(dir = "/nonexistent/model-dir"))
-        await("dir-missing record reverts the card") { !whisperSmallPresent() }
+        awaitChain("dir-missing record reverts the card") { !whisperSmallPresent() }
     }
 
     @Test
@@ -326,13 +385,31 @@ class ModelViewModelBundleLinkTest : ViewModelTeardownTest() {
         val dir = Files.createTempDirectory("linked-del").toFile()
         val record = linkedWhisperRecord(dir)
         store.add(record)
-        await("linked record marks whisper small present") { whisperSmallPresent() }
+        awaitChain("linked record marks whisper small present") { whisperSmallPresent() }
 
         // deleteExternalModel knows nothing about links; the records flow
         // re-derives the catalog state (by construction, TASK-801).
         viewModel.deleteExternalModel(record)
-        await("delete reverts the card") { !whisperSmallPresent() }
-        await("record deleted") { storedRecords().isEmpty() }
+        awaitChain("delete reverts the card") { !whisperSmallPresent() }
+        awaitChain("record deleted") { storedRecords().isEmpty() }
+    }
+
+    /** TASK-1271 AC7: the delete test's chain, forced to expire, must show
+     *  every hop's observable state in the failure itself (a lost write and
+     *  a stuck thread read differently), without leaking any absolute path
+     *  into logs a public CI run keeps. */
+    @Test
+    fun `a timeout failure carries every hop's observable state and no absolute path`() = runTest {
+        val dir = Files.createTempDirectory("linked-diag").toFile()
+        store.add(linkedWhisperRecord(dir))
+        val message = awaitTimeoutMessage("a predicate that never holds", 60, ::chainState)
+        assertTrue("the preference hop must carry the stored record: $message",
+            message.contains("prefs.externalModelsJson=[id=linked1 backend=external:linked1"))
+        assertTrue("the provider hop must be present: $message", message.contains("provider.records="))
+        assertTrue("the catalog hop must be present: $message", message.contains("catalogStates="))
+        assertTrue("the backend hop must be present: $message", message.contains("\nbackend="))
+        assertTrue("the record's absolute dir must not leak: $message",
+            !message.contains(dir.absolutePath))
     }
 
     // ---- (c) Use dispatch ----
@@ -342,10 +419,10 @@ class ModelViewModelBundleLinkTest : ViewModelTeardownTest() {
         val dir = Files.createTempDirectory("linked-use").toFile()
         val record = linkedWhisperRecord(dir)
         store.add(record)
-        await("linked record marks whisper small present") { whisperSmallPresent() }
+        awaitChain("linked record marks whisper small present") { whisperSmallPresent() }
 
         viewModel.useModel("whisper", "small")
-        await("backend switched to the linked record") {
+        awaitChain("backend switched to the linked record") {
             fakePrefs._transcriptionBackend.value == record.backendId
         }
         assertEquals(record.backendId, fakePrefs._transcriptionBackend.value)
@@ -358,10 +435,10 @@ class ModelViewModelBundleLinkTest : ViewModelTeardownTest() {
         val dir = whisperSmallDir()
         val record = linkedWhisperRecord(Files.createTempDirectory("linked-shadowed").toFile())
         store.add(record)
-        await("linked record marks whisper small present") { whisperSmallPresent() }
+        awaitChain("linked record marks whisper small present") { whisperSmallPresent() }
 
         viewModel.useModel("whisper", "small")
-        await("disk copy wins the catalog ladder") {
+        awaitChain("disk copy wins the catalog ladder") {
             fakePrefs._transcriptionBackend.value == "whisper"
         }
         assertEquals("whisper", fakePrefs._transcriptionBackend.value)
@@ -380,8 +457,8 @@ class ModelViewModelBundleLinkTest : ViewModelTeardownTest() {
         importBundle(entryId = "gigaam", variantDir = null)
         val restored = File(
             SherpaModelManager.of("gigaam").getModelStorageDir(mockContext), "gigaam-v4")
-        await("restored dir present") { restored.isDirectory }
-        await("no record written") { storedRecords().isEmpty() }
+        awaitChain("restored dir present") { restored.isDirectory }
+        awaitChain("no record written") { storedRecords().isEmpty() }
     }
 
     @Test
@@ -399,8 +476,8 @@ class ModelViewModelBundleLinkTest : ViewModelTeardownTest() {
         viewModel.importExternalFromBundle(mockContext, Uri.parse("content://bundle/v3"))
         val restored = File(
             SherpaModelManager.of("gigaam").getModelStorageDir(mockContext), "gigaam-v3")
-        await("restored dir present") { restored.isDirectory }
-        await("no record written") { storedRecords().isEmpty() }
+        awaitChain("restored dir present") { restored.isDirectory }
+        awaitChain("no record written") { storedRecords().isEmpty() }
     }
 
     @Test
@@ -414,7 +491,7 @@ class ModelViewModelBundleLinkTest : ViewModelTeardownTest() {
         File(stranger, "tokens.txt").writeText((0..99).joinToString("\n") { "tok$it ${it + 1000}" })
         nextBundle = bundleFrom(stranger, "gigaam", null)
         viewModel.importExternalFromBundle(mockContext, Uri.parse("content://bundle/stranger"))
-        await("bundle import registered") { storedRecords().isNotEmpty() }
+        awaitChain("bundle import registered") { storedRecords().isNotEmpty() }
         assertEquals(null, store.records().single().linkedCatalog)
     }
 
@@ -423,7 +500,7 @@ class ModelViewModelBundleLinkTest : ViewModelTeardownTest() {
         // Parakeet has two variants and the same modelType as the bundle; with
         // no variant identity there is nothing sound to link to.
         importBundle(entryId = "sherpa-onnx", variantDir = null)
-        await("bundle import registered") { storedRecords().isNotEmpty() }
+        awaitChain("bundle import registered") { storedRecords().isNotEmpty() }
         assertEquals(null, store.records().single().linkedCatalog)
     }
 
@@ -433,7 +510,7 @@ class ModelViewModelBundleLinkTest : ViewModelTeardownTest() {
     fun `modelType mismatch imports plain without a link`() = runTest {
         // The manifest claims nemo_transducer; the named entry is whisper.
         importBundle(entryId = "whisper", variantDir = "sherpa-onnx-whisper-small")
-        await("bundle import registered") { storedRecords().isNotEmpty() }
+        awaitChain("bundle import registered") { storedRecords().isNotEmpty() }
         assertEquals(null, store.records().single().linkedCatalog)
     }
 
@@ -456,7 +533,7 @@ class ModelViewModelBundleLinkTest : ViewModelTeardownTest() {
             File(gigaamSourceDir, "encoder.int8.onnx").readBytes())
         nextBundle = bundleFrom(src, "gigaam", "gigaam-v4")
         viewModel.importExternalFromBundle(mockContext, Uri.parse("content://bundle/extra"))
-        await("bundle import registered") { storedRecords().isNotEmpty() }
+        awaitChain("bundle import registered") { storedRecords().isNotEmpty() }
         assertEquals(null, store.records().single().linkedCatalog)
     }
 
@@ -467,7 +544,7 @@ class ModelViewModelBundleLinkTest : ViewModelTeardownTest() {
         com.antivocale.app.data.catalog.BundledCatalog.seed(
             com.antivocale.app.transcription.bundledCatalogEntriesForTest())
         importBundle(entryId = "gigaam", variantDir = "gigaam-v4")
-        await("bundle import registered") { storedRecords().isNotEmpty() }
+        awaitChain("bundle import registered") { storedRecords().isNotEmpty() }
         val record = store.records().single()
         assertEquals(null, record.linkedCatalog)
         assertEquals(null, fakePrefs._sherpaModelPath("gigaam").value)
@@ -476,7 +553,7 @@ class ModelViewModelBundleLinkTest : ViewModelTeardownTest() {
     @Test
     fun `unknown entry id imports plain without a link`() = runTest {
         importBundle(entryId = "no-such-entry", variantDir = "whatever")
-        await("bundle import registered") { storedRecords().isNotEmpty() }
+        awaitChain("bundle import registered") { storedRecords().isNotEmpty() }
         assertEquals(null, store.records().single().linkedCatalog)
     }
 }

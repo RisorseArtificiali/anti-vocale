@@ -3,6 +3,7 @@ package com.antivocale.app.testing
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
+import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 
 /** Polls [predicate] on real time (the import and the catalog refreshes
@@ -33,11 +34,22 @@ import org.junit.Assert.fail
  *  so the next red of the load-arm family names the blocking step from
  *  the failure itself, local or on CI. The dump holds thread names and
  *  stack frames only, never an absolute path or a variable value, so it
- *  is safe for public CI logs. */
+ *  is safe for public CI logs.
+ *
+ *  TASK-1271 AC7: [state] renders the observable state of every hop the
+ *  waited chain is made of (a lost write and a stuck thread read
+ *  differently in it). The lambda is suspend like [predicate], so a hop
+ *  only observable through a suspend read renders too. It runs ONLY on
+ *  the failure branch, so the green path never pays for it. Content
+ *  contract for public CI logs: backend ids, catalog variant names,
+ *  booleans, counts, and paths relative to the test's own sandbox;
+ *  NEVER an absolute path, a raw preference JSON, or any other variable
+ *  value. Callers with no readable hop state pass nothing. */
 @OptIn(ExperimentalCoroutinesApi::class)
 internal suspend fun TestScope.await(
     what: String,
     budgetMs: Long = 30_000,
+    state: (suspend () -> String)? = null,
     predicate: suspend () -> Boolean,
 ) {
     val startedAt = System.currentTimeMillis()
@@ -47,9 +59,78 @@ internal suspend fun TestScope.await(
         runCurrent()
     }
     if (!predicate()) {
-        fail("timed out waiting for: $what after ${System.currentTimeMillis() - startedAt}ms " +
-            "(budget ${budgetMs}ms); live thread stacks:\n${liveThreadStacks()}")
+        // AC7: the caller's hop state rides the failure only; the elapsed
+        // time is captured BEFORE the render so the message does not count
+        // the render's own duration against the wait.
+        val elapsedMs = System.currentTimeMillis() - startedAt
+        val chainState = state?.let {
+            "; chain state at expiry:\n" + renderedState(it)
+        }.orEmpty()
+        fail("timed out waiting for: $what after ${elapsedMs}ms " +
+            "(budget ${budgetMs}ms)$chainState; live thread stacks:\n${liveThreadStacks()}")
     }
+}
+
+/** TASK-1271 AC7: forces an await to time out and returns its failure
+ *  message, so a pin test asserts on the diagnostic without pasting the
+ *  capture skeleton. Asserts the timeout actually failed (an unrelated
+ *  assertion escaping the poll loop is rethrown as itself, never
+ *  dissected as the timeout) and that the message leaks no absolute
+ *  path. */
+internal suspend fun TestScope.awaitTimeoutMessage(
+    what: String,
+    budgetMs: Long,
+    state: (suspend () -> String)? = null,
+): String {
+    var failure: AssertionError? = null
+    try {
+        await(what, budgetMs = budgetMs, state = state) { false }
+    } catch (expected: AssertionError) {
+        failure = expected
+    }
+    val timeout: AssertionError = failure
+        ?: throw AssertionError("the await must fail on timeout")
+    val message = timeout.message.orEmpty()
+    if (!message.startsWith("timed out waiting for:")) {
+        throw timeout
+    }
+    assertNoAbsolutePaths(message)
+    return message
+}
+
+/** TASK-1271: the CI-privacy guard every timeout pin shares (a fourth
+ *  hand-pasted copy was the /simplify finding that hoisted it here): the
+ *  failure message must never carry an absolute path, wherever the
+ *  runner keeps its homes and sandboxes. The rooted-path pattern is safe
+ *  against the dump itself: frames render class names and file BASE
+ *  names, so no legitimate token starts with a slash. */
+internal fun assertNoAbsolutePaths(message: String) {
+    val home = System.getProperty("user.home")
+    if (!home.isNullOrEmpty() && home != "/") {
+        assertTrue("the message must not leak the home path: $message", !message.contains(home))
+    }
+    val tmpDir = System.getProperty("java.io.tmpdir")
+    if (!tmpDir.isNullOrEmpty() && tmpDir != "/") {
+        assertTrue("the message must not leak the temp-dir path: $message", !message.contains(tmpDir))
+    }
+    assertTrue("the message must not leak any rooted path: $message",
+        ROOTED_PATH_IN_MESSAGE.containsMatchIn(message).not())
+}
+
+private val ROOTED_PATH_IN_MESSAGE = Regex("""(^|\s)/[A-Za-z0-9._-]+/""")
+
+/** AC7: one state render, guarded so a broken renderer cannot mask the
+ *  timeout it explains and a huge one cannot drown the report (the
+ *  thread dump's own cap is the sibling of this bound). */
+private const val TIMEOUT_STATE_MAX_CHARS = 4_000
+
+private suspend fun renderedState(render: suspend () -> String): String {
+    val text = runCatching { render() }.getOrElse { failure ->
+        "state unreadable: ${failure::class.java.simpleName}"
+    }
+    if (text.length <= TIMEOUT_STATE_MAX_CHARS) return text
+    return text.take(TIMEOUT_STATE_MAX_CHARS) +
+        "... chain state truncated at $TIMEOUT_STATE_MAX_CHARS of ${text.length} chars"
 }
 
 /** TASK-1271: frames kept per thread in the timeout dump; enough to reach
