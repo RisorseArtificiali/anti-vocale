@@ -137,37 +137,164 @@ private suspend fun renderedState(render: suspend () -> String): String {
  *  a blocking call without paying for very deep test stacks. */
 private const val TIMEOUT_DUMP_FRAMES_PER_THREAD = 32
 
+/** TASK-1291: the package every app-owned frame lives under; a stack
+ *  carrying one is a suspect, its frames belong in the dump. */
+private const val APP_FRAME_PREFIX = "com.antivocale.app."
+
 /** TASK-1271: whole-dump ceiling in chars, so one red cannot drown the
- *  report; enforced at thread boundaries, so the overshoot is one thread
- *  entry's worth (header plus up to TIMEOUT_DUMP_FRAMES_PER_THREAD frames). */
+ *  report; enforced at section and entry boundaries, so the overshoot is
+ *  at most one entry header's worth. */
 private const val TIMEOUT_DUMP_MAX_CHARS = 16_000
+
+/** TASK-1291: the failure message's whole-length ceiling the pins assert
+ *  against, derived from the named bounds the message is built from: the
+ *  dump cap, its worst overshoot (one unconditional entry header: name
+ *  plus state), the chain-state allowance with its truncation note, and
+ *  the fixed preamble the failure line itself carries. Internal (not
+ *  private) so both pins assert against this bound instead of magic
+ *  per-site slack numbers. */
+internal const val TIMEOUT_MESSAGE_MAX_CHARS =
+    TIMEOUT_DUMP_MAX_CHARS + 200 + TIMEOUT_STATE_MAX_CHARS + 500
+
+/** TASK-1291: states that mean a thread is holding or waiting on work;
+ *  they sort ahead of runnable and idle-pool entries so the reader meets
+ *  the suspects before the noise. */
+private val TIMEOUT_DUMP_INTERESTING_STATES =
+    setOf(Thread.State.BLOCKED, Thread.State.WAITING, Thread.State.TIMED_WAITING)
 
 /** TASK-1271: names, states and frames only. StackTraceElement renders
  *  class/method/file-base-name:line, so the dump cannot carry a home path
- *  or a variable value. The calling thread leads and the truncation
- *  marker counts the dropped threads, so the cap cannot silently eat the
- *  threads the timeout is about. */
+ *  or a variable value. TASK-1291: two sections under one cap. The first
+ *  names EVERY live thread ("name" STATE, one line each, ~36 chars) so a
+ *  loaded runner can no longer truncate the parked thread away before it
+ *  is ever mentioned; the guarantee holds while every name line fits the
+ *  cap (a few hundred threads; the marker reports beyond that). The
+ *  second carries the bounded per-thread stacks: the calling thread
+ *  first, budgeted to its own full-depth render; then suspects (threads
+ *  whose stack carries an app-owned frame), each budgeted to its own
+ *  identity prefix (header, top frame, elision marker, first app-owned
+ *  frame) so the blocking step survives a fair share that has collapsed
+ *  below it; then the rest on a fair share of the remaining room. The
+ *  truncation markers count the dropped threads or the omitted stacks. */
 private fun liveThreadStacks(): String {
     val current = Thread.currentThread()
     val stacks = Thread.getAllStackTraces()
+    val ordered = stacks.entries.map { (thread, frames) -> DumpEntry(thread, frames) }
+        .sortedWith(
+            compareByDescending<DumpEntry> { it.thread === current }
+                .thenByDescending { it.appIndex >= 0 }
+                .thenByDescending { it.thread.state in TIMEOUT_DUMP_INTERESTING_STATES }
+                .thenBy { it.thread.name }
+        )
     val out = StringBuilder()
-    var emitted = 0
-    for ((thread, frames) in stacks.entries.sortedBy { it.key !== current }) {
+    out.append("states (").append(ordered.size).append("):\n")
+    ordered.forEachIndexed { index, entry ->
+        out.append(entry.headerLine)
         if (out.length >= TIMEOUT_DUMP_MAX_CHARS) {
-            out.append("... thread dump truncated at ").append(TIMEOUT_DUMP_MAX_CHARS)
-                .append(" chars, dropped ").append(stacks.size - emitted).append(" of ")
-                .append(stacks.size).append(" threads\n")
-            break
-        }
-        emitted++
-        out.append('"').append(thread.name).append("\" ").append(thread.state).append('\n')
-        for (frame in frames.take(TIMEOUT_DUMP_FRAMES_PER_THREAD)) {
-            out.append("  at ").append(frame).append('\n')
-        }
-        if (frames.size > TIMEOUT_DUMP_FRAMES_PER_THREAD) {
-            out.append("  ... ").append(frames.size - TIMEOUT_DUMP_FRAMES_PER_THREAD)
-                .append(" more frames\n")
+            return truncatedMarker(out, ordered.size - index - 1, ordered.size, "dropped")
         }
     }
+    out.append("stacks:\n")
+    ordered.forEachIndexed { index, entry ->
+        if (out.length >= TIMEOUT_DUMP_MAX_CHARS) {
+            return truncatedMarker(out, ordered.size - index, ordered.size, "stacks omitted for")
+        }
+        val room = TIMEOUT_DUMP_MAX_CHARS - out.length
+        val fair = room / (ordered.size - index)
+        val share = when {
+            entry.thread === current -> fullEntryChars(entry)
+            entry.appIndex >= 0 -> maxOf(entry.reserveChars, fair)
+            else -> fair
+        }
+        appendThreadEntry(out, entry, budgetChars = minOf(room, share))
+    }
     return out.toString()
+}
+
+/** One live thread in the dump order. [headerLine] is rendered once so
+ *  the states section and the stacks section agree byte-for-byte.
+ *  [appIndex] is the index of the first app-owned frame (-1 when the
+ *  stack holds none: pool and JVM plumbing). [reserveChars] is the
+ *  suspect's identity prefix length: header, top frame, elision marker
+ *  and the first app-owned frame, derived from this entry's own rendered
+ *  lines so a JDK frame-width or naming drift cannot silently
+ *  under-reserve it (TASK-1291). */
+private class DumpEntry(
+    val thread: Thread,
+    val frames: Array<StackTraceElement>,
+) {
+    val headerLine = "\"${thread.name}\" ${thread.state}\n"
+    val appIndex = frames.indexOfFirst { it.className.startsWith(APP_FRAME_PREFIX) }
+    val reserveChars: Int = if (appIndex < 0) {
+        0
+    } else {
+        val top = if (appIndex == 0) "" else dumpFrameLine(frames[0])
+        val elision =
+            if (appIndex > 1) "  ... ${appIndex - 1} frames elided\n" else ""
+        headerLine.length + top.length + elision.length +
+            dumpFrameLine(frames[appIndex]).length
+    }
+}
+
+private fun truncatedMarker(out: StringBuilder, dropped: Int, total: Int, what: String): String =
+    out.append("... thread dump truncated at ").append(TIMEOUT_DUMP_MAX_CHARS)
+        .append(" chars, ").append(what).append(" ").append(dropped).append(" of ")
+        .append(total).append(" threads\n")
+        .toString()
+
+private fun dumpFrameLine(frame: StackTraceElement) = "  at $frame\n"
+
+/** The entry's full-depth render length: the calling thread's budget is
+ *  what it actually needs, not a fitted slack. Over-reserving would
+ *  starve the stacks section; under-covering would narrow the thread
+ *  the await ran on, the pre-TASK-1291 symptom. */
+private fun fullEntryChars(entry: DumpEntry): Int {
+    val scratch = StringBuilder()
+    appendThreadEntry(scratch, entry, budgetChars = Int.MAX_VALUE)
+    return scratch.length
+}
+
+/** One dump entry inside a char budget: the header always renders (the
+ *  name and state are the part that must survive a loaded runner), the
+ *  top frame shows the blocking native call, and the first app-owned
+ *  frame is never left to JDK filler (it is what names the blocking
+ *  step, TASK-1291); the remaining budget fills sequential frames. */
+private fun appendThreadEntry(
+    out: StringBuilder,
+    entry: DumpEntry,
+    budgetChars: Int,
+) {
+    val start = out.length
+    val frames = entry.frames
+    fun fits(text: String) = out.length - start + text.length <= budgetChars
+    out.append(entry.headerLine)
+    var next = 0
+    if (frames.isNotEmpty()) {
+        val top = dumpFrameLine(frames[0])
+        if (fits(top)) {
+            out.append(top)
+            next = 1
+        }
+    }
+    if (entry.appIndex >= next) {
+        val appLine = dumpFrameLine(frames[entry.appIndex])
+        val elision =
+            if (entry.appIndex > next) "  ... ${entry.appIndex - next} frames elided\n" else ""
+        if (fits(elision + appLine)) {
+            out.append(elision).append(appLine)
+            next = entry.appIndex + 1
+        }
+    }
+    while (next < frames.size && next < TIMEOUT_DUMP_FRAMES_PER_THREAD) {
+        val line = dumpFrameLine(frames[next])
+        if (!fits(line)) break
+        out.append(line)
+        next++
+    }
+    if (next < frames.size) {
+        val marker = "  ... ${frames.size - next} more frames\n"
+        if (fits(marker)) {
+            out.append(marker)
+        }
+    }
 }
