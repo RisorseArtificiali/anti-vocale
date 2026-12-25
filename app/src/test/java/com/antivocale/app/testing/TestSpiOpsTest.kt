@@ -1273,6 +1273,37 @@ class TestSpiOpsTest {
     }
 
     @Test
+    fun `retired_model_choose free acks a fully successful empty delete with the decision`() = runTest {
+        val context = io.mockk.mockk<android.content.Context>()
+        val files = org.junit.rules.TemporaryFolder()
+        files.create()
+        try {
+            val models = java.io.File(files.getRoot(), "models").apply { mkdirs() }
+            // TASK-1281: zero bytes freed, decision still recorded; the
+            // ack's verdict is the decision, not the total.
+            java.io.File(models, "gemma-3n-E4B-it-int4.litertlm").writeBytes(ByteArray(0))
+            io.mockk.every { context.filesDir } returns files.getRoot()
+            val withContext = TestSpiOps(fake, com.antivocale.app.data.ExternalModelStore(fake), fakeImporter, context)
+
+            val free = JSONObject(withContext.handle(TestSpiOps.OP_RETIRED_MODEL_CHOOSE, value = "free"))
+            assertEquals("retired_model_choose", free.getString("op"))
+            assertFalse(free.has("error"))
+            assertEquals("free", free.getString("decision"))
+            assertEquals(0L, free.getLong("freedBytes"))
+            assertFalse(java.io.File(models, "gemma-3n-E4B-it-int4.litertlm").exists())
+
+            // The read instrument agrees with the ack: the artifact is gone
+            // and the decision stands, the contradiction the byte gate used
+            // to open.
+            val state = JSONObject(withContext.handle(TestSpiOps.OP_RETIRED_MODEL_STATE))
+            assertEquals(0, state.getJSONArray("found").length())
+            assertEquals("free", state.getString("decision"))
+        } finally {
+            files.delete()
+        }
+    }
+
+    @Test
     fun `retired_model_choose answers the invalid-value envelope`() = runTest {
         val context = io.mockk.mockk<android.content.Context>()
         val files = org.junit.rules.TemporaryFolder()

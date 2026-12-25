@@ -882,7 +882,7 @@ fun ModelTab(
                 // TASK-365 (2b): the .litertlm import card, relocated VERBATIM
                 // from the deleted Gemma sub-page (my placement call: directly
                 // under the entry it belongs to; the maintainer's eye pending).
-                if (entry.id == com.antivocale.app.transcription.LlmTranscriptionBackend.BACKEND_ID) {
+                if (BuiltInBackendIds.isLlm(entry.id)) {
                 Card(
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
             colors = CardDefaults.cardColors(

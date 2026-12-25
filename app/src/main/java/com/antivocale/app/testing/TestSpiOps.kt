@@ -1689,7 +1689,13 @@ internal class TestSpiOps(
                 freed = com.antivocale.app.receiver.RetiredModelCleanup.freeFoundIfPresent(context, preferences)
                     ?: return JSONObject().put("op", OP_RETIRED_MODEL_CHOOSE)
                         .put("error", "no retired artifacts present; nothing to free").toString()
-                if (freed == 0L) {
+                // TASK-1281: freedBytes 0 alone is ambiguous (an empty
+                // artifact deletes successfully), so the gate reads the
+                // recorded decision; a byte-ful partial pass keeps its
+                // success envelope (TASK-1270), a partial that freed
+                // nothing answers the error envelope.
+                val decision = preferences.retiredModelChoice.firstOrNull()
+                if (freed == 0L && decision != com.antivocale.app.receiver.RetiredModelCleanup.CHOICE_FREE) {
                     return JSONObject().put("op", OP_RETIRED_MODEL_CHOOSE)
                         .put("error", "delete failed; nothing was freed").toString()
                 }
