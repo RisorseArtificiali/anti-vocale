@@ -10,6 +10,9 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -50,6 +53,13 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [31])
 class InferenceServicePromotionGateTest {
+
+    private companion object {
+        /** The drain-flag barrier's failure bound, the teardown-race
+         *  suite's sanctioned ceiling: a wedged drain fails the test,
+         *  never hangs the fork. */
+        const val DRAIN_BARRIER_TIMEOUT_MS = 10_000L
+    }
 
     /** The reflection-injection seam the teardown race test established. */
     private fun inject(target: Any, field: String, value: Any?) {
@@ -104,6 +114,53 @@ class InferenceServicePromotionGateTest {
     fun resetJvmSharedDrainFlags() {
         companionDrainFlag("_isTranscribing").value = false
         companionDrainFlag("_pipEligibleTranscribing").value = false
+    }
+
+    /** TASK-1287: the completion barrier every dispatch-race test ends
+     *  with. Those tests' blocking coVerifies all pass at points the drain
+     *  itself reaches strictly AFTER its entry write of the transcribing
+     *  flag, so this await cannot be satisfied by a not-yet-started drain's
+     *  initial false: it returns only once the drain's finally wrote the
+     *  JVM-shared flag pair back to false, which is the state the next test
+     *  in this shared Robolectric fork must inherit (the TASK-1286 red; its
+     *  @Before reset only covers a leak already past the entry write, not
+     *  one that reaches the write after the next test has started).
+     *
+     *  Barrier choice, against the TASK-1252 tail re-kick caveat: joining
+     *  the currentProcessingJob handle is the wrong shape because the
+     *  drain tail's anti-stranding re-kick reassigns that field, and a
+     *  handle read after a re-kick can be the gate-bounced no-op rather
+     *  than the drain that holds the flags; the flag await waits on the
+     *  shared state itself. The re-kick is UNREACHABLE in this class's
+     *  fixtures (each test enqueues exactly one request; the cancel
+     *  deliveries are control actions that never enqueue), so the tail's
+     *  requestQueue.isNotEmpty() check finds an empty queue and the flag
+     *  await's own corner (a transient false between that finally and a
+     *  re-kicked drain's entry write) cannot occur either; the flag form
+     *  still stays correct if a fixture ever grows a second delivery.
+     *
+     *  _pipEligibleTranscribing is awaited after the main flag, never
+     *  skipped: the same finally clears both in adjacent writes, so the
+     *  main flag's collector can resume between them, and only this second
+     *  await covers that gap (the flag's only other writer, the per-request
+     *  dispatch write, sits inside the flag-true stretch, so nothing can
+     *  set it true again after the finally).
+     *
+     *  The await reads the PUBLIC asStateFlow() views, the same instances
+     *  the @Before above resets through reflection on the private backing
+     *  fields, so the two paths observe one state.
+     *
+     *  withTimeout is the sanctioned non-poll barrier shape (the
+     *  teardown-race suite's `production join closes the same window`
+     *  test), ceiling DRAIN_BARRIER_TIMEOUT_MS matching that suite's
+     *  TIMEOUT_MS: failure-path only, no sleeps, no retries. */
+    private fun awaitDrainFlagClear() {
+        runBlocking {
+            withTimeout(DRAIN_BARRIER_TIMEOUT_MS) {
+                InferenceService.isTranscribing.first { !it }
+                InferenceService.pipEligibleTranscribing.first { !it }
+            }
+        }
     }
 
     @Test
@@ -379,6 +436,7 @@ class InferenceServicePromotionGateTest {
             orchestrator.processRequest(match { it == "race-1" }, any(), any(),
                 any(), any(), any(), any(), any(), any(), any())
         }
+        awaitDrainFlagClear()
     }
 
     @Test
@@ -391,6 +449,7 @@ class InferenceServicePromotionGateTest {
             orchestrator.processRequest(match { it == "race-1" }, any(), any(),
                 any(), any(), any(), any(), any(), any(), any())
         }
+        awaitDrainFlagClear()
     }
 
     @Test
@@ -416,6 +475,7 @@ class InferenceServicePromotionGateTest {
         io.mockk.coVerify(timeout = 2_000, atLeast = 1) {
             orchestrator.cancelSessionTask("race-1", any())
         }
+        awaitDrainFlagClear()
     }
 
     @Test
@@ -440,6 +500,7 @@ class InferenceServicePromotionGateTest {
             orchestrator.processRequest(match { it == "race-1" }, any(), any(),
                 any(), any(), any(), any(), any(), any(), any())
         }
+        awaitDrainFlagClear()
     }
 
     /** The stranded-add variant: instead of delivering the cancel through
