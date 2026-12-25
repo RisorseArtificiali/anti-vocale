@@ -35,12 +35,33 @@ import org.junit.Test
  * predicate names the state that proves the combine actually ran (the
  * gate's initial value is the same false/null a locked gate reports).
  *
- * TASK-1271: the gate publishes ONE snapshot (RefinementGateState), so a
- * predicate that passes on the fast arm and the assertion that follows
- * read the SAME emission by construction; the sequential-sibling-flow
- * window this closes (CI run 51657234311 failed the post-await assert in
- * 0.118s, not an await timeout) is documented on the ViewModel's
- * refinementGate.
+ * TASK-1271 closed the mid-publication window: the gate previously
+ * published three sibling StateFlows sequentially on that collector, so
+ * a reader keyed on the fast arm could pass INSIDE an emission and read
+ * the still-locked availability (CI run 51657234311 failed the
+ * post-await assert in 0.118s, not an await timeout); it now owns ONE
+ * snapshot published in a single assignment (documented on the
+ * ViewModel's refinementGate).
+ *
+ * TASK-1285: the atomic snapshot does NOT close every way an await can
+ * pass early, because the assertion that follows reads the CURRENT
+ * snapshot, not the one the predicate passed on. The combine still
+ * publishes intermediate emissions computed against inputs of mixed
+ * freshness: the installed-set input is a cold two-stage combine
+ * (ActiveModelRepository.installedBackendsFlow) whose delivery can lag
+ * the pin's StateFlow write, and the per-arguments probe stub resolves
+ * the arm without consulting the installed set, so the gate can publish
+ * a snapshot with the arm resolved and available=false computed against
+ * the installed set's pre-write value (observed 2026-12-25 with emission
+ * logging in the pin test, one emission before the settle; the red after
+ * the atomic snapshot is that emission passing an arm-only await, while
+ * the earlier CI red on e5c6baee is consistent with it as with the
+ * sibling window that run still carried, the two not distinguishable
+ * after the fact). SettingsTab renders that transient
+ * identically to the locked default (the dynamic description, the
+ * enabled and the checked states all require available), so the app
+ * never shows a distinct intermediate: the fix is the test shape, where
+ * every predicate names EVERYTHING the assertions that follow read.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class SettingsViewModelRefinementGateTest : ViewModelTeardownTest() {
@@ -78,7 +99,9 @@ class SettingsViewModelRefinementGateTest : ViewModelTeardownTest() {
         coEvery { SherpaModelManager.installedFastEntryId(any(), any(), any<com.antivocale.app.data.PreferencesManager>()) } returns "whisper"
         installTwoBackends()
         fakePrefs._transcriptionBackend.value = "sherpa-onnx"
-        await("the fast arm to resolve to whisper") { viewModel.refinementGate.value.fastBackendId == "whisper" }
+        await("the gate to unlock on the whisper arm") {
+            viewModel.refinementGate.value.let { it.fastBackendId == "whisper" && it.available }
+        }
         assertTrue(viewModel.refinementGate.value.available)
         assertEquals("whisper", viewModel.refinementGate.value.fastBackendId)
     }
@@ -96,8 +119,9 @@ class SettingsViewModelRefinementGateTest : ViewModelTeardownTest() {
             // the initial snapshot IS this locked triple, so a
             // defaults-only predicate stays green with the collector dead
             // (review 2026-12-24).
-            viewModel.refinementGate.value.refinementTargetBackendId == "whisper" &&
-                viewModel.refinementGate.value.fastBackendId == null
+            viewModel.refinementGate.value.let {
+                it.refinementTargetBackendId == "whisper" && it.fastBackendId == null && !it.available
+            }
         }
         assertFalse(viewModel.refinementGate.value.available)
     }
@@ -113,7 +137,9 @@ class SettingsViewModelRefinementGateTest : ViewModelTeardownTest() {
         } returns "whisper"
         installTwoBackends()
         fakePrefs._transcriptionBackend.value = "sherpa-onnx"
-        await("the fast arm to resolve to whisper") { viewModel.refinementGate.value.fastBackendId == "whisper" }
+        await("the gate to unlock on the whisper arm beside the selected parakeet") {
+            viewModel.refinementGate.value.let { it.fastBackendId == "whisper" && it.available }
+        }
         assertTrue(viewModel.refinementGate.value.available)
     }
 
@@ -124,7 +150,9 @@ class SettingsViewModelRefinementGateTest : ViewModelTeardownTest() {
         } returns "whisper"
         installTwoBackends()
         fakePrefs._transcriptionBackend.value = "nemotron-streaming"
-        await("the fast arm to resolve to whisper") { viewModel.refinementGate.value.fastBackendId == "whisper" }
+        await("the gate to unlock on the whisper arm under the streaming target") {
+            viewModel.refinementGate.value.let { it.fastBackendId == "whisper" && it.available }
+        }
         assertTrue(viewModel.refinementGate.value.available)
         assertEquals("whisper", viewModel.refinementGate.value.fastBackendId)
     }
@@ -139,7 +167,9 @@ class SettingsViewModelRefinementGateTest : ViewModelTeardownTest() {
         installTwoBackends()
         fakePrefs._transcriptionBackend.value = "sherpa-onnx"
         fakePrefs._refinementModelBackendId.value = "whisper"
-        await("the fast arm to resolve to sherpa-onnx") { viewModel.refinementGate.value.fastBackendId == "sherpa-onnx" }
+        await("the pinned gate to unlock on the sherpa-onnx arm") {
+            viewModel.refinementGate.value.let { it.fastBackendId == "sherpa-onnx" && it.available }
+        }
         assertTrue(viewModel.refinementGate.value.available)
         assertEquals("sherpa-onnx", viewModel.refinementGate.value.fastBackendId)
     }
@@ -156,7 +186,7 @@ class SettingsViewModelRefinementGateTest : ViewModelTeardownTest() {
         fakePrefs._transcriptionBackend.value = "whisper"
         fakePrefs._refinementModelBackendId.value = "gigaam"
         await("the fast arm to resolve while the stale pin holds the gate") {
-            viewModel.refinementGate.value.fastBackendId == "whisper"
+            viewModel.refinementGate.value.let { it.fastBackendId == "whisper" && !it.available }
         }
         assertEquals("whisper", viewModel.refinementGate.value.fastBackendId)
         assertFalse(viewModel.refinementGate.value.available)
@@ -174,8 +204,44 @@ class SettingsViewModelRefinementGateTest : ViewModelTeardownTest() {
         // switch forces the next combine emission, and the gate locks.
         coEvery { SherpaModelManager.installedFastEntryId(any(), any(), any<com.antivocale.app.data.PreferencesManager>()) } returns null
         fakePrefs._transcriptionBackend.value = "qwen3-asr"
-        await("the fast arm to clear after the uninstall shape") { viewModel.refinementGate.value.fastBackendId == null }
+        await("the fast arm to clear after the uninstall shape") {
+            viewModel.refinementGate.value.let { it.fastBackendId == null && !it.available }
+        }
         assertFalse(viewModel.refinementGate.value.available)
         assertNull(viewModel.refinementGate.value.fastBackendId)
+    }
+
+    @Test
+    fun `the arm can resolve while the gate stays locked so predicates name the whole snapshot`() = runTest {
+        // TASK-1285's mechanism pin, forced deterministically: with the
+        // pin naming a model whose install has not landed, the SETTLED
+        // gate is arm-resolved AND locked (available=false beside a
+        // resolved arm). The 2026-12-25 red latched onto the same
+        // emission shape transiently because the installed-set input's
+        // cold two-stage combine lagged the pin's write; an arm-only
+        // predicate passes on that snapshot, and nothing guarantees the
+        // assertions read a later one (the red's assert read exactly
+        // it), so the predicate names everything the assertions read.
+        // The specific stub must stay registered AFTER the catch-all:
+        // mockk serves the LAST matching stub, so reordering (or
+        // dropping the catch-all) leaves the whisper-accurate call
+        // answered by the wrong one.
+        coEvery { SherpaModelManager.installedFastEntryId(any(), any(), any<com.antivocale.app.data.PreferencesManager>()) } returns null
+        coEvery { SherpaModelManager.installedFastEntryId(any(), "whisper", any<com.antivocale.app.data.PreferencesManager>()) } returns
+            "sherpa-onnx"
+        fakePrefs._transcriptionBackend.value = "sherpa-onnx"
+        fakePrefs._refinementModelBackendId.value = "whisper"
+        await("the arm to resolve while the uninstalled pin keeps the gate locked") {
+            viewModel.refinementGate.value.let { it.fastBackendId == "sherpa-onnx" && !it.available }
+        }
+        // The install lands and the SAME arm resolves into an unlocked
+        // snapshot; the predicate names both fields, so the assertions
+        // read the emission the await pinned.
+        fakePrefs._sherpaModelPath("whisper").value = "/models/whisper"
+        await("the installed pin to unlock the gate") {
+            viewModel.refinementGate.value.let { it.fastBackendId == "sherpa-onnx" && it.available }
+        }
+        assertTrue(viewModel.refinementGate.value.available)
+        assertEquals("sherpa-onnx", viewModel.refinementGate.value.fastBackendId)
     }
 }
