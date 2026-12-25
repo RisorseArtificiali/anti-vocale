@@ -13,6 +13,7 @@ import io.mockk.mockk
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -74,6 +75,36 @@ class InferenceServicePromotionGateTest {
         Shadows.shadowOf(service.getSystemService(NotificationManager::class.java))
             .allNotifications
             .filter { it.channelId == AppNotificationChannel.TASKER_FALLBACK.id }
+
+    /** The process-static drain flags: the companion owns them, so every
+     * service instance this JVM builds shares one value. Production has
+     * exactly one instance per process; the test JVM runs many. */
+    private fun companionDrainFlag(name: String): kotlinx.coroutines.flow.MutableStateFlow<Boolean> {
+        val flag = InferenceService::class.java.getDeclaredField(name)
+        flag.isAccessible = true
+        @Suppress("UNCHECKED_CAST")
+        return flag.get(null) as kotlinx.coroutines.flow.MutableStateFlow<Boolean>
+    }
+
+    /** TASK-1286: every test in this class delivers to a service it assumes
+     * is the whole process's only state, but the drain flags are JVM-static
+     * and the dispatch-race tests return at their first blocking coVerify
+     * while their real processQueue() drain is still mid-flight on
+     * Dispatchers.IO (after the entry write, the drain's finally is the
+     * only later writer, and it runs at drain completion, clearing both
+     * flags). A tail that outlives its test leaves _isTranscribing true,
+     * so the NEXT test's retireIfIdle entry guard (or the failed-promotion
+     * bail arm's idleness re-check) sees a phantom live batch and skips
+     * the stop: the 2026-12-25 ps-suite2 red, a 39ms fast-fail of the
+     * pause-retire test after its immediate method-order predecessor
+     * leaked exactly that drain. _pipEligibleTranscribing rides the same
+     * finally and gets the same reset. Establish the fiction explicitly
+     * instead of inheriting whatever the previous test left behind. */
+    @Before
+    fun resetJvmSharedDrainFlags() {
+        companionDrainFlag("_isTranscribing").value = false
+        companionDrainFlag("_pipEligibleTranscribing").value = false
+    }
 
     @Test
     fun `a pending re-arm drains only after the delivery promotion (mechanism C)`() {
@@ -157,11 +188,7 @@ class InferenceServicePromotionGateTest {
         // is pre-armed so the enqueue's processQueue launch stays out: a
         // REAL drain here would outlive the test and leave the JVM-shared
         // transcribing flag set for whichever test runs next.
-        val flag = InferenceService::class.java.getDeclaredField("_isTranscribing")
-        flag.isAccessible = true
-        @Suppress("UNCHECKED_CAST")
-        val flow = flag.get(null) as kotlinx.coroutines.flow.MutableStateFlow<Boolean>
-        flow.value = true
+        companionDrainFlag("_isTranscribing").value = true
         val gate = InferenceService::class.java.getDeclaredField("drainEntered")
         gate.isAccessible = true
         (gate.get(service) as java.util.concurrent.atomic.AtomicBoolean).set(true)
@@ -189,7 +216,7 @@ class InferenceServicePromotionGateTest {
                 Shadows.shadowOf(service).isStoppedBySelf,
             )
         } finally {
-            flow.value = false
+            companionDrainFlag("_isTranscribing").value = false
         }
     }
 
