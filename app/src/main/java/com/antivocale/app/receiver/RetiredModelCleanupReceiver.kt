@@ -21,6 +21,7 @@ import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import java.io.File
 
@@ -36,7 +37,10 @@ import java.io.File
  * re-offer); the notice never posts again after a recorded decision
  * (the pure policy is [RetiredModelDirs.shouldPostNotice]; a dismissal
  * without a choice leaves the decision unset so a later scan may
- * re-offer).
+ * re-offer). A startup scan retires a standing notice whenever the
+ * offer is not live ([evaluateStartupScan]): no retired artifact left
+ * on disk (it can leave without any choice, e.g. a storage cleaner) or
+ * a decision already recorded whose cancel never landed, TASK-1276.
  *
  * Same fixed id, same channel and same best-effort post discipline as the
  * wiped-imports family, whose receiver file this mirrors.
@@ -81,10 +85,40 @@ object RetiredModelNotice {
             .build()
     }
 
-    /** Retires the notice (the recorded decision's own arm). */
+    /** Retires the notice (the recorded decision's arm and the startup
+     *  scan's, TASK-1276). */
     fun cancel(context: Context) = runCatching {
         context.getSystemService(NotificationManager::class.java)
             ?.cancel(NOTIFICATION_ID)
+    }
+
+    /**
+     * The startup lane's whole notice evaluation (TASK-1223; the retire
+     * arm TASK-1276): scan the llm storage dir, then leave the shade
+     * holding exactly the states the policy names: post the family's
+     * one notice while [RetiredModelDirs.shouldPostNotice] says the
+     * offer is live, retire whatever stands when it does not. The
+     * retire arm is the retraction point for artifacts that leave the
+     * disk outside any choice arm (a storage cleaner, a file manager):
+     * with no subject left to free, a standing offer would be a lie
+     * whose Free up space opens a confirm that finds nothing and
+     * finishes silently. It also heals a stranded cancel: the choice
+     * arms record the decision and then cancel best-effort, so a notice
+     * whose one-time anchor is already consumed must not keep offering
+     * forever because that cancel never landed (cancel on an absent id
+     * is a no-op, and the dismissal-may-re-offer property lives in the
+     * post policy alone: a bare dismissal leaves the decision unset, so
+     * the next scan re-posts).
+     */
+    suspend fun evaluateStartupScan(context: Context, preferences: PreferencesManager) {
+        val found = RetiredModelDirs.scan(
+            File(context.filesDir, RetiredModelDirs.MODELS_SUBDIR))
+        val decided = preferences.retiredModelChoice.first()
+        if (RetiredModelDirs.shouldPostNotice(found, decided)) {
+            postNotice(context, found)
+        } else {
+            cancel(context)
+        }
     }
 
     private fun keepPendingIntent(context: Context): PendingIntent =

@@ -366,20 +366,14 @@ class BridgeApplication : Application(), Configuration.Provider {
         // multi-GB retired install sees the offer without ever opening the
         // Models tab), post the family's one notice while a retired artifact
         // exists and no keep-or-free decision is recorded, all best-effort
-        // (a scan failure must never break startup). The pure policy lives
-        // in RetiredModelDirs.shouldPostNotice; a recorded choice is the
+        // (a scan failure must never break startup). The whole evaluation,
+        // post policy and retire arm, lives in
+        // RetiredModelNotice.evaluateStartupScan; a recorded choice is the
         // permanent anchor, a bare dismissal leaves the offer able to repost.
         applicationScope.launch(Dispatchers.IO) {
             runCatching {
-                val found = com.antivocale.app.data.catalog.RetiredModelDirs.scan(
-                    java.io.File(filesDir,
-                        com.antivocale.app.data.catalog.RetiredModelDirs.MODELS_SUBDIR))
-                val decided = preferencesManager.retiredModelChoice.first()
-                if (com.antivocale.app.data.catalog.RetiredModelDirs
-                        .shouldPostNotice(found, decided)) {
-                    com.antivocale.app.receiver.RetiredModelNotice
-                        .postNotice(this@BridgeApplication, found)
-                }
+                com.antivocale.app.receiver.RetiredModelNotice
+                    .evaluateStartupScan(this@BridgeApplication, preferencesManager)
             }.onFailure { e ->
                 android.util.Log.e("BridgeApplication", "Retired-model notice scan failed", e)
             }

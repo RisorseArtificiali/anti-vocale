@@ -109,8 +109,11 @@ object RetiredModelDirs {
      * The notice policy: post exactly while a retired artifact exists AND
      * no decision is recorded. The recorded choice is the one-time anchor
      * (a dismissal without a choice leaves the decision unset, so a later
-     * scan may re-offer); the pure function is the whole policy so the
-     * scan lane and its test cannot diverge.
+     * scan may re-offer); the pure function is the whole offer-liveness
+     * policy so the scan lane and its test cannot diverge: the lane posts
+     * exactly when this says true and retires whatever stands otherwise
+     * ([com.antivocale.app.receiver.RetiredModelNotice.evaluateStartupScan],
+     * TASK-1276).
      */
     fun shouldPostNotice(found: List<RetiredArtifact>, recordedDecision: String?): Boolean =
         found.isNotEmpty() && recordedDecision == null
