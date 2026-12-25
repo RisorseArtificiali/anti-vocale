@@ -1,11 +1,14 @@
 package com.antivocale.app.testing
 
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
+import kotlin.time.Duration.Companion.seconds
 
 /** TASK-1271 AC6: the shared await helper's timeout failure is
  *  self-diagnosing, so the next red of the load-arm family names the
@@ -107,5 +110,61 @@ class TestAwaitTimeoutDumpTest {
             parked.forEach { it.interrupt() }
             parked.forEach { it.join() }
         }
+    }
+
+    /** TASK-1289: the REAL failure branch screens its own message before
+     *  failing: a renderer regression or an odd thread name must not
+     *  leak a rooted path into a real red's report, the artifact public
+     *  CI keeps (the synthetic pins' own guard saw only hand-written
+     *  clean renderers, so it could never catch this). The assertions
+     *  quote no message text on purpose, so a red of this pin cannot
+     *  re-leak what it caught. */
+    @Test
+    fun `a real timeout failure carries no rooted path from the chain state`() = runTest {
+        val failure = runCatching {
+            await("a predicate that never holds", budgetMs = 30,
+                state = { "savedPath=/var/folders/zz/glued-token plus /nonexistent" }) { false }
+        }.exceptionOrNull()
+        assertTrue("the await must fail on timeout", failure is AssertionError)
+        val message = (failure as AssertionError).message.orEmpty()
+        assertTrue("the redaction marker must replace the leaked path",
+            message.contains("[redacted path]"))
+        assertTrue("the glued rooted path must not survive", !message.contains("glued-token"))
+        assertTrue("the single-segment rooted path must not survive",
+            !message.contains("/nonexistent"))
+    }
+
+    /** TASK-1289: a state lambda that suspends forever must not hang the
+     *  failure branch; the render is bounded, so the self-diagnosing
+     *  timeout still reaches the report instead of dying on the runner's
+     *  global timeout. The explicit test timeout bounds a regression of
+     *  this pin itself. */
+    @Test
+    fun `a hanging state renderer cannot hang the failure branch`() =
+        runTest(timeout = 10.seconds) {
+            val message = awaitTimeoutMessage("a predicate that never holds", 30,
+                state = { awaitCancellation() })
+            assertTrue("the bounded render must leave its marker, was the render bound?",
+                message.contains("state unreadable"))
+        }
+
+    /** TASK-1288: the privacy guard's rooted-path pattern must also catch
+     *  a path glued to a token (savedPath=/var/...) and a single-segment
+     *  rooted path (/nonexistent), not only whitespace-anchored
+     *  multi-segment ones. */
+    @Test
+    fun `glued and single-segment rooted paths trip the privacy guard`() {
+        // Clean shapes the guard must keep passing: glued relative tokens
+        // and fractions (the content contract allows both), so the
+        // broadened pattern has no false positive on renderer output.
+        assertNoAbsolutePaths("retries 2/7 done, linked=gigaam-v3/rnnn")
+        val rejection = assertThrows(AssertionError::class.java) {
+            assertNoAbsolutePaths("savedPath=/var/folders/zz/glued-token plus /nonexistent")
+        }
+        val shown = rejection.message.orEmpty()
+        assertTrue("the guard's own failure text must be redacted",
+            shown.contains("[redacted path]"))
+        assertTrue("the guard's failure text must not re-leak the path",
+            !shown.contains("glued-token"))
     }
 }

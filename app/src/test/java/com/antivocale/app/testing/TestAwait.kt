@@ -1,6 +1,7 @@
 package com.antivocale.app.testing
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert.assertTrue
@@ -44,7 +45,13 @@ import org.junit.Assert.fail
  *  contract for public CI logs: backend ids, catalog variant names,
  *  booleans, counts, and paths relative to the test's own sandbox;
  *  NEVER an absolute path, a raw preference JSON, or any other variable
- *  value. Callers with no readable hop state pass nothing. */
+ *  value. Callers with no readable hop state pass nothing.
+ *
+ *  TASK-1289: the failure branch REDACTS rooted paths from its own
+ *  message before failing, so a renderer regression or an odd thread
+ *  name cannot leak a filesystem location into a real red's report,
+ *  the artifact public CI keeps (the pins' own assertNoAbsolutePaths
+ *  only ever saw hand-written clean renderers). */
 @OptIn(ExperimentalCoroutinesApi::class)
 internal suspend fun TestScope.await(
     what: String,
@@ -66,8 +73,10 @@ internal suspend fun TestScope.await(
         val chainState = state?.let {
             "; chain state at expiry:\n" + renderedState(it)
         }.orEmpty()
-        fail("timed out waiting for: $what after ${elapsedMs}ms " +
-            "(budget ${budgetMs}ms)$chainState; live thread stacks:\n${liveThreadStacks()}")
+        fail(redactAbsolutePaths(
+            "timed out waiting for: $what after ${elapsedMs}ms " +
+                "(budget ${budgetMs}ms)$chainState; live thread stacks:\n${liveThreadStacks()}"
+        ))
     }
 }
 
@@ -75,8 +84,10 @@ internal suspend fun TestScope.await(
  *  message, so a pin test asserts on the diagnostic without pasting the
  *  capture skeleton. Asserts the timeout actually failed (an unrelated
  *  assertion escaping the poll loop is rethrown as itself, never
- *  dissected as the timeout) and that the message leaks no absolute
- *  path. */
+ *  dissected as the timeout). TASK-1289: the message arrives already
+ *  redacted by await()'s failure branch, so the leak assert below is the
+ *  reversion net: dormant while that redaction stands, live again the
+ *  moment someone removes it. */
 internal suspend fun TestScope.awaitTimeoutMessage(
     what: String,
     budgetMs: Long,
@@ -98,34 +109,92 @@ internal suspend fun TestScope.awaitTimeoutMessage(
     return message
 }
 
-/** TASK-1271: the CI-privacy guard every timeout pin shares (a fourth
- *  hand-pasted copy was the /simplify finding that hoisted it here): the
- *  failure message must never carry an absolute path, wherever the
- *  runner keeps its homes and sandboxes. The rooted-path pattern is safe
- *  against the dump itself: frames render class names and file BASE
- *  names, so no legitimate token starts with a slash. */
+/** TASK-1271: the CI-privacy guard (a fourth hand-pasted copy was the
+ *  /simplify finding that hoisted it here): the failure message must
+ *  never carry an absolute path, wherever the runner keeps its homes and
+ *  sandboxes. TASK-1289: this is the DETECTION half of the guard family;
+ *  the enforcement half is redactAbsolutePaths in await()'s failure
+ *  branch, and the two share SANDBOX_PREFIXES and the rooted pattern, so
+ *  they cannot drift. It stays the direct target of the guard pin. The
+ *  rooted-path pattern is safe against the dump itself: frames render
+ *  class names and file BASE names, so no legitimate token starts with
+ *  a slash. */
 internal fun assertNoAbsolutePaths(message: String) {
-    val home = System.getProperty("user.home")
-    if (!home.isNullOrEmpty() && home != "/") {
-        assertTrue("the message must not leak the home path: $message", !message.contains(home))
+    // TASK-1289 review: the failure texts carry the REDACTED message, so
+    // a firing guard never re-publishes the path it caught (the raw
+    // $message here was the same re-leak the failure branch fixed).
+    val shown = redactAbsolutePaths(message)
+    for (prefix in SANDBOX_PREFIXES) {
+        assertTrue("the message must not leak a home or temp-dir path (shown redacted): $shown",
+            !message.contains(prefix))
     }
-    val tmpDir = System.getProperty("java.io.tmpdir")
-    if (!tmpDir.isNullOrEmpty() && tmpDir != "/") {
-        assertTrue("the message must not leak the temp-dir path: $message", !message.contains(tmpDir))
-    }
-    assertTrue("the message must not leak any rooted path: $message",
+    assertTrue("the message must not leak any rooted path (shown redacted): $shown",
         ROOTED_PATH_IN_MESSAGE.containsMatchIn(message).not())
 }
 
-private val ROOTED_PATH_IN_MESSAGE = Regex("""(^|\s)/[A-Za-z0-9._-]+/""")
+/** TASK-1289: the property-derived prefixes a message must never carry
+ *  whole (a home or temp dir can hold characters the rooted pattern
+ *  does not, like a space in a home name). Read on every access, never
+ *  cached: the test sandboxes can repoint these properties between
+ *  classes, and a frozen copy would go stale. */
+private val SANDBOX_PREFIXES: List<String>
+    get() = listOfNotNull(System.getProperty("user.home"), System.getProperty("java.io.tmpdir"))
+        .filter { it.isNotEmpty() && it != "/" }
+
+/** TASK-1288: any rooted path token at a token boundary, wherever it
+ *  sits in the message. The leading slash must not be glued to a word
+ *  character (that shape is a relative path or a fraction like 3/5,
+ *  both allowed by the content contract) and the trailing segment is
+ *  optional (/nonexistent leaks too); the pre-1288 anchor also missed
+ *  paths glued to a token (savedPath=/var/...). Two shapes stay out of
+ *  the pattern's reach, by the same boundary rule: a doubled leading
+ *  slash (//var, a concat bug; the realistic home and temp-dir
+ *  doublings are still caught whole by the property prefixes) and
+ *  spaced-slash prose (a / b), which the state renderers do not emit
+ *  (key=value pairs; such prose would be redacted, not trusted). */
+private val ROOTED_PATH_IN_MESSAGE =
+    Regex("""(?<![\w/])/[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*/?""")
+
+/** TASK-1289: what the failure branch replaces a leaked rooted path with;
+ *  the pin test asserts on the literal text, so the marker is a pinned
+ *  contract, not an implementation detail. */
+private const val REDACTED_PATH_TOKEN = "[redacted path]"
+
+/** TASK-1289: the redaction the REAL failure branch runs before fail(),
+ *  the ENFORCEMENT half of the guard family (asserting here instead of
+ *  redacting would re-leak the path through the assertion's own failure
+ *  text). The sandbox prefixes replace first and whole, then every
+ *  rooted-path token becomes the marker, so the red keeps its diagnostic
+ *  shape with no filesystem location in it. */
+private fun redactAbsolutePaths(message: String): String {
+    val prefixRedacted = SANDBOX_PREFIXES.fold(message) { text, prefix ->
+        text.replace(prefix, REDACTED_PATH_TOKEN)
+    }
+    return ROOTED_PATH_IN_MESSAGE.replace(prefixRedacted, REDACTED_PATH_TOKEN)
+}
 
 /** AC7: one state render, guarded so a broken renderer cannot mask the
  *  timeout it explains and a huge one cannot drown the report (the
- *  thread dump's own cap is the sibling of this bound). */
+ *  thread dump's own cap is the sibling of this bound). TASK-1289: the
+ *  render is also time-bounded, so a renderer that suspends forever
+ *  degrades to the unreadable-state marker instead of hanging the
+ *  failure branch past the runner's own global timeout. */
 private const val TIMEOUT_STATE_MAX_CHARS = 4_000
 
+/** TASK-1289: bound on one state render. withTimeout cancels the render
+ *  at its next suspension point, so this bounds a render that never
+ *  RESUMES; one blocked in native code or Thread.sleep is beyond any
+ *  coroutine bound, and the renders here read already-materialized state
+ *  (preference values, flow snapshots), which even a loaded CI runner
+ *  finishes in milliseconds. 5s is orders of magnitude above that and
+ *  far below the await budget, so only a genuinely stuck renderer ever
+ *  hits it. */
+private const val TIMEOUT_STATE_RENDER_MAX_MS = 5_000L
+
 private suspend fun renderedState(render: suspend () -> String): String {
-    val text = runCatching { render() }.getOrElse { failure ->
+    val text = runCatching {
+        withTimeout(TIMEOUT_STATE_RENDER_MAX_MS) { render() }
+    }.getOrElse { failure ->
         "state unreadable: ${failure::class.java.simpleName}"
     }
     if (text.length <= TIMEOUT_STATE_MAX_CHARS) return text
