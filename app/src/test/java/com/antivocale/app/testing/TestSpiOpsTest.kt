@@ -1361,8 +1361,9 @@ class TestSpiOpsTest {
             val free = JSONObject(withContext.handle(TestSpiOps.OP_RETIRED_MODEL_CHOOSE, value = "free"))
 
             // The verdict is the survivor, never the freed total: the error
-            // envelope carries the bytes that did go away (TASK-1270's
-            // accounting) while no decision is recorded over the remains.
+            // envelope carries the bytes that actually left the disk
+            // (TASK-1277's before/after accounting) while no decision is
+            // recorded over the remains.
             assertTrue(free.has("error"))
             assertEquals(32L, free.getLong("freedBytes"))
             assertFalse(java.io.File(models, "gemma-3n-E4B-it-int4.litertlm").exists())

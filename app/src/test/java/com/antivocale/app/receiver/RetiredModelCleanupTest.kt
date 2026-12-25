@@ -106,6 +106,36 @@ class RetiredModelCleanupTest {
     }
 
     @Test
+    fun `a partially emptied survivor counts the bytes its failed pass did remove`() = runTest {
+        val models = modelsDir()
+        // The partially deletable tree: the writable top-level child goes
+        // away, but the read-only grandchild dir cannot lose its own
+        // children (POSIX unlink needs the parent's write bit), so the
+        // pass removes some children, fails on the locked one and the
+        // survivor stays on disk.
+        val survivor = File(models, "gemma-3n-e2b").apply { mkdirs() }
+        File(survivor, "gemma-3n-E2B-it-int4.litertlm").writeBytes(ByteArray(64))
+        val lockedDir = File(survivor, "locked").apply { mkdirs() }
+        File(lockedDir, "weights.bin").writeBytes(ByteArray(128))
+        assertTrue(lockedDir.setWritable(false))
+        try {
+            val freed = RetiredModelCleanup.freeUp(context, preferences, listOf("gemma-3n-e2b"))
+
+            // TASK-1277: the boolean only says something survived, so the
+            // count is the target's own before/after size: the 64 bytes
+            // DID leave the disk and must be counted, the locked 128
+            // must not.
+            assertEquals(64L, freed)
+            assertFalse(File(survivor, "gemma-3n-E2B-it-int4.litertlm").exists())
+            assertTrue(File(lockedDir, "weights.bin").exists())
+            assertNull(preferences.retiredModelChoice.firstOrNull())
+        } finally {
+            // Give TemporaryFolder's cleanup back the write bit it needs.
+            lockedDir.setWritable(true)
+        }
+    }
+
+    @Test
     fun `a partial delete failure still clears a path inside a deleted artifact`() = runTest {
         val models = stagedModelsDir()
         // The active path points AT the artifact this pass will delete,

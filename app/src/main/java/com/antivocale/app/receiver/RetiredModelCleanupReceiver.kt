@@ -148,9 +148,11 @@ object RetiredModelCleanup {
      * pass included), and, only when the pass cleared every requested
      * artifact (a partial failure leaves the offer alive so the survivor
      * keeps its notice and retry surface), record the decision and retire
-     * the notice. Returns the freed byte total: the bytes of the targets
-     * that did go away, also on a partial pass (a partially emptied
-     * survivor contributes nothing).
+     * the notice. Returns the freed byte total: the bytes that actually
+     * left the disk, also on a partial pass (a partially emptied survivor
+     * contributes the bytes its own failed pass did remove, measured
+     * before vs after; the boolean return only says something survived,
+     * TASK-1277).
      */
     suspend fun freeUp(
         context: Context,
@@ -174,6 +176,10 @@ object RetiredModelCleanup {
                 Log.i(TAG, "Freed retired model artifact '${target.name}' " +
                     "(${formatFileSize(size)})")
             } else {
+                // TASK-1277: deleteRecursively may have removed some
+                // children before failing; the count is the before/after
+                // delta, not the boolean.
+                freed += (size - RetiredModelDirs.artifactSize(target)).coerceAtLeast(0L)
                 Log.w(TAG, "Failed to delete retired model artifact '${target.name}'")
             }
         }
@@ -199,10 +205,10 @@ object RetiredModelCleanup {
      * The scripted free arm (the debug SPI): scan, refuse when nothing
      * retired is present (a decision must not be recorded for a delete
      * that did not happen), else free the found artifacts. Answers null
-     * when refused, the freed byte total otherwise; 0 means no target
-     * yielded bytes, either every delete failed or the found artifacts
-     * were themselves empty (a fully successful empty delete still
-     * records the decision). A partial pass answers the partial total
+     * when refused, the freed byte total otherwise; 0 means no bytes left
+     * the disk (every pass failed without removing anything, or the found
+     * artifacts were themselves empty; a fully successful empty delete
+     * still records the decision). A partial pass answers the partial total
      * and records no decision either; the decision is recorded exactly
      * when no survivor remains. The confirm dialog rides the same
      * [freeUp]: its Delete records the decision only when the pass
