@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.annotation.VisibleForTesting
 import com.antivocale.app.data.PreferencesManager
 import com.antivocale.app.di.ApplicationScope
+import com.antivocale.app.transcription.LitertlmHeaderProbe
 import com.antivocale.app.transcription.OmniRunnerExecutor
 import com.antivocale.app.transcription.TranscriptionException
 import com.antivocale.app.util.NativeKeepAlive
@@ -253,7 +254,7 @@ open class LlmManager @Inject constructor(
         onIdleUnload = { performAutoUnload() },
     )
 
-    // Mutex to serialize audio transcription — LiteRT-LM only supports ONE conversation at a time,
+    // Mutex to serialize audio transcription: LiteRT-LM only supports ONE conversation at a time,
     // so parallel chunk processing must be serialized to avoid "Conversation is closed" errors.
     private val audioMutex = Mutex()
 
@@ -417,6 +418,21 @@ open class LlmManager @Inject constructor(
      * Initializes LiteRT-LM backend.
      */
     private fun initializeLiteRT(context: Context, path: String): Result<Unit> {
+        // TASK-1164 slice 1: the structural probe. A container whose
+        // header declares a Speech2TextMetadataProto section (the
+        // Cohere/whisper exports) cannot ride the LiteRT-LM engine, so
+        // route it to the exec lane BEFORE the doomed init, which costs
+        // seconds and reaches a routing decision only through litertlm's
+        // exception wording. Gemma and VibeVoice containers carry
+        // LlmMetadataProto sections and answer false, proceeding exactly
+        // as before. The DETECTION_MARKER path in the catch below stays
+        // as the fallback for containers the probe cannot read.
+        if (OmniRunnerExecutor.runnerBinary(context).exists() &&
+            LitertlmHeaderProbe.hasSpeech2TextSection(File(path))
+        ) {
+            Log.i(TAG, "Speech2Text bundle detected (header probe); routing to omni_runner exec lane")
+            return enterOmniRunnerLane(path)
+        }
         return try {
             Log.i(TAG, "Initializing LiteRT-LM engine...")
             Log.i(TAG, "Model path: $path")
@@ -489,15 +505,7 @@ open class LlmManager @Inject constructor(
                 OmniRunnerExecutor.runnerBinary(context).exists()
             ) {
                 Log.i(TAG, "Speech2Text bundle detected; routing to omni_runner exec lane")
-                currentBackend = Backend.OMNI_RUNNER
-                modelPath = path
-                engineWedged = false
-                isInitialized = true
-                _isReady.value = true
-                // TASK-1161 review: mirror the other backends (the idle
-                // timer must see the lane as busy during a runner stint).
-                keepAlive.start()
-                return Result.success(Unit)
+                return enterOmniRunnerLane(path)
             }
             // TASK-1199: a Speech2Text bundle on a build WITHOUT the runner
             // binary used to surface the raw engine error ("LlmMetadata not
@@ -525,6 +533,24 @@ open class LlmManager @Inject constructor(
             return Result.failure(TranscriptionException.ModelLoadError(
                 "LiteRT-LM native error: ${e.message}", e))
         }
+    }
+
+    /**
+     * TASK-1161/1164: puts the manager onto the omni_runner exec lane.
+     * Shared by the header-probe route (before the LiteRT init) and the
+     * DETECTION_MARKER fallback in the init catch, so the two entries
+     * cannot drift apart.
+     */
+    private fun enterOmniRunnerLane(path: String): Result<Unit> {
+        currentBackend = Backend.OMNI_RUNNER
+        modelPath = path
+        engineWedged = false
+        isInitialized = true
+        _isReady.value = true
+        // TASK-1161 review: mirror the other backends (the idle
+        // timer must see the lane as busy during a runner stint).
+        keepAlive.start()
+        return Result.success(Unit)
     }
 
     /**
@@ -1061,7 +1087,7 @@ open class LlmManager @Inject constructor(
     /**
      * Closes a [Conversation] idempotently.
      *
-     * LiteRT-LM's `Conversation.close()` is NOT idempotent upstream — calling it on an
+     * LiteRT-LM's `Conversation.close()` is NOT idempotent upstream: calling it on an
      * already-closed instance throws `IllegalStateException: Conversation is closed already`.
      * During error recovery a double-close can happen, so swallow that exception here
      * (logged at WARN since it is expected during recovery, not a real error).
