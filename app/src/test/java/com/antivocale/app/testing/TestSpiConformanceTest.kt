@@ -145,4 +145,28 @@ class TestSpiConformanceTest {
         assertEquals(PreferencesManager.PROMPT_CAP, fake.punctuationPrompt.first().length)
         assertEquals(PreferencesManager.PROMPT_CAP, fake.defaultPrompt.first().length)
     }
+
+    /**
+     * TASK-1159: the receiver's nav arm must run the history probe BEFORE
+     * the activity start (the op's senza-navigare half). The JVM suite
+     * cannot instantiate the Hilt receiver, so the ordering is pinned on
+     * the source the same way the AppNavigationTest wiring scans pin
+     * theirs; a refactor that drops the probe or moves it after the start
+     * fails here instead of only in the deferred device leg.
+     */
+    @Test
+    fun `nav history probe precedes the activity start in the receiver`() {
+        val source = File(repoRoot(),
+            "app/src/debug/java/com/antivocale/app/receiver/TestSpiReceiver.kt").readText()
+        val handleNav = source.substringAfter("private suspend fun handleNav", "")
+            .substringBefore("\n    override fun onReceive")
+        assertTrue("handleNav not found in the receiver source", handleNav.isNotEmpty())
+        val probe = handleNav.indexOf("ops.navHistoryError")
+        val start = handleNav.indexOf("context.startActivity")
+        assertTrue("the nav history probe is missing from handleNav", probe >= 0)
+        assertTrue("the activity start is missing from handleNav", start >= 0)
+        assertTrue(
+            "the nav history probe must run before the activity start",
+            probe < start)
+    }
 }

@@ -11,6 +11,7 @@ import com.antivocale.app.data.ExternalModelStore
 import com.antivocale.app.data.PreferencesManager
 import com.antivocale.app.testing.TestSpiOps
 import com.antivocale.app.util.CrashReporter
+import com.antivocale.app.util.onFailureRethrowingCancel
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -293,38 +294,58 @@ class TestSpiReceiver : BroadcastReceiver() {
      * TASK-486: op=nav dest=<token>. Starts MainActivity (singleTop) with the
      * debug-gated navigation extra; MainActivity routes the token to the tab
      * bar, a Settings sub-page, or a Settings section (expand + scroll).
-     * Dest tokens are pinned by TestNavigationTest.
+     * TASK-1159: history:<task id> routes through the SAME highlight channel
+     * the result notification's body tap rides (History tab, scroll, row
+     * expansion); the task id is validated against the History rows BEFORE
+     * the start because that channel is silent on a missing row. Dest tokens
+     * are pinned by AppNavigationTest.
      */
-    private fun handleNav(context: Context, dest: String?, scroll: String?): String {
+    private suspend fun handleNav(
+        context: Context,
+        dest: String?,
+        scroll: String?,
+        ops: TestSpiOps,
+    ): String {
         // Same envelope as the ops engine: every outcome - including a
         // startActivity failure - answers with JSON on both channels.
+        // handleNav is suspend (the history probe rides Room), so the
+        // envelope catch below must rethrow cancellation like the ops
+        // engine's own handle() does, never answer it as a JSON error.
         return runCatching {
             val parsed = com.antivocale.app.ui.AppNavigation.parse(dest)
             if (parsed == null) {
                 return ack("nav") {
                     put("error", "unknown dest '$dest' (expected tab:history|models|settings, " +
-                        "models:import, models:gemma, settings:<section>, " +
-                        "settings:<subpage>, or settings:<row>)")
+                        "history:<task id>, models:import, models:gemma, " +
+                        "settings:<section>, settings:<subpage>, or settings:<row>)")
+                }
+            }
+            // TASK-815: spec validity comes first, whatever the destination:
+            // a malformed spec must name the typo, not the page or the row.
+            if (scroll != null && com.antivocale.app.ui.AppNavigation.parseScrollSpec(scroll) == null) {
+                return ack("nav") {
+                    put("error", "invalid scroll '$scroll' (expected top, bottom, or a " +
+                        "signed viewport count like +2 / -1)")
+                }
+            }
+            // TASK-1159: the nav must not launch a silent no-op on a task id
+            // the History list cannot render; the probe names the id so a
+            // script self-corrects. It sits before the scrollable-dest
+            // rejection so a valid scroll extra on a missing row still
+            // names the row.
+            if (parsed is com.antivocale.app.ui.AppNavigation.Destination.HistoryRow) {
+                ops.navHistoryError(parsed.taskId)?.let { message ->
+                    return ack("nav") { put("error", message) }
                 }
             }
             // TASK-815: a scroll extra only rides scrollable destinations;
             // anything else answers the error contract instead of a silent
-            // no-op, and a malformed spec is named as such.
-            if (scroll != null) {
-                // Spec first: a malformed spec on a non-scrollable page must
-                // name the typo, not the page.
-                if (com.antivocale.app.ui.AppNavigation.parseScrollSpec(scroll) == null) {
-                    return ack("nav") {
-                        put("error", "invalid scroll '$scroll' (expected top, bottom, or a " +
-                            "signed viewport count like +2 / -1)")
-                    }
-                }
-                if (!com.antivocale.app.ui.AppNavigation.isScrollableDest(parsed)) {
-                    val scrollable =
-                        com.antivocale.app.ui.AppNavigation.scrollableDestTokens().joinToString("|")
-                    return ack("nav") {
-                        put("error", "scroll is not supported on '$dest' (scrollable: $scrollable)")
-                    }
+            // no-op.
+            if (scroll != null && !com.antivocale.app.ui.AppNavigation.isScrollableDest(parsed)) {
+                val scrollable =
+                    com.antivocale.app.ui.AppNavigation.scrollableDestTokens().joinToString("|")
+                return ack("nav") {
+                    put("error", "scroll is not supported on '$dest' (scrollable: $scrollable)")
                 }
             }
             context.startActivity(
@@ -340,9 +361,10 @@ class TestSpiReceiver : BroadcastReceiver() {
                 put("dest", dest)
                 if (scroll != null) put("scroll", scroll)
             }
-        }.getOrElse { e ->
-            ack("nav") { put("error", "nav failed: ${e.message ?: e.javaClass.simpleName}") }
-        }
+        }.onFailureRethrowingCancel()
+            .getOrElse { e ->
+                ack("nav") { put("error", "nav failed: ${e.message ?: e.javaClass.simpleName}") }
+            }
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -410,7 +432,7 @@ class TestSpiReceiver : BroadcastReceiver() {
                 // mirrors the ops JSON shape. TASK-826: same story for the
                 // grant picker.
                 val json = if (op == "nav") {
-                    handleNav(context, dest, scroll)
+                    handleNav(context, dest, scroll, ops)
                 } else if (op == OP_VOICE_NOTE_GRANT_OPEN) {
                     handleVoiceNoteGrantOpen(context, intent.getStringExtra(EXTRA_VALUE))
                 } else if (op == OP_NOTIFY_ACTION) {

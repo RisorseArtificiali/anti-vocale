@@ -243,6 +243,10 @@ fun MainScreen(
         val scroll = AppNavigation.parseScrollSpec(scrollSpec)
         when (val parsed = AppNavigation.parse(dest)) {
             is AppNavigation.Destination.Tab -> selectedTabIndex = parsed.index
+            // TASK-1159: the tab switch is deliberately NOT here; the
+            // highlightTaskId effect above forces History so the token rides
+            // the exact channel the notification body tap rides.
+            is AppNavigation.Destination.HistoryRow -> viewModel.highlightLogEntry(parsed.taskId)
             is AppNavigation.Destination.ModelTarget -> {
                 selectedTabIndex = AppNavigation.TAB_INDEX_MODELS
                 modelsNavRequest = AppNavigation.NavRequest.next(parsed, scroll)

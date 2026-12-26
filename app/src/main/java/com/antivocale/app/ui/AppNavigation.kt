@@ -161,6 +161,16 @@ object AppNavigation {
     /** The parsed destination; null when the token is unknown. */
     sealed interface Destination {
         data class Tab(val index: Int) : Destination
+
+        /**
+         * TASK-1159: one History row, by task id. Routes through the SAME
+         * highlight channel the result notification's body tap rides
+         * (highlightLogEntry: tab force, scroll, row expansion), never a
+         * parallel path; the receiver validates the task id BEFORE the
+         * activity start because the highlight path is silent on a row
+         * that does not exist.
+         */
+        data class HistoryRow(val taskId: String) : Destination
         data class SettingsSubPage(val key: String) : Destination
         data class SettingsSection(val key: String) : Destination
         /** TASK-995: [importUrl] is the antivocale://import deep-link payload;
@@ -179,6 +189,12 @@ object AppNavigation {
         if (dest.startsWith("tab:")) {
             TAB_KEYS.indexOf(dest.removePrefix("tab:")).takeIf { it >= 0 }
                 ?.let { return Destination.Tab(it) }
+        }
+        if (dest.startsWith("history:")) {
+            // TASK-1159: the suffix is the task id; a blank one is a typo to
+            // name (unknown dest), not a highlight of nothing.
+            dest.removePrefix("history:").takeIf { it.isNotBlank() }
+                ?.let { return Destination.HistoryRow(it) }
         }
         if (dest.startsWith("models:")) {
             val key = dest.removePrefix("models:")

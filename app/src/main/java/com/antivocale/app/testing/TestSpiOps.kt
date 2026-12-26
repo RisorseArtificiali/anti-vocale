@@ -2083,12 +2083,20 @@ internal class TestSpiOps(
      * notification came from an auto-detected note, and guessing it would
      * render a title class the run never had. Layout trials re-post under a
      * FRESH reserved-band id (the reserved-range contract keeps the re-post
-     * from displacing another surface's notification).
+     * from displacing another surface's notification). TASK-1159: only
+     * SUCCESS rows re-post; a queued, running, paused or failed row answers
+     * the error envelope instead (a result notification for a run that
+     * never completed would lie about the run).
      */
     private suspend fun notifyRow(id: String?): String {
         if (id.isNullOrBlank()) throw IllegalArgumentException("missing 'value' extra (the row id)")
         val context = requireContext(OP_NOTIFY_ROW)
         val row = dao.getById(id) ?: throw IllegalArgumentException("no row with id '$id'")
+        val rowStatus = com.antivocale.app.data.local.parseLogStatus(row.status)
+        if (rowStatus != com.antivocale.app.ui.viewmodel.LogEntry.Status.SUCCESS) {
+            throw IllegalArgumentException(
+                "row '$id' is ${rowStatus.name}, not a completed run; notify_row re-posts SUCCESS rows")
+        }
         val annotated = com.antivocale.app.util.SubtitleFormatter.annotatedOrStored(
             partsStore.fullTextOf(row.taskId),
             com.antivocale.app.data.local.TimedSegmentsConverter.fromJson(
@@ -2121,6 +2129,33 @@ internal class TestSpiOps(
             .put("id", notificationId)
             .put("taskId", row.taskId)
             .toString()
+    }
+
+    /**
+     * TASK-1159: the receiver's op=nav arm calls this on a
+     * history:&lt;task id&gt; destination BEFORE the activity start. The
+     * highlight path it routes to is SILENT on a task id the History list
+     * cannot render (HistoryTab's effect finds no index and does
+     * nothing), so without this check a scripted nav to a typo'd id
+     * would launch a silent no-op; the SPI answers the error contract
+     * instead. The probe mirrors the list's own window (getAll's LIMIT
+     * 500): a row older than that is as unaddressable as a typo here,
+     * because the list cannot scroll to what it does not render. Null =
+     * the destination may proceed; the returned string is the ack's
+     * error body verbatim. Receiver-supporting logic lives here for the
+     * same reason the TASK-984 async-import arm does: the JVM suite
+     * drives it against the Room fakes. Rides the shared dao guard: an
+     * ops object constructed without the dao (the shared unit fakes)
+     * refuses the call exactly like every other history op, and on the
+     * receiver path that refusal renders as the nav error envelope.
+     */
+    internal suspend fun navHistoryError(taskId: String): String? {
+        if (!dao.existsInRecentHistoryWindow(taskId)) {
+            return "no row with task id '$taskId' in History's recent window " +
+                "(op=log_read's taskId field names the id; op=search replies carry ROW ids, " +
+                "not task ids; the highlight path is silent on a missing row)"
+        }
+        return null
     }
 
     /**
@@ -3097,7 +3132,8 @@ internal class TestSpiOps(
          * SPI playback controller (start/pause/resume per call). */
         const val OP_PLAYBACK_TOGGLE = "playback_toggle"
         /** TASK-912: value=<row id>; re-post the row's result notification
-         * through the production factory (real-row notify_text). */
+         * through the production factory (real-row notify_text). TASK-1159:
+         * SUCCESS rows only; other statuses answer the error envelope. */
         const val OP_NOTIFY_ROW = "notify_row"
         /** TASK-912: value=<entry id or external:<id>>, entry=<variant
          * optional>; the benchmark button's dispatch through the shared

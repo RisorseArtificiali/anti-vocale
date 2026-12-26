@@ -23,6 +23,7 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -144,6 +145,62 @@ class TestSpiRowOpsTest {
         assertTrue(json.getString("error").contains("no row with id 'no-such-row'"))
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         assertEquals(0, shadowOf(manager).getAllNotifications().size)
+    }
+
+    @Test
+    fun `notify_row answers the not-completed error for a non-SUCCESS row without posting`() = runBlocking {
+        // TASK-1159: a result notification for a run that never completed
+        // would lie about the run; every non-SUCCESS status is refused.
+        logDao.insert(LogEntity(
+            id = "np1", timestamp = System.currentTimeMillis(), taskId = "task-np1",
+            type = "AUDIO", status = "PAUSED", result = "testo di una corsa sospesa"))
+
+        val json = JSONObject(ops.handle(TestSpiOps.OP_NOTIFY_ROW, value = "np1"))
+
+        assertEquals("notify_row", json.getString("op"))
+        assertTrue(
+            "expected the not-completed error naming the status, got: $json",
+            json.getString("error").contains("PAUSED"))
+        assertTrue(json.getString("error").contains("not a completed run"))
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        assertEquals(0, shadowOf(manager).getAllNotifications().size)
+    }
+
+    @Test
+    fun `the nav history probe clears a real task id and names an unknown one`() = runBlocking {
+        // TASK-1159: the receiver's op=nav history:<task id> arm rides this
+        // probe BEFORE the activity start; seedRow mints task ids as
+        // task-<row id>.
+        seedRow("h1", "testo della riga navigata", emptyList())
+
+        assertNull("a real task id may proceed", ops.navHistoryError("task-h1"))
+        val unknown = ops.navHistoryError("task-nope")
+        assertTrue(
+            "expected the no-row error naming the task id, got: $unknown",
+            unknown!!.contains("no row with task id 'task-nope'"))
+    }
+
+    @Test
+    fun `the nav history probe mirrors the History list window`() = runBlocking {
+        // TASK-1159 review: getAll renders only the 500 most recent rows and
+        // the highlight effect reads that capped list, so a row beyond the
+        // window cannot be scrolled to or expanded; the probe must refuse
+        // it exactly like a typo'd id instead of letting a silent no-op
+        // through the validation.
+        repeat(501) { i ->
+            logDao.insert(LogEntity(
+                id = "w$i", timestamp = 1_000_000L + i, taskId = "task-w$i",
+                type = "AUDIO", status = "SUCCESS", result = "testo $i"))
+        }
+
+        assertNull("the newest row is inside the window", ops.navHistoryError("task-w500"))
+        val oldest = ops.navHistoryError("task-w0")
+        assertTrue(
+            "expected the beyond-window error, got: $oldest",
+            oldest!!.contains("no row with task id 'task-w0' in History's recent window"))
+        // The hint must not send scripts back with a row id (the sheet_open
+        // trap): it names log_read as the task-id source.
+        assertTrue(oldest.contains("ROW ids"))
     }
 
     @Test

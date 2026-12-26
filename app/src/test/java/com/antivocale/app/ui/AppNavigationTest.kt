@@ -160,6 +160,20 @@ class AppNavigationTest {
     }
 
     @Test
+    fun `history destinations parse by task id and reject blanks`() {
+        // TASK-1159: history:<task id> reuses the notification body tap's
+        // highlight channel; the receiver validates the row exists before
+        // the activity start. The suffix IS the task id (not the row id:
+        // HistoryTab highlights by taskId).
+        assertEquals(
+            AppNavigation.Destination.HistoryRow("task-7"),
+            AppNavigation.parse("history:task-7"))
+        // A blank task id is a typo to name, not a highlight of nothing.
+        assertNull(AppNavigation.parse("history:"))
+        assertNull(AppNavigation.parse("history:  "))
+    }
+
+    @Test
     fun `unknown or malformed destinations are rejected, not guessed`() {
         assertNull(AppNavigation.parse(null))
         assertNull(AppNavigation.parse(""))

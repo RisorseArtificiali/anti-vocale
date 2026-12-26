@@ -373,6 +373,18 @@ interface LogDao {
     /** TASK-1207: the refresh probe's two columns, no payload. */
     data class RefreshProbe(val status: String, val resultLength: Long)
 
+    /**
+     * TASK-1159: the SPI nav probe's existence check, MIRRORING getAll's
+     * render window (ORDER BY timestamp DESC LIMIT 500; keep the two
+     * literals in sync). The highlight channel the history:&lt;task id&gt;
+     * token routes to consumes that capped list, so a row beyond the
+     * window cannot be scrolled to or expanded: existence alone would let
+     * a silent no-op through the validation that exists to catch it.
+     */
+    @Query("SELECT EXISTS(SELECT 1 FROM logs WHERE taskId = :taskId AND id IN " +
+        "(SELECT id FROM logs ORDER BY timestamp DESC LIMIT 500))")
+    suspend fun existsInRecentHistoryWindow(taskId: String): Boolean
+
     /** GH #211: the Markdown auto-save needs exactly one column of the row
      *  the completion just wrote; the entity projection above would drag the
      *  whole transcript along for it. */
