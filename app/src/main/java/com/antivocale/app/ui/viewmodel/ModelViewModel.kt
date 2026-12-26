@@ -340,17 +340,40 @@ class ModelViewModel @Inject constructor(
      *  superseded sweep's remaining entries are already covered; the
      *  sherpa-path and records mutations each fire their own sweep, so no
      *  fresh input is dropped (the llm generic path rides the init and
-     *  records sweeps only, unchanged). Residual, pre-existing and named:
-     *  the epoch orders sweeps by START, not by input freshness, so a
-     *  records sweep that starts inside a path writer's commit-to-cache
-     *  window can read the pre-write cached path, carry the younger epoch
-     *  and publish it last (the cache-lag class the path collector's own
-     *  fresh map exists to close; tracked as its own follow-up).
+     *  records sweeps only, unchanged). TASK-1298 closed the residual the
+     *  START ordering left: a records sweep beginning inside a path
+     *  writer's commit-to-cache window carried the younger epoch while its
+     *  fallback read still served the pre-write cached path; every arm
+     *  without fresh input now rides the path collector's last combined
+     *  emission ([lastCombinedSavedPaths], set before the sweep it
+     *  triggers), so every sweep type publishes post-commit path values.
      *  Declared above the init block that launches the sweeps: those
      *  coroutines run on Dispatchers.IO and must not see a
      *  half-constructed this. */
     private val sweepSequence = java.util.concurrent.atomic.AtomicLong()
     private val lastAppliedSweep = java.util.concurrent.atomic.AtomicLong()
+
+    /** TASK-1298: the path collector's last combined emission, set at the
+     *  top of the collector BEFORE the sweep it triggers. The sweeps
+     *  without fresh input (the records collector and the
+     *  refreshCatalogEntries entry the init and restore sites share)
+     *  substitute it for their own saved-path reads: the
+     *  fallback read is cache-served (the preference flow's onStart seeds
+     *  from the writer's in-memory cache, which updates only AFTER the
+     *  DataStore commit), so a sweep starting inside that commit-to-cache
+     *  window would otherwise read the pre-write path while carrying a
+     *  younger start epoch than the fresh publication (the terminal
+     *  stale-pin ordering the epoch gate cannot rule out, pinned by
+     *  ModelViewModelSavedPathWindowBytemanTest). Whenever a sweep's epoch
+     *  is younger than the fresh sweep's, the collector already emitted,
+     *  so this map is at least as fresh as the write for every entry it
+     *  carries; the llm and cohere-transcribe ids stay outside the
+     *  collector's flows and keep the fallback read. Membership-over-value,
+     *  like the collector's own fresh map. Declared above the init block
+     *  with the sweep counters: the collector coroutine runs on
+     *  Dispatchers.IO. */
+    private val lastCombinedSavedPaths =
+        java.util.concurrent.atomic.AtomicReference<Map<String, String?>>(emptyMap())
 
     sealed class SnackbarEvent {
         data class Message(val text: String) : SnackbarEvent()
@@ -447,10 +470,11 @@ class ModelViewModel @Inject constructor(
         // cache started empty), and distinctUntilChanged keeps an equal-map
         // re-emission from paying another sweep.
         // The emission's values ride into the sweep as the entries' fresh
-        // inputs: the writer's in-memory cache updates only AFTER the
-        // DataStore commit that fired this collector, so a cache-served
-        // re-read inside the sweep could still see the pre-write path and
-        // pin stale presence.
+        // inputs AND, one line earlier, into lastCombinedSavedPaths for
+        // every other sweep type: the writer's in-memory cache updates
+        // only AFTER the DataStore commit that fired this collector, so a
+        // cache-served re-read inside any sweep could still see the
+        // pre-write path and pin stale presence (TASK-1298).
         // The Cohere entry is excluded: it saves the GENERIC model-path
         // preference, never its sherpaModelPath key, so its card re-derives
         // from the other triggers alone.
@@ -463,7 +487,14 @@ class ModelViewModel @Inject constructor(
                 }
             combine(*savedPathFlows.toTypedArray()) { pairs -> pairs.toMap() }
                 .distinctUntilChanged()
-                .collect { fresh -> refreshAllCatalogEntries(freshSavedPaths = fresh) }
+                .collect { fresh ->
+                    // TASK-1298: publish the emission BEFORE the sweep it
+                    // triggers, so any concurrently starting records or
+                    // init sweep (younger epoch) reads post-commit values
+                    // here instead of the writer's lagging cache.
+                    lastCombinedSavedPaths.set(fresh)
+                    refreshAllCatalogEntries(freshSavedPaths = fresh)
+                }
         }
         // Detect partial downloads
         detectPartialDownloads()
@@ -867,11 +898,22 @@ class ModelViewModel @Inject constructor(
         // the init-block path collector already holds; they override the
         // cache-served read for their entries (a cache lag there would pin
         // stale presence, the class the collector exists to close).
+        // TASK-1298: every arm without freshSavedPaths (the records
+        // collector and the refreshCatalogEntries entry the init and
+        // restore sites share) rides the path collector's last combined
+        // emission instead of the fallback read: the writer updates the
+        // preference cache only
+        // after the DataStore commit, and a sweep starting in that gap
+        // reads the pre-write path while carrying a younger epoch than the
+        // fresh publication (the window the 1298 Byteman pin opens). The
+        // path arm passes the same map the collector just cached, so the
+        // substitution is a no-op there.
         // The start epoch (captured before the first read) orders this
         // sweep's publications against the concurrent sweeps: see
         // lastAppliedSweep.
         val sweepEpoch = sweepSequence.incrementAndGet()
         val records = recordsProvider.records.value
+        val savedPaths = freshSavedPaths.ifEmpty { lastCombinedSavedPaths.get() }
         for (entryId in BuiltInBackendIds.ALL) {
             // Superseded mid-sweep: the younger sweep already covers the
             // remaining entries, so their disk work is skippable too. The
@@ -879,7 +921,7 @@ class ModelViewModel @Inject constructor(
             // (an exception in one entry), the tail keeps its last state
             // until the next trigger, the pre-existing sweep-abort class.
             if (lastAppliedSweep.get() > sweepEpoch) return
-            refreshCatalogEntry(entryId, records, sweepEpoch, freshSavedPaths)
+            refreshCatalogEntry(entryId, records, sweepEpoch, savedPaths)
         }
     }
 

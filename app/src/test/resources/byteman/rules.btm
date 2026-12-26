@@ -84,3 +84,26 @@ IF java.lang.Boolean.getBoolean("byteman.1271.lmlist") == true && java.lang.Syst
 DO java.lang.System.setProperty("byteman.1271.lmlist.held", "1"),
    waitFor("byteman.1271.lmlist.hold", 6000)
 ENDRULE
+
+# TASK-1298 SavedPathWindow: parks the REAL saved-path writer inside the
+# production commit-to-cache window. saveSherpaModelPath commits the
+# DataStore edit first (the emission that fires the ModelViewModel's path
+# collector is already out; the fresh sweep can start and publish) and
+# updates the in-memory cache that refreshCatalogEntry's fallback read
+# serves only afterwards; AT INVOKE updateAndGet is strictly between the
+# two, so a records sweep fired while the writer is parked takes a younger
+# start epoch than the fresh publication and still reads the pre-write
+# cached path. The 8s bound outlasts the records sweep's ride to the
+# gigaam entry (the sweep needs milliseconds; the fresh pin parks for
+# seconds) while every rule-health shape stays the 1271 pattern: the held
+# marker set before the wait is the signal the test awaits, one-shot and
+# property-gated, self-releasing. Bound to saveSherpaModelPath's body so
+# the many other updateAndGet call sites in the impl never consume it.
+RULE park the saved-path writer inside the commit-to-cache window
+CLASS com.antivocale.app.data.PreferencesManagerImpl
+METHOD saveSherpaModelPath
+AT INVOKE updateAndGet
+IF java.lang.Boolean.getBoolean("byteman.1298.writer") == true && java.lang.System.getProperty("byteman.1298.writer.held") == null
+DO java.lang.System.setProperty("byteman.1298.writer.held", "1"),
+   waitFor("byteman.1298.writer.hold", 8000)
+ENDRULE
