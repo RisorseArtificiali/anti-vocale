@@ -8,11 +8,14 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import com.antivocale.app.R
+import com.antivocale.app.ui.TestTags
 
 /**
  * Pre-start advisory for long audio (TASK-432): shows the calibrated compute
  * estimate before the transcription begins. Purely advisory, the duration
  * ceilings are enforced by the AudioPreprocessor metadata pre-read.
+ * Renders while LogsViewModel.pendingLongAudioWarning holds a warning:
+ * Confirm/Cancel are the ViewModel's own arms.
  */
 @Composable
 fun LongAudioWarningDialog(
@@ -28,6 +31,7 @@ fun LongAudioWarningDialog(
     onCancel: () -> Unit,
 ) {
     AlertDialog(
+        modifier = TestTags.dialogRootTag(TestTags.DIALOG_LONG_AUDIO_WARNING),
         onDismissRequest = onCancel,
         title = { Text(stringResource(R.string.dialog_long_audio_title)) },
         text = {

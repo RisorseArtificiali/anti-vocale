@@ -210,6 +210,36 @@ subpage without any error (force-stop `com.google.android.documentsui` and
 re-nav), and a locked screen turns every dump into keyguard noise (raise
 `screen_off_timeout` via adb for the session, restore 30000 at the end).
 
+## Dialogs: tags and taps (TASK-1159 slice C)
+
+Every dialog root carries a stable `testTag`, and dialog windows compose
+their own semantics roots, so each root carries its own resource-id flag
+(debug-gated like the MainActivity root): the tags below appear in
+uiautomator dumps as resource ids in DEBUG BUILDS ONLY. There is
+deliberately NO op added by this slice that opens, closes, or reads any of
+these dialog states: each open/close state lives in an activity-scoped
+ViewModel (LogsViewModel for the long-audio warn and the duplicate dialog's
+browse arm, ModelViewModel for the delete confirm) or in composable-local
+`remember` (the share picker, the voices dialog, the share flow's own
+pending-dialog list), none of which the broadcast receiver can reach without
+moving state out of the UI (the models_state chip hoist of slice B is
+awaiting the maintainer's decision, so this slice hoists nothing). The
+TASK-1308 hollow-ok class gains no member here: this slice adds no
+dialog-opening op at all, and the pre-existing ops that can put one of
+these dialogs on screen (nav, and share_open for the duplicate dialog)
+keep the activity-start caveats their own rows already document.
+
+| Dialog | Root tag | Opens how | Closes how | State read |
+|---|---|---|---|---|
+| Long-audio warn | `dialog_long_audio_warning` | UI path only: any re-run or browse pick on audio long enough for the gate (the backend re-run dialog, the browse FAB pick, the language chip, the voices count pick, the identify-speakers chip all ride the same gate); `op=retranscribe` deliberately BYPASSES this dialog (slice D's named delta, the pipeline's duration valve stays the enforcement) | Continue (proceeds) or Cancel; outside-tap is Cancel | none over the SPI (LogsViewModel-owned) |
+| Already-transcribed (duplicate) | `dialog_duplicate_found` | share arm: `op=share_open` on a file whose content hash matches an existing row; browse arm: the History FAB pick of such a file | Open (conservative, also the outside-tap arm) or Reprocess | none over the SPI (LogsViewModel browse state / the share flow's own pending list) |
+| Delete confirm (a model) | `dialog_delete_confirm`; the hard-block arm (transcribing on the active model) is `dialog_delete_blocked` | tap the variant's delete control on its card (`op=nav dest=models:<entry id>` reaches the card) | Delete/Cancel, or Understood on the blocked arm | none over the SPI (ModelViewModel-owned) |
+| Clear-all confirm (History) | `dialog_clear_history` | the History header's delete-sweep button | Confirm (clears) or Cancel | none over the SPI (composable-local) |
+| Advanced format picker | `dialog_share_format` | gate: `op=set key=advanced_share_formats value=true` (read the `advancedShareFormats` key from the `op=get` dump), then the row's ellipsis-share button on an expanded row | pick a format or cancel | none over the SPI (composable-local `shareFormatOpen`) |
+| Voices count picker | `dialog_voices`, opened by the `history_voices_chip_<taskId>` anchor on expanded rows whose cues carry speaker labels | tap the chip | a count (1..6, re-runs with it) or Cancel | none over the SPI (composable-local) |
+| Sensitivity chips (NOT a dialog; the list's picker) | `speaker_sensitivity_<NAME>` (CONSERVATIVE/BALANCED/AGGRESSIVE) on the `settings:speaker` subpage | `op=nav dest=settings:speaker`, tap a chip | n/a (a chip row) | read the `speakerSensitivity` key from the `op=get` dump; `op=set key=speaker_sensitivity value=<NAME>` writes it (same name vocabulary) |
+| Identify speakers (NOT a dialog; the row action) | `history_identify_speakers_<taskId>` on expanded unlabeled audio rows | tap the chip: re-runs the audio with the speaker pass forced (a fresh row lands; the only dialog it can raise is the long-audio warn above) | n/a (an action) | none over the SPI (the ViewModel method is not receiver-reachable; slice D's retranscribe op deliberately omits the labels rider) |
+
 ## Reading responses
 
 Every response is a single line of JSON, delivered on two channels:

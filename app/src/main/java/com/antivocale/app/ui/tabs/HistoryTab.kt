@@ -1094,6 +1094,7 @@ fun HistoryTab(
     // Clear-all confirmation dialog (outside Scaffold so it overlays everything)
     if (showClearDialog) {
         AlertDialog(
+            modifier = TestTags.dialogRootTag(TestTags.DIALOG_CLEAR_HISTORY),
             onDismissRequest = { showClearDialog = false },
             title = { Text(stringResource(R.string.logs_clear)) },
             text = { Text(stringResource(R.string.logs_clear_confirmation)) },
@@ -2460,7 +2461,9 @@ fun LogEntryItem(
                             // exist only in the annotated rendering
                             // (speakerAnnotated, non-null iff labeled).
                             if (speakerAnnotated != null) {
-                                VoicesChip(onReRunWithCount = onReRunWithSpeakerCount)
+                                VoicesChip(
+                                    taskId = log.taskId,
+                                    onReRunWithCount = onReRunWithSpeakerCount)
                             }
                             // TASK-1060.6: the identify-speakers chip on an
                             // UNLABELED audio row, the voices chip's
@@ -2478,6 +2481,8 @@ fun LogEntryItem(
                                 RowChipButton(
                                     label = stringResource(R.string.identify_speakers),
                                     onClick = onIdentifySpeakers,
+                                    modifier = Modifier.testTag(
+                                        TestTags.historyIdentifySpeakers(log.taskId)),
                                 )
                             }
                             // TASK-809 (GH #146): the one-line language
@@ -2614,6 +2619,7 @@ fun LogEntryItem(
                                 }
                                 if (shareFormatOpen) {
                                     androidx.compose.material3.AlertDialog(
+                                        modifier = TestTags.dialogRootTag(TestTags.DIALOG_SHARE_FORMAT),
                                         onDismissRequest = { shareFormatOpen = false },
                                         title = { Text(stringResource(R.string.share_format_title)) },
                                         text = {
@@ -3587,17 +3593,20 @@ private fun LanguageChip(
  * TASK-1084: the voices chip on a diarized History row. One dialog,
  * at-most-k semantics (the dendrogram cut, then the absorption floor),
  * quick picks 1..6 + Cancel; the automatic pass stays the default
- * everywhere else.
+ * everywhere else. TASK-1159 slice C: the chip is the tagged tap anchor
+ * that opens the tagged dialog.
  */
 @Composable
-private fun VoicesChip(onReRunWithCount: (Int) -> Unit) {
+private fun VoicesChip(taskId: String, onReRunWithCount: (Int) -> Unit) {
     var open by remember { mutableStateOf(false) }
     RowChipButton(
         label = stringResource(R.string.voices_chip_label),
         onClick = { open = true },
+        modifier = Modifier.testTag(TestTags.historyVoicesChip(taskId)),
     )
     if (open) {
         AlertDialog(
+            modifier = TestTags.dialogRootTag(TestTags.DIALOG_VOICES),
             onDismissRequest = { open = false },
             title = { Text(stringResource(R.string.voices_dialog_title)) },
             text = {
@@ -3644,7 +3653,7 @@ private fun VoicesChip(onReRunWithCount: (Int) -> Unit) {
  * surfaceVariant row card in the default schemes.
  */
 @Composable
-private fun RowChipButton(label: String, onClick: () -> Unit) {
+private fun RowChipButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     TextButton(
         onClick = onClick,
         contentPadding = PaddingValues(horizontal = 8.dp),
@@ -3654,7 +3663,7 @@ private fun RowChipButton(label: String, onClick: () -> Unit) {
         ),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary),
         shape = MaterialTheme.shapes.small,
-        modifier = Modifier.height(28.dp)
+        modifier = modifier.height(28.dp)
     ) {
         Text(
             text = label,

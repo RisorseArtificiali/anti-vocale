@@ -14,11 +14,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.antivocale.app.R
 import com.antivocale.app.transcription.diarization.SpeakerSensitivity
+import com.antivocale.app.ui.TestTags
 import com.antivocale.app.ui.AppNavigation
 import com.antivocale.app.ui.viewmodel.SettingsViewModel
 import com.antivocale.app.ui.tabs.SpeakerIdentitiesCard
@@ -117,9 +119,13 @@ private fun SpeakerSensitivityCard(
         ) {
             SpeakerSensitivity.entries.forEach { step ->
                 FilterChip(
+                    // TASK-1159 slice C: the step's name is the same
+                    // vocabulary op=set speaker_sensitivity validates, so
+                    // the tag and the key cannot drift.
                     selected = step == current,
                     onClick = { onSelect(step) },
                     label = { Text(stringResource(step.labelRes())) },
+                    modifier = Modifier.testTag(TestTags.speakerSensitivityChip(step.name)),
                 )
             }
         }

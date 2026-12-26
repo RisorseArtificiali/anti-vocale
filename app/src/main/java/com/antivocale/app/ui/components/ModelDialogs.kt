@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.antivocale.app.R
+import com.antivocale.app.ui.TestTags
 
 /**
  * Shared delete confirmation dialog with three-branch transcription awareness.
@@ -20,6 +21,9 @@ import com.antivocale.app.R
  * - **Hard block**: transcribing AND active model → single "Understood" button, no delete.
  * - **Soft warning**: transcribing but inactive → delete + cancel (inactive model warning).
  * - **Normal**: not transcribing → delete + cancel (standard message).
+ *
+ * TASK-1159 slice C: the two arms are mutually exclusive roots, each carries
+ * its own tag so a dump names WHICH dialog is on screen.
  */
 @Composable
 fun DeleteConfirmationDialog(
@@ -31,6 +35,7 @@ fun DeleteConfirmationDialog(
 ) {
     if (isTranscribing && isActiveModel) {
         AlertDialog(
+            modifier = TestTags.dialogRootTag(TestTags.DIALOG_DELETE_BLOCKED),
             onDismissRequest = onDismiss,
             title = { Text(stringResource(R.string.dialog_transcription_active_title)) },
             text = { Text(stringResource(R.string.dialog_delete_active_model_message, modelName)) },
@@ -42,6 +47,7 @@ fun DeleteConfirmationDialog(
         )
     } else {
         AlertDialog(
+            modifier = TestTags.dialogRootTag(TestTags.DIALOG_DELETE_CONFIRM),
             onDismissRequest = onDismiss,
             title = { Text(stringResource(R.string.dialog_delete_title)) },
             text = {
