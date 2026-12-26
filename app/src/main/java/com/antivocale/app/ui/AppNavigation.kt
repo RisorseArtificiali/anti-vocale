@@ -1,5 +1,6 @@
 package com.antivocale.app.ui
 
+import com.antivocale.app.transcription.BuiltInBackendIds
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -180,6 +181,21 @@ object AppNavigation {
          *  dialog-open form), non-null only for a deep-link handoff. */
         data class ModelTarget(val key: String, val importUrl: String? = null) : Destination
 
+        /**
+         * TASK-1159: one Models-tab bundled-catalog entry, by entry id. Routes
+         * like [ModelTarget] (tab switch plus a consume-once NavRequest) and
+         * lands in ModelTab's reveal: leave curated mode when it hides the
+         * catalog, then scroll the main list to the entry's card. The card has
+         * no collapsed state (its variant rows render whenever the card does),
+         * so the reveal IS the expansion the AC names; the receiver still
+         * probes build-visibility BEFORE the activity start, because a hidden
+         * entry's card never composes and the reveal would arm forever.
+         * `external:` imports are deliberately not valid here: their cards
+         * live inside the collapsed Advanced section and carry no
+         * model_card tag (see ModelTab's nav arm).
+         */
+        data class ModelCard(val entryId: String) : Destination
+
         /** TASK-632: one Settings row, by key (see [ROW_KEYS]). */
         data class SettingsRow(val key: String) : Destination
     }
@@ -199,6 +215,15 @@ object AppNavigation {
         if (dest.startsWith("models:")) {
             val key = dest.removePrefix("models:")
             MODEL_KEYS.firstOrNull { it == key }?.let { return Destination.ModelTarget(it) }
+            // TASK-1159: a bundled-catalog entry id, validated against
+            // BuiltInBackendIds.ALL (the static-vocabulary convention of
+            // SECTION_KEYS/SUBPAGE_KEYS/ROW_KEYS; BundledModelCatalogTest
+            // pins ALL equal to the catalog's ids), so a typo answers the
+            // unknown-dest envelope instead of a silent no-op. MODEL_KEYS
+            // wins by order, so an id can never shadow the import/gemma
+            // tokens; external: ids are not in ALL and stay unknown by
+            // design (their cards live in the Advanced section).
+            BuiltInBackendIds.ALL.firstOrNull { it == key }?.let { return Destination.ModelCard(it) }
         }
         if (dest.startsWith("settings:")) {
             val key = dest.removePrefix("settings:")

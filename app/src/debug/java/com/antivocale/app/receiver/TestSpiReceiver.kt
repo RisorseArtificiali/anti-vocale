@@ -68,6 +68,9 @@ class TestSpiReceiver : BroadcastReceiver() {
     // TASK-912: the benchmark ops drive the ONE coordinator the dialog's
     // ViewModel relays, so the op and the button measure the same thing.
     @Inject lateinit var benchmarkCoordinator: com.antivocale.app.benchmark.BenchmarkCoordinator
+    // TASK-1159: op=models_state reads the device-fit chip selection from
+    // the same process-singleton holder the Model tab's ViewModel exposes.
+    @Inject lateinit var modelsSurfaceState: com.antivocale.app.ui.viewmodel.ModelsSurfaceState
     // TASK-984: op=import dispatches on the process-lifetime scope instead of
     // holding the broadcast window for a multi-minute download (two am_kills
     // at ~300s were the evidence; see TestSpiOps' asyncImportScope KDoc).
@@ -297,8 +300,11 @@ class TestSpiReceiver : BroadcastReceiver() {
      * TASK-1159: history:<task id> routes through the SAME highlight channel
      * the result notification's body tap rides (History tab, scroll, row
      * expansion); the task id is validated against the History rows BEFORE
-     * the start because that channel is silent on a missing row. Dest tokens
-     * are pinned by AppNavigationTest.
+     * the start because that channel is silent on a missing row.
+     * TASK-1159 slice B: models:<entry id> routes to the Models tab's reveal
+     * (curated exit plus scroll to the card; the card has no collapsed
+     * state), and build-hidden entries are validated BEFORE the start for
+     * the same reason. Dest tokens are pinned by AppNavigationTest.
      */
     private suspend fun handleNav(
         context: Context,
@@ -316,7 +322,7 @@ class TestSpiReceiver : BroadcastReceiver() {
             if (parsed == null) {
                 return ack("nav") {
                     put("error", "unknown dest '$dest' (expected tab:history|models|settings, " +
-                        "history:<task id>, models:import, models:gemma, " +
+                        "history:<task id>, models:import, models:gemma, models:<entry id>, " +
                         "settings:<section>, settings:<subpage>, or settings:<row>)")
                 }
             }
@@ -337,6 +343,19 @@ class TestSpiReceiver : BroadcastReceiver() {
                 ops.navHistoryError(parsed.taskId)?.let { message ->
                     return ack("nav") { put("error", message) }
                 }
+            }
+            // TASK-1159 slice B: the same pre-start guard for a catalog
+            // entry the build hides (the stub whistle, the runner-less
+            // cohere lane): its card never composes, so the reveal would
+            // arm forever. Unknown ids never reach here (the parser
+            // validates the id against BuiltInBackendIds.ALL).
+            if (parsed is com.antivocale.app.ui.AppNavigation.Destination.ModelCard) {
+                ops.navModelsError(
+                    parsed.entryId,
+                    com.antivocale.app.transcription.OmniRunnerExecutor.runnerPresent(context))
+                    ?.let { message ->
+                        return ack("nav") { put("error", message) }
+                    }
             }
             // TASK-815: a scroll extra only rides scrollable destinations;
             // anything else answers the error contract instead of a silent
@@ -410,7 +429,10 @@ class TestSpiReceiver : BroadcastReceiver() {
             sessionDao = sessionDao,
             transcriptTextStore = transcriptTextStore,
             // TASK-912: the benchmark ops' engine (named like the two above).
-            benchmarkCoordinator = benchmarkCoordinator)
+            benchmarkCoordinator = benchmarkCoordinator,
+            // TASK-1159: op=models_state's chip-selection read (the
+            // ModelsSurfaceState holder the ModelViewModel also exposes).
+            fitFilterOn = { modelsSurfaceState.fitFilterOn.value })
         val key = intent.getStringExtra(EXTRA_KEY)
         val value = intent.getStringExtra(EXTRA_VALUE)
         val entry = intent.getStringExtra(EXTRA_ENTRY)

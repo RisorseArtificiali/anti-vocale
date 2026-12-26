@@ -2,6 +2,8 @@ package com.antivocale.app.ui
 
 import com.antivocale.app.MainActivity
 import com.antivocale.app.testing.RepoFiles
+import com.antivocale.app.transcription.BuiltInBackendIds
+import com.antivocale.app.transcription.LlmTranscriptionBackend
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertFalse
@@ -171,6 +173,33 @@ class AppNavigationTest {
         // A blank task id is a typo to name, not a highlight of nothing.
         assertNull(AppNavigation.parse("history:"))
         assertNull(AppNavigation.parse("history:  "))
+    }
+
+    @Test
+    fun `model card destinations parse for bundled ids and keep the key tokens first`() {
+        // TASK-1159 slice B: models:<entry id> validates against
+        // BuiltInBackendIds.ALL, the static-vocabulary convention of the
+        // settings keys; BundledModelCatalogTest pins ALL equal to the
+        // catalog's ids, so this is the catalog card set.
+        assertEquals(
+            AppNavigation.Destination.ModelCard(BuiltInBackendIds.PARAKEET),
+            AppNavigation.parse("models:" + BuiltInBackendIds.PARAKEET))
+        assertEquals(
+            AppNavigation.Destination.ModelCard(LlmTranscriptionBackend.BACKEND_ID),
+            AppNavigation.parse("models:" + LlmTranscriptionBackend.BACKEND_ID))
+        // MODEL_KEYS wins by parse order: the two existing tokens are
+        // unchanged, and an id can never shadow them.
+        assertEquals(AppNavigation.Destination.ModelTarget("import"), AppNavigation.parse("models:import"))
+        assertEquals(AppNavigation.Destination.ModelTarget("gemma"), AppNavigation.parse("models:gemma"))
+        // A blank suffix is a typo (the history: precedent); an unknown id
+        // answers the unknown-dest envelope the receiver names.
+        assertNull(AppNavigation.parse("models:"))
+        assertNull(AppNavigation.parse("models:  "))
+        assertNull(AppNavigation.parse("models:nonexistent"))
+        // external: ids are deliberately not bundled-entry vocabulary:
+        // their cards live in the collapsed Advanced section (the ModelCard
+        // KDoc's exclusion).
+        assertNull(AppNavigation.parse("models:external:abc123"))
     }
 
     @Test

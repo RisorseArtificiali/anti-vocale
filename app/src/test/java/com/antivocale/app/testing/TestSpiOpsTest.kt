@@ -573,7 +573,7 @@ class TestSpiOpsTest {
         // help is a known op: it must NOT carry the unknown-op error (device
         // verification 2026-09-03 caught the dispatch bug this pins).
         assertFalse(json.has("error"))
-        assertEquals(listOf("get", "set", "records", "record_delete", "identity_cache", "import", "import_state", "import_cancel", "import_retry", "notify_memory_error", "clipboard", "notifications", "ram_tier", "unload", "voice_note_state", "model_download", "clear_orphaned", "bundle_export", "bundle_import", "model_present", "backup_export", "backup_import", "search", "log", "log_read", "log_delete", "voice_note_watermark_reset", "voice_note_simulate", "notify_text", "notify_row", "bubble_spike", "decode_probe", "decode_probe2", "decode_probe2_state", "session_state", "session_resume", "session_pause", "session_cancel", "transcribe_file", "auto_copy_state", "retired_model_state", "retired_model_choose", "embed_file", "word_tap", "playback_toggle", "playback_state", "playback_stop", "benchmark", "benchmark_state", "benchmark_cancel", "text_links", "help"), json.getJSONArray("ops").optStringList())
+        assertEquals(listOf("get", "set", "records", "record_delete", "identity_cache", "import", "import_state", "import_cancel", "import_retry", "notify_memory_error", "clipboard", "notifications", "ram_tier", "models_state", "unload", "voice_note_state", "model_download", "clear_orphaned", "bundle_export", "bundle_import", "model_present", "backup_export", "backup_import", "search", "log", "log_read", "log_delete", "voice_note_watermark_reset", "voice_note_simulate", "notify_text", "notify_row", "bubble_spike", "decode_probe", "decode_probe2", "decode_probe2_state", "session_state", "session_resume", "session_pause", "session_cancel", "transcribe_file", "auto_copy_state", "retired_model_state", "retired_model_choose", "embed_file", "word_tap", "playback_toggle", "playback_state", "playback_stop", "benchmark", "benchmark_state", "benchmark_cancel", "text_links", "help"), json.getJSONArray("ops").optStringList())
         assertEquals(ops.SET_KEYS, json.getJSONArray("setKeys").optStringList())
         assertTrue(json.getString("usage").contains("com.antivocale.app.TEST_SPI"))
         assertTrue(json.getString("transcription").contains("com.antivocale.app.PROCESS_REQUEST"))
@@ -1390,5 +1390,75 @@ class TestSpiOpsTest {
         } finally {
             files.delete()
         }
+    }
+
+    // ---- TASK-1159 slice B: the models_state readback and the card-nav probe ----
+
+    @Test
+    fun `models_state reads the banner's absent state and the null-under-fakes fields`() = runTest {
+        val json = JSONObject(ops.handle(TestSpiOps.OP_MODELS_STATE))
+        assertEquals("models_state", json.getString("op"))
+        // No records: the recovery banner the Model tab gates on is absent.
+        assertFalse(json.getBoolean("recoveryBanner"))
+        assertEquals(0, json.getInt("recoveryCount"))
+        // The plain fakes carry no context and no holder lambda: the
+        // context-derived fields answer null (the voice_note_state
+        // convention) and the chips' band read stays unknown, never guessed.
+        assertTrue("tier must be null under the fakes", json.isNull("tier"))
+        assertTrue(json.isNull("budgetMb"))
+        assertFalse(json.getBoolean("fitChips"))
+        assertTrue(json.isNull("fitFilterOn"))
+        assertFalse("readback must stay single-line for logcat grep",
+            ops.handle(TestSpiOps.OP_MODELS_STATE).contains('\n'))
+    }
+
+    @Test
+    fun `models_state reports the banner for a recoverable record and clears it for a dead source`() = runTest {
+        // The banner's own predicate: a URL-source record whose dir is gone
+        // (not loadable, not quarantined) IS the recover-or-forget set.
+        val rec = record(id = "wiped1").copy(
+            source = ExternalModelSource.URL,
+            sourceUrl = "https://example.invalid/m")
+        fake._externalModelsJson.value = ExternalModelListJson.encode(listOf(rec))
+
+        val present = JSONObject(ops.handle(TestSpiOps.OP_MODELS_STATE))
+        assertTrue(present.getBoolean("recoveryBanner"))
+        assertEquals(1, present.getInt("recoveryCount"))
+
+        // The repairer's dead-source exclusion: once the source is PROVEN
+        // dead the banner drops it, the same derivation the ViewModel runs.
+        fake._wipedRepairDeadSources.value = setOf(rec.id)
+        val excluded = JSONObject(ops.handle(TestSpiOps.OP_MODELS_STATE))
+        assertFalse(excluded.getBoolean("recoveryBanner"))
+        assertEquals(0, excluded.getInt("recoveryCount"))
+    }
+
+    @Test
+    fun `models_state reflects the fit chip selection through the holder read`() = runTest {
+        val on = TestSpiOps(fake, ExternalModelStore(fake), fakeImporter, fitFilterOn = { true })
+        assertTrue(JSONObject(on.handle(TestSpiOps.OP_MODELS_STATE)).getBoolean("fitFilterOn"))
+        val off = TestSpiOps(fake, ExternalModelStore(fake), fakeImporter, fitFilterOn = { false })
+        assertFalse(JSONObject(off.handle(TestSpiOps.OP_MODELS_STATE)).getBoolean("fitFilterOn"))
+    }
+
+    @Test
+    fun `the models nav probe clears a visible entry and names the build-hidden ones`() {
+        // The receiver computes runnerPresent on device; the suite drives
+        // the predicate directly so both arms are covered. The loop pins the
+        // probe to the ONE hide predicate the render loop applies (the
+        // delegation is the invariant: the probe can never reject an id
+        // the tab would render); the cohere arm below pins the envelope's
+        // shape, which the loop cannot when this variant carries the runner.
+        for (id in BuiltInBackendIds.ALL) {
+            assertEquals(
+                "probe verdict drifted for '$id'",
+                BuiltInBackendIds.hiddenOnThisBuild(id, runnerPresent = true),
+                ops.navModelsError(id, runnerPresent = true) != null,
+            )
+        }
+        // The runner-less Cohere arm: hiddenOnThisBuild's second axis.
+        val cohere = ops.navModelsError(BuiltInBackendIds.COHERE_TRANSCRIBE, runnerPresent = false)
+        assertTrue("the runner-less cohere probe must name the entry",
+            cohere?.contains(BuiltInBackendIds.COHERE_TRANSCRIBE) == true)
     }
 }

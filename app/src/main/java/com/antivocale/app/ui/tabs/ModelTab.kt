@@ -377,12 +377,38 @@ fun ModelTab(
     // so the per-scroll-frame callbacks stay free) and the effect scrolls on
     // the flag alone. positionInParent is the exact content offset (the
     // card is a direct child of the scrolled Column), so no container math.
+    // TASK-1159 review: isAttached, the same guard the per-entry reveal
+    // below carries. A fit or language filter that hides the llm entry
+    // leaves DETACHED coordinates in the Ref; the reveal stays pending
+    // instead of clearing the flag on a disposed node's stale offset.
     var pendingGemmaReveal by remember { mutableStateOf(false) }
     val gemmaRevealCoords = remember { arrayOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
     LaunchedEffect(pendingGemmaReveal) {
         val coords = gemmaRevealCoords[0]
-        if (pendingGemmaReveal && coords != null) {
+        if (pendingGemmaReveal && coords != null && coords.isAttached) {
             pendingGemmaReveal = false
+            scrollState.scrollTo(coords.positionInParent().y.toInt())
+        }
+    }
+    // TASK-1159: the per-entry reveal the models:<entry id> nav token drives,
+    // the gemma mechanism generalized (a plain coords map, no recomposition
+    // on writes; the flag consumes only on success, so an entry that never
+    // composes would leave it armed, which is exactly why the receiver
+    // probes build-visibility BEFORE the activity start). The card has no
+    // collapsed state: the reveal is the whole contract (the variant rows
+    // are always composed when the card is).
+    var pendingCardReveal by remember { mutableStateOf<String?>(null) }
+    val entryRevealCoords =
+        remember { mutableMapOf<String, androidx.compose.ui.layout.LayoutCoordinates>() }
+    LaunchedEffect(pendingCardReveal) {
+        val entryId = pendingCardReveal ?: return@LaunchedEffect
+        val coords = entryRevealCoords[entryId]
+        // isAttached: an entry that composed once and was then hidden by a
+        // filter leaves DETACHED coordinates behind; the reveal stays
+        // pending (the documented contract), never scrolls a disposed
+        // node's stale offset.
+        if (coords != null && coords.isAttached) {
+            pendingCardReveal = null
             scrollState.scrollTo(coords.positionInParent().y.toInt())
         }
     }
@@ -701,7 +727,11 @@ fun ModelTab(
         // opt-in discovery tool, never a pre-emptive limit - the TASK-631
         // principle applied to what the user SEES. At start the catalog is
         // whole (heavy models carry the badge); one tap on the chip narrows it.
-        var fitFilterOn by rememberSaveable { mutableStateOf(false) }
+        // TASK-1159: the selection now lives on the ModelsSurfaceState
+        // process singleton (exposed through the ViewModel), the ONE owner
+        // the debug readback can read without a mirror state. Deliberately
+        // still not persisted: the advisory contract above is session-scoped.
+        val fitFilterOn by viewModel.fitFilterOn.collectAsState()
         // The review round's rule, enforced at the DERIVATION instead of at
         // each consumer: everything below runs ONLY when a budget exists
         // (never on the HIGH band) AND the catalog view is on screen (in
@@ -772,7 +802,7 @@ fun ModelTab(
             if (fitEligible != null) {
                 DeviceFitFilterRow(
                     suggested = fitFilterOn,
-                    onToggle = { fitFilterOn = it },
+                    onToggle = { viewModel.setFitFilterOn(it) },
                 )
                 DeviceFitSummaryLine(
                     suggested = fitFilterOn,
@@ -861,13 +891,18 @@ fun ModelTab(
                     // (first layout precedes the broadcast's effect), so the
                     // coordinates are HELD and a LaunchedEffect on the flag
                     // performs the scroll when both exist.
-                    modifier = if (com.antivocale.app.transcription.BuiltInBackendIds.isLlm(entry.id)) {
-                        // TASK-898: onPlaced, not onGloballyPositioned: the
-                        // consumed value is positionInParent, which does not
-                        // change with scroll inside this Column; the
-                        // global-position form re-fired per scroll frame.
-                        Modifier.onPlaced { coords -> gemmaRevealCoords[0] = coords }
-                    } else Modifier,
+                    // TASK-1159: the callback is now UNCONDITIONAL and fills
+                    // the per-entry map the models:<entry id> reveal reads;
+                    // the gemma write folds into the same callback so one
+                    // modifier serves both tokens (TASK-898 still applies:
+                    // onPlaced, not onGloballyPositioned; positionInParent
+                    // does not change with scroll inside this Column).
+                    modifier = Modifier.onPlaced { coords ->
+                        entryRevealCoords[entry.id] = coords
+                        if (BuiltInBackendIds.isLlm(entry.id)) {
+                            gemmaRevealCoords[0] = coords
+                        }
+                    },
                     state = catalogStates[entry.id] ?: ModelViewModel.ModelEntryUiState(),
                     // TASK-1021: the heavy-model badge budget; null (HIGH
                     // band, curated mode, or the filter ON: the out-of-band
@@ -977,29 +1012,52 @@ fun ModelTab(
             // hands ModelTab a NavRequest today, and the gate made the
             // AppNavigation KDoc's release-posture contract false.
             val request = navRequest ?: return@LaunchedEffect
-            if (request.destination is AppNavigation.Destination.ModelTarget) {
-                // TASK-752 follow-up (maintainer directive: every reachable
-                // surface gets an SPI nav token): models:gemma consumes HERE
-                // and opens the Gemma sub-page, which overlays the tab and
-                // needs the Advanced section neither to open nor to render
-                // (expanding here would leak a state change on back-out).
-                // models:import stays consumed one level down and expands
-                // Advanced because the catalog dialog only composes then.
-                if (request.destination.key == AppNavigation.MODEL_KEY_GEMMA) {
-                    // TASK-365 (maintainer nudge): the sub-page is gone; the
-                    // token now SCROLLS the main list to the folded entry
-                    // (the reveal flag is consumed by the entry's positioned
-                    // callback below) instead of swallowing silently.
-                    pendingGemmaReveal = true
-                    // The curated view hides the catalog list (and with it the
-                    // llm entry): the token means SHOW me the entry, so leave
-                    // the curated mode too (and the reveal can never stay
-                    // armed: the entry composes immediately after).
-                    browseAllModels = true
-                    onNavConsumed()
-                } else {
-                    advancedExpanded = true
+            when (request.destination) {
+                is AppNavigation.Destination.ModelTarget -> {
+                    // TASK-752 follow-up (maintainer directive: every reachable
+                    // surface gets an SPI nav token): models:gemma consumes HERE
+                    // and opens the Gemma sub-page, which overlays the tab and
+                    // needs the Advanced section neither to open nor to render
+                    // (expanding here would leak a state change on back-out).
+                    // models:import stays consumed one level down and expands
+                    // Advanced because the catalog dialog only composes then.
+                    if (request.destination.key == AppNavigation.MODEL_KEY_GEMMA) {
+                        // TASK-365 (maintainer nudge): the sub-page is gone; the
+                        // token now SCROLLS the main list to the folded entry
+                        // (the reveal flag is consumed by the entry's positioned
+                        // callback below) instead of swallowing silently.
+                        pendingGemmaReveal = true
+                        // The curated view hides the catalog list (and with it the
+                        // llm entry): the token means SHOW me the entry, so leave
+                        // the curated mode too (and the reveal can never stay
+                        // armed: the entry composes immediately after).
+                        browseAllModels = true
+                        onNavConsumed()
+                    } else {
+                        advancedExpanded = true
+                    }
                 }
+                is AppNavigation.Destination.ModelCard -> {
+                    // TASK-1159: the models:<entry id> reveal, the gemma
+                    // semantics generalized. The curated view hides the
+                    // catalog list, so the token means SHOW me the entry and
+                    // leaves it like gemma does. The reveal consumes HERE (a
+                    // catalog card has no second-level consumer, unlike
+                    // models:import's dialog). The card has no collapsed
+                    // state: scrolling it into view IS the expansion. Two
+                    // script-side gates can still hide the entry and leave
+                    // the reveal pending (the isAttached guards below): the
+                    // language filter (clear it with op=set
+                    // model_filter_language) and the device-fit chip, which
+                    // has NO scripted clear (it is read-only over the SPI;
+                    // only the "Tutti i modelli" tap or a fresh process
+                    // restores it), so a trial toggling it must restore it
+                    // by tap before relying on this token.
+                    browseAllModels = true
+                    pendingCardReveal = request.destination.entryId
+                    onNavConsumed()
+                }
+                else -> Unit
             }
         }
         // TASK-746 (review F1): the Gemma downloads now live behind this

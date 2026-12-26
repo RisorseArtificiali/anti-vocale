@@ -251,6 +251,15 @@ fun MainScreen(
                 selectedTabIndex = AppNavigation.TAB_INDEX_MODELS
                 modelsNavRequest = AppNavigation.NavRequest.next(parsed, scroll)
             }
+            // TASK-1159: a catalog card reveal rides the same Models-tab
+            // NavRequest lane as ModelTarget; the tab-side reveal (curated
+            // exit + scroll) is ModelTab's own nav arm. No scroll extra
+            // reaches here (the receiver rejects one on a non-scrollable
+            // destination), so none is minted.
+            is AppNavigation.Destination.ModelCard -> {
+                selectedTabIndex = AppNavigation.TAB_INDEX_MODELS
+                modelsNavRequest = AppNavigation.NavRequest.next(parsed)
+            }
             is AppNavigation.Destination.SettingsSubPage,
             is AppNavigation.Destination.SettingsSection,
             is AppNavigation.Destination.SettingsRow -> openSettings(parsed, scroll)

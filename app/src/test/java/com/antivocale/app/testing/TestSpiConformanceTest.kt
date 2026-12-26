@@ -147,26 +147,54 @@ class TestSpiConformanceTest {
     }
 
     /**
+     * The receiver's handleNav body, extracted once for the probe-ordering
+     * pins below (the JVM suite cannot instantiate the Hilt receiver, so
+     * the ordering is pinned on the source the same way the
+     * AppNavigationTest wiring scans pin theirs).
+     */
+    private fun handleNavBody(): String =
+        File(repoRoot(), "app/src/debug/java/com/antivocale/app/receiver/TestSpiReceiver.kt")
+            .readText()
+            .substringAfter("private suspend fun handleNav", "")
+            .substringBefore("\n    override fun onReceive")
+
+    /**
+     * The one ordering assertion both probes share: the named probe call
+     * must appear in handleNav BEFORE the activity start, so an id the
+     * list cannot render answers the error envelope without launching.
+     */
+    private fun assertProbePrecedesActivityStart(probeNeedle: String, label: String) {
+        val handleNav = handleNavBody()
+        assertTrue("handleNav not found in the receiver source", handleNav.isNotEmpty())
+        val probe = handleNav.indexOf(probeNeedle)
+        val start = handleNav.indexOf("context.startActivity")
+        assertTrue("the $label probe is missing from handleNav", probe >= 0)
+        assertTrue("the activity start is missing from handleNav", start >= 0)
+        assertTrue(
+            "the $label probe must run before the activity start",
+            probe < start)
+    }
+
+    /**
      * TASK-1159: the receiver's nav arm must run the history probe BEFORE
-     * the activity start (the op's senza-navigare half). The JVM suite
-     * cannot instantiate the Hilt receiver, so the ordering is pinned on
-     * the source the same way the AppNavigationTest wiring scans pin
-     * theirs; a refactor that drops the probe or moves it after the start
-     * fails here instead of only in the deferred device leg.
+     * the activity start (the op's senza-navigare half); a refactor that
+     * drops the probe or moves it after the start fails here instead of
+     * only in the deferred device leg.
      */
     @Test
     fun `nav history probe precedes the activity start in the receiver`() {
-        val source = File(repoRoot(),
-            "app/src/debug/java/com/antivocale/app/receiver/TestSpiReceiver.kt").readText()
-        val handleNav = source.substringAfter("private suspend fun handleNav", "")
-            .substringBefore("\n    override fun onReceive")
-        assertTrue("handleNav not found in the receiver source", handleNav.isNotEmpty())
-        val probe = handleNav.indexOf("ops.navHistoryError")
-        val start = handleNav.indexOf("context.startActivity")
-        assertTrue("the nav history probe is missing from handleNav", probe >= 0)
-        assertTrue("the activity start is missing from handleNav", start >= 0)
-        assertTrue(
-            "the nav history probe must run before the activity start",
-            probe < start)
+        assertProbePrecedesActivityStart("ops.navHistoryError", "nav history")
+    }
+
+    /**
+     * TASK-1159 slice B: the same ordering pin for the models card probe
+     * (a build-hidden entry must answer the error envelope instead of
+     * arming a reveal that can never fire). Sibling of the history scan so
+     * a refactor that drops either probe fails its own test; the shared
+     * helper's absence failure (handleNav gone) fails both.
+     */
+    @Test
+    fun `nav models probe precedes the activity start in the receiver`() {
+        assertProbePrecedesActivityStart("ops.navModelsError", "nav models")
     }
 }

@@ -26,6 +26,8 @@ import com.antivocale.app.transcription.standaloneVariantTitle
 import com.antivocale.app.ui.theme.ThemeMode
 import com.antivocale.app.ui.theme.TextScale
 import com.antivocale.app.ui.theme.ThemeType
+import com.antivocale.app.ui.DeviceFitSuggestion
+import com.antivocale.app.ui.viewmodel.deriveExternalModelsState
 import com.antivocale.app.util.DeviceCompatibility
 import com.antivocale.app.util.MarkdownExport
 import com.antivocale.app.util.SubtitleFormatter
@@ -140,6 +142,11 @@ internal class TestSpiOps(
      *  the JSON mapping is asserted without a device (same null-under-fakes
      *  story as the params above). */
     private val textClassifier: android.view.textclassifier.TextClassifier? = null,
+    /** TASK-1159: op=models_state's read of the device-fit chip selection,
+     *  the ModelsSurfaceState holder the receiver injects (the same storage
+     *  the Model tab's ViewModel exposes). Null under the shared unit fakes,
+     *  where the ack's fitFilterOn field answers null. */
+    private val fitFilterOn: (() -> Boolean)? = null,
 ) {
     /** TASK-974: the record_delete op runs the shared delete semantics over
      *  the same store+preferences pair every other op uses. */
@@ -198,6 +205,7 @@ internal class TestSpiOps(
             OP_PLAYBACK_STATE -> playbackState(value)
             OP_PLAYBACK_STOP -> playbackStop()
             OP_NOTIFY_ROW -> notifyRow(value)
+            OP_MODELS_STATE -> modelsState()
             OP_BENCHMARK -> benchmark(value, entry)
             OP_BENCHMARK_STATE -> benchmarkStateOp()
             OP_BENCHMARK_CANCEL -> benchmarkCancel()
@@ -954,6 +962,14 @@ internal class TestSpiOps(
     }
 
     /**
+     * The effective tier both tier-reading ops answer with: the SAME
+     * derivation the Models tab reads at composition (honors the
+     * process-only debug override). Null without a context (the unit fakes).
+     */
+    private fun effectiveRamTier(): DeviceCompatibility.RamTier? =
+        appContext?.let { DeviceCompatibility.ramTier(it) }
+
+    /**
      * TASK-1021: force the device RAM tier (value: constrained|standard|
      * high|off; anything else answers usage). PROCESS-ONLY: a restart
      * clears it. The Models tab reads the tier at composition, so after
@@ -968,10 +984,69 @@ internal class TestSpiOps(
             else -> return """{"op":"ram_tier","error":"value must be constrained|standard|high|off"}"""
         }
         DeviceCompatibility.debugTierOverride = forced
-        val effective = appContext?.let { DeviceCompatibility.ramTier(it) }
+        val effective = effectiveRamTier()
         return JSONObject().put("op", "ram_tier").put("forced", forced?.name ?: JSONObject.NULL)
             .put("effective", effective?.name ?: JSONObject.NULL)
             .put("note", "process-only; re-enter the Models tab to recompose").toString()
+    }
+
+    /**
+     * TASK-1159: the Models tab's surface readback, READ-ONLY (no preference
+     * writes; ram_tier above is the write side of the band axis). Every
+     * field reads the SAME source the tab consumes: the tier through
+     * [DeviceCompatibility.ramTier] (the derivation the header's chips gate
+     * on, honors ram_tier's process-only override), the chip selection
+     * through the ModelsSurfaceState holder lambda the receiver injects,
+     * and the recovery banner through [deriveExternalModelsState], the one
+     * derivation ModelViewModel.externalModelState runs (same store flow,
+     * same dead-source preference, same repairer predicate; no parallel
+     * derivation exists). The chips' BAND axis is what fitChips answers:
+     * the transient axes (the collapsible header, curated mode) are
+     * composable-local and stay out; a script controls them (nav leaves
+     * curated, the header defaults expanded). Context-derived fields are
+     * null under the shared unit fakes (the voice_note_state convention);
+     * fitFilterOn is additionally null when the receiver lambda is not
+     * wired.
+     */
+    private suspend fun modelsState(): String {
+        val records = externalModels.recordsFlow.first()
+        val dead = preferences.wipedRepairDeadSources.first()
+        val state = deriveExternalModelsState(records, dead, externalModels::isLoadable)
+        val tier = effectiveRamTier()
+        val budget = tier?.let { DeviceFitSuggestion.budgetMb[it] }
+        return JSONObject()
+            .put("op", OP_MODELS_STATE)
+            .put("tier", tier?.name ?: JSONObject.NULL)
+            .put("budgetMb", budget ?: JSONObject.NULL)
+            .put("fitChips", budget != null)
+            .put("fitFilterOn", fitFilterOn?.invoke() ?: JSONObject.NULL)
+            .put("recoveryBanner", state.recoverableNames.isNotEmpty())
+            .put("recoveryCount", state.recoverableNames.size)
+            .toString()
+    }
+
+    /**
+     * TASK-1159: the models:<entry id> nav's pre-start guard, the
+     * navHistoryError pattern (receiver-supporting logic lives here so the
+     * JVM suite drives it). The parser has already validated the id against
+     * BuiltInBackendIds.ALL; this probe names the one gate the pure parser
+     * cannot see: entries HIDDEN ON THIS BUILD (the stub whistle, the
+     * runner-less Cohere lane) never compose their card, so the tab's
+     * reveal would arm forever and a repeat nav would not refire: the exact
+     * silent-no-op class the history probe closed. The render loop's
+     * cleanup-work exception (a hidden entry still offering Clear for an
+     * orphaned dir) stays outside the reveal's promise: that corner
+     * validates card presence by dump, not by nav. [runnerPresent] is the
+     * receiver's own OmniRunnerExecutor.runnerPresent(context), passed as a
+     * parameter so the suite drives both arms.
+     */
+    internal fun navModelsError(entryId: String, runnerPresent: Boolean): String? {
+        if (BuiltInBackendIds.hiddenOnThisBuild(entryId, runnerPresent)) {
+            return "entry '$entryId' is hidden on this build (stub whistle or runner-less " +
+                "cohere; its card renders only for on-disk cleanup work, which the reveal " +
+                "cannot promise; the uiautomator dump and op=records cover that corner)"
+        }
+        return null
     }
 
     /** Both history ops share the same null-under-fakes guard. */
@@ -3075,6 +3150,9 @@ internal class TestSpiOps(
         const val OP_NOTIFICATIONS = "notifications"
         const val OP_UNLOAD = "unload"
         const val OP_RAM_TIER = "ram_tier"
+        /** TASK-1159: the Models tab's surface readback (fit chips band +
+         *  selection, recovery banner presence), read-only. */
+        const val OP_MODELS_STATE = "models_state"
         /** TASK-365: dispatch a catalog model download (the UI confirm dialog's
          *  action, scriptable: entry=<catalog id> value=<variant name>). */
         const val OP_MODEL_DOWNLOAD = "model_download"
@@ -3206,7 +3284,7 @@ internal class TestSpiOps(
          * both are intercepted receiver-side before handle() runs, so they
          * live in the receiver's own table.
          */
-        val OPS = listOf(OP_GET, OP_SET, OP_RECORDS, OP_RECORD_DELETE, OP_IDENTITY_CACHE, OP_IMPORT, OP_IMPORT_STATE, OP_IMPORT_CANCEL, OP_IMPORT_RETRY, OP_NOTIFY_MEMORY_ERROR, OP_CLIPBOARD, OP_NOTIFICATIONS, OP_RAM_TIER, OP_UNLOAD, OP_VOICE_NOTE_STATE, OP_MODEL_DOWNLOAD, OP_CLEAR_ORPHANED, OP_BUNDLE_EXPORT, OP_BUNDLE_IMPORT, OP_MODEL_PRESENT, OP_BACKUP_EXPORT, OP_BACKUP_IMPORT, OP_SEARCH, OP_LOG, OP_LOG_READ, OP_LOG_DELETE, OP_VOICE_NOTE_WATERMARK_RESET, OP_VOICE_NOTE_SIMULATE, OP_NOTIFY_TEXT, OP_NOTIFY_ROW, OP_BUBBLE_SPIKE, OP_DECODE_PROBE, OP_DECODE_PROBE2, OP_DECODE_PROBE2_STATE, OP_SESSION_STATE, OP_SESSION_RESUME, OP_SESSION_PAUSE, OP_SESSION_CANCEL, OP_TRANSCRIBE_FILE, OP_AUTO_COPY_STATE, OP_RETIRED_MODEL_STATE, OP_RETIRED_MODEL_CHOOSE, OP_EMBED_FILE, OP_WORD_TAP, OP_PLAYBACK_TOGGLE, OP_PLAYBACK_STATE, OP_PLAYBACK_STOP, OP_BENCHMARK, OP_BENCHMARK_STATE, OP_BENCHMARK_CANCEL, OP_TEXT_LINKS, OP_HELP)
+        val OPS = listOf(OP_GET, OP_SET, OP_RECORDS, OP_RECORD_DELETE, OP_IDENTITY_CACHE, OP_IMPORT, OP_IMPORT_STATE, OP_IMPORT_CANCEL, OP_IMPORT_RETRY, OP_NOTIFY_MEMORY_ERROR, OP_CLIPBOARD, OP_NOTIFICATIONS, OP_RAM_TIER, OP_MODELS_STATE, OP_UNLOAD, OP_VOICE_NOTE_STATE, OP_MODEL_DOWNLOAD, OP_CLEAR_ORPHANED, OP_BUNDLE_EXPORT, OP_BUNDLE_IMPORT, OP_MODEL_PRESENT, OP_BACKUP_EXPORT, OP_BACKUP_IMPORT, OP_SEARCH, OP_LOG, OP_LOG_READ, OP_LOG_DELETE, OP_VOICE_NOTE_WATERMARK_RESET, OP_VOICE_NOTE_SIMULATE, OP_NOTIFY_TEXT, OP_NOTIFY_ROW, OP_BUBBLE_SPIKE, OP_DECODE_PROBE, OP_DECODE_PROBE2, OP_DECODE_PROBE2_STATE, OP_SESSION_STATE, OP_SESSION_RESUME, OP_SESSION_PAUSE, OP_SESSION_CANCEL, OP_TRANSCRIBE_FILE, OP_AUTO_COPY_STATE, OP_RETIRED_MODEL_STATE, OP_RETIRED_MODEL_CHOOSE, OP_EMBED_FILE, OP_WORD_TAP, OP_PLAYBACK_TOGGLE, OP_PLAYBACK_STATE, OP_PLAYBACK_STOP, OP_BENCHMARK, OP_BENCHMARK_STATE, OP_BENCHMARK_CANCEL, OP_TEXT_LINKS, OP_HELP)
         /** clipboard op cap: keeps the result string far under the binder limit (TASK-506 class). */
         const val CLIPBOARD_TEXT_CAP = 64 * 1024
 

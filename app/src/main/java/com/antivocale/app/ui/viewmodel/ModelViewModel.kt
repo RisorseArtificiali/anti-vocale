@@ -105,6 +105,37 @@ data class ExternalModelsState(
     val recoverableNames: List<String> = emptyList(),
 )
 
+/**
+ * TASK-1159: the ONE derivation behind [ModelViewModel.externalModelState]
+ * and the debug readback (op=models_state): records become the wiped-id set
+ * and the recover-or-forget names in a single pass, one loadability stat per
+ * record. The names apply the repairer's PURE candidate predicate, never
+ * the public scan whose dead-set pruning WRITE does not belong in a
+ * derivation (the externalModelState KDoc contract, moved here with the
+ * body). [isLoadable] is the caller's own store predicate so this stays a
+ * pure function of its inputs.
+ */
+internal fun deriveExternalModelsState(
+    records: List<ExternalModelRecord>,
+    deadSources: Set<String>,
+    isLoadable: (ExternalModelRecord) -> Boolean,
+): ExternalModelsState {
+    val wiped = mutableSetOf<String>()
+    val recoverableNames = mutableListOf<String>()
+    for (record in records) {
+        if (isLoadable(record)) continue
+        if (!record.quarantined) wiped += record.id
+        if (ExternalImportRepairer.isRecoverCandidate(record, deadSources)) {
+            recoverableNames += record.displayName
+        }
+    }
+    return ExternalModelsState(
+        records = records,
+        wipedIds = wiped,
+        recoverableNames = recoverableNames,
+    )
+}
+
 @HiltViewModel
 class ModelViewModel @Inject constructor(
     private val preferencesManager: PreferencesManager,
@@ -143,7 +174,24 @@ class ModelViewModel @Inject constructor(
     // completion (parity with the built-in download hook). Default-null so
     // the view-model tests construct without it; Hilt ignores defaults.
     private val biasingVocabSupplement: com.antivocale.app.data.download.BiasingVocabSupplement? = null,
+    // TASK-1159: the Models tab's process-lifetime surface state (today the
+    // device-fit chip selection). Defaulted at the END of the parameter list
+    // so the existing manual test constructions stay unchanged; Hilt
+    // ignores the default and injects the singleton.
+    private val modelsSurfaceState: ModelsSurfaceState = ModelsSurfaceState(),
 ) : ViewModel() {
+
+    /**
+     * TASK-1159: the device-fit suggestion chip's selection, the tab's one
+     * read of [ModelsSurfaceState.fitFilterOn] (see the holder's KDoc for
+     * why the state moved there and the process-death delta it accepts).
+     */
+    val fitFilterOn: StateFlow<Boolean> = modelsSurfaceState.fitFilterOn.asStateFlow()
+
+    /** The chip toggle's write side, the same storage the readback reads. */
+    fun setFitFilterOn(on: Boolean) {
+        modelsSurfaceState.fitFilterOn.value = on
+    }
 
     // ---- External catalog (TASK-401 catalog-URL architecture) ----
 
@@ -1961,21 +2009,9 @@ class ModelViewModel @Inject constructor(
             externalModelStore.recordsFlow,
             preferencesManager.wipedRepairDeadSources,
         ) { records, dead ->
-            // ONE loadability stat per record derives both sets.
-            val wiped = mutableSetOf<String>()
-            val recoverableNames = mutableListOf<String>()
-            for (record in records) {
-                if (externalModelStore.isLoadable(record)) continue
-                if (!record.quarantined) wiped += record.id
-                if (ExternalImportRepairer.isRecoverCandidate(record, dead)) {
-                    recoverableNames += record.displayName
-                }
-            }
-            ExternalModelsState(
-                records = records,
-                wipedIds = wiped,
-                recoverableNames = recoverableNames,
-            )
+            // TASK-1159: the body lives in deriveExternalModelsState, the
+            // one derivation the debug readback shares.
+            deriveExternalModelsState(records, dead, externalModelStore::isLoadable)
         }
             .flowOn(Dispatchers.Default)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ExternalModelsState())

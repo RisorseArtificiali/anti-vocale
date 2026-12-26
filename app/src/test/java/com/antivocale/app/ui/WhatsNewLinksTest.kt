@@ -68,6 +68,8 @@ class WhatsNewLinksTest {
                     org.junit.Assert.fail("unexpected ModelTarget destination in links")
                 is AppNavigation.Destination.HistoryRow ->
                     org.junit.Assert.fail("unexpected HistoryRow destination in links")
+                is AppNavigation.Destination.ModelCard ->
+                    org.junit.Assert.fail("unexpected ModelCard destination in links")
             }
         }
         // The labels are the target surfaces' own titles: they exist as
