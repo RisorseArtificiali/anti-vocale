@@ -8,6 +8,7 @@ import com.antivocale.app.data.ExternalModelImportOperations
 import com.antivocale.app.data.ExternalModelImporter
 import com.antivocale.app.data.ExternalModelStore
 import com.antivocale.app.data.ModelFamily
+import com.antivocale.app.data.local.toLogEntry
 import com.antivocale.app.transcription.ModelFamilySupport
 import com.antivocale.app.data.PreferencesManager
 import com.antivocale.app.transcription.preCopyGateForSelectedBackend
@@ -212,6 +213,8 @@ internal class TestSpiOps(
             OP_SESSION_PAUSE -> sessionPause(value)
             OP_SESSION_CANCEL -> sessionCancel(value)
             OP_TRANSCRIBE_FILE -> transcribeFile(value, entry, mode)
+            OP_RETRANSCRIBE -> retranscribe(value, entry)
+            OP_ASK_PROBE -> askProbe(value)
             OP_AUTO_COPY_STATE -> autoCopyState(value, entry)
             OP_RETIRED_MODEL_STATE -> retiredModelState()
             OP_RETIRED_MODEL_CHOOSE -> retiredModelChoose(value)
@@ -1825,6 +1828,168 @@ internal class TestSpiOps(
     }
 
     /**
+     * op=retranscribe, value=&lt;row id&gt;, entry=&lt;backend id&gt;: the History
+     * row's "retranscribe with another model" action (TASK-1159 slice D),
+     * the RetranscribeDialog pick's own dispatch. The guards answer the
+     * error envelope BEFORE any effect: an unknown row, a row that is not
+     * AUDIO or carries no file (the button's own gate), a gone audio file
+     * (where the UI toasts, the op is the loud arm), an unknown backend
+     * id, or a backend with no installed model (the dialog lists
+     * installed backends only). The dispatch is LogsViewModel's
+     * dispatchTranscription shape verbatim (fresh task id, the row's
+     * prompt and file, SOURCE_RETRANSCRIBE, the chosen backend override,
+     * the row's sender and origin stamps; the language/count/labels
+     * riders stay absent exactly like the backend arm) through
+     * [com.antivocale.app.service.InferenceEnqueue.start], the ONE
+     * enqueue path. The fresh task id carries the spi-re- prefix so
+     * scripted runs stay identifiable beside real ones (the
+     * transcribe_file precedent; the task-id derivation is each caller's
+     * contract, AudioRequestIntent's KDoc). The ack mirrors
+     * transcribe_file's: the outcome names the enqueue Outcome (the UI's
+     * Failed arm posts a user-facing history error the SPI ack reports
+     * instead). The TASK-432 long-audio advisory is deliberately NOT
+     * evaluated: it is a confirm dialog the receiver cannot host, every
+     * non-UI origin (Tasker, share, Open Transcribe, transcribe_file)
+     * already enqueues without it, and the pipeline's own duration valve
+     * stays the enforcement; mind long audio when scripting. The
+     * active-backend re-run WITHOUT a chosen model is notify_action
+     * value=rerun_suspended's arm (documented in the docs table).
+     */
+    private suspend fun retranscribe(rowId: String?, backendId: String?): String {
+        if (rowId.isNullOrBlank()) {
+            throw IllegalArgumentException("missing 'value' extra (the row id)")
+        }
+        if (backendId.isNullOrBlank()) {
+            throw IllegalArgumentException(
+                "missing 'entry' extra (the backend id to re-run with; the active-backend " +
+                    "re-run is notify_action value=rerun_suspended's arm)")
+        }
+        // The registry is the receiver's injected pair (the dialog's own
+        // membership source); the shared unit fakes construct without it
+        // and this arm answers the not-wired envelope like the dao guard.
+        val registry = requireNotNull(backendRegistry) {
+            "retranscribe requires the backend registry; this construction is debug-only"
+        }
+        val context = requireContext(OP_RETRANSCRIBE)
+        val row = dao.getById(rowId)
+            ?: throw IllegalArgumentException("no row with id '$rowId'")
+        val entry = row.toLogEntry()
+        if (entry.type != com.antivocale.app.ui.viewmodel.LogEntry.Type.AUDIO) {
+            throw IllegalArgumentException(
+                "row '$rowId' is ${entry.type.name}, not AUDIO; the retranscribe " +
+                    "action exists on audio rows only")
+        }
+        val filePath = entry.filePath
+            ?: throw IllegalArgumentException("row '$rowId' has no audio file")
+        if (!File(filePath).isFile) {
+            throw IllegalArgumentException(
+                "audio file is gone: $filePath (the button shows the gone-file " +
+                    "toast; a script needs the loud arm)")
+        }
+        val descriptor = registry.byBackendId(backendId)
+            ?: throw IllegalArgumentException(
+                "unknown backend id '$backendId' (op=get paths names the saved ones; " +
+                    "external: ids come from op=records)")
+        // The dialog's own installed filter (getAvailableAudioBackendsWithModels
+        // is the manager list plus this path check; every backend supportsAudio
+        // today, so the path check IS the picker's effective membership).
+        if (descriptor.modelPathFlow(preferences).first().isNullOrBlank()) {
+            throw IllegalArgumentException(
+                "backend '$backendId' has no installed model (the retranscribe " +
+                    "picker lists installed backends only; op=get paths or model_path)")
+        }
+        val taskId = "spi-re-${System.currentTimeMillis()}-" +
+            java.util.UUID.randomUUID().toString().substring(0, 8)
+        val serviceIntent = android.content.Intent(
+            context, com.antivocale.app.service.InferenceService::class.java).apply {
+            putExtra(com.antivocale.app.receiver.TaskerRequestReceiver.EXTRA_TASK_ID, taskId)
+            putExtra(
+                com.antivocale.app.receiver.TaskerRequestReceiver.EXTRA_REQUEST_TYPE,
+                com.antivocale.app.receiver.TaskerRequestReceiver.REQUEST_TYPE_AUDIO)
+            putExtra(com.antivocale.app.receiver.TaskerRequestReceiver.EXTRA_PROMPT, entry.prompt)
+            putExtra(com.antivocale.app.receiver.TaskerRequestReceiver.EXTRA_FILE_PATH, filePath)
+            putExtra(
+                com.antivocale.app.service.InferenceService.EXTRA_SOURCE,
+                com.antivocale.app.service.InferenceService.SOURCE_RETRANSCRIBE)
+            putExtra(
+                com.antivocale.app.service.InferenceService.EXTRA_BACKEND_OVERRIDE, backendId)
+            entry.sourcePackageName?.let {
+                putExtra(com.antivocale.app.service.InferenceService.EXTRA_SOURCE_PACKAGE, it) }
+            entry.senderName?.let {
+                putExtra(com.antivocale.app.service.InferenceService.EXTRA_SENDER_NAME, it) }
+            entry.originTimestampMs?.let {
+                putExtra(
+                    com.antivocale.app.service.InferenceService.EXTRA_ORIGIN_TIMESTAMP_MS, it) }
+        }
+        val outcome = com.antivocale.app.service.InferenceEnqueue.start(context, serviceIntent)
+        return JSONObject()
+            .put("op", OP_RETRANSCRIBE)
+            .put("rowId", rowId)
+            .put("backendId", backendId)
+            .put("taskId", taskId)
+            .put("outcome", outcome.javaClass.simpleName)
+            .toString()
+    }
+
+    /**
+     * op=ask_probe, value=&lt;question&gt;: the Ask AI chip's own retrieval and
+     * prompt (TASK-1159 slice D), the most advanced arm demonstrable in
+     * the JVM. The Gemma gate runs FIRST (the chip renders only when a
+     * model is configured, so an unconfigured ask answers the error
+     * envelope BEFORE the retrieval effect), then the SAME term
+     * retrieval, reassembly, ranking and verbatim fallback the chip's
+     * tap runs ([AskTranscriptsViewModel.retrieve], the shared companion
+     * function) and the SAME grounded prompt build (buildPrompt with the
+     * localized instruction). The reply carries the retrieved sources
+     * (row id plus an 80-char preview, the search op's cap precedent),
+     * the count and the prompt's length; the PROMPT BODY is deliberately
+     * not returned (it is assembled transcript text; the reply stays
+     * within the shapes existing ops already return). The generation
+     * arm (Gemma load plus answer) is deliberately NOT run: it needs
+     * the loaded LLM and its answer surface is the dialog, a
+     * device-visible surface; a script validates the retrieval here and
+     * the full ask on device through the chip itself. An empty
+     * retrieval answers sourceCount=0 promptChars=0, the ViewModel's own
+     * no-matches arm (the honest result, not an error).
+     */
+    private suspend fun askProbe(question: String?): String {
+        if (question.isNullOrBlank()) {
+            throw IllegalArgumentException("missing 'value' extra (the question)")
+        }
+        val modelPath = preferences.modelPath.first()
+        if (modelPath.isNullOrBlank()) {
+            throw IllegalArgumentException(
+                "no Gemma model configured (the Ask chip renders only with Gemma; " +
+                    "set key=model_path or op=get paths.llm reports the current one)")
+        }
+        val context = requireContext(OP_ASK_PROBE)
+        val q = question.trim()
+        val sources = com.antivocale.app.ui.viewmodel.AskTranscriptsViewModel
+            .retrieve(dao, partsStore, q)
+        // The ViewModel's own arm: an empty retrieval never builds a prompt
+        // (the honest no-matches Answer with sourceCount=0); the op mirrors
+        // that instead of reporting the instruction-only length.
+        val promptChars = if (sources.isEmpty()) 0 else
+            com.antivocale.app.ui.viewmodel.AskTranscriptsViewModel.buildPrompt(
+                context.getString(com.antivocale.app.R.string.ask_transcripts_instruction),
+                q, sources).length
+        val rendered = JSONArray()
+        for (source in sources) {
+            rendered.put(JSONObject().put("id", source.id).put("preview", source.result.take(80)))
+        }
+        return JSONObject()
+            .put("op", OP_ASK_PROBE)
+            .put("question", q)
+            .put("sourceCount", sources.size)
+            .put("sources", rendered)
+            .put("promptChars", promptChars)
+            .put("note", "retrieval and prompt only; the Gemma generation arm is " +
+                "deliberately not run (it needs the loaded LLM; the chip's dialog " +
+                "is the device surface for the answer)")
+            .toString()
+    }
+
+    /**
      * op=embed_file, value=<absolute path of a 16 kHz mono 16-bit PCM wav>:
      * the runtime-divergence instrument (2026-12-01 investigation). Reads
      * the WAV samples directly (no MediaCodec: a 16k-mono PCM wav is exact),
@@ -3240,6 +3405,17 @@ internal class TestSpiOps(
         const val OP_SESSION_PAUSE = "session_pause"
         const val OP_SESSION_CANCEL = "session_cancel"
         const val OP_TRANSCRIBE_FILE = "transcribe_file"
+        /** TASK-1159 slice D: value=<row id>, entry=<backend id>; the
+         *  RetranscribeDialog pick's own dispatch (the dispatchTranscription
+         *  intent through InferenceEnqueue; guards answer the error
+         *  envelope BEFORE any effect, the dialog's installed-backend
+         *  filter included). */
+        const val OP_RETRANSCRIBE = "retranscribe"
+        /** TASK-1159 slice D: value=<question>; the Ask AI chip's retrieval
+         *  and grounded prompt (the shared AskTranscriptsViewModel.retrieve),
+         *  stopping BEFORE the Gemma load and generation the JVM cannot
+         *  demonstrate; the Gemma-configured gate answers first. */
+        const val OP_ASK_PROBE = "ask_probe"
         const val OP_EMBED_FILE = "embed_file"
         const val OP_TEXT_LINKS = "text_links"
 
@@ -3284,7 +3460,7 @@ internal class TestSpiOps(
          * both are intercepted receiver-side before handle() runs, so they
          * live in the receiver's own table.
          */
-        val OPS = listOf(OP_GET, OP_SET, OP_RECORDS, OP_RECORD_DELETE, OP_IDENTITY_CACHE, OP_IMPORT, OP_IMPORT_STATE, OP_IMPORT_CANCEL, OP_IMPORT_RETRY, OP_NOTIFY_MEMORY_ERROR, OP_CLIPBOARD, OP_NOTIFICATIONS, OP_RAM_TIER, OP_MODELS_STATE, OP_UNLOAD, OP_VOICE_NOTE_STATE, OP_MODEL_DOWNLOAD, OP_CLEAR_ORPHANED, OP_BUNDLE_EXPORT, OP_BUNDLE_IMPORT, OP_MODEL_PRESENT, OP_BACKUP_EXPORT, OP_BACKUP_IMPORT, OP_SEARCH, OP_LOG, OP_LOG_READ, OP_LOG_DELETE, OP_VOICE_NOTE_WATERMARK_RESET, OP_VOICE_NOTE_SIMULATE, OP_NOTIFY_TEXT, OP_NOTIFY_ROW, OP_BUBBLE_SPIKE, OP_DECODE_PROBE, OP_DECODE_PROBE2, OP_DECODE_PROBE2_STATE, OP_SESSION_STATE, OP_SESSION_RESUME, OP_SESSION_PAUSE, OP_SESSION_CANCEL, OP_TRANSCRIBE_FILE, OP_AUTO_COPY_STATE, OP_RETIRED_MODEL_STATE, OP_RETIRED_MODEL_CHOOSE, OP_EMBED_FILE, OP_WORD_TAP, OP_PLAYBACK_TOGGLE, OP_PLAYBACK_STATE, OP_PLAYBACK_STOP, OP_BENCHMARK, OP_BENCHMARK_STATE, OP_BENCHMARK_CANCEL, OP_TEXT_LINKS, OP_HELP)
+        val OPS = listOf(OP_GET, OP_SET, OP_RECORDS, OP_RECORD_DELETE, OP_IDENTITY_CACHE, OP_IMPORT, OP_IMPORT_STATE, OP_IMPORT_CANCEL, OP_IMPORT_RETRY, OP_NOTIFY_MEMORY_ERROR, OP_CLIPBOARD, OP_NOTIFICATIONS, OP_RAM_TIER, OP_MODELS_STATE, OP_UNLOAD, OP_VOICE_NOTE_STATE, OP_MODEL_DOWNLOAD, OP_CLEAR_ORPHANED, OP_BUNDLE_EXPORT, OP_BUNDLE_IMPORT, OP_MODEL_PRESENT, OP_BACKUP_EXPORT, OP_BACKUP_IMPORT, OP_SEARCH, OP_LOG, OP_LOG_READ, OP_LOG_DELETE, OP_VOICE_NOTE_WATERMARK_RESET, OP_VOICE_NOTE_SIMULATE, OP_NOTIFY_TEXT, OP_NOTIFY_ROW, OP_BUBBLE_SPIKE, OP_DECODE_PROBE, OP_DECODE_PROBE2, OP_DECODE_PROBE2_STATE, OP_SESSION_STATE, OP_SESSION_RESUME, OP_SESSION_PAUSE, OP_SESSION_CANCEL, OP_TRANSCRIBE_FILE, OP_RETRANSCRIBE, OP_ASK_PROBE, OP_AUTO_COPY_STATE, OP_RETIRED_MODEL_STATE, OP_RETIRED_MODEL_CHOOSE, OP_EMBED_FILE, OP_WORD_TAP, OP_PLAYBACK_TOGGLE, OP_PLAYBACK_STATE, OP_PLAYBACK_STOP, OP_BENCHMARK, OP_BENCHMARK_STATE, OP_BENCHMARK_CANCEL, OP_TEXT_LINKS, OP_HELP)
         /** clipboard op cap: keeps the result string far under the binder limit (TASK-506 class). */
         const val CLIPBOARD_TEXT_CAP = 64 * 1024
 

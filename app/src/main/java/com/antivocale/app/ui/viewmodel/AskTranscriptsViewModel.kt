@@ -85,7 +85,8 @@ class AskTranscriptsViewModel @Inject constructor(
                 // 1. RETRIEVAL: term-based (see retrieve); the History search
                 //    is literal-substring, so the whole question would match
                 //    almost nothing.
-                val results = withContext(Dispatchers.IO) { retrieve(q) }
+                val results = withContext(Dispatchers.IO) {
+                    retrieve(logDao, transcriptTextStore, q) }
 
                 if (results.isEmpty()) {
                     _state.value = AskState.Answer(text = "", sourceCount = 0)
@@ -136,46 +137,60 @@ class AskTranscriptsViewModel @Inject constructor(
         _state.value = AskState.Idle
     }
 
-    /** TERM-BASED retrieval: the History search is literal-substring
-     *  (searchAll does result LIKE '%q%'), so feeding it the whole
-     *  natural-language question matches almost nothing. Split the
-     *  question into terms, rank rows by how many distinct terms they
-     *  contain (common words inflate every row equally, so the
-     *  discriminative terms still separate), newest first. Falls back
-     *  to the whole phrase when no term hits (verbatim quotes). Terms
-     *  keep their typed case: SQLite's LIKE folds case for ASCII only,
-     *  so lowercasing would silently miss capitalized non-ASCII content
-     *  (Cyrillic names, accented words) that the user typed exactly as
-     *  it appears in the transcript. */
-    private suspend fun retrieve(question: String): List<LogEntity> {
-        val terms = question
-            .split(Regex("[^\\p{L}\\p{N}]+"))
-            .filter { it.length >= 3 }
-            .distinct()
-            .take(MAX_QUERY_TERMS)
-        // ONE table scan: the OR-of-LIKEs union of all terms; per-term hit
-        // counts (the ranking signal) are computed in memory over the union
-        // rows, so one Ask tap costs one scan plus an in-memory pass, not
-        // one full scan per term. TASK-1122: the count runs over the
-        // ASSEMBLED text (a term living only in a spilled row's tail must
-        // still count, and the row's prefix alone cannot see it).
-        val union = transcriptTextStore.reassembledRows(logDao.searchAnyRaw(logDao.searchAnySql(terms)))
-        val ranked = union
-            .map { row -> row to terms.count { row.result.contains(it, ignoreCase = true) } }
-            .filter { it.second > 0 }
-            .sortedWith(compareByDescending<Pair<LogEntity, Int>> { it.second }
-                .thenByDescending { it.first.timestamp })
-            .map { it.first }
-        if (ranked.isNotEmpty()) return ranked.take(MAX_SOURCES)
-        // The verbatim fallback reassembles too: a phrase matched inside a
-        // spilled part (the search query's EXISTS arm) must reach the
-        // prompt as its full text, not the matched row's prefix.
-        return transcriptTextStore.reassembledRows(logDao.searchAll(question).first())
-            .sortedByDescending { it.timestamp }
-            .take(MAX_SOURCES)
-    }
-
     companion object {
+
+        /**
+         * TERM-BASED retrieval: the History search is literal-substring
+         * (searchAll does result LIKE '%q%'), so feeding it the whole
+         * natural-language question matches almost nothing. Split the
+         * question into terms, rank rows by how many distinct terms they
+         * contain (common words inflate every row equally, so the
+         * discriminative terms still separate), newest first. Falls back
+         * to the whole phrase when no term hits (verbatim quotes). Terms
+         * keep their typed case: SQLite's LIKE folds case for ASCII only,
+         * so lowercasing would silently miss capitalized non-ASCII content
+         * (Cyrillic names, accented words) that the user typed exactly as
+         * it appears in the transcript.
+         *
+         * TASK-1159 slice D: lifted from the instance scope to sit beside
+         * [buildPrompt] (its own precedent: pure, no instance state) so
+         * the debug SPI's ask_probe runs the SAME term scan, reassembly,
+         * ranking and verbatim fallback the chip's tap runs: one
+         * implementation, the ViewModel and the op as its two callers,
+         * never a parallel copy.
+         */
+        suspend fun retrieve(
+            logDao: LogDao,
+            transcriptTextStore: com.antivocale.app.data.local.TranscriptTextStore,
+            question: String,
+        ): List<LogEntity> {
+            val terms = question
+                .split(Regex("[^\\p{L}\\p{N}]+"))
+                .filter { it.length >= 3 }
+                .distinct()
+                .take(MAX_QUERY_TERMS)
+            // ONE table scan: the OR-of-LIKEs union of all terms; per-term hit
+            // counts (the ranking signal) are computed in memory over the union
+            // rows, so one Ask tap costs one scan plus an in-memory pass, not
+            // one full scan per term. TASK-1122: the count runs over the
+            // ASSEMBLED text (a term living only in a spilled row's tail must
+            // still count, and the row's prefix alone cannot see it).
+            val union = transcriptTextStore.reassembledRows(logDao.searchAnyRaw(logDao.searchAnySql(terms)))
+            val ranked = union
+                .map { row -> row to terms.count { row.result.contains(it, ignoreCase = true) } }
+                .filter { it.second > 0 }
+                .sortedWith(compareByDescending<Pair<LogEntity, Int>> { it.second }
+                    .thenByDescending { it.first.timestamp })
+                .map { it.first }
+            if (ranked.isNotEmpty()) return ranked.take(MAX_SOURCES)
+            // The verbatim fallback reassembles too: a phrase matched inside a
+            // spilled part (the search query's EXISTS arm) must reach the
+            // prompt as its full text, not the matched row's prefix.
+            return transcriptTextStore.reassembledRows(logDao.searchAll(question).first())
+                .sortedByDescending { it.timestamp }
+                .take(MAX_SOURCES)
+        }
+
         /** How many transcripts to include in the prompt. */
         const val MAX_SOURCES = 5
 

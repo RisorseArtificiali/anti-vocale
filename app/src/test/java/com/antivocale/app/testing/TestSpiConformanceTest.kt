@@ -197,4 +197,43 @@ class TestSpiConformanceTest {
     fun `nav models probe precedes the activity start in the receiver`() {
         assertProbePrecedesActivityStart("ops.navModelsError", "nav models")
     }
+
+    /**
+     * TASK-1159 slice D: the receiver's notify_action name table must
+     * carry the wiped-imports pair and forward it into the
+     * WipedImportRepairReceiver pipeline (Forget through forgetIntent,
+     * the ONE forget dispatch factory its KDoc names; Recover through the
+     * receiver's router arm into the repair service). The JVM suite
+     * cannot drive the Hilt receiver's broadcast, so the wiring is pinned
+     * on the source the same way the nav probe ordering pins are: a
+     * refactor that drops a name, retargets the forward, or rebuilds the
+     * forget intent outside the factory fails here instead of only on the
+     * deferred device leg.
+     */
+    @Test
+    fun `notify_action forwards the wiped pair into the repair pipeline`() {
+        val body = File(repoRoot(), "app/src/debug/java/com/antivocale/app/receiver/TestSpiReceiver.kt")
+            .readText()
+            .substringAfter("private fun handleNotifyAction", "")
+            .substringBefore("\n    private fun handleShareOpen")
+        assertTrue("handleNotifyAction not found in the receiver source", body.isNotEmpty())
+        // Forget rides the factory: a second construction site for the
+        // forget intent is the exact drift the factory exists to close.
+        assertTrue(
+            "the forget_wiped name must ride the ONE forget dispatch factory",
+            body.contains("\"forget_wiped\" -> WipedImportRepairReceiver.forgetIntent(context)"))
+        assertTrue(
+            "the recover_wiped name is missing from the name table",
+            body.contains("Intent(WipedImportRepairReceiver.ACTION_REPAIR_WIPED_IMPORTS)"))
+        // The pair rides BEFORE the NotificationActionReceiver table: a
+        // wiped name must never fall through to the unknown-action envelope.
+        // The >= 0 check is NOT redundant: without it a missing sendBroadcast
+        // line reads -1 and the ordering comparison passes vacuously.
+        val wipedForward = body.indexOf("context.sendBroadcast(wipedForward)")
+        val unknownEnvelope = body.indexOf("unknown action")
+        assertTrue(wipedForward >= 0)
+        assertTrue(
+            "the wiped forward must precede the unknown-action envelope",
+            wipedForward < unknownEnvelope)
+    }
 }

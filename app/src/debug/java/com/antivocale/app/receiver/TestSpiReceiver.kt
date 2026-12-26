@@ -184,16 +184,53 @@ class TestSpiReceiver : BroadcastReceiver() {
     /**
      * TASK-912: op=notify_action value=<action> forwards to
      * [NotificationActionReceiver] the same broadcast a notification
-     * button's PendingIntent delivers (value names the action: copy,
-     * share, share_back, use_subtitles, transcribe_audio, dismiss_choice,
-     * rerun_suspended, page_prev, page_next). Every OTHER extra on the
+     * button's PendingIntent delivers (value names the action: the nine
+     * NotificationActionReceiver names copy, share, share_back,
+     * use_subtitles, transcribe_audio, dismiss_choice, rerun_suspended,
+     * page_prev, page_next, plus the wiped pair the slice D arm below
+     * forwards to its own target). Every OTHER extra on the
      * incoming intent rides verbatim, so a script supplies task_id,
      * file_path or transcription_text exactly as the factory baked them
      * (op=notifications reads the live ones back). Receiver-side: a
      * broadcast send is beyond the JVM-pure ops engine, like nav.
+     *
+     * TASK-1159 slice D: forget_wiped and recover_wiped name the
+     * wiped-imports notice's two quick actions. The Forget action's
+     * PendingIntent is a [WipedImportRepairReceiver] broadcast, and the
+     * op rides the SAME factory intent (forgetIntent, the ONE forget
+     * dispatch its KDoc names: the notification's PendingIntent and the
+     * banner's button are its existing riders). The CURRENT notice's
+     * Recover PendingIntent addresses WipedImportRepairService directly;
+     * the op rides the receiver's supported router arm (the path a staler
+     * Recover PendingIntent takes), which startForegroundService's the
+     * same repair intent into the same service. The forwarded intent is
+     * the notification's own shape (NO extras: the notification tap
+     * carries none, and the banner's in-app-origin Forget variant is an
+     * in-app button, not a notification action). fired=true means the
+     * broadcast was delivered, the same honesty the nine names above
+     * carry: the receiver's own arms handle a nothing-dangling tap as
+     * their documented no-op, and a receiver-context FGS start can hit the
+     * API 31+ background restriction exactly like transcribe_file's
+     * documented class (the recover arm logs it).
      */
     private fun handleNotifyAction(context: Context, intent: Intent): String {
         val name = intent.getStringExtra(EXTRA_VALUE)?.lowercase()
+        // TASK-1159 slice D: the wiped-imports family's own target. Forget
+        // rides the ONE forget dispatch factory; Recover rides the router
+        // arm the receiver keeps for staler PendingIntents (the KDoc above
+        // the receiver's REPAIR guard), landing in the same repair service
+        // the current notice addresses directly.
+        val wipedForward: Intent? = when (name) {
+            "forget_wiped" -> WipedImportRepairReceiver.forgetIntent(context)
+            "recover_wiped" ->
+                Intent(WipedImportRepairReceiver.ACTION_REPAIR_WIPED_IMPORTS)
+                    .setClass(context, WipedImportRepairReceiver::class.java)
+            else -> null
+        }
+        if (wipedForward != null) {
+            context.sendBroadcast(wipedForward)
+            return ack(OP_NOTIFY_ACTION) { put("fired", name) }
+        }
         val action = when (name) {
             "copy" -> NotificationActionReceiver.ACTION_COPY_TRANSCRIPTION
             "share" -> NotificationActionReceiver.ACTION_SHARE_TRANSCRIPTION
@@ -210,7 +247,7 @@ class TestSpiReceiver : BroadcastReceiver() {
             return ack(OP_NOTIFY_ACTION) {
                 put("error", "unknown action '$name' (use copy, share, share_back, " +
                     "use_subtitles, transcribe_audio, dismiss_choice, rerun_suspended, " +
-                    "page_prev, page_next)")
+                    "page_prev, page_next, forget_wiped, recover_wiped)")
             }
         }
         val forwarded = Intent(action).setClass(context, NotificationActionReceiver::class.java)

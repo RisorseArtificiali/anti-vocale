@@ -16,12 +16,16 @@ import com.antivocale.app.data.local.LogEntity
 import com.antivocale.app.transcription.TimedSegment
 import com.antivocale.app.data.local.TimedSegmentsConverter
 import com.antivocale.app.data.local.TranscriptTextStore
+import com.antivocale.app.receiver.TaskerRequestReceiver
+import com.antivocale.app.service.InferenceService
 import com.antivocale.app.service.ResultNotificationFactory
+import com.antivocale.app.transcription.BuiltInBackendIds
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -41,6 +45,14 @@ import org.robolectric.Shadows.shadowOf
  * visual). playback_toggle's row-level error arms ride the same Room; its
  * positive path is the device trial (the controller's own state machine
  * has its seam test in ResultPlaybackControllerTest).
+ *
+ * TASK-1159 slice D: retranscribe (the RetranscribeDialog pick's dispatch)
+ * pins the dispatchTranscription intent shape on the started service via
+ * Robolectric's shadow (the ControlOps suite's nextStartedService idiom;
+ * the shadow's startForegroundService delegates to startService, so the
+ * foreground enqueue lands in the same recorded list), and ask_probe (the
+ * Ask chip's retrieval) rides the real Room through the shared
+ * AskTranscriptsViewModel.retrieve the chip's tap runs.
  */
 @RunWith(AndroidJUnit4::class)
 class TestSpiRowOpsTest {
@@ -72,9 +84,17 @@ class TestSpiRowOpsTest {
         logDao = db.logDao()
         store = TranscriptTextStore(db, logDao, db.transcriptPartDao())
         fake = FakePreferencesManager()
+        // TASK-1159 slice D: the retranscribe op validates the chosen backend
+        // through the registry the RetranscribeDialog's own list derives
+        // from (the catalog is the real bundled asset, the registry the
+        // StaticRegistry construction over this test's fake).
+        com.antivocale.app.transcription.seedCatalogForTest()
         ops = TestSpiOps(
             fake, ExternalModelStore(fake), stubImporter,
-            appContext = context, logDao = logDao, transcriptTextStore = store)
+            appContext = context, logDao = logDao, transcriptTextStore = store,
+            backendRegistry = com.antivocale.app.transcription.BackendRegistry(
+                ExternalModelStore(fake),
+                com.antivocale.app.transcription.emptyRecordsProvider()))
     }
 
     @After
@@ -241,5 +261,247 @@ class TestSpiRowOpsTest {
         assertTrue(
             "expected the audio-gone error naming the path, got: $toggle",
             toggle.getString("error").contains("gone.wav"))
+    }
+
+    /** TASK-1159 slice D: an AUDIO row whose file exists on disk, the shape
+     *  the retranscribe button gates on. */
+    private fun seedAudioRow(id: String, filePath: String?) = runBlocking {
+        logDao.insert(LogEntity(
+            id = id, timestamp = System.currentTimeMillis(), taskId = "task-$id",
+            type = "AUDIO", status = "SUCCESS", result = "prima trascrizione di $id",
+            filePath = filePath, prompt = "riassumi la riunione", senderName = "Marco",
+            sourcePackageName = "com.whatsapp", originTimestampMs = 1_700_000_000_000L))
+    }
+
+    /** The retranscribe family's shared no-effect assertion: an error
+     *  envelope must never leave a started service behind. */
+    private fun assertNothingDispatched() {
+        assertNull(
+            "nothing was dispatched",
+            shadowOf(context as android.app.Application).nextStartedService)
+    }
+
+    @Test
+    fun `retranscribe dispatches the dialog pick's intent shape for the chosen backend`() = runBlocking {
+        // A REAL file: the op's existence probe is the UI's own guard, and a
+        // path that never existed must stay the loud arm (the next test).
+        val audio = File.createTempFile("spi-re", ".wav")
+        try {
+            seedAudioRow("r1", audio.absolutePath)
+            fake.saveSherpaModelPath(BuiltInBackendIds.PARAKEET, "/data/models/parakeet")
+
+            val json = JSONObject(ops.handle(
+                TestSpiOps.OP_RETRANSCRIBE, value = "r1", entry = BuiltInBackendIds.PARAKEET))
+
+            assertEquals("retranscribe", json.getString("op"))
+            assertEquals("r1", json.getString("rowId"))
+            assertEquals(BuiltInBackendIds.PARAKEET, json.getString("backendId"))
+            assertTrue("the fresh task id is script-identifiable, got: ${json.getString("taskId")}",
+                json.getString("taskId").startsWith("spi-re-"))
+            assertEquals("Started", json.getString("outcome"))
+
+            // The dispatchTranscription shape pinned on the started service:
+            // the audio request type, source, the chosen backend's override,
+            // the row's file, prompt, sender and origin stamps, and the fresh
+            // task id. The REQUEST_TYPE pin is load-bearing: the service
+            // defaults a missing type to "text", rerouting the request.
+            val started = shadowOf(context as android.app.Application).nextStartedService
+            assertNotNull("the retranscribe enqueue started the service", started)
+            assertEquals(InferenceService::class.java.name, started!!.component?.className)
+            assertEquals(
+                TaskerRequestReceiver.REQUEST_TYPE_AUDIO,
+                started.getStringExtra(TaskerRequestReceiver.EXTRA_REQUEST_TYPE))
+            assertEquals(
+                InferenceService.SOURCE_RETRANSCRIBE,
+                started.getStringExtra(InferenceService.EXTRA_SOURCE))
+            assertEquals(
+                BuiltInBackendIds.PARAKEET,
+                started.getStringExtra(InferenceService.EXTRA_BACKEND_OVERRIDE))
+            assertEquals(audio.absolutePath,
+                started.getStringExtra(TaskerRequestReceiver.EXTRA_FILE_PATH))
+            assertEquals("riassumi la riunione",
+                started.getStringExtra(TaskerRequestReceiver.EXTRA_PROMPT))
+            assertEquals(json.getString("taskId"),
+                started.getStringExtra(TaskerRequestReceiver.EXTRA_TASK_ID))
+            assertEquals("Marco",
+                started.getStringExtra(InferenceService.EXTRA_SENDER_NAME))
+            assertEquals(1_700_000_000_000L,
+                started.getLongExtra(InferenceService.EXTRA_ORIGIN_TIMESTAMP_MS, -1L))
+            // The riders the backend arm never passes must stay absent: a
+            // future edit copying the language or identifySpeakers arms in
+            // would silently diverge from the RetranscribeDialog pick.
+            assertNull(started.getStringExtra(InferenceService.EXTRA_LANGUAGE_OVERRIDE))
+            assertNull(started.getStringExtra(InferenceService.EXTRA_SPEAKER_COUNT_HINT))
+            assertNull(started.getStringExtra(InferenceService.EXTRA_SPEAKER_LABELS))
+        } finally {
+            audio.delete()
+        }
+    }
+
+    @Test
+    fun `retranscribe answers the unknown-row error without dispatching`() = runBlocking {
+        val json = JSONObject(ops.handle(
+            TestSpiOps.OP_RETRANSCRIBE, value = "no-such-row", entry = BuiltInBackendIds.PARAKEET))
+
+        assertTrue(json.getString("error").contains("no row with id 'no-such-row'"))
+        assertNothingDispatched()
+    }
+
+    @Test
+    fun `retranscribe refuses a TEXT row and a row without audio before any dispatch`() = runBlocking {
+        logDao.insert(LogEntity(
+            id = "t1", timestamp = System.currentTimeMillis(), taskId = "task-t1",
+            type = "TEXT", status = "SUCCESS", result = "una nota scritta a mano"))
+        seedAudioRow("nofile", null)
+
+        val textRow = JSONObject(ops.handle(
+            TestSpiOps.OP_RETRANSCRIBE, value = "t1", entry = BuiltInBackendIds.PARAKEET))
+        assertTrue(
+            "expected the not-AUDIO error, got: $textRow",
+            textRow.getString("error").contains("not AUDIO"))
+
+        val noFileRow = JSONObject(ops.handle(
+            TestSpiOps.OP_RETRANSCRIBE, value = "nofile", entry = BuiltInBackendIds.PARAKEET))
+        assertTrue(
+            "expected the no-file error, got: $noFileRow",
+            noFileRow.getString("error").contains("has no audio file"))
+
+        assertNothingDispatched()
+    }
+
+    @Test
+    fun `retranscribe answers the gone-file error naming the path`() = runBlocking {
+        seedAudioRow("gone", "/data/user/0/com.antivocale.app.debug/files/shared_audio/vanished.wav")
+
+        val json = JSONObject(ops.handle(
+            TestSpiOps.OP_RETRANSCRIBE, value = "gone", entry = BuiltInBackendIds.PARAKEET))
+
+        assertTrue(
+            "expected the gone-file error naming the path, got: $json",
+            json.getString("error").contains("vanished.wav"))
+        assertNothingDispatched()
+    }
+
+    @Test
+    fun `retranscribe refuses an unknown backend and an uninstalled one`() = runBlocking {
+        val audio = File.createTempFile("spi-re", ".wav")
+        try {
+            seedAudioRow("r2", audio.absolutePath)
+
+            val unknown = JSONObject(ops.handle(
+                TestSpiOps.OP_RETRANSCRIBE, value = "r2", entry = "nope"))
+            assertTrue(
+                "expected the unknown-backend error, got: $unknown",
+                unknown.getString("error").contains("unknown backend id 'nope'"))
+
+            // Installed filter check first, so the uninstalled arm needs the
+            // row valid: the registry knows the id but no path is saved.
+            val uninstalled = JSONObject(ops.handle(
+                TestSpiOps.OP_RETRANSCRIBE, value = "r2", entry = BuiltInBackendIds.PARAKEET))
+            assertTrue(
+                "expected the not-installed error, got: $uninstalled",
+                uninstalled.getString("error").contains("no installed model"))
+
+            assertNothingDispatched()
+        } finally {
+            audio.delete()
+        }
+    }
+
+    @Test
+    fun `retranscribe answers the registry-required error under a registry-less construction`() = runBlocking {
+        // The shared null-under-fakes story: a construction without the
+        // registry fails closed into the error envelope, never half-acts.
+        val registryLess = TestSpiOps(
+            fake, ExternalModelStore(fake), stubImporter,
+            appContext = context, logDao = logDao, transcriptTextStore = store)
+
+        val json = JSONObject(registryLess.handle(
+            TestSpiOps.OP_RETRANSCRIBE, value = "r0", entry = BuiltInBackendIds.PARAKEET))
+
+        assertEquals("retranscribe", json.getString("op"))
+        assertTrue(json.getString("error").contains("backend registry"))
+    }
+
+    @Test
+    fun `retranscribe answers the missing-extra envelope`() = runBlocking {
+        val missingRow = JSONObject(ops.handle(TestSpiOps.OP_RETRANSCRIBE, value = " "))
+        assertTrue(missingRow.getString("error").contains("missing 'value' extra"))
+
+        // The entry guard fires before any row lookup, so no row is needed.
+        val missingBackend = JSONObject(ops.handle(TestSpiOps.OP_RETRANSCRIBE, value = "r3"))
+        assertTrue(
+            "expected the missing-entry error naming the rerun arm, got: $missingBackend",
+            missingBackend.getString("error").contains("missing 'entry' extra"))
+        assertNothingDispatched()
+    }
+
+    @Test
+    fun `ask_probe answers the gemma-gate error before any retrieval`() = runBlocking {
+        // The chip renders only with Gemma configured; the op mirrors the
+        // gate, so an unconfigured ask is the error envelope, not a quiet
+        // no-op over the user's transcripts.
+        val json = JSONObject(ops.handle(TestSpiOps.OP_ASK_PROBE, value = "quando parte aurora?"))
+
+        assertEquals("ask_probe", json.getString("op"))
+        assertTrue(
+            "expected the no-Gemma error, got: $json",
+            json.getString("error").contains("no Gemma model configured"))
+
+        // The blank-question guard is the same envelope family.
+        val blank = JSONObject(ops.handle(TestSpiOps.OP_ASK_PROBE, value = " "))
+        assertTrue(blank.getString("error").contains("missing 'value' extra"))
+    }
+
+    @Test
+    fun `ask_probe retrieves the sources and reports the prompt length without the body`() = runBlocking {
+        fake.saveModelPath("/data/models/gemma.litertlm")
+        seedRow("a1", "il progetto aurora parte sabato mattina", emptyList())
+        seedRow("a2", "una riga che non c'entra nulla", emptyList())
+
+        val json = JSONObject(ops.handle(TestSpiOps.OP_ASK_PROBE, value = "quando parte aurora?"))
+
+        assertEquals("ask_probe", json.getString("op"))
+        assertEquals("quando parte aurora?", json.getString("question"))
+        assertEquals(1, json.getInt("sourceCount"))
+        val source = json.getJSONArray("sources").getJSONObject(0)
+        assertEquals("a1", source.getString("id"))
+        assertTrue(
+            "the preview carries the raw stored text, got: ${source.getString("preview")}",
+            source.getString("preview").contains("aurora"))
+        assertTrue("the grounded prompt was built over the retrieved source",
+            json.getInt("promptChars") > 0)
+        assertTrue(
+            "the ack names the generation limit, got: ${json.getString("note")}",
+            json.getString("note").contains("not run"))
+        assertFalse(
+            "the assembled prompt body must not ride the reply",
+            json.toString().contains("Question:"))
+    }
+
+    @Test
+    fun `ask_probe answers the honest no-matches arm without a prompt`() = runBlocking {
+        // The ViewModel's own empty-retrieval arm never builds a prompt; the
+        // op mirrors it (promptChars 0), the honest result, not an error.
+        fake.saveModelPath("/data/models/gemma.litertlm")
+        seedRow("z1", "testo senza termini pertinenti", emptyList())
+
+        val json = JSONObject(ops.handle(TestSpiOps.OP_ASK_PROBE, value = "xyzzy plugh?"))
+
+        assertEquals(0, json.getInt("sourceCount"))
+        assertEquals(0, json.getInt("promptChars"))
+        assertFalse(json.has("error"))
+    }
+
+    @Test
+    fun `ask_probe answers the dao-required error under a dao-less construction`() = runBlocking {
+        fake.saveModelPath("/data/models/gemma.litertlm")
+        val daoLess = TestSpiOps(
+            fake, ExternalModelStore(fake), stubImporter, appContext = context)
+
+        val json = JSONObject(daoLess.handle(TestSpiOps.OP_ASK_PROBE, value = "una domanda qualsiasi"))
+
+        assertEquals("ask_probe", json.getString("op"))
+        assertTrue(json.getString("error").contains("log dao"))
     }
 }
