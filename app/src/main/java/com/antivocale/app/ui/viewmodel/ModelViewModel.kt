@@ -387,14 +387,21 @@ class ModelViewModel @Inject constructor(
      *  publishes nothing. A younger sweep refreshes every entry, so a
      *  superseded sweep's remaining entries are already covered; the
      *  sherpa-path and records mutations each fire their own sweep, so no
-     *  fresh input is dropped (the llm generic path rides the init and
-     *  records sweeps only, unchanged). TASK-1298 closed the residual the
+     *  fresh input is dropped (TASK-1301: the generic llm path rides the
+     *  same collector under the llm id, so its writes fire their own sweep
+     *  too). TASK-1298 closed the residual the
      *  START ordering left: a records sweep beginning inside a path
      *  writer's commit-to-cache window carried the younger epoch while its
      *  fallback read still served the pre-write cached path; every arm
      *  without fresh input now rides the path collector's last combined
      *  emission ([lastCombinedSavedPaths], set before the sweep it
-     *  triggers), so every sweep type publishes post-commit path values.
+     *  triggers), so every sweep type publishes post-commit path values
+     *  for every preference a sweep reads: the keyed sherpa paths and the
+     *  generic llm path alike (TASK-1301, pinned by
+     *  ModelViewModelLlmSavedPathWindowBytemanTest). The cohere entry's
+     *  keyed lane stays outside and keeps the open window; its writers
+     *  (the orchestrator's corrupt-sibling heal, the Delete arm's keyed
+     *  re-save/clear) are scoped in TASK-1310.
      *  Declared above the init block that launches the sweeps: those
      *  coroutines run on Dispatchers.IO and must not see a
      *  half-constructed this. */
@@ -415,8 +422,14 @@ class ModelViewModel @Inject constructor(
      *  ModelViewModelSavedPathWindowBytemanTest). Whenever a sweep's epoch
      *  is younger than the fresh sweep's, the collector already emitted,
      *  so this map is at least as fresh as the write for every entry it
-     *  carries; the llm and cohere-transcribe ids stay outside the
-     *  collector's flows and keep the fallback read. Membership-over-value,
+     *  carries; TASK-1301: the generic llm path rides the combine under
+     *  the llm id (the one entry whose sweep reads it), so the map carries
+     *  post-commit generic values too (pinned by
+     *  ModelViewModelLlmSavedPathWindowBytemanTest). The cohere-transcribe
+     *  id stays outside with the fallback read: its card's sweep reads the
+     *  KEYED family, written by the orchestrator's corrupt-sibling heal
+     *  and the Delete arm's keyed re-save/clear, and that lane's window
+     *  stays open (TASK-1310). Membership-over-value,
      *  like the collector's own fresh map. Declared above the init block
      *  with the sweep counters: the collector coroutine runs on
      *  Dispatchers.IO. */
@@ -523,15 +536,18 @@ class ModelViewModel @Inject constructor(
         // only AFTER the DataStore commit that fired this collector, so a
         // cache-served re-read inside any sweep could still see the
         // pre-write path and pin stale presence (TASK-1298).
-        // The Cohere entry is excluded: it saves the GENERIC model-path
-        // preference, never its sherpaModelPath key, so its card re-derives
-        // from the other triggers alone.
+        // TASK-1301: the llm entry rides the GENERIC model-path preference
+        // (a file path) under its own id, so its writes fire this collector
+        // too and refreshGemmaEntry reads post-commit values like the keyed
+        // arm. The Cohere entry stays out: its card's sweep derivation
+        // reads its KEYED family (written by the orchestrator's
+        // corrupt-sibling heal and the Delete arm's keyed re-save/clear),
+        // so that lane keeps the open window (TASK-1310).
         viewModelScope.launch(Dispatchers.IO) {
             val savedPathFlows: List<Flow<Pair<String, String?>>> = BuiltInBackendIds.ALL
-                .filterNot { BuiltInBackendIds.isLlm(it) || BuiltInBackendIds.isCohereTranscribe(it) }
+                .filterNot { BuiltInBackendIds.isCohereTranscribe(it) }
                 .map { entryId ->
-                    preferencesManager.sherpaModelPath(entryId)
-                        .map { path -> entryId to path }
+                    savedPathPreferenceFlow(entryId).map { path -> entryId to path }
                 }
             combine(*savedPathFlows.toTypedArray()) { pairs -> pairs.toMap() }
                 .distinctUntilChanged()
@@ -919,6 +935,7 @@ class ModelViewModel @Inject constructor(
     private suspend fun refreshGemmaEntry(
         entry: com.antivocale.app.data.catalog.CatalogEntry,
         sweepEpoch: Long,
+        freshSavedPaths: Map<String, String?>,
     ) {
         val context = ctx
         val modelsDir = File(context.filesDir, entry.storageDir ?: "models")
@@ -930,7 +947,11 @@ class ModelViewModel @Inject constructor(
             }
             .map { it.name }
             .toSet()
-        val activePath = preferencesManager.modelPath.firstOrNull()
+        // TASK-1301: membership-over-value, the keyed arm's contract (a
+        // fresh null means the write CLEARED the path and must override,
+        // not fall through to the cache-served read).
+        val activePath = if (entry.id in freshSavedPaths) freshSavedPaths[entry.id]
+            else preferencesManager.modelPath.firstOrNull()
         updateEntry(entry.id, sweepEpoch) {
             it.copy(
                 downloadedVariants = downloadedVariants,
@@ -998,7 +1019,7 @@ class ModelViewModel @Inject constructor(
         val context = ctx
         val entry = BundledCatalog.byId(entryId) ?: return
         if (com.antivocale.app.transcription.BuiltInBackendIds.isLlm(entryId)) {
-            refreshGemmaEntry(entry, sweepEpoch)
+            refreshGemmaEntry(entry, sweepEpoch, freshSavedPaths)
             return
         }
         val downloader = SherpaModelDownloader.of(entryId)
@@ -1090,25 +1111,28 @@ class ModelViewModel @Inject constructor(
     private fun savedPathInfo(entryId: String, path: String?): CatalogModelInfo? =
         path?.let { SherpaModelManager.of(entryId).getModelInfo(it) }
 
-    /** Saved model-path preference flow for a catalog entry (survives restarts). */
-    fun savedModelPath(entryId: String): StateFlow<String?> =
-        if (com.antivocale.app.transcription.BuiltInBackendIds.isLlm(entryId) ||
-            // TASK-1179 trial round: the cohere entry rides the llm lane,
-            // so its saved path lives in the GENERIC preference too (the
-            // same dispatch useModel uses); reading the keyed sherpa family
-            // here returned null and kept the variant card inactive even
-            // with the entry active.
-            com.antivocale.app.transcription.BuiltInBackendIds.isCohereTranscribe(entryId)
-        ) {
-            // TASK-365: the llm backend owns the GENERIC model-path
-            // preference (a file path); the keyed sherpa family is wrong
-            // for it.
+    /** The saved-path preference lane an entry's path lives in: the llm
+     *  family's ids own the GENERIC model-path preference (a FILE path;
+     *  TASK-365 Gemma, TASK-1161/1179 cohere, whose keyed read once
+     *  returned null and kept the variant card inactive), every other
+     *  entry its keyed sherpa path. The ONE owner of the mapping: the lane
+     *  choice lived as parallel inline predicates at the path collector
+     *  and [savedModelPath], and the next generic-lane entry adding one
+     *  more copy is the missed-one class [BuiltInBackendIds]'s KDoc warns
+     *  about. The collector's cohere EXCLUSION (the open window TASK-1310
+     *  tracks) is the filter on the combine's input list, not this
+     *  mapping: the lane statement stays truthful for the excluded id. */
+    private fun savedPathPreferenceFlow(entryId: String): Flow<String?> =
+        if (BuiltInBackendIds.isLlm(entryId) || BuiltInBackendIds.isCohereTranscribe(entryId)) {
             preferencesManager.modelPath
-                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
         } else {
             preferencesManager.sherpaModelPath(entryId)
-                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
         }
+
+    /** Saved model-path preference flow for a catalog entry (survives restarts). */
+    fun savedModelPath(entryId: String): StateFlow<String?> =
+        savedPathPreferenceFlow(entryId)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /**
      * TASK-685 (GH #112): the Models-tab language filter's persisted
