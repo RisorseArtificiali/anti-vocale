@@ -9,7 +9,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.distinctUntilChanged
 import android.content.Intent
 import android.net.Uri
-import android.widget.Toast
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import androidx.lifecycle.ViewModel
@@ -35,6 +34,7 @@ import com.antivocale.app.service.InferenceEnqueue
 import com.antivocale.app.service.InferenceService
 import com.antivocale.app.util.LocaleManager
 import com.antivocale.app.util.SharedAudioHandler
+import com.antivocale.app.util.ToastCompat
 import com.antivocale.app.transcription.BackendRegistry
 import com.antivocale.app.transcription.BuiltInBackendIds
 import com.antivocale.app.transcription.TranscriptionBackendManager
@@ -1312,9 +1312,7 @@ class LogsViewModel @Inject constructor(
             // 1060.6 UX (maintainer, 2026-12-07): the tap gives immediate
             // feedback. The re-run lands as a NEW row at the top of
             // History, and without a cue the tap reads as a no-op.
-            Toast.makeText(context,
-                context.getString(R.string.identify_speakers_started),
-                Toast.LENGTH_SHORT).show()
+            ToastCompat.show(context, R.string.identify_speakers_started)
             reTranscribe(
                 originalEntry,
                 null,
@@ -1362,7 +1360,7 @@ class LogsViewModel @Inject constructor(
         val resolvedBackendId = backendId ?: preferencesManager.transcriptionBackend.first()
         val filePath = originalEntry.filePath ?: return
         if (!File(filePath).exists()) {
-            Toast.makeText(context, context.getString(R.string.retranscribe_file_not_found), Toast.LENGTH_SHORT).show()
+            ToastCompat.show(context, R.string.retranscribe_file_not_found)
             return
         }
         val appContext = context.applicationContext

@@ -60,6 +60,22 @@ object TestTags {
     const val HISTORY_IDENTIFY_SPEAKERS = "history_identify_speakers_%s"
     const val SPEAKER_SENSITIVITY_CHIP = "speaker_sensitivity_%s"
 
+    /**
+     * TASK-1159 slice E: the onboarding tour's card and its controls. The
+     * tour step lives in composable-local state (MainScreen), so no op can
+     * advance it; the tags are the scripted surface, and %s is the step's
+     * reveal key minus [TOUR_KEY_PREFIX] (welcome, models_tab, history_tab,
+     * browse_fab, reading_mode), so the tag vocabulary and the Reveal keys
+     * cannot drift apart.
+     */
+    const val TOUR_CARD = "tour_card_%s"
+    const val TOUR_NEXT = "tour_next_%s"
+    const val TOUR_SKIP = "tour_skip_%s"
+
+    /** Every [com.antivocale.app.ui.onboarding.TourStep] reveal key starts
+     *  with this; the tour tags keep the suffix alone. */
+    internal const val TOUR_KEY_PREFIX = "tour_"
+
     /** The formatted history tag for [taskId]. */
     fun historyRow(taskId: String) = HISTORY_ROW.format(taskId)
     fun historyTranscript(taskId: String) = HISTORY_TRANSCRIPT.format(taskId)
@@ -71,6 +87,11 @@ object TestTags {
     fun historyVoicesChip(taskId: String) = HISTORY_VOICES_CHIP.format(taskId)
     fun historyIdentifySpeakers(taskId: String) = HISTORY_IDENTIFY_SPEAKERS.format(taskId)
     fun speakerSensitivityChip(stepName: String) = SPEAKER_SENSITIVITY_CHIP.format(stepName)
+
+    /** The formatted tour tags for [stepKey], a TourStep reveal key. */
+    fun tourCard(stepKey: String) = TOUR_CARD.format(stepKey.removePrefix(TOUR_KEY_PREFIX))
+    fun tourNext(stepKey: String) = TOUR_NEXT.format(stepKey.removePrefix(TOUR_KEY_PREFIX))
+    fun tourSkip(stepKey: String) = TOUR_SKIP.format(stepKey.removePrefix(TOUR_KEY_PREFIX))
 
     /**
      * TASK-1159 slice C: the dialog-root tag. Dialog windows compose their

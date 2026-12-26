@@ -19,9 +19,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.antivocale.app.R
+import com.antivocale.app.ui.TestTags
 import com.svenjacobs.reveal.RevealOverlayArrangement
 import com.svenjacobs.reveal.RevealOverlayScope
 import com.svenjacobs.reveal.RevealState
@@ -119,7 +121,12 @@ internal fun TourCardScaffold(
     content: @Composable () -> Unit = {},
 ) {
     Surface(
-        modifier = modifier.padding(16.dp),
+        // TASK-1159 slice E: the card and its two controls are the tour's
+        // scripted surface (the step state is composable-local in
+        // MainScreen, so advancement is a tap on these tags, never an op).
+        // The overlay composes under the MainActivity root, whose debug
+        // resource-id flag covers it; a plain testTag suffices.
+        modifier = modifier.padding(16.dp).testTag(TestTags.tourCard(step.key)),
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         tonalElevation = 6.dp,
@@ -160,11 +167,14 @@ internal fun TourCardScaffold(
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary,
                     ),
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).testTag(TestTags.tourNext(step.key)),
                 ) {
                     Text(stringResource(primaryLabelRes))
                 }
-                OutlinedButton(onClick = onSkip) {
+                OutlinedButton(
+                    onClick = onSkip,
+                    modifier = Modifier.testTag(TestTags.tourSkip(step.key)),
+                ) {
                     Text(
                         stringResource(R.string.tour_skip),
                         color = MaterialTheme.colorScheme.onSurface,

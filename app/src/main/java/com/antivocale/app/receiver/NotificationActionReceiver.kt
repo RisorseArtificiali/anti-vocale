@@ -128,7 +128,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
                 // would drop the request exactly as silently as the failure
                 // mode the Outcome gate exists to expose.
                 Log.e(TAG, "Subtitle choice '$requestType' enqueue FAILED (taskId=$taskId): request lost")
-                Toast.makeText(context, context.getString(R.string.transcription_failed), Toast.LENGTH_LONG).show()
+                com.antivocale.app.util.ToastCompat.show(context, R.string.transcription_failed, Toast.LENGTH_LONG)
             }
         }
     }
@@ -167,7 +167,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
                 Log.i(TAG, "$label enqueued")
             is com.antivocale.app.service.InferenceEnqueue.Outcome.Failed -> {
                 Log.e(TAG, "$label enqueue FAILED: request lost")
-                Toast.makeText(context, context.getString(R.string.transcription_failed), Toast.LENGTH_LONG).show()
+                com.antivocale.app.util.ToastCompat.show(context, R.string.transcription_failed, Toast.LENGTH_LONG)
             }
         }
     }
@@ -191,7 +191,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
         }
         if (!java.io.File(filePath).exists()) {
             Log.w(TAG, "Suspension re-run file is gone: $filePath")
-            Toast.makeText(context, context.getString(R.string.retranscribe_file_not_found), Toast.LENGTH_SHORT).show()
+            com.antivocale.app.util.ToastCompat.show(context, R.string.retranscribe_file_not_found, Toast.LENGTH_SHORT)
             return
         }
         val serviceIntent = Intent(context, InferenceService::class.java).apply {

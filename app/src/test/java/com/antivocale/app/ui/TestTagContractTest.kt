@@ -56,6 +56,39 @@ class TestTagContractTest {
         assertEquals("speaker_sensitivity_%s", TestTags.SPEAKER_SENSITIVITY_CHIP)
     }
 
+    @Test
+    fun `onboarding tour tag formats are stable`() {
+        assertEquals("tour_card_%s", TestTags.TOUR_CARD)
+        assertEquals("tour_next_%s", TestTags.TOUR_NEXT)
+        assertEquals("tour_skip_%s", TestTags.TOUR_SKIP)
+        // The discriminator is the step's reveal key minus its prefix, so
+        // the tag vocabulary and the Reveal keys cannot drift apart.
+        assertEquals("tour_card_welcome", TestTags.tourCard("tour_welcome"))
+        assertEquals("tour_next_reading_mode", TestTags.tourNext("tour_reading_mode"))
+        assertEquals("tour_skip_models_tab", TestTags.tourSkip("tour_models_tab"))
+        // The derivation's precondition, pinned enum-wide: a future key
+        // without the prefix would silently derive a COLLIDING tag
+        // (removePrefix no-ops and the full key rides the %s), and the
+        // hand-picked samples above would stay green while a device script
+        // tapped the wrong step.
+        for (step in com.antivocale.app.ui.onboarding.TourStep.entries) {
+            assertTrue(
+                "TourStep key '${step.key}' must start with the tour_ prefix " +
+                    "(the tag derivation strips it)",
+                step.key.startsWith(TestTags.TOUR_KEY_PREFIX))
+        }
+    }
+
+    /** The ONE repo-file locator (TASK-818): no private root discovery. */
+    private fun src(relative: String): String =
+        RepoFiles.readText("src/main/java/com/antivocale/app/$relative")
+
+    private fun assertTagged(source: String, needle: String, file: String) {
+        assertTrue(
+            "$file no longer wires $needle (a dump would lose the id)",
+            source.contains(needle))
+    }
+
     /**
      * The dialog windows cannot be composed under the JVM suite, so the
      * wiring is pinned on the sources (TestSpiConformanceTest's precedent):
@@ -65,14 +98,6 @@ class TestTagContractTest {
      */
     @Test
     fun `dialog roots and anchors still carry their tags`() {
-        // The ONE repo-file locator (TASK-818): no private root discovery.
-        fun src(relative: String): String =
-            RepoFiles.readText("src/main/java/com/antivocale/app/$relative")
-        fun assertTagged(source: String, needle: String, file: String) {
-            assertTrue(
-                "$file no longer wires $needle (a dialog dump would lose the id)",
-                source.contains(needle))
-        }
         assertTagged(
             src("ui/dialogs/LongAudioWarningDialog.kt"),
             "dialogRootTag(TestTags.DIALOG_LONG_AUDIO_WARNING)",
@@ -100,5 +125,19 @@ class TestTagContractTest {
         // no config node, the MainActivity convention.
         assertTagged(
             src("ui/TestTags.kt"), "if (BuildConfig.DEBUG)", "TestTags.kt")
+    }
+
+    /**
+     * The tour card cannot be composed under the JVM suite either (the
+     * Reveal overlay lives in MainScreen), so its wiring is pinned on the
+     * source like the dialog roots above: both card types ride the ONE
+     * scaffold, so a dropped tag there loses every step's ids at once.
+     */
+    @Test
+    fun `tour card scaffold still carries its tags`() {
+        val tour = src("ui/onboarding/WelcomeTour.kt")
+        assertTagged(tour, "TestTags.tourCard(", "WelcomeTour.kt")
+        assertTagged(tour, "TestTags.tourNext(", "WelcomeTour.kt")
+        assertTagged(tour, "TestTags.tourSkip(", "WelcomeTour.kt")
     }
 }

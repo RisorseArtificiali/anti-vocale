@@ -220,6 +220,7 @@ internal class TestSpiOps(
             OP_RETIRED_MODEL_CHOOSE -> retiredModelChoose(value)
             OP_EMBED_FILE -> embedFile(value)
             OP_TEXT_LINKS -> textLinks(value, entry)
+            OP_TOAST_READ -> toastRead()
             OP_HELP -> help()
             else -> help(error = if (op == null) null else "unknown op '$op'")
         }
@@ -1990,6 +1991,39 @@ internal class TestSpiOps(
     }
 
     /**
+     * op=toast_read, no extras: the last user-visible TOAST message (TASK-1159
+     * slice E). Every production toast rides ToastCompat (the five former raw
+     * makeText sites migrated in this slice, the re-run feedback family this
+     * op exists to verify), which records the shown message in debug builds
+     * only; the recorded value is the app-rendered text (a localized string
+     * or template), never transcription text, and no toast in the app can
+     * carry transcription anyway. Read-only with no effect to fire, so there
+     * is no null-under-fakes arm: the engine reads the same process-global
+     * recording the receiver's process writes. The nothing-recorded state
+     * answers the ERROR envelope instead of ok-with-null, because a script
+     * verifying that feedback fired must see a missing toast loudly (the
+     * TASK-1308 silent-ok class). The recording is process RAM, so a
+     * restart clears it. Snackbars are deliberately OUT: they render through
+     * three composable-local SnackbarHosts with no shared owner, and
+     * instrumenting each emission site is the scattered-readback class the
+     * slice rejected (inventory in the task).
+     */
+    private fun toastRead(): String {
+        val text = com.antivocale.app.util.ToastCompat.lastShownMessage()?.toString()
+            ?: throw IllegalArgumentException(
+                "no toast recorded in this process yet (debug builds record every " +
+                    "toast; a process restart clears the recording)")
+        return JSONObject()
+            .put("op", OP_TOAST_READ)
+            .put("message", text.take(TOAST_READ_CAP))
+            .put("messageTruncated", text.length > TOAST_READ_CAP)
+            .put("note",
+                "app-rendered toast text (never transcription), capped at $TOAST_READ_CAP " +
+                    "chars; process RAM only, a restart clears it")
+            .toString()
+    }
+
+    /**
      * op=embed_file, value=<absolute path of a 16 kHz mono 16-bit PCM wav>:
      * the runtime-divergence instrument (2026-12-01 investigation). Reads
      * the WAV samples directly (no MediaCodec: a 16k-mono PCM wav is exact),
@@ -3418,6 +3452,11 @@ internal class TestSpiOps(
         const val OP_ASK_PROBE = "ask_probe"
         const val OP_EMBED_FILE = "embed_file"
         const val OP_TEXT_LINKS = "text_links"
+        /** TASK-1159 slice E: no extras; the last user-visible toast's
+         *  message, read back from the recording ToastCompat keeps in debug
+         *  builds (see [toastRead] for the envelope and the snackbar
+         *  exclusion). */
+        const val OP_TOAST_READ = "toast_read"
 
         /** TASK-1125 AC1 spike: text_links' input cap beside the classifier's
          *  own, bounding the serialized reply under the binder limit (see
@@ -3460,9 +3499,14 @@ internal class TestSpiOps(
          * both are intercepted receiver-side before handle() runs, so they
          * live in the receiver's own table.
          */
-        val OPS = listOf(OP_GET, OP_SET, OP_RECORDS, OP_RECORD_DELETE, OP_IDENTITY_CACHE, OP_IMPORT, OP_IMPORT_STATE, OP_IMPORT_CANCEL, OP_IMPORT_RETRY, OP_NOTIFY_MEMORY_ERROR, OP_CLIPBOARD, OP_NOTIFICATIONS, OP_RAM_TIER, OP_MODELS_STATE, OP_UNLOAD, OP_VOICE_NOTE_STATE, OP_MODEL_DOWNLOAD, OP_CLEAR_ORPHANED, OP_BUNDLE_EXPORT, OP_BUNDLE_IMPORT, OP_MODEL_PRESENT, OP_BACKUP_EXPORT, OP_BACKUP_IMPORT, OP_SEARCH, OP_LOG, OP_LOG_READ, OP_LOG_DELETE, OP_VOICE_NOTE_WATERMARK_RESET, OP_VOICE_NOTE_SIMULATE, OP_NOTIFY_TEXT, OP_NOTIFY_ROW, OP_BUBBLE_SPIKE, OP_DECODE_PROBE, OP_DECODE_PROBE2, OP_DECODE_PROBE2_STATE, OP_SESSION_STATE, OP_SESSION_RESUME, OP_SESSION_PAUSE, OP_SESSION_CANCEL, OP_TRANSCRIBE_FILE, OP_RETRANSCRIBE, OP_ASK_PROBE, OP_AUTO_COPY_STATE, OP_RETIRED_MODEL_STATE, OP_RETIRED_MODEL_CHOOSE, OP_EMBED_FILE, OP_WORD_TAP, OP_PLAYBACK_TOGGLE, OP_PLAYBACK_STATE, OP_PLAYBACK_STOP, OP_BENCHMARK, OP_BENCHMARK_STATE, OP_BENCHMARK_CANCEL, OP_TEXT_LINKS, OP_HELP)
+        val OPS = listOf(OP_GET, OP_SET, OP_RECORDS, OP_RECORD_DELETE, OP_IDENTITY_CACHE, OP_IMPORT, OP_IMPORT_STATE, OP_IMPORT_CANCEL, OP_IMPORT_RETRY, OP_NOTIFY_MEMORY_ERROR, OP_CLIPBOARD, OP_NOTIFICATIONS, OP_RAM_TIER, OP_MODELS_STATE, OP_UNLOAD, OP_VOICE_NOTE_STATE, OP_MODEL_DOWNLOAD, OP_CLEAR_ORPHANED, OP_BUNDLE_EXPORT, OP_BUNDLE_IMPORT, OP_MODEL_PRESENT, OP_BACKUP_EXPORT, OP_BACKUP_IMPORT, OP_SEARCH, OP_LOG, OP_LOG_READ, OP_LOG_DELETE, OP_VOICE_NOTE_WATERMARK_RESET, OP_VOICE_NOTE_SIMULATE, OP_NOTIFY_TEXT, OP_NOTIFY_ROW, OP_BUBBLE_SPIKE, OP_DECODE_PROBE, OP_DECODE_PROBE2, OP_DECODE_PROBE2_STATE, OP_SESSION_STATE, OP_SESSION_RESUME, OP_SESSION_PAUSE, OP_SESSION_CANCEL, OP_TRANSCRIBE_FILE, OP_RETRANSCRIBE, OP_ASK_PROBE, OP_AUTO_COPY_STATE, OP_RETIRED_MODEL_STATE, OP_RETIRED_MODEL_CHOOSE, OP_EMBED_FILE, OP_WORD_TAP, OP_PLAYBACK_TOGGLE, OP_PLAYBACK_STATE, OP_PLAYBACK_STOP, OP_BENCHMARK, OP_BENCHMARK_STATE, OP_BENCHMARK_CANCEL, OP_TEXT_LINKS, OP_TOAST_READ, OP_HELP)
         /** clipboard op cap: keeps the result string far under the binder limit (TASK-506 class). */
         const val CLIPBOARD_TEXT_CAP = 64 * 1024
+
+        /** TASK-1159 slice E: toast_read's cap. A defensive bound only: no
+         *  toast in the app carries transcription text and every localized
+         *  toast fits far under this. */
+        internal const val TOAST_READ_CAP = 200
 
         /** Per-row string cap for large raw-JSON rows (binder rationale). */
         const val SPI_STRING_CAP = 64 * 1024
