@@ -375,19 +375,27 @@ fun ModelTab(
     // TASK-365: set by the models:gemma nav token; the llm entry's positioned
     // callback fills the Ref (a PLAIN holder: writes cause no recomposition,
     // so the per-scroll-frame callbacks stay free) and the effect scrolls on
-    // the flag alone. positionInParent is the exact content offset (the
-    // card is a direct child of the scrolled Column), so no container math.
-    // TASK-1159 review: isAttached, the same guard the per-entry reveal
-    // below carries. A fit or language filter that hides the llm entry
-    // leaves DETACHED coordinates in the Ref; the reveal stays pending
+    // the armed request alone. positionInParent is the exact content offset
+    // (the card is a direct child of the scrolled Column), so no container
+    // math. TASK-1159 review: isAttached, the same guard the per-entry
+    // reveal below carries. A fit or language filter that hides the llm
+    // entry leaves DETACHED coordinates in the Ref; the reveal stays pending
     // instead of clearing the flag on a disposed node's stale offset.
-    var pendingGemmaReveal by remember { mutableStateOf(false) }
+    // TASK-1308: the armed value is the REQUEST identity (PendingReveal
+    // carrying the NavRequest seq), never a bare boolean: a second
+    // models:gemma while one is still pending is a state CHANGE, so the
+    // effect re-keys and refires where a same-value write could not
+    // relaunch it.
+    var pendingGemmaReveal by remember { mutableStateOf<PendingReveal?>(null) }
     val gemmaRevealCoords = remember { arrayOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
     LaunchedEffect(pendingGemmaReveal) {
-        val coords = gemmaRevealCoords[0]
-        if (pendingGemmaReveal && coords != null && coords.isAttached) {
-            pendingGemmaReveal = false
-            scrollState.scrollTo(coords.positionInParent().y.toInt())
+        if (pendingGemmaReveal == null) return@LaunchedEffect
+        when (val action = revealAction(gemmaRevealCoords[0], androidx.compose.ui.layout.LayoutCoordinates::isAttached)) {
+            is RevealAction.ScrollAndConsume -> {
+                pendingGemmaReveal = null
+                scrollState.scrollTo(action.coords.positionInParent().y.toInt())
+            }
+            RevealAction.StayPending -> Unit
         }
     }
     // TASK-1159: the per-entry reveal the models:<entry id> nav token drives,
@@ -397,19 +405,24 @@ fun ModelTab(
     // probes build-visibility BEFORE the activity start). The card has no
     // collapsed state: the reveal is the whole contract (the variant rows
     // are always composed when the card is).
-    var pendingCardReveal by remember { mutableStateOf<String?>(null) }
+    // TASK-1308: like gemma above, the armed state is the REQUEST identity
+    // (PendingReveal with the NavRequest seq), so a repeat token for an
+    // entry whose reveal is still pending re-keys the effect instead of
+    // silencing it. isAttached rides inside the decision (an entry that
+    // composed once and was then hidden by a filter leaves DETACHED
+    // coordinates behind; the reveal stays pending, the documented
+    // contract, never scrolls a disposed node's stale offset).
+    var pendingCardReveal by remember { mutableStateOf<PendingReveal?>(null) }
     val entryRevealCoords =
         remember { mutableMapOf<String, androidx.compose.ui.layout.LayoutCoordinates>() }
     LaunchedEffect(pendingCardReveal) {
-        val entryId = pendingCardReveal ?: return@LaunchedEffect
-        val coords = entryRevealCoords[entryId]
-        // isAttached: an entry that composed once and was then hidden by a
-        // filter leaves DETACHED coordinates behind; the reveal stays
-        // pending (the documented contract), never scrolls a disposed
-        // node's stale offset.
-        if (coords != null && coords.isAttached) {
-            pendingCardReveal = null
-            scrollState.scrollTo(coords.positionInParent().y.toInt())
+        val pending = pendingCardReveal ?: return@LaunchedEffect
+        when (val action = revealAction(entryRevealCoords[pending.target], androidx.compose.ui.layout.LayoutCoordinates::isAttached)) {
+            is RevealAction.ScrollAndConsume -> {
+                pendingCardReveal = null
+                scrollState.scrollTo(action.coords.positionInParent().y.toInt())
+            }
+            RevealAction.StayPending -> Unit
         }
     }
     val coroutineScope = rememberCoroutineScope()
@@ -1024,9 +1037,11 @@ fun ModelTab(
                     if (request.destination.key == AppNavigation.MODEL_KEY_GEMMA) {
                         // TASK-365 (maintainer nudge): the sub-page is gone; the
                         // token now SCROLLS the main list to the folded entry
-                        // (the reveal flag is consumed by the entry's positioned
-                        // callback below) instead of swallowing silently.
-                        pendingGemmaReveal = true
+                        // (the reveal consumes the coordinates the entry's
+                        // positioned callback fills below) instead of
+                        // swallowing silently.
+                        // TASK-1308: armed with the request's seq identity.
+                        pendingGemmaReveal = PendingReveal(request.seq, AppNavigation.MODEL_KEY_GEMMA)
                         // The curated view hides the catalog list (and with it the
                         // llm entry): the token means SHOW me the entry, so leave
                         // the curated mode too (and the reveal can never stay
@@ -1054,7 +1069,7 @@ fun ModelTab(
                     // restores it), so a trial toggling it must restore it
                     // by tap before relying on this token.
                     browseAllModels = true
-                    pendingCardReveal = request.destination.entryId
+                    pendingCardReveal = PendingReveal(request.seq, request.destination.entryId)
                     onNavConsumed()
                 }
                 else -> Unit
