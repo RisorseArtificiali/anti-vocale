@@ -133,3 +133,77 @@ IF java.lang.Boolean.getBoolean("byteman.1301.writer") == true && java.lang.Syst
 DO java.lang.System.setProperty("byteman.1301.writer.held", "1"),
    waitFor("byteman.1301.writer.hold", 8000)
 ENDRULE
+
+# TASK-1301 reopen (completion sweep order): a four-rule rendezvous that
+# forces the interleaving the 2026-12-26 nightly reds of
+# ModelViewModelDownloadCompletionPathTest won by scheduler luck. The
+# completion handler parks at handleCatalogProgress's EXIT (strictly AFTER
+# its ungated updateEntry published the completed variant, strictly BEFORE
+# the test thread can re-read the state) and only a sweep BORN FROM the
+# completion's own write releases it, proven by the marker chain
+# saved (FakePreferencesManager.saveModelPath returned, a diagnostic only)
+# -> sweepborn (refreshAllCatalogEntries entered with an input map that
+# ALREADY CARRIES the post-write path value: byteman.1301b.fresh names the
+# written bundle's absolute path, so only the combine emission this write
+# fired matches; init and records sweeps pass the empty default map, and the
+# combine's own first emission carries the pre-write value) -> published
+# (the sweep overload updateEntry(String,long,Function1) RETURNED for the
+# entry named by byteman.1301b.entry, so the sweep's publication is
+# already committed). The typed METHOD binds ONLY the sweep overload, so
+# the handler's own ungated updateEntry(String,Function1) can never
+# release the park; the held marker set before the wait is the
+# rule-health signal the pin awaits, and an expired waitFor leaves
+# published null and reds the pin on that health await rather than
+# greening it vacuously. One-shot, property-gated and self-releasing (8s),
+# the TASK-387 pattern.
+RULE hold the completion handler after its ungated publication
+CLASS com.antivocale.app.ui.viewmodel.ModelViewModel
+METHOD handleCatalogProgress
+AT EXIT
+IF java.lang.Boolean.getBoolean("byteman.1301b.order") == true && java.lang.System.getProperty("byteman.1301b.order.held") == null && $2.getDownloadState() instanceof com.antivocale.app.data.download.DownloadState$Complete
+DO java.lang.System.setProperty("byteman.1301b.order.held", "1"),
+   waitFor("byteman.1301b.order.wait", 8000)
+ENDRULE
+
+# Diagnostic marker only: the completion's write returned on the IO
+# launch. NOT a discrimination point (the combine collector can enter its
+# sweep before this marker lands, a lost race observed on the first red
+# run); the born-from-the-write discrimination lives in the fresh-token
+# check of the sweepborn rule.
+RULE mark the completion write committed
+CLASS com.antivocale.app.data.FakePreferencesManager
+METHOD saveModelPath
+AT EXIT
+IF java.lang.Boolean.getBoolean("byteman.1301b.order") == true && java.lang.System.getProperty("byteman.1301b.saved") == null
+DO java.lang.System.setProperty("byteman.1301b.saved", "1")
+ENDRULE
+
+# The born-from-the-write discriminator: the sweep's fresh-input map
+# already contains the written bundle's path, so this sweep read
+# post-commit values. The map renders through toString because a typed
+# Map.get returns Object to the rule's expression checker.
+RULE mark the sweep born from the completion write
+CLASS com.antivocale.app.ui.viewmodel.ModelViewModel
+METHOD refreshAllCatalogEntries
+AT ENTRY
+IF java.lang.Boolean.getBoolean("byteman.1301b.order") == true && java.lang.System.getProperty("byteman.1301b.sweepborn") == null && java.lang.System.getProperty("byteman.1301b.fresh") != null && $1.toString().contains(java.lang.System.getProperty("byteman.1301b.fresh"))
+DO java.lang.System.setProperty("byteman.1301b.sweepborn", "1")
+ENDRULE
+
+# The release: the born-from-the-write sweep's publication for the entry
+# under test has RETURNED (committed), and only now may the parked handler
+# thread continue. AT EXIT, so the state the test re-reads after the park
+# is the post-sweep state by construction. Premise to re-read before
+# adding any trigger here: the born sweep must be the YOUNGEST epoch in
+# the pin's window (today nothing else emits paths or records between the
+# write and the release), because this overload can also return WITHOUT
+# publishing when its in-CAS epoch gate suppresses the write; a younger
+# concurrent sweep would release the park on a suppressed return.
+RULE release the held handler once the post-write sweep published the entry
+CLASS com.antivocale.app.ui.viewmodel.ModelViewModel
+METHOD updateEntry(java.lang.String, long, kotlin.jvm.functions.Function1)
+AT EXIT
+IF java.lang.Boolean.getBoolean("byteman.1301b.order") == true && java.lang.System.getProperty("byteman.1301b.sweepborn") != null && java.lang.System.getProperty("byteman.1301b.published") == null && $1 == java.lang.System.getProperty("byteman.1301b.entry")
+DO java.lang.System.setProperty("byteman.1301b.published", "1"),
+   signalWake("byteman.1301b.order.wait")
+ENDRULE

@@ -23,11 +23,109 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
+
+/**
+ * A variant directory under [root] carrying the REAL catalog bundle file
+ * name, the layout DownloadState.Complete(modelDir) delivers, placed under
+ * the entry's STORAGE ROOT (filesDir/<storageDir ?: id>, filesDir/models
+ * for the llm entry): exactly where the sweeps look
+ * (refreshCatalogEntry's downloader probe, refreshGemmaEntry), so a sweep
+ * born from the completion's own path write re-derives the card WITH the
+ * variant instead of dropping it (the TASK-1301 reopen: the flat
+ * filesDir/<dirName> placement made every post-completion sweep rewrite
+ * downloadedVariants empty, and the completion await passed only when its
+ * poll won that race). The null fallback mirrors the DOWNLOADER lane
+ * (CatalogModelDownloader's ?: entry.id); the ViewModel-side gemma probes
+ * fall back to ?: "models" instead, so only entries that pin storageDir in
+ * the catalog (both this helper's callers do) are safe here. Top-level and
+ * internal so the TASK-1301 Byteman pin builds the SAME fixture: the pin's
+ * red/green rides this placement, and the two cannot drift.
+ */
+internal fun completedVariantDir(
+    root: File,
+    entryId: String,
+    variantName: String,
+    withBundle: Boolean = true,
+): File {
+    val entry = com.antivocale.app.data.catalog.BundledCatalog.byId(entryId)!!
+    val variant = entry.variant(variantName)!!
+    val dir = File(File(root, entry.storageDir ?: entryId), variant.dirName)
+    dir.mkdirs()
+    if (withBundle) {
+        variant.files.forEach { File(dir, it.name).writeText("fixture-bundle") }
+    }
+    return dir
+}
+
+/** Emits exactly as the service's download arm does at completion.
+ *  Top-level and internal so the TASK-1301 order pin drives the same
+ *  emission seam this class does. */
+internal fun emitCompletion(entryId: String, variantName: String, dir: File) {
+    ExtractionService.emitProgressForTest(
+        ExtractionService.ExtractionProgress(
+            modelKey = entryId,
+            variant = variantName,
+            downloadState = DownloadState.Complete(dir)))
+}
+
+/** Awaits the completion's arrival on the card. The completion's
+ *  resolve+write rides a viewModelScope(Dispatchers.IO) launch: the
+ *  callers await its effect on real time (the shared await helper's
+ *  documented IO-dispatcher purpose). Since the TASK-1301 storage-root
+ *  placement, the init sweep's disk derivation already supplies the
+ *  variant, so in the guarded tests this await converges on sweep-derived
+ *  state too; the completion ARM itself stays gated by each test's
+ *  preference-write await (or the completionArmsForTest counter). Shared
+ *  with the TASK-1301 order pin so the awaited predicate cannot drift. */
+internal suspend fun TestScope.awaitCompletionProcessed(
+    viewModel: ModelViewModel,
+    entryId: String,
+    variantName: String,
+    state: (suspend () -> String)? = null,
+) {
+    await("the completion state to land on the entry", state = state) {
+        viewModel.catalogStates.value[entryId]?.downloadedVariants?.contains(variantName) == true
+    }
+}
+
+/** The ONE construction site of the completion-path harness (17 constructor
+ *  args over the fake prefs), shared with the TASK-1301 order pin so the
+ *  wiring cannot drift between the guarded tests and the pin that forces
+ *  their interleaving. */
+internal fun downloadCompletionPathViewModel(
+    preferencesManager: FakePreferencesManager,
+    ctx: Context,
+    recordsProvider: FakeExternalRecordsProvider,
+    applicationScope: CoroutineScope,
+): ModelViewModel {
+    val store = ExternalModelStore(preferencesManager)
+    val sharedDemoter = SilentModelDemoter(preferencesManager)
+    return ModelViewModel(
+        preferencesManager = preferencesManager,
+        activeModelRepository = ActiveModelRepository(preferencesManager, ctx, staticRegistry(), recordsProvider),
+        tokenManager = mockk(relaxed = true),
+        backendManager = mockk(relaxed = true),
+        llmManager = mockk(relaxed = true),
+        shareTargetManager = mockk(relaxed = true),
+        shareShortcutManager = mockk(relaxed = true),
+        ctx = ctx,
+        backendRegistry = staticRegistry(),
+        externalModelStore = store,
+        recordsProvider = recordsProvider,
+        externalModelImporter = mockk(relaxed = true),
+        litertLmUrlImporter = mockk(relaxed = true),
+        externalCatalogRepository = mockk(relaxed = true),
+        silentModelDemoter = sharedDemoter,
+        modelActivator = ModelActivator(preferencesManager, sharedDemoter, store, staticRegistry()),
+        applicationScope = applicationScope,
+    )
+}
 
 /**
  * TASK-1241: the download-completion arm's llm/cohere write. The shared
@@ -81,81 +179,30 @@ class ModelViewModelDownloadCompletionPathTest : ViewModelTeardownTest() {
         filesRoot.deleteRecursively()
     }
 
-    /**
-     * A variant directory under filesRoot carrying the REAL catalog bundle
-     * file name, the layout DownloadState.Complete(modelDir) delivers.
-     */
-    private fun completedVariantDir(entryId: String, variantName: String, withBundle: Boolean = true): File {
-        val variant = com.antivocale.app.data.catalog.BundledCatalog
-            .byId(entryId)!!.variant(variantName)!!
-        val dir = File(filesRoot, variant.dirName)
-        dir.mkdirs()
-        if (withBundle) {
-            variant.files.forEach { File(dir, it.name).writeText("fixture-bundle") }
-        }
-        return dir
-    }
-
     private fun buildViewModel(): ModelViewModel {
         fakePrefs = FakePreferencesManager()
         // The "another llm model is active" seed: a showing model name, so
         // the completion arm's own write is observable (auto-select closed).
         fakePrefs._modelPath.value = activeFile.absolutePath
         fakePrefs._transcriptionBackend.value = LlmTranscriptionBackend.BACKEND_ID
-        val store = ExternalModelStore(fakePrefs)
-        val sharedDemoter = SilentModelDemoter(fakePrefs)
-        return register(ModelViewModel(
+        return register(downloadCompletionPathViewModel(
             preferencesManager = fakePrefs,
-            activeModelRepository = ActiveModelRepository(fakePrefs, mockContext, staticRegistry(), recordsProvider),
-            tokenManager = mockk(relaxed = true),
-            backendManager = mockk(relaxed = true),
-            llmManager = mockk(relaxed = true),
-            shareTargetManager = mockk(relaxed = true),
-            shareShortcutManager = mockk(relaxed = true),
             ctx = mockContext,
-            backendRegistry = staticRegistry(),
-            externalModelStore = store,
             recordsProvider = recordsProvider,
-            externalModelImporter = mockk(relaxed = true),
-            litertLmUrlImporter = mockk(relaxed = true),
-            externalCatalogRepository = mockk(relaxed = true),
-            silentModelDemoter = sharedDemoter,
-            modelActivator = ModelActivator(fakePrefs, sharedDemoter, store, staticRegistry()),
             applicationScope = applicationScope,
         ))
     }
 
-    /** Emits exactly as the service's download arm does at completion. */
-    private fun emitCompletion(entryId: String, variantName: String, dir: File) {
-        ExtractionService.emitProgressForTest(
-            ExtractionService.ExtractionProgress(
-                modelKey = entryId,
-                variant = variantName,
-                downloadState = DownloadState.Complete(dir)))
-    }
-
-    private suspend fun kotlinx.coroutines.test.TestScope.awaitCompletionProcessed(
-        entryId: String,
-        variantName: String,
-    ) {
-        await("the completion state to land on the entry") {
-            viewModel.catalogStates.value[entryId]?.downloadedVariants?.contains(variantName) == true
-        }
-        // The completion's resolve+write rides a viewModelScope(Dispatchers.IO)
-        // launch: the callers below await its effect on real time (the
-        // shared await helper's documented IO-dispatcher purpose).
-    }
-
     @Test
     fun `a cohere completion stores the bundle file, never the variant directory`() = runTest {
-        val dir = completedVariantDir(BuiltInBackendIds.COHERE_TRANSCRIBE, "nano-de")
+        val dir = completedVariantDir(filesRoot, BuiltInBackendIds.COHERE_TRANSCRIBE, "nano-de")
         val bundle = LlmTranscriptionBackend.litertlmBundleIn(dir)!!
         viewModel = buildViewModel()
         await("the active model name to show") {
             viewModel.uiState.value.modelName.isNotBlank()
         }
         emitCompletion(BuiltInBackendIds.COHERE_TRANSCRIBE, "nano-de", dir)
-        awaitCompletionProcessed(BuiltInBackendIds.COHERE_TRANSCRIBE, "nano-de")
+        awaitCompletionProcessed(viewModel, BuiltInBackendIds.COHERE_TRANSCRIBE, "nano-de")
         await("the completion write to land") {
             fakePrefs._modelPath.value == bundle.absolutePath
         }
@@ -164,14 +211,14 @@ class ModelViewModelDownloadCompletionPathTest : ViewModelTeardownTest() {
 
     @Test
     fun `a gemma completion stores the bundle file while another model is active`() = runTest {
-        val dir = completedVariantDir(LlmTranscriptionBackend.BACKEND_ID, "gemma-4-e2b")
+        val dir = completedVariantDir(filesRoot, LlmTranscriptionBackend.BACKEND_ID, "gemma-4-e2b")
         val bundle = LlmTranscriptionBackend.litertlmBundleIn(dir)!!
         viewModel = buildViewModel()
         await("the active model name to show") {
             viewModel.uiState.value.modelName.isNotBlank()
         }
         emitCompletion(LlmTranscriptionBackend.BACKEND_ID, "gemma-4-e2b", dir)
-        awaitCompletionProcessed(LlmTranscriptionBackend.BACKEND_ID, "gemma-4-e2b")
+        awaitCompletionProcessed(viewModel, LlmTranscriptionBackend.BACKEND_ID, "gemma-4-e2b")
         await("the completion write to land") {
             fakePrefs._modelPath.value == bundle.absolutePath
         }
@@ -180,14 +227,14 @@ class ModelViewModelDownloadCompletionPathTest : ViewModelTeardownTest() {
 
     @Test
     fun `a completion whose directory holds no bundle writes nothing`() = runTest {
-        val dir = completedVariantDir(BuiltInBackendIds.COHERE_TRANSCRIBE, "nano-fr", withBundle = false)
+        val dir = completedVariantDir(filesRoot, BuiltInBackendIds.COHERE_TRANSCRIBE, "nano-fr", withBundle = false)
         viewModel = buildViewModel()
         await("the active model name to show") {
             viewModel.uiState.value.modelName.isNotBlank()
         }
         val armsBefore = ModelViewModel.completionArmsForTest.get()
         emitCompletion(BuiltInBackendIds.COHERE_TRANSCRIBE, "nano-fr", dir)
-        awaitCompletionProcessed(BuiltInBackendIds.COHERE_TRANSCRIBE, "nano-fr")
+        awaitCompletionProcessed(viewModel, BuiltInBackendIds.COHERE_TRANSCRIBE, "nano-fr")
         // Await the completion arm's OWN finish signal (both branches bump
         // it), then hold the line: a bundle-less completion must write
         // NOTHING. The counter makes the no-write assertion deterministic
