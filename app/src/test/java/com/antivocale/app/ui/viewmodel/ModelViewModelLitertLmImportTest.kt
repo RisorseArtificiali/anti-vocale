@@ -1,6 +1,7 @@
 package com.antivocale.app.ui.viewmodel
 
 import com.antivocale.app.testing.RepoFiles
+import com.antivocale.app.testing.await
 import android.app.Application
 import android.content.Context
 import androidx.datastore.core.DataStore
@@ -24,6 +25,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runCurrent
@@ -156,19 +158,44 @@ class ModelViewModelLitertLmImportTest : ViewModelTeardownTest() {
     fun `list failure leaves preferences untouched and clears importing state`() = runTest {
         every { importer.listModels(any()) } throws IllegalArgumentException("unsupported URL")
 
-        viewModel.listLitertLmModels("https://example.com/nope")
+        // The failure arm's persistent observable: the snackbar event is
+        // emitted AFTER the busy flag's clear, so receiving it proves the
+        // IO coroutine ran to the end of that arm (awaiting the flag's SET
+        // instead would race the instant throw: true lives microseconds).
+        // The collector must be running before the call: SharedFlow has no
+        // replay, an emission without a subscriber is lost.
+        val events = mutableListOf<ModelViewModel.SnackbarEvent>()
+        val collector = launch { viewModel.snackbarEvent.collect { events.add(it) } }
         runCurrent()
 
-        // The list runs on the real Dispatchers.IO: the busy flag is cleared
-        // by the failure handler on that coroutine, which can still be in
-        // flight when runCurrent returns (the same IO-vs-virtual-time race
-        // the import test above polls past). Bounded wait, then assert.
-        val deadline = System.currentTimeMillis() + 5_000
-        while (viewModel.uiState.value.litertLmImporting &&
-            System.currentTimeMillis() < deadline) {
-            Thread.sleep(20)
-            runCurrent()
+        viewModel.listLitertLmModels("https://example.com/nope")
+        // TASK-1271 AC8: the shared self-diagnosing await. The 2026-12-25
+        // full-suite reds of this test were a mid-chain IO stall running
+        // out the retired private 5s loop (the clear is never LOST: the
+        // flag's only writers in this test are the one coroutine's
+        // sequential set and clear on a conflated StateFlow; deterministic
+        // proof and the dose-response boundary in
+        // ModelViewModelLitertLmImportDelayBytemanTest), so a budget that
+        // absorbs real stalls plus a timeout that names the hops is the
+        // correction. The state renders only synchronous reads: under
+        // runTest the render's withTimeout rides the scheduler's virtual
+        // clock, so a suspend read waiting on an external dispatcher would
+        // expire it instantly (observed: state unreadable).
+        await("the list failure surfaces its snackbar message",
+            state = {
+                "litertLmImporting=${viewModel.uiState.value.litertLmImporting}" +
+                    ", candidates=${viewModel.uiState.value.litertLmCandidates.size}" +
+                    ", snackbarEvents=${events.size}"
+            }) {
+            events.isNotEmpty()
         }
+        collector.cancel()
+        // First Message, with the raw events in the failure text: a future
+        // init-time emission landing in the await window must fail with
+        // the payloads visible, not an opaque single()-cardinality error.
+        val received = events.filterIsInstance<ModelViewModel.SnackbarEvent.Message>()
+        assertTrue("no snackbar message in $events", received.isNotEmpty())
+        assertEquals("unsupported URL", received.first().text)
 
         assertEquals(null, dataStore.data.first()[backendKey])
         assertEquals(null, dataStore.data.first()[modelPathKey])

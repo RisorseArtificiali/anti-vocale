@@ -61,3 +61,26 @@ IF java.lang.Boolean.getBoolean("byteman.1271.straggler2") == true && java.lang.
 DO java.lang.System.setProperty("byteman.1271.straggler2.held", "1"),
    waitFor("byteman.1271.straggler2.hold", 5000)
 ENDRULE
+
+# TASK-1271 AC8: parks the LiteRT-LM list call at ENTRY of the REAL importer
+# method, the one production hop that sits between the busy flag's set
+# (listLitertLmModels sets litertLmImporting=true, then calls listModels,
+# then the failure arm clears it) and its clear. The chain holds no loss
+# shape (one writer coroutine, sequential true-then-false, atomic StateFlow
+# CAS, no cancellation before the asserts), so the 2026-12-25 firings of
+# ModelViewModelLitertLmImportTest, flag stuck true past the retired private
+# 5s loop, can only be a mid-chain stall of the IO worker; parking here
+# reproduces exactly that stall, deterministically. The held marker set
+# before the wait doubles as the rule-health signal the pin awaits. The
+# park (6s) exceeds the retired budget (5s) and rides well inside the
+# shared await's 30s. Property-gated, one-shot and self-releasing, the
+# TASK-387 pattern. The pin passes the REAL importer, so the mock-based
+# production test can never consume the park.
+RULE park the litertlm list call between the busy flag and its clear
+CLASS com.antivocale.app.data.LitertLmUrlImporter
+METHOD listModels
+AT ENTRY
+IF java.lang.Boolean.getBoolean("byteman.1271.lmlist") == true && java.lang.System.getProperty("byteman.1271.lmlist.held") == null
+DO java.lang.System.setProperty("byteman.1271.lmlist.held", "1"),
+   waitFor("byteman.1271.lmlist.hold", 6000)
+ENDRULE

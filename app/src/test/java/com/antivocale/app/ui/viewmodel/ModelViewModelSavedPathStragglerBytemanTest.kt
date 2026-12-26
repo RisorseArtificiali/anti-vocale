@@ -100,15 +100,17 @@ class ModelViewModelSavedPathStragglerBytemanTest : ViewModelTeardownTest() {
     /** The settle deadlines ride on [PARK_MS] matching the rules' waitFor
      *  bounds; a drifted bound would resume the straggler after the
      *  deadline and green the pin vacuously, so the drift itself fails
-     *  the test instead of waiting to matter. The classpath read rides
-     *  Dispatchers.IO (the @Before runs on the test Main thread). */
+     *  the test instead of waiting to matter. The read goes through the
+     *  ONE repo-file locator, on the SOURCE file the agent scripts from
+     *  (TASK-1271 AC8 review: the processed classpath copy can go stale),
+     *  and rides Dispatchers.IO (the @Before runs on the test Main
+     *  thread). */
     private fun assertRuleParksMatchParkMs() {
         val rules = runBlocking {
             withContext(Dispatchers.IO) {
-                javaClass.classLoader?.getResourceAsStream("byteman/rules.btm")
-                    ?.bufferedReader()?.readText()
+                com.antivocale.app.testing.RepoFiles.readText("src/test/resources/byteman/rules.btm")
             }
-        } ?: throw AssertionError("rules.btm is not on the test classpath")
+        }
         for (key in listOf("byteman.1271.straggler.hold", "byteman.1271.straggler2.hold")) {
             val bound = Regex("""waitFor\("$key",\s*(\d+)\)""").find(rules)
                 ?: throw AssertionError("no waitFor bound for $key in rules.btm")
