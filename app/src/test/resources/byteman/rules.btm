@@ -25,3 +25,39 @@ IF java.lang.Boolean.getBoolean("byteman.drain.hold") == true && java.lang.Syste
 DO java.lang.System.setProperty("byteman.drain.held", "1"),
    waitFor("drain-hold", 5000)
 ENDRULE
+
+# TASK-1271 SavedPathPresence: parks a fallback catalog sweep strictly AFTER
+# it resolved the pre-write saved path (savedPathInfo is called just after
+# refreshCatalogEntry's fallback read) and strictly BEFORE its per-entry
+# publication, so the parked sweep holds the stale v3 input while the path
+# collector's fresh sweep publishes. The path match keys on the legacy
+# layout dir (files/gigaam-v3/gigaam-v3), so the fresh sweep's v4 storage
+# path never parks; the one-shot marker doubles as the rule-health signal
+# the test awaits. Property-gated and self-releasing (5s), the TASK-387
+# pattern.
+RULE park the stale-input catalog sweep inside the join validation
+CLASS com.antivocale.app.ui.viewmodel.ModelViewModel
+METHOD savedPathInfo
+AT ENTRY
+IF java.lang.Boolean.getBoolean("byteman.1271.straggler") == true && java.lang.System.getProperty("byteman.1271.straggler.held") == null && $2 != null && $2.endsWith("gigaam-v3")
+DO java.lang.System.setProperty("byteman.1271.straggler.held", "1"),
+   waitFor("byteman.1271.straggler.hold", 5000)
+ENDRULE
+
+# TASK-1271 coordinator window: parks the stale sweep's gigaam publication
+# AFTER it passed the sweep gate and BEFORE the catalogStates CAS, the
+# check-then-act gap a scheduler preemption can also open. The typed METHOD
+# binds ONLY the sweep overload (String, long, Function1), so a plain
+# ungated updateEntry("gigaam", ...) from downloads or dialogs can never
+# consume the one-shot park and green the pin vacuously; a reintroduced
+# check-then-act gate that reverts to the plain overload leaves the rule
+# unbound and the pin red on its health await instead. One-shot,
+# property-gated and self-releasing like the rule above.
+RULE park the stale publication after the sweep gate
+CLASS com.antivocale.app.ui.viewmodel.ModelViewModel
+METHOD updateEntry(java.lang.String, long, kotlin.jvm.functions.Function1)
+AT ENTRY
+IF java.lang.Boolean.getBoolean("byteman.1271.straggler2") == true && java.lang.System.getProperty("byteman.1271.straggler2.held") == null && $1 == "gigaam"
+DO java.lang.System.setProperty("byteman.1271.straggler2.held", "1"),
+   waitFor("byteman.1271.straggler2.hold", 5000)
+ENDRULE

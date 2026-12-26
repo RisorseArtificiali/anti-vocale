@@ -323,6 +323,35 @@ class ModelViewModel @Inject constructor(
     private val _catalogStates = MutableStateFlow<Map<String, ModelEntryUiState>>(emptyMap())
     val catalogStates: StateFlow<Map<String, ModelEntryUiState>> = _catalogStates.asStateFlow()
 
+    /** TASK-1271: publication order for the catalog sweeps. Three
+     *  coroutines sweep the entries (the init refresh, the records
+     *  collector, the saved-path collector) with no shared lock, and a
+     *  fallback sweep's saved-path input is a live read at iteration
+     *  time, so a sweep that read before a path write can publish after
+     *  the write's own fresh sweep published; the write fires exactly one
+     *  re-derivation, so without a guard that stale apply is terminal
+     *  (the 2026-12-25 firing class, pinned by
+     *  ModelViewModelSavedPathStragglerBytemanTest). The gate: each sweep
+     *  takes a start epoch (sweepSequence) and the epoch check rides
+     *  INSIDE the catalogStates CAS (the sweep overload of updateEntry),
+     *  so a sweep preempted between its check and its write re-evaluates
+     *  on the CAS retry against the winner's value; a superseded sweep
+     *  publishes nothing. A younger sweep refreshes every entry, so a
+     *  superseded sweep's remaining entries are already covered; the
+     *  sherpa-path and records mutations each fire their own sweep, so no
+     *  fresh input is dropped (the llm generic path rides the init and
+     *  records sweeps only, unchanged). Residual, pre-existing and named:
+     *  the epoch orders sweeps by START, not by input freshness, so a
+     *  records sweep that starts inside a path writer's commit-to-cache
+     *  window can read the pre-write cached path, carry the younger epoch
+     *  and publish it last (the cache-lag class the path collector's own
+     *  fresh map exists to close; tracked as its own follow-up).
+     *  Declared above the init block that launches the sweeps: those
+     *  coroutines run on Dispatchers.IO and must not see a
+     *  half-constructed this. */
+    private val sweepSequence = java.util.concurrent.atomic.AtomicLong()
+    private val lastAppliedSweep = java.util.concurrent.atomic.AtomicLong()
+
     sealed class SnackbarEvent {
         data class Message(val text: String) : SnackbarEvent()
         data object AuthRequired : SnackbarEvent()
@@ -396,8 +425,9 @@ class ModelViewModel @Inject constructor(
         // re-derives the cards exactly like a records write. The sweeps run
         // inline in this collector (serialized among themselves; the
         // pre-existing records collector remains a separate coroutine: two
-        // sweeps can interleave and the last writer wins transiently, the
-        // documented TASK-801 freshness class).
+        // sweeps can interleave, but the sweep-epoch gate on publication
+        // keeps an older sweep's stale input from outliving a younger
+        // sweep's result, TASK-1271).
         // combine, not merge, and NO drop(1) (TASK-1271): the per-entry
         // flow's first emission is the cache-served onStart warm-up
         // (PreferencesManagerImpl.sherpaModelPath), which carries any path
@@ -669,6 +699,28 @@ class ModelViewModel @Inject constructor(
         _catalogStates.update { it + (entryId to block(it[entryId] ?: ModelEntryUiState())) }
     }
 
+    /** TASK-1271: the sweep publication choke point. The epoch gate lives
+     *  INSIDE the map CAS's lambda, not before it: a sweep preempted after
+     *  a pre-check could still land its write after a younger sweep's (the
+     *  post-gate window, pinned red by the straggler2 Byteman rule),
+     *  while the CAS retry re-runs this lambda against the winner's value
+     *  and the re-read watermark makes the superseded sweep publish
+     *  nothing (it returns the current map). The max-claim is idempotent,
+     *  so the lambda's re-runs are safe. */
+    private fun updateEntry(
+        entryId: String,
+        sweepEpoch: Long,
+        block: (ModelEntryUiState) -> ModelEntryUiState,
+    ) {
+        _catalogStates.update { current ->
+            if (sweepEpoch < lastAppliedSweep.get()) current
+            else {
+                lastAppliedSweep.updateAndGet { maxOf(it, sweepEpoch) }
+                current + (entryId to block(current[entryId] ?: ModelEntryUiState()))
+            }
+        }
+    }
+
     /**
      * Unified cancel for catalog models. Stops the service, then on IO
      * detects any partial download and atomically transitions from
@@ -785,7 +837,10 @@ class ModelViewModel @Inject constructor(
      * write). The active path is the generic llm preference (a FILE path,
      * unlike the sherpa dirs).
      */
-    private suspend fun refreshGemmaEntry(entry: com.antivocale.app.data.catalog.CatalogEntry) {
+    private suspend fun refreshGemmaEntry(
+        entry: com.antivocale.app.data.catalog.CatalogEntry,
+        sweepEpoch: Long,
+    ) {
         val context = ctx
         val modelsDir = File(context.filesDir, entry.storageDir ?: "models")
         val downloadedVariants = entry.variants
@@ -797,7 +852,7 @@ class ModelViewModel @Inject constructor(
             .map { it.name }
             .toSet()
         val activePath = preferencesManager.modelPath.firstOrNull()
-        updateEntry(entry.id) {
+        updateEntry(entry.id, sweepEpoch) {
             it.copy(
                 downloadedVariants = downloadedVariants,
                 modelPath = activePath,
@@ -812,9 +867,19 @@ class ModelViewModel @Inject constructor(
         // the init-block path collector already holds; they override the
         // cache-served read for their entries (a cache lag there would pin
         // stale presence, the class the collector exists to close).
+        // The start epoch (captured before the first read) orders this
+        // sweep's publications against the concurrent sweeps: see
+        // lastAppliedSweep.
+        val sweepEpoch = sweepSequence.incrementAndGet()
         val records = recordsProvider.records.value
         for (entryId in BuiltInBackendIds.ALL) {
-            refreshCatalogEntry(entryId, records, freshSavedPaths)
+            // Superseded mid-sweep: the younger sweep already covers the
+            // remaining entries, so their disk work is skippable too. The
+            // premise is the younger sweep COMPLETES; if it dies mid-loop
+            // (an exception in one entry), the tail keeps its last state
+            // until the next trigger, the pre-existing sweep-abort class.
+            if (lastAppliedSweep.get() > sweepEpoch) return
+            refreshCatalogEntry(entryId, records, sweepEpoch, freshSavedPaths)
         }
     }
 
@@ -837,12 +902,13 @@ class ModelViewModel @Inject constructor(
     private suspend fun refreshCatalogEntry(
         entryId: String,
         records: List<ExternalModelRecord>,
-        freshSavedPaths: Map<String, String?> = emptyMap(),
+        sweepEpoch: Long,
+        freshSavedPaths: Map<String, String?>,
     ) {
         val context = ctx
         val entry = BundledCatalog.byId(entryId) ?: return
         if (com.antivocale.app.transcription.BuiltInBackendIds.isLlm(entryId)) {
-            refreshGemmaEntry(entry)
+            refreshGemmaEntry(entry, sweepEpoch)
             return
         }
         val downloader = SherpaModelDownloader.of(entryId)
@@ -909,7 +975,7 @@ class ModelViewModel @Inject constructor(
                 if (File(manager.getModelStorageDir(context), variant.dirName).exists()) orphaned.add(vName)
             }
         }
-        updateEntry(entryId) {
+        updateEntry(entryId, sweepEpoch) {
             it.copy(
                 downloadedVariants = downloadedVariants,
                 modelPath = activePath,
