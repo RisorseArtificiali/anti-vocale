@@ -51,7 +51,14 @@ import org.junit.Assert.fail
  *  message before failing, so a renderer regression or an odd thread
  *  name cannot leak a filesystem location into a real red's report,
  *  the artifact public CI keeps (the pins' own assertNoAbsolutePaths
- *  only ever saw hand-written clean renderers). */
+ *  only ever saw hand-written clean renderers).
+ *
+ *  TASK-1299: the loop advances only runCurrent(), never virtual time,
+ *  so a caller that sequences virtual-clock expiry AFTER the wait (the
+ *  Logs row-cache expiry tests) keeps that control. That is today's
+ *  shape, not a tripwire: those tests' expiry arithmetic would stay
+ *  green under a virtual-time drift, so a change to this loop re-reads
+ *  its virtual-clock callers before it lands. */
 @OptIn(ExperimentalCoroutinesApi::class)
 internal suspend fun TestScope.await(
     what: String,

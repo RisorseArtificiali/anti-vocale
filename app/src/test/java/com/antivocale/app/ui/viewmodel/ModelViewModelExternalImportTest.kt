@@ -10,6 +10,7 @@ import com.antivocale.app.data.ExternalModelSource
 import com.antivocale.app.data.PreferencesManager
 import com.antivocale.app.data.FakePreferencesManager
 import com.antivocale.app.data.ModelFamily
+import com.antivocale.app.testing.await
 import com.antivocale.app.testing.mockStrContext
 import com.antivocale.app.transcription.staticRegistry
 import io.mockk.mockk
@@ -369,14 +370,14 @@ class ModelViewModelExternalImportTest : ViewModelTeardownTest() {
         assertTrue(viewModel.externalImportState.value is ModelViewModel.ExternalImportState.Importing)
 
         viewModel.cancelExternalImport()
-        val deadline = System.currentTimeMillis() + 5_000
-        while (viewModel.externalImportState.value !is ModelViewModel.ExternalImportState.Cancelled &&
-            System.currentTimeMillis() < deadline) {
-            Thread.sleep(20)
+        // The Cancelled state is the failure arm's persistent observable
+        // (TASK-1299: the retired private 5s loop now rides the shared
+        // self-diagnosing await; the await's exit re-check makes it the
+        // assertion too, the content asserts below carry the rest).
+        awaitChain("the cancel to land in the dedicated Cancelled state") {
+            viewModel.externalImportState.value is ModelViewModel.ExternalImportState.Cancelled
         }
         val state = viewModel.externalImportState.value
-        assertTrue("cancel lands in the dedicated Cancelled state that carries retry",
-            state is ModelViewModel.ExternalImportState.Cancelled)
         state as ModelViewModel.ExternalImportState.Cancelled
         // The mock context renders getString as "str:<id>": asserting that
         // prefix proves the message came from the localized cancelled
@@ -406,13 +407,14 @@ class ModelViewModelExternalImportTest : ViewModelTeardownTest() {
         assertTrue(viewModel.externalImportState.value is ModelViewModel.ExternalImportState.Importing)
 
         viewModel.cancelExternalImport()
-        val deadline = System.currentTimeMillis() + 5_000
-        while (viewModel.externalImportState.value is ModelViewModel.ExternalImportState.Importing &&
-            System.currentTimeMillis() < deadline) {
-            Thread.sleep(20)
+        // Same wait as the url cancel, keyed on its own terminal observable:
+        // the folder cancel settles to Idle (persistent; the Cancelled
+        // variant is the retry carrier, so Idle is the silent no-retry form),
+        // and a timeout names the variant the state actually settled in
+        // (TASK-1299).
+        awaitChain("the folder cancel settles the import state to Idle") {
+            viewModel.externalImportState.value is ModelViewModel.ExternalImportState.Idle
         }
-        assertEquals("a folder cancel has no retry closure: silent Idle",
-            ModelViewModel.ExternalImportState.Idle, viewModel.externalImportState.value)
     }
 
     @Test
@@ -444,14 +446,14 @@ class ModelViewModelExternalImportTest : ViewModelTeardownTest() {
         assertEquals(record.backendId, fakePrefs._transcriptionBackend.value)
 
         viewModel.deleteExternalModel(record)
-        // deleteExternalModel launches on Dispatchers.IO (real dispatcher): poll the
-        // preference until the reset lands or the deadline expires.
-        val deadline = System.currentTimeMillis() + 5_000
-        while (fakePrefs._transcriptionBackend.value == record.backendId &&
-            System.currentTimeMillis() < deadline) {
-            Thread.sleep(20)
+        // deleteExternalModel launches on Dispatchers.IO (real dispatcher): the
+        // reset to the default backend is the persistent observable, and the
+        // fake prefs flow is a synchronous read (TASK-1299: the retired 5s
+        // loop rides the shared self-diagnosing await, so a stuck delete names
+        // the backend the state is still holding).
+        awaitChain("the delete resets the backend preference to the default") {
+            fakePrefs._transcriptionBackend.value == PreferencesManager.DEFAULT_TRANSCRIPTION_BACKEND
         }
-        assertEquals(PreferencesManager.DEFAULT_TRANSCRIPTION_BACKEND, fakePrefs._transcriptionBackend.value)
         dir.deleteRecursively()
     }
 
@@ -472,6 +474,20 @@ class ModelViewModelExternalImportTest : ViewModelTeardownTest() {
         assertTrue(fakePrefs._vadEnabled.value)
     }
 
+    /** TASK-1299: the one hop-state renderer for every await in this class
+     *  (the superset convention the SavedPath/Delay byteman siblings use:
+     *  each waited chain renders through it, so a new hop lands in one
+     *  place), bound by the wrapper below so a future await in this class
+     *  cannot silently ship without the state. */
+    private fun chainState(): String =
+        "externalImportState=${viewModel.externalImportState.value::class.java.simpleName}" +
+            ", backend=${fakePrefs._transcriptionBackend.value}"
+
+    private suspend fun kotlinx.coroutines.test.TestScope.awaitChain(
+        what: String,
+        predicate: suspend () -> Boolean,
+    ) = await(what, state = ::chainState, predicate = predicate)
+
     /** runExternalImport launches on Dispatchers.IO (a real dispatcher in JVM tests):
      *  block until the fake was reached, then drain the Main dispatcher.
      *  The latch fires at the END of the fake's importFromUrl, but the fold
@@ -479,15 +495,13 @@ class ModelViewModelExternalImportTest : ViewModelTeardownTest() {
      *  coroutine afterwards; under a loaded suite that fold can lose the race
      *  with the assertion (seen 3x in full-suite runs, green in isolation).
      *  So also poll, bounded, for ANY terminal state; the specific terminal
-     *  value stays each test's own assertion. */
-    private fun kotlinx.coroutines.test.TestScope.awaitImporter() {
+     *  value stays each test's own assertion. TASK-1299: the bounded poll
+     *  rides the shared self-diagnosing await. */
+    private suspend fun kotlinx.coroutines.test.TestScope.awaitImporter() {
         fakeImporter.latch.await(5, TimeUnit.SECONDS)
         runCurrent()
-        val deadline = System.currentTimeMillis() + 5_000
-        while (viewModel.externalImportState.value is ModelViewModel.ExternalImportState.Importing &&
-            System.currentTimeMillis() < deadline) {
-            Thread.sleep(20)
-            runCurrent()
+        awaitChain("the external import to reach a terminal state") {
+            viewModel.externalImportState.value !is ModelViewModel.ExternalImportState.Importing
         }
     }
 }

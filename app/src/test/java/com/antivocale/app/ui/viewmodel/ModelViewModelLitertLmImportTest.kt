@@ -21,8 +21,8 @@ import io.mockk.mockk
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.nio.file.Files
+import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -135,12 +135,22 @@ class ModelViewModelLitertLmImportTest : ViewModelTeardownTest() {
             "https://huggingface.co/o/r", LitertLmFile("imported.litertlm", 8L))
         runCurrent()
 
-        // importLitertLmFile runs on the real Dispatchers.IO; poll until the
-        // persistence tail lands (bounded, fails loudly on timeout).
-        val deadline = System.currentTimeMillis() + 5_000
-        while (dataStore.data.first()[backendKey] == null &&
-               System.currentTimeMillis() < deadline) {
-            Thread.sleep(50)
+        // importLitertLmFile runs on the real Dispatchers.IO; the wait rides
+        // the shared self-diagnosing await (TASK-1299). The DataStore write
+        // is a persistent observable, so the await cannot miss it; the state
+        // lambda renders only synchronous reads (under runTest the render's
+        // withTimeout rides the scheduler's virtual clock, so a suspend read
+        // on an external dispatcher would expire it instantly). The uiState
+        // mirror of the write is the hop AFTER it: its basename renders, per
+        // the CI-log contract, never an absolute path.
+        await("the import persists the backend into the real DataStore",
+            state = {
+                "litertLmImporting=${viewModel.uiState.value.litertLmImporting}" +
+                    ", modelPath=${File(viewModel.uiState.value.modelPath).name}" +
+                    ", modelName=${viewModel.uiState.value.modelName}" +
+                    ", litertLmCandidates=${viewModel.uiState.value.litertLmCandidates.size}"
+            }) {
+            dataStore.data.first()[backendKey] != null
         }
 
         assertEquals("llm", dataStore.data.first()[backendKey])
@@ -212,27 +222,52 @@ class ModelViewModelLitertLmImportTest : ViewModelTeardownTest() {
         every { importer.listModels(any()) } returns listOf(
             LitertLmFile("one.litertlm", 1L), LitertLmFile("two.litertlm", 2L))
         viewModel.listLitertLmModels("https://huggingface.co/o/r")
-        // Poll: candidates land (dispatchers settle)
-        val deadline = System.currentTimeMillis() + 5_000
-        while (viewModel.uiState.value.litertLmCandidates.isEmpty() &&
-               System.currentTimeMillis() < deadline) Thread.sleep(20)
-        assertEquals(2, viewModel.uiState.value.litertLmCandidates.size)
+        // The listing's two candidates are a persistent observable (the busy
+        // flag clears in the SAME update that sets them), so the shared
+        // self-diagnosing await keys on them (TASK-1299).
+        await("the repo listing lands its two candidates",
+            state = {
+                "litertLmCandidates=${viewModel.uiState.value.litertLmCandidates.size}" +
+                    ", litertLmImporting=${viewModel.uiState.value.litertLmImporting}"
+            }) {
+            viewModel.uiState.value.litertLmCandidates.size == 2
+        }
 
+        val downloadGate = CountDownLatch(1)
         every { importer.importFromUrl(any(), any(), any(), any(), any(), any(), any()) } answers {
             // Simulate the download suspension: during it, the effect must see
-            // zero candidates and a busy flag.
-            runBlocking { delay(300) }
+            // zero candidates and a busy flag. The gate (TASK-1299) HOLDS the
+            // window open until the test releases it, so the awaited pair is a
+            // HELD state, not a pulse a stalled runner could miss (the retired
+            // 300ms delay could lapse before the poll ever saw it).
+            downloadGate.await()
             Result.success(downloaded)
         }
-        viewModel.importLitertLmFile("https://huggingface.co/o/r",
+        val importJob = viewModel.importLitertLmFile("https://huggingface.co/o/r",
             viewModel.uiState.value.litertLmCandidates.first())
-        // The start update runs on Dispatchers.IO: poll for the busy flag (the
-        // download is delayed 300ms inside the mock, so this is well before any
-        // completion), then assert the atomic clear.
-        val deadline2 = System.currentTimeMillis() + 5_000
-        while (!viewModel.uiState.value.litertLmImporting &&
-               System.currentTimeMillis() < deadline2) Thread.sleep(20)
-        assertTrue(viewModel.uiState.value.litertLmImporting)
-        assertEquals(0, viewModel.uiState.value.litertLmCandidates.size)
+        // The start update runs on Dispatchers.IO: the await keys on the pair
+        // the atomic update writes together (busy set + candidates cleared, the
+        // TASK-390 invariant itself), and the finally cancels the job and
+        // releases the gate on every path so the IO thread is never parked
+        // past the method and the real success tail cannot run into teardown.
+        try {
+            await("the import start sets the busy flag with the candidates cleared",
+                state = {
+                    "litertLmImporting=${viewModel.uiState.value.litertLmImporting}" +
+                        ", litertLmCandidates=${viewModel.uiState.value.litertLmCandidates.size}"
+                }) {
+                val started = viewModel.uiState.value
+                started.litertLmImporting && started.litertLmCandidates.isEmpty()
+            }
+        } finally {
+            // Cancel BEFORE releasing: the parked answer is a blocking latch
+            // await no cancel can interrupt, so the cancelled job dies at its
+            // next suspension point (the DataStore edit) instead of running
+            // the real success tail into teardown. The retired 300ms delay
+            // let the teardown cancel win that race deterministically; this
+            // restores it (review nit on TASK-1299).
+            importJob.cancel()
+            downloadGate.countDown()
+        }
     }
 }

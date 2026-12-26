@@ -9,6 +9,7 @@ import com.antivocale.app.manager.LlmManager
 import com.antivocale.app.transcription.BackendConfig
 import com.antivocale.app.transcription.TranscriptionBackend
 import com.antivocale.app.transcription.TranscriptionBackendManager
+import com.antivocale.app.testing.await
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.just
@@ -112,11 +113,28 @@ class BenchmarkViewModelExecLaneTest : ViewModelTeardownTest() {
      * fires at ~0 real time whenever the emission trails the suspension by
      * about a millisecond (probe-proven 10/10), which full-suite load makes
      * routine. Awaiting on this real single-thread lane keeps the timeout
-     * timer real, per the kotlinx-coroutines-test guidance. The wall-clock
-     * polling loops further below dodge the same trap; new await sites in
-     * this class go through this helper, not a third idiom.
+     * timer real, per the kotlinx-coroutines-test guidance. The division of
+     * labor since TASK-1299: withTimeout-style awaits that must return the
+     * Error state OBJECT go through this lane (awaitErrorState), the
+     * predicate-only wall-clock waits go through the shared self-diagnosing
+     * testing.await (awaitRunComplete below); no site in this class carries
+     * a private poll loop.
      */
     private val realTimeLane = Dispatchers.Default.limitedParallelism(1)
+
+    /** TASK-1299: the run's terminal state over the real exec lane, one
+     *  shared form for every Complete wait in this class (the state renders
+     *  the variant name and target, synchronous reads; the self-diagnosing
+     *  timeout names them on a red). */
+    private suspend fun kotlinx.coroutines.test.TestScope.awaitRunComplete(
+        coordinator: com.antivocale.app.benchmark.BenchmarkCoordinator,
+    ) = await("the benchmark run to reach Complete",
+        state = {
+            "state=${coordinator.state.value::class.java.simpleName}" +
+                ", target=${coordinator.targetName.value}"
+        }) {
+        coordinator.state.value is com.antivocale.app.benchmark.BenchmarkState.Complete
+    }
 
     private suspend fun awaitErrorState(vm: BenchmarkViewModel) =
         try {
@@ -358,12 +376,9 @@ class BenchmarkViewModelExecLaneTest : ViewModelTeardownTest() {
         coordinator.startBenchmark("cohere-transcribe", dir.absolutePath, "Cohere", dialogScope)
         // The setUp mock answers success immediately; the launch rides IO
         // (REAL time), so a virtual-time withTimeout inside runTest would
-        // expire before the state ever lands. Poll on the wall clock.
-        val deadline = System.currentTimeMillis() + 10_000
-        while (coordinator.state.value !is com.antivocale.app.benchmark.BenchmarkState.Complete) {
-            check(System.currentTimeMillis() < deadline) { "run never completed" }
-            Thread.sleep(50)
-        }
+        // expire before the state ever lands. The shared await polls on the
+        // wall clock and its timeout names the hop state (TASK-1299).
+        awaitRunComplete(coordinator)
         assertEquals("Cohere", coordinator.targetName.value)
 
         coordinator.ownerCleared(dialogScope)
@@ -430,11 +445,7 @@ class BenchmarkViewModelExecLaneTest : ViewModelTeardownTest() {
             Dispatchers.Unconfined + kotlinx.coroutines.SupervisorJob()))
         val coordinator = coordinator()
         coordinator.startBenchmark("cohere-transcribe", dir.absolutePath, "Cohere", asyncLane)
-        val deadline = System.currentTimeMillis() + 10_000
-        while (coordinator.state.value !is com.antivocale.app.benchmark.BenchmarkState.Complete) {
-            check(System.currentTimeMillis() < deadline) { "run never completed" }
-            Thread.sleep(50)
-        }
+        awaitRunComplete(coordinator)
 
         coordinator.ownerCleared(dialogScope)
         coordinator.rerunBenchmark(dialogScope)

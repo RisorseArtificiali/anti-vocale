@@ -2,6 +2,7 @@ package com.antivocale.app.ui.viewmodel
 
 import com.antivocale.app.data.local.LogDao
 import com.antivocale.app.transcription.staticRegistry
+import com.antivocale.app.testing.await
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
@@ -116,20 +117,18 @@ class LogsViewModelRowCacheTest : ViewModelTeardownTest() {
     /**
      * The annotated flow shares [LogsViewModel.rowSharingStarted] but its
      * chain hops to Dispatchers.Default for the JSON decode, which virtual
-     * time does not control: bootstrap the emission with bounded REAL
-     * waits (runCurrent + Thread.sleep, no virtual-clock advance), then
-     * let the virtual clock drive the expiry. Guards against a partial
-     * revert that pins transcripts through the annotated flow only.
+     * time does not control: bootstrap the emission with the shared
+     * REAL-clock await (runCurrent + Thread.sleep inside it, no
+     * virtual-clock advance; TASK-1299), then let the virtual clock drive
+     * the expiry. Guards against a partial revert that pins transcripts
+     * through the annotated flow only.
      */
     @Test
     fun `annotated row flow releases its payload too`() = runTest {
         val flow = viewModel.speakerAnnotatedFlow("row-3")
         val collector = launch { flow.collect { } }
-        var tries = 0
-        while (flow.value == null && tries < 200) {
-            testScheduler.runCurrent()
-            if (flow.value == null) Thread.sleep(5)
-            tries++
+        await("the annotated flow to emit its payload") {
+            flow.value != null
         }
         // The annotation is the speaker prefix + text; pin the text part.
         assertTrue(flow.value?.contains("parola") == true)
@@ -152,11 +151,8 @@ class LogsViewModelRowCacheTest : ViewModelTeardownTest() {
         resultSource.value = "Ciao, come va? Bene, tu?"
         val flow = viewModel.speakerAnnotatedFlow("row-f2")
         val collector = launch { flow.collect { } }
-        var tries = 0
-        while (flow.value == null && tries < 200) {
-            testScheduler.runCurrent()
-            if (flow.value == null) Thread.sleep(5)
-            tries++
+        await("the annotated flow to emit its payload") {
+            flow.value != null
         }
         assertEquals("SPEAKER 1: Ciao, come va?\nSPEAKER 2: Bene, tu?", flow.value)
         collector.cancel()
