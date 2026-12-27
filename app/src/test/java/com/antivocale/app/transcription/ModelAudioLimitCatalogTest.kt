@@ -44,10 +44,17 @@ class ModelAudioLimitCatalogTest {
     @Test
     fun `the llm backend exposes the chunk size the label derives from`() {
         // Moved from ModelAudioLimitLlmCoherenceTest (its subject became the
-        // catalog pin above; this backend fact stays).
+        // catalog pin above; this backend fact stays). TASK-1164 2g: the
+        // property widened to Int? (null on the OMNI_RUNNER lane), so the
+        // assertEquals pins the engine lane's value AND its non-nullness;
+        // the old `> 0` belt no longer compiles on the nullable type and
+        // added nothing the equality did not.
         val backend = LlmTranscriptionBackend(io.mockk.mockk(relaxed = true))
         assertEquals(LlmTranscriptionBackend.AUDIO_CHUNK_SECONDS, backend.maxChunkDurationSeconds)
-        assertTrue(backend.maxChunkDurationSeconds > 0)
+        // The removed `> 0` belt guarded the CONSTANT's positivity, not the
+        // type: assertEquals passes whenever the property equals the
+        // constant, whatever the constant's sign (code-review 2g F5).
+        assertTrue(LlmTranscriptionBackend.AUDIO_CHUNK_SECONDS > 0)
     }
 
     /**

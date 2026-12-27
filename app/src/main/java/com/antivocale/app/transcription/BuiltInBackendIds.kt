@@ -38,6 +38,20 @@ object BuiltInBackendIds {
         com.antivocale.app.transcription.LlmTranscriptionBackend.BACKEND_ID)
 
     /**
+     * TASK-1164 2g: the built-in ids whose model path persists through the
+     * KEYED sherpa_model_path_<id> lane: every built-in except the llm id,
+     * whose lane is the GENERIC model-path slot (llmDescriptor.modelPathFlow
+     * reads the generic slot; every other built-in descriptor reads the
+     * keyed one). The cold-start cache seed (PreferencesManagerImpl) and
+     * its pin both derive from this list, so a future keyed id cannot
+     * silently fall out of the seed. Pre-2g the seed iterated
+     * LEGACY_MODEL_PATH_KEYS and missed the keyed ids that postdate it;
+     * the mechanism and the reader list live on the seed comment in
+     * PreferencesManagerImpl.
+     */
+    val KEYED_MODEL_PATH_IDS: List<String> = ALL.filterNot(::isLlm)
+
+    /**
      * The ONE backend-id predicate for external callers (Tasker override,
      * debug SPI): the static backends (llm, the OmniVoice LAN-offload id and
      * the bundled catalog ids) plus any external record id. Keyed on [ALL], not

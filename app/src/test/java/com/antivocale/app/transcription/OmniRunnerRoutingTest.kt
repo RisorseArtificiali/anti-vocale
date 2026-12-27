@@ -81,11 +81,16 @@ class OmniRunnerRoutingTest {
     }
 
     @Test
-    fun `maxChunkDurationSeconds is unbounded on OMNI_RUNNER`() {
+    fun `maxChunkDurationSeconds is null (whole-file) on OMNI_RUNNER`() {
         val llmManager = mockk<LlmManager>(relaxed = true)
         every { llmManager.getCurrentBackend() } returns LlmManager.Backend.OMNI_RUNNER
         val backend = LlmTranscriptionBackend(llmManager)
-        assertEquals(Int.MAX_VALUE, backend.maxChunkDurationSeconds)
+        // TASK-1164 2g: whole-file rides NULL-ness through
+        // AudioDurationPolicy.decodePathFor (pinned there: null cap, VAD
+        // off, whole-file PCM; no pipeline, no chunker). The pre-2g
+        // Int.MAX_VALUE sentinel's wrap mechanism is documented on the
+        // property itself.
+        assertEquals(null, backend.maxChunkDurationSeconds)
     }
 
     @Test

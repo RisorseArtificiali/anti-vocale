@@ -63,9 +63,20 @@ class LlmTranscriptionBackend @Inject constructor(
     override val id: String = BACKEND_ID
     // TASK-1161 review: the OMNI_RUNNER lane is whole-file (the runner
     // segments internally); chunking would reload the model per chunk.
-    override val maxChunkDurationSeconds: Int
+    // TASK-1164 2g (defect B): whole-file rides NULL, the same convention
+    // WhistleBackend and RemoteOmnivoiceBackend use, never an Int.MAX_VALUE
+    // sentinel. A non-null cap routes the request to the STREAMING pipeline
+    // (AudioDurationPolicy.decodePathFor keys on null-ness), and the
+    // chunker turns the sentinel into outputSampleRate * Int.MAX_VALUE,
+    // which wraps to -16000 in Int32 samples arithmetic and dies in
+    // NegativeArraySizeException at the first one-second append (the 27/12
+    // device crash). Before the one-identity change the RAM tightening
+    // happened to convert the sentinel into a real cap whenever the
+    // generic slot held a bundle; emptying that slot fail-opened the
+    // tightening and the raw sentinel reached the arithmetic.
+    override val maxChunkDurationSeconds: Int?
         get() = if (llmManager.getCurrentBackend() == LlmManager.Backend.OMNI_RUNNER) {
-            Int.MAX_VALUE
+            null
         } else {
             AUDIO_CHUNK_SECONDS
         }

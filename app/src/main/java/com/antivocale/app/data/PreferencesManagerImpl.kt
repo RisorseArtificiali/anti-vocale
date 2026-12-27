@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.antivocale.app.transcription.BuiltInBackendIds
 import com.antivocale.app.transcription.SummaryPreset
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.flow.Flow
@@ -333,8 +334,19 @@ class PreferencesManagerImpl(
         readingMode = this[READING_MODE] ?: PreferencesManager.DEFAULT_READING_MODE,
         transcriptionBackend = this[TRANSCRIPTION_BACKEND] ?: PreferencesManager.DEFAULT_TRANSCRIPTION_BACKEND,
         refinementModelBackendId = this[REFINEMENT_MODEL_BACKEND_ID] ?: "",
-        sherpaModelPaths = LEGACY_MODEL_PATH_KEYS.entries.associate { (entryId, legacyKey) ->
-            entryId to (this[sherpaModelPathKey(entryId)] ?: this[legacyKey])
+        // TASK-1164 2g (defect A): the seed's COVERAGE is the keyed id
+        // family, not the legacy fallback-key map. Iterating the legacy
+        // map left every keyed id that postdates the pre-consolidation
+        // set (whistle, cohere-transcribe) out of the cold cache, so the
+        // cache-served onStart emission of sherpaModelPath answered null
+        // in a fresh process and every .first() reader (the orchestrator's
+        // keyed bundle paths, ShareTargetManager.hasModel, the
+        // auto-selection probes, CohereIdentityCarryOver's arm-3 guard)
+        // saw "no model" until some in-process write warmed the cache.
+        // The legacy per-id fallback itself stays: it is what keeps a
+        // pre-consolidation path readable before the new key is written.
+        sherpaModelPaths = BuiltInBackendIds.KEYED_MODEL_PATH_IDS.associateWith { entryId ->
+            this[sherpaModelPathKey(entryId)] ?: LEGACY_MODEL_PATH_KEYS[entryId]?.let { this[it] }
         },
         customTransducerModelPath = this[CUSTOM_TRANSDUCER_MODEL_PATH],
         customTransducerModelType = this[CUSTOM_TRANSDUCER_MODEL_TYPE]
