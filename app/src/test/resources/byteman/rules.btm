@@ -134,6 +134,33 @@ DO java.lang.System.setProperty("byteman.1301.writer.held", "1"),
    waitFor("byteman.1301.writer.hold", 8000)
 ENDRULE
 
+# TASK-1310 CohereKeyedPathWindow: parks the REAL keyed cohere writer
+# inside the production commit-to-cache window of saveSherpaModelPath, the
+# same two-step shape the 1298 rule opens for the keyed family. The rule is
+# KEYED ON THE ENTRYID ARGUMENT ($1): the cohere lane is the one whose
+# collector-side window this task closes, and an unkeyed park would fire
+# for any test's unrelated keyed write. The DataStore edit commits first
+# (the emission the fixed tree's collector rides through the cohere member
+# is already out) and the in-memory cache that refreshCatalogEntry's keyed
+# fallback read serves updates only afterwards; AT INVOKE updateAndGet is
+# strictly between the two, so a records sweep fired while the writer is
+# parked carries a start epoch no later publication of this write can beat
+# while its fallback read still returns the pre-write cached path (on the
+# unfixed tree no combine member watches this flow at all, so the parked
+# sweep's publication is simply the last word). The 8s bound outlasts the
+# records sweep's ride to the cohere entry by orders of magnitude while
+# every rule-health shape stays the established pattern: the held marker
+# set before the wait is the signal the test awaits, one-shot and
+# property-gated, self-releasing.
+RULE park the cohere keyed writer inside the commit-to-cache window
+CLASS com.antivocale.app.data.PreferencesManagerImpl
+METHOD saveSherpaModelPath
+AT INVOKE updateAndGet
+IF java.lang.Boolean.getBoolean("byteman.1310.writer") == true && java.lang.System.getProperty("byteman.1310.writer.held") == null && $1.equals("cohere-transcribe")
+DO java.lang.System.setProperty("byteman.1310.writer.held", "1"),
+   waitFor("byteman.1310.writer.hold", 8000)
+ENDRULE
+
 # TASK-1301 reopen (completion sweep order): a four-rule rendezvous that
 # forces the interleaving the 2026-12-26 nightly reds of
 # ModelViewModelDownloadCompletionPathTest won by scheduler luck. The

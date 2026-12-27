@@ -398,10 +398,13 @@ class ModelViewModel @Inject constructor(
      *  triggers), so every sweep type publishes post-commit path values
      *  for every preference a sweep reads: the keyed sherpa paths and the
      *  generic llm path alike (TASK-1301, pinned by
-     *  ModelViewModelLlmSavedPathWindowBytemanTest). The cohere entry's
-     *  keyed lane stays outside and keeps the open window; its writers
-     *  (the orchestrator's corrupt-sibling heal, the Delete arm's keyed
-     *  re-save/clear) are scoped in TASK-1310.
+     *  ModelViewModelLlmSavedPathWindowBytemanTest). TASK-1310 closed the
+     *  last lane: the cohere entry's KEYED family rides the combine too
+     *  (through [sweepSavedPathFlow], the lane its fallback read serves),
+     *  so its writers (the orchestrator's corrupt-sibling heal, the Delete
+     *  arm's keyed re-save/clear, ModelActivator's headless
+     *  activateCatalog, the debug SPI op) are covered by the same
+     *  mechanism, pinned by ModelViewModelCohereKeyedPathWindowBytemanTest.
      *  Declared above the init block that launches the sweeps: those
      *  coroutines run on Dispatchers.IO and must not see a
      *  half-constructed this. */
@@ -425,11 +428,12 @@ class ModelViewModel @Inject constructor(
      *  carries; TASK-1301: the generic llm path rides the combine under
      *  the llm id (the one entry whose sweep reads it), so the map carries
      *  post-commit generic values too (pinned by
-     *  ModelViewModelLlmSavedPathWindowBytemanTest). The cohere-transcribe
-     *  id stays outside with the fallback read: its card's sweep reads the
-     *  KEYED family, written by the orchestrator's corrupt-sibling heal
-     *  and the Delete arm's keyed re-save/clear, and that lane's window
-     *  stays open (TASK-1310). Membership-over-value,
+     *  ModelViewModelLlmSavedPathWindowBytemanTest). TASK-1310: the
+     *  cohere-transcribe id rides the combine under its KEYED lane (the
+     *  one its card's sweep reads, through [sweepSavedPathFlow]), so the
+     *  map carries post-commit keyed cohere values as well (pinned by
+     *  ModelViewModelCohereKeyedPathWindowBytemanTest).
+     *  Membership-over-value,
      *  like the collector's own fresh map. Declared above the init block
      *  with the sweep counters: the collector coroutine runs on
      *  Dispatchers.IO. */
@@ -539,15 +543,19 @@ class ModelViewModel @Inject constructor(
         // TASK-1301: the llm entry rides the GENERIC model-path preference
         // (a file path) under its own id, so its writes fire this collector
         // too and refreshGemmaEntry reads post-commit values like the keyed
-        // arm. The Cohere entry stays out: its card's sweep derivation
-        // reads its KEYED family (written by the orchestrator's
-        // corrupt-sibling heal and the Delete arm's keyed re-save/clear),
-        // so that lane keeps the open window (TASK-1310).
+        // arm. TASK-1310: the cohere entry rides its KEYED family through
+        // [sweepSavedPathFlow] (the lane refreshCatalogEntry's fallback
+        // reads), so every keyed write for it (the orchestrator's
+        // corrupt-sibling heal, deleteModel's keyed arm, ModelActivator's
+        // headless activateCatalog, the debug SPI op) fires this collector
+        // and the card re-derives from post-commit values like every other
+        // entry; the GENERIC lane it shares with the llm id stays served by
+        // [savedPathPreferenceFlow] for the pill, and the orchestrator's
+        // warm-load identity reads the same generic lane directly.
         viewModelScope.launch(Dispatchers.IO) {
             val savedPathFlows: List<Flow<Pair<String, String?>>> = BuiltInBackendIds.ALL
-                .filterNot { BuiltInBackendIds.isCohereTranscribe(it) }
                 .map { entryId ->
-                    savedPathPreferenceFlow(entryId).map { path -> entryId to path }
+                    sweepSavedPathFlow(entryId).map { path -> entryId to path }
                 }
             combine(*savedPathFlows.toTypedArray()) { pairs -> pairs.toMap() }
                 .distinctUntilChanged()
@@ -1115,18 +1123,47 @@ class ModelViewModel @Inject constructor(
      *  family's ids own the GENERIC model-path preference (a FILE path;
      *  TASK-365 Gemma, TASK-1161/1179 cohere, whose keyed read once
      *  returned null and kept the variant card inactive), every other
-     *  entry its keyed sherpa path. The ONE owner of the mapping: the lane
-     *  choice lived as parallel inline predicates at the path collector
-     *  and [savedModelPath], and the next generic-lane entry adding one
-     *  more copy is the missed-one class [BuiltInBackendIds]'s KDoc warns
-     *  about. The collector's cohere EXCLUSION (the open window TASK-1310
-     *  tracks) is the filter on the combine's input list, not this
-     *  mapping: the lane statement stays truthful for the excluded id. */
+     *  entry its keyed sherpa path. The ONE owner of the
+     *  savedModelPath-facing mapping: the lane choice lived as parallel
+     *  inline predicates at the path collector and [savedModelPath], and
+     *  the next generic-lane entry adding one more copy is the missed-one
+     *  class [BuiltInBackendIds]'s KDoc warns about. Since TASK-1310 the
+     *  path collector reads [sweepSavedPathFlow], the owner of the
+     *  sweep-facing mapping: cohere's sweep lane is the KEYED family while
+     *  this mapping keeps the GENERIC one, so for that one id the two
+     *  owners answer different questions (the pill's engine file here, the
+     *  sweep's saved-path join source there). */
     private fun savedPathPreferenceFlow(entryId: String): Flow<String?> =
         if (BuiltInBackendIds.isLlm(entryId) || BuiltInBackendIds.isCohereTranscribe(entryId)) {
             preferencesManager.modelPath
         } else {
             preferencesManager.sherpaModelPath(entryId)
+        }
+
+    /** TASK-1310: the saved-path lane the card's SWEEP derivation reads
+     *  for [entryId]: [refreshGemmaEntry] consumes the GENERIC preference
+     *  for the llm id, and [refreshCatalogEntry]'s fallback consumes the
+     *  KEYED family for every other entry, cohere included. Cohere is the
+     *  ONE entry whose sweep lane differs from [savedPathPreferenceFlow]'s
+     *  mapping: its dual-lane truth keeps the GENERIC preference for the
+     *  engine's litertlm FILE (the Active pill's [savedModelPath] and the
+     *  orchestrator's warm-load identity) while the KEYED preference holds
+     *  the variant DIRECTORY the sweep's saved-path join validates. The
+     *  path collector combines THIS mapping so its fresh map rides the
+     *  same lane the fallback serves: every keyed cohere write (the
+     *  orchestrator's corrupt-sibling heal, deleteModel's keyed arm,
+     *  ModelActivator's headless activateCatalog, the debug SPI op) fires
+     *  the collector and the card re-derives from post-commit values, the
+     *  closure TASK-1298 gave the six keyed entries. Combining
+     *  [savedPathPreferenceFlow] instead would join the GENERIC lane: the
+     *  keyed writes would fire nothing, and after any Gemma use the card
+     *  would stop trusting a valid keyed sibling dir. TASK-1164's
+     *  first-class cohere backend retires the split. */
+    private fun sweepSavedPathFlow(entryId: String): Flow<String?> =
+        if (BuiltInBackendIds.isCohereTranscribe(entryId)) {
+            preferencesManager.sherpaModelPath(entryId)
+        } else {
+            savedPathPreferenceFlow(entryId)
         }
 
     /** Saved model-path preference flow for a catalog entry (survives restarts). */
