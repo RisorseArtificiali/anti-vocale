@@ -342,7 +342,7 @@ class TranscriptTextStore @Inject constructor(
      * single-statement insert the path used before parts existed. The
      * TASK-1131 bijection guard keeps the first row per taskId (see the
      * inline comment; the cross-batch layer lives at
-     * SettingsViewModel.importBackup).
+     * SettingsBackupTransfer.import).
      */
     suspend fun importRows(rows: List<LogEntity>) {
         if (rows.isEmpty()) return
@@ -350,7 +350,7 @@ class TranscriptTextStore @Inject constructor(
         // the FIRST row per taskId wins and duplicates drop wholesale (a
         // second line's deleteAllByTaskId would tear the first line's
         // spill). This pins one batch; the chunk stream's cross-batch dedup
-        // lives at the archive boundary (SettingsViewModel.importBackup).
+        // lives at the archive boundary (SettingsBackupTransfer.import).
         val seenTaskIds = HashSet<String>()
         db.withTransaction {
             rows.forEach { rawRow ->

@@ -130,3 +130,23 @@ internal class SettingsViewModelTestHelper(
         transcriptTextStore = transcriptTextStore,
     )
 }
+
+/**
+ * TASK-1174: the ONE poll for the backup arms' terminal state (the
+ * SettingsViewModelBackupTest loop the characterization suite copied
+ * verbatim). The arms run on real IO dispatchers by design, so the
+ * terminal state is awaited on real time, never by advancing a test
+ * scheduler; the budget carries CI-load headroom (the TASK-960 class).
+ */
+internal suspend fun SettingsViewModel.awaitBackupTerminalState(
+    budgetMs: Long = 10_000,
+): SettingsViewModel.BackupState = kotlinx.coroutines.withTimeout(budgetMs) {
+    while (backupState.value.let {
+            it is SettingsViewModel.BackupState.Idle ||
+                it is SettingsViewModel.BackupState.Exporting ||
+                it is SettingsViewModel.BackupState.Importing
+        }) {
+        kotlinx.coroutines.delay(20)
+    }
+    backupState.value
+}

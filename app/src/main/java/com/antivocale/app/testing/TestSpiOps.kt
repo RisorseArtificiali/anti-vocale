@@ -11,6 +11,8 @@ import com.antivocale.app.data.ModelFamily
 import com.antivocale.app.data.local.toLogEntry
 import com.antivocale.app.transcription.ModelFamilySupport
 import com.antivocale.app.data.PreferencesManager
+import com.antivocale.app.data.SettingsBackupTransfer
+import com.antivocale.app.data.SettingsBackupTransfer.ImportOutcome
 import com.antivocale.app.transcription.preCopyGateForSelectedBackend
 import com.antivocale.app.data.prefsOrDefault
 import com.antivocale.app.data.resetVoiceNoteWatermark
@@ -2894,6 +2896,9 @@ internal class TestSpiOps(
     private suspend fun backupExport(value: String?): String {
         val op = OP_BACKUP_EXPORT
         val out = backupArchiveFile(op, value)
+        // The store guard fires BEFORE the try so a null-under-fakes
+        // construction answers handle()'s plain error envelope, not this
+        // op's outcome envelope (the pre-extraction timing).
         val store = partsStore
         // The lane never truncates a file it did not write: an existing
         // target is refused so a script cannot clobber a files-dir file
@@ -2911,23 +2916,12 @@ internal class TestSpiOps(
         // in this op's own namespace, which the next run clears.
         val tmp = File(out.parentFile, out.name + ".tmp")
         if (tmp.exists()) tmp.delete()
-        var rows = 0
         return try {
-            val values = preferences.exportPortableSettings()
-            java.io.FileOutputStream(tmp).use { fileOut ->
-                java.util.zip.ZipOutputStream(fileOut).use { zip ->
-                    com.antivocale.app.data.BackupArchiveCodec.writeSettingsEntries(
-                        zip, values, com.antivocale.app.BuildConfig.VERSION_NAME,
-                        System.currentTimeMillis())
-                    com.antivocale.app.data.BackupHistoryCodec.writeHistoryEntry(
-                        zip,
-                        pageFetcher = { before, limit ->
-                            store.pageExportRows(before, limit).also { rows += it.size }
-                        },
-                        fullTextOf = { row -> store.fullTextOf(row.taskId) },
-                        fullCuesOf = { row -> store.fullCuesOf(row.taskId) })
-                }
-            }
+            // TASK-1174: the SAME shared core SettingsViewModel.exportBackup
+            // rides; this op owns only the files-dir lane and the JSON
+            // envelope.
+            val counts = SettingsBackupTransfer.export(
+                java.io.FileOutputStream(tmp), preferences, store)
             if (!tmp.renameTo(out)) {
                 throw java.io.IOException("rename ${tmp.name} to ${out.name} failed")
             }
@@ -2935,8 +2929,8 @@ internal class TestSpiOps(
                 .put("op", op)
                 .put("path", out.absolutePath)
                 .put("bytes", out.length())
-                .put("settingsKeys", values.size)
-                .put("rows", rows)
+                .put("settingsKeys", counts.settingsKeys)
+                .put("rows", counts.historyRows)
                 .put("outcome", outcomeName(op, com.antivocale.app.R.string.backup_export_done))
                 .toString()
         } catch (e: CancellationException) {
@@ -2957,30 +2951,24 @@ internal class TestSpiOps(
 
     /**
      * TASK-1173: drives the Settings history archive IMPORT through the
-     * SAME production path SettingsViewModel.importBackup runs, with the
-     * SAME semantics: a settings pass first (an unreadable archive applies
-     * NOTHING), the settings applied in one portable-keys write, then the
-     * history streamed chunk-by-chunk with the run-scoped taskId dedup
-     * (duplicates drop and count, malformed lines drop and count, REPLACE
-     * on id keeps a re-import idempotent). value = the archive filename in
-     * the same filesDir backup_export writes. The reply reports the
-     * outcome as the string resource the Settings flow reports
-     * (backup_import_done / backup_import_failed /
-     * backup_import_history_failed, resolved from R.string) with the
-     * imported/dropped counts the flow counts; a history write failure
-     * after the settings applied reports its own outcome, and the retry
-     * stays idempotent exactly as the flow documents. Missing filename,
-     * a non-segment name, and a missing file answer the error envelope
-     * (the arms the Settings flow cannot reach). One deliberate
-     * divergence from the ViewModel, recorded by review: this op
-     * RETHROWS CancellationException where SettingsViewModel's
-     * catches currently fold it into Failed; aligning them rides
-     * the shared-core extraction (TASK-1174). Null-under-fakes story
-     * as backupExport.
+     * SAME production path SettingsViewModel.importBackup runs (since
+     * TASK-1174 both ride the [SettingsBackupTransfer] shared core, whose
+     * KDoc owns the semantics: settings-first two-pass import, the
+     * run-scoped taskId dedup, the three outcome arms, and the
+     * cancellation discipline). This op owns only the files-dir lane and
+     * the JSON envelope: value = the archive filename in the same
+     * filesDir backup_export writes, the reply resolves the outcome as
+     * the string resource the Settings flow reports and carries the
+     * flow's counters, and the arms the Settings flow cannot reach
+     * (missing filename, a non-segment name, a missing file) answer the
+     * error envelope. Null-under-fakes story as backupExport.
      */
     private suspend fun backupImport(value: String?): String {
         val op = OP_BACKUP_IMPORT
         val file = backupArchiveFile(op, value)
+        // The store guard fires BEFORE the try so a null-under-fakes
+        // construction answers handle()'s plain error envelope, not this
+        // op's outcome envelope (the pre-extraction timing).
         val store = partsStore
         if (!file.isFile) {
             return JSONObject()
@@ -2989,59 +2977,33 @@ internal class TestSpiOps(
                 .toString()
         }
         return try {
-            val settings = file.inputStream().use {
-                com.antivocale.app.data.BackupArchiveCodec.readSettings(it)
-            }
-            if (settings == null) {
-                return JSONObject()
-                    .put("op", op)
-                    .put("outcome", outcomeName(op, com.antivocale.app.R.string.backup_import_failed))
-                    .put(
-                        "error",
-                        "unreadable archive (not a zip, no manifest, or a newer format version)")
-                    .toString()
-            }
-            preferences.importPortableSettings(settings)
-            try {
-                var imported = 0
-                // The flow's run-scoped bijection guard (TASK-1131): the
-                // FIRST line per taskId of THIS import wins; the store's
-                // own importRows guard pins one batch. A blank taskId
-                // (legacy/foreign lines missing the key) never claims the
-                // namespace (importRows mints each its own), so only real
-                // ids dedup here. The flow's comment, carried over.
-                val seenTaskIds = HashSet<String>()
-                var duplicateDropped = 0
-                var malformedDropped = 0
-                file.inputStream().use { stream ->
-                    com.antivocale.app.data.BackupArchiveCodec.openHistoryReader(stream)?.let { reader ->
-                        malformedDropped = com.antivocale.app.data.BackupHistoryCodec
-                            .readHistoryEntryChunked(reader) { chunk ->
-                                val fresh = chunk.filter { it.taskId.isBlank() || seenTaskIds.add(it.taskId) }
-                                duplicateDropped += chunk.size - fresh.size
-                                imported += fresh.size
-                                store.importRows(fresh)
-                            }
-                    }
-                }
-                JSONObject()
-                    .put("op", op)
-                    .put("outcome", outcomeName(op, com.antivocale.app.R.string.backup_import_done))
-                    .put("settingsKeys", settings.size)
-                    .put("imported", imported)
-                    .put("duplicatesDropped", duplicateDropped)
-                    .put("malformedDropped", malformedDropped)
-                    .put("dropped", duplicateDropped + malformedDropped)
-                    .toString()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                JSONObject()
-                    .put("op", op)
-                    .put("outcome", outcomeName(op, com.antivocale.app.R.string.backup_import_history_failed))
-                    .put("error", e.message ?: e.javaClass.simpleName)
-                    .put("note", "settings applied; the retry is idempotent")
-                    .toString()
+            when (val outcome = SettingsBackupTransfer.import(
+                { file.inputStream() }, preferences, store)) {
+                ImportOutcome.UnreadableArchive ->
+                    JSONObject()
+                        .put("op", op)
+                        .put("outcome", outcomeName(op, com.antivocale.app.R.string.backup_import_failed))
+                        .put(
+                            "error",
+                            "unreadable archive (not a zip, no manifest, or a newer format version)")
+                        .toString()
+                is ImportOutcome.HistoryFailed ->
+                    JSONObject()
+                        .put("op", op)
+                        .put("outcome", outcomeName(op, com.antivocale.app.R.string.backup_import_history_failed))
+                        .put("error", outcome.cause.message ?: outcome.cause.javaClass.simpleName)
+                        .put("note", "settings applied; the retry is idempotent")
+                        .toString()
+                is ImportOutcome.Success ->
+                    JSONObject()
+                        .put("op", op)
+                        .put("outcome", outcomeName(op, com.antivocale.app.R.string.backup_import_done))
+                        .put("settingsKeys", outcome.settingsKeys)
+                        .put("imported", outcome.imported)
+                        .put("duplicatesDropped", outcome.duplicatesDropped)
+                        .put("malformedDropped", outcome.malformedDropped)
+                        .put("dropped", outcome.dropped)
+                        .toString()
             }
         } catch (e: CancellationException) {
             throw e

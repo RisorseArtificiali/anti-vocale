@@ -48,7 +48,9 @@ object ModelBundleTransfer {
     class DownloadActiveException(val entryId: String, val variantName: String) :
         IllegalStateException("a download of $entryId/$variantName is in progress")
 
-    /** Writes [modelDir]'s bundle to [out]; the caller owns closing. */
+    /** Writes [modelDir]'s bundle to [out]; the caller owns closing (the
+     *  opposite of [SettingsBackupTransfer], which closes what it is
+     *  handed: check each core's contract, do not copy by analogy). */
     fun export(
         modelDir: File,
         entry: CatalogEntry,

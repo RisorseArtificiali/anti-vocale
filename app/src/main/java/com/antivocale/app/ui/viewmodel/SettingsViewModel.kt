@@ -11,9 +11,7 @@ import com.antivocale.app.ui.components.LanguageOption
 import com.antivocale.app.ui.components.TranscriptionLanguagePicker
 import com.antivocale.app.ui.components.languageOptionsFor
 import com.antivocale.app.ui.components.transcriptionPickerFor
-import com.antivocale.app.BuildConfig
-import com.antivocale.app.data.BackupArchiveCodec
-import com.antivocale.app.data.BackupHistoryCodec
+import com.antivocale.app.data.SettingsBackupTransfer
 import com.antivocale.app.data.DiscoveredModel
 import com.antivocale.app.data.ExternalModelRecord
 import com.antivocale.app.data.HuggingFaceApiClient
@@ -63,8 +61,8 @@ import com.antivocale.app.util.LanguageNames
 import com.antivocale.app.util.LocaleManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.io.File
-import java.util.zip.ZipOutputStream
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -2076,38 +2074,25 @@ class SettingsViewModel @Inject constructor(
     }
 
     /**
-     * Writes the full archive to the SAF pick: whitelisted settings plus
-     * the whole history streamed page-by-page onto the output stream (the
-     * history never buffers as one heap copy; the 256MB lesson). Runs on
-     * IO in viewModelScope like the model-bundle export (a compose scope
-     * would cancel the zip mid-write when the page closes).
+     * Writes the full archive to the SAF pick through the shared
+     * [SettingsBackupTransfer] core (the TASK-1174 extraction; the debug
+     * SPI's backup ops ride the same logic). Runs on IO in
+     * viewModelScope like the model-bundle export (a compose scope would
+     * cancel the zip mid-write when the page closes).
      */
     fun exportBackup(uri: Uri) = viewModelScope.launch(Dispatchers.IO) {
         _backupState.value = BackupState.Exporting
         try {
-            val values = preferencesManager.exportPortableSettings()
             val out = getApplication<Application>().contentResolver.openOutputStream(uri)
                 ?: error("cannot open export target $uri")
-            out.use {
-                ZipOutputStream(it).use { zip ->
-                    BackupArchiveCodec.writeSettingsEntries(
-                        zip, values, BuildConfig.VERSION_NAME, System.currentTimeMillis())
-                    // TASK-1122 (GH #190): lean paged rows plus the parts
-                    // seam's assembled text (a full-row SELECT * page is the
-                    // 2MB CursorWindow wall on marathon rows).
-                    // TASK-1122 increment 2: the assembled cues ride the
-                    // same seam (a cues-spilled row's column is the prefix).
-                    BackupHistoryCodec.writeHistoryEntry(
-                        zip,
-                        pageFetcher = { before, limit ->
-                            transcriptTextStore.pageExportRows(before, limit)
-                        },
-                        fullTextOf = { row -> transcriptTextStore.fullTextOf(row.taskId) },
-                        fullCuesOf = { row -> transcriptTextStore.fullCuesOf(row.taskId) })
-                }
-            }
-            Log.i(TAG, "backup exported -> $uri (${values.size} settings keys)")
+            val counts = SettingsBackupTransfer.export(out, preferencesManager, transcriptTextStore)
+            Log.i(TAG, "backup exported -> $uri (${counts.settingsKeys} settings keys)")
             _backupState.value = BackupState.Done(export = true, messageRes = R.string.backup_export_done)
+        } catch (e: CancellationException) {
+            // TASK-1174 AC#3: a cancelled scope (the page closing mid-write)
+            // is not a user-facing failure; it propagates like the SPI
+            // lane's discipline instead of landing in Failed.
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "backup export failed", e)
             _backupState.value = BackupState.Failed(export = true, messageRes = R.string.backup_export_failed)
@@ -2115,75 +2100,48 @@ class SettingsViewModel @Inject constructor(
     }
 
     /**
-     * Reads the SAF pick: the settings apply in ONE DataStore transaction
-     * (whitelist-gated), the history rows merge idempotently (REPLACE on
-     * the row id, streamed chunk-by-chunk straight off the zip stream so
-     * the heap never holds the archive or the history whole, the 256MB
-     * lesson), and malformed rows drop and count. Two passes over two
-     * fresh streams (validation first, then the merge) instead of one
-     * full-buffer copy. An unreadable archive applies NOTHING. A history
-     * write failure after the settings applied leaves the settings
-     * applied and reports its OWN outcome (the generic read-failure
-     * string would misreport what happened); the retry is idempotent.
-     * The store's own importRows bijection guard is NOT counted here by
-     * design: it is defense in depth for non-VM callers, and this
-     * run-scoped set is the counted layer.
+     * Reads the SAF pick through the shared [SettingsBackupTransfer]
+     * core (the TASK-1174 extraction): the three outcome arms map one-to-
+     * one onto the state machine (an unreadable archive applies NOTHING
+     * and fails honestly; a history write failure after the settings
+     * applied keeps them and reports its OWN outcome, and the retry is
+     * idempotent; success carries the imported/dropped counters).
      */
     fun importBackup(uri: Uri) = viewModelScope.launch(Dispatchers.IO) {
         _backupState.value = BackupState.Importing
         try {
             val resolver = getApplication<Application>().contentResolver
-            val settings = resolver.openInputStream(uri)?.use {
-                BackupArchiveCodec.readSettings(it)
-            } ?: error("cannot open import source $uri")
-            if (settings == null) {
-                _backupState.value = BackupState.Failed(
-                    export = false, messageRes = R.string.backup_import_failed)
-                return@launch
-            }
-            preferencesManager.importPortableSettings(settings)
-            try {
-                var imported = 0
-                // TASK-1131 bijection guard: taskId is the parts namespace
-                // key, so two archive lines sharing one taskId tear each
-                // other at the store. This run-scoped set drops every line
-                // whose taskId a previous chunk of THIS import already
-                // claimed (the store's own importRows guard pins one batch;
-                // duplicates here count as dropped, like malformed lines).
-                val seenTaskIds = HashSet<String>()
-                var duplicateDropped = 0
-                var malformedDropped = 0
-                resolver.openInputStream(uri)?.use { stream ->
-                    BackupArchiveCodec.openHistoryReader(stream)?.let { reader ->
-                        malformedDropped = BackupHistoryCodec.readHistoryEntryChunked(reader) { chunk ->
-                            // A blank taskId (legacy/foreign lines missing the
-                            // key) is a meaningless identifier: blank rows never
-                            // claim the namespace (importRows mints each its own),
-                            // so only real ids dedup here.
-                            val fresh = chunk.filter { it.taskId.isBlank() || seenTaskIds.add(it.taskId) }
-                            duplicateDropped += chunk.size - fresh.size
-                            imported += fresh.size
-                            // TASK-1122 (GH #190): the spill-aware merge
-                            // (REPLACE on id stays idempotent; rows past the
-                            // threshold land prefix + parts, never a big
-                            // inline blob the reads could not open).
-                            transcriptTextStore.importRows(fresh)
-                        }
-                    }
+            when (val outcome = SettingsBackupTransfer.import(
+                { resolver.openInputStream(uri) }, preferencesManager, transcriptTextStore)) {
+                is SettingsBackupTransfer.ImportOutcome.UnreadableArchive -> {
+                    // The pre-extraction error() logged this arm's only
+                    // evidence before failing; keep a trace for field
+                    // triage of a provider that refuses to open the pick.
+                    Log.w(TAG, "backup import failed: unreadable or unopenable source $uri")
+                    _backupState.value = BackupState.Failed(
+                        export = false, messageRes = R.string.backup_import_failed)
                 }
-                val dropped = malformedDropped + duplicateDropped
-                Log.i(TAG, "backup imported: ${settings.size} keys, $imported rows, " +
-                    "$duplicateDropped duplicate rows dropped, $malformedDropped malformed " +
-                    "lines dropped ($dropped dropped total)")
-                _backupState.value = BackupState.Done(
-                    export = false,
-                    messageRes = R.string.backup_import_done,
-                    args = listOf(imported, dropped))
-            } catch (e: Exception) {
-                Log.w(TAG, "backup history merge failed", e)
-                _backupState.value = BackupState.Failed(
-                    export = false, messageRes = R.string.backup_import_history_failed)
+                is SettingsBackupTransfer.ImportOutcome.HistoryFailed -> {
+                    Log.w(TAG, "backup history merge failed", outcome.cause)
+                    _backupState.value = BackupState.Failed(
+                        export = false, messageRes = R.string.backup_import_history_failed)
+                }
+                is SettingsBackupTransfer.ImportOutcome.Success -> {
+                    Log.i(TAG, "backup imported: ${outcome.settingsKeys} keys, " +
+                        "${outcome.imported} rows, ${outcome.duplicatesDropped} duplicate rows " +
+                        "dropped, ${outcome.malformedDropped} malformed lines dropped " +
+                        "(${outcome.dropped} dropped total)")
+                    _backupState.value = BackupState.Done(
+                        export = false,
+                        messageRes = R.string.backup_import_done,
+                        args = listOf(outcome.imported, outcome.dropped))
+                }
             }
+        } catch (e: CancellationException) {
+            // TASK-1174 AC#3: a cancelled scope is not a user-facing
+            // failure; it propagates like the SPI lane's discipline
+            // instead of landing in Failed.
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "backup import failed", e)
             _backupState.value = BackupState.Failed(

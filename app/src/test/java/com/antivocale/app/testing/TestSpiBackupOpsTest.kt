@@ -5,12 +5,8 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.antivocale.app.data.BackupArchiveCodec
-import com.antivocale.app.data.BackupHistoryCodec
-import com.antivocale.app.data.ExternalModelImportOperations
-import com.antivocale.app.data.ExternalModelRecord
 import com.antivocale.app.data.ExternalModelStore
 import com.antivocale.app.data.FakePreferencesManager
-import com.antivocale.app.data.ModelFamily
 import com.antivocale.app.data.local.AppDatabase
 import com.antivocale.app.data.local.LogDao
 import com.antivocale.app.data.local.LogEntity
@@ -46,14 +42,6 @@ class TestSpiBackupOpsTest {
     private lateinit var ops: TestSpiOps
     private lateinit var context: Context
 
-    /** The importer is never touched by the backup ops; the conformance
-     *  suite's minimal stub shape. */
-    private val stubImporter = object : ExternalModelImportOperations {
-        override suspend fun importFromDirectory(src: File, modelType: String?, family: ModelFamily, options: Map<String, String>, languages: List<String>, streaming: Boolean, displayName: String?, linkedCatalog: com.antivocale.app.data.LinkedCatalogRef?, licence: String?): ExternalModelRecord = throw UnsupportedOperationException()
-        override suspend fun importFromTreeUri(context: android.content.Context, treeUri: android.net.Uri, modelType: String?, family: ModelFamily, options: Map<String, String>, languages: List<String>, streaming: Boolean): ExternalModelRecord = throw UnsupportedOperationException()
-        override suspend fun importFromUrl(url: String, modelType: String?, family: ModelFamily, options: Map<String, String>, languages: List<String>, streaming: Boolean, onProgress: com.antivocale.app.data.ExternalImportProgress): ExternalModelRecord = throw UnsupportedOperationException()
-    }
-
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
@@ -64,7 +52,7 @@ class TestSpiBackupOpsTest {
         store = TranscriptTextStore(db, logDao, db.transcriptPartDao())
         fake = FakePreferencesManager()
         ops = TestSpiOps(
-            fake, ExternalModelStore(fake), stubImporter,
+            fake, ExternalModelStore(fake), FailLoudExternalImporter,
             appContext = context, transcriptTextStore = store)
     }
 
@@ -76,9 +64,7 @@ class TestSpiBackupOpsTest {
     /** One SUCCESS row with a distinct timestamp (the keyset pager needs
      *  distinct stamps to walk; a short page ends the walk). */
     private fun seedRow(id: String, timestamp: Long, text: String) = runBlocking {
-        logDao.insert(LogEntity(
-            id = id, timestamp = timestamp, taskId = "task-$id",
-            type = "AUDIO", status = "SUCCESS", result = text))
+        logDao.insert(BackupArchiveFixtures.row(id, timestamp).copy(result = text))
     }
 
     private fun exportReply(name: String = "spi-backup.zip"): org.json.JSONObject =
@@ -121,14 +107,7 @@ class TestSpiBackupOpsTest {
         val file = File(json.getString("path"))
         // A settings-only shape: the history entry exists but reads as
         // zero lines (writeHistoryEntry always writes the entry).
-        file.inputStream().use { stream ->
-            val reader = BackupArchiveCodec.openHistoryReader(stream)
-            val collected = mutableListOf<String>()
-            BackupHistoryCodec.readHistoryEntryChunked(reader!!) { chunk ->
-                collected.addAll(chunk.map { it.id })
-            }
-            assertTrue(collected.isEmpty())
-        }
+        assertTrue(BackupArchiveFixtures.readHistoryIds(file.readBytes()).first.isEmpty())
     }
 
     @Test
@@ -177,26 +156,18 @@ class TestSpiBackupOpsTest {
 
     @Test
     fun `import counts malformed lines and duplicate taskIds exactly as the Settings flow does`() = runBlocking {
-        // A crafted archive (the SettingsViewModelBackupTest fixture shape):
-        // two good rows, one sharing r1's taskId (duplicate-dropped), one
-        // malformed line (malformed-dropped).
-        val r1 = LogEntity(
-            id = "c1", timestamp = 100L, taskId = "task-c1",
-            type = "AUDIO", status = "SUCCESS", result = "text c1")
+        // A crafted archive (the shared BackupArchiveFixtures builder, the
+        // same shape every backup suite crafts): two good rows, one
+        // sharing r1's taskId (duplicate-dropped), one malformed line
+        // (malformed-dropped).
+        val r1 = BackupArchiveFixtures.row("c1", 100L)
         val twin = r1.copy(id = "c2", timestamp = 150L)
-        val bytes = java.io.ByteArrayOutputStream().let { out ->
-            java.util.zip.ZipOutputStream(out).use { zip ->
-                BackupArchiveCodec.writeSettingsEntries(
-                    zip, mapOf<String, Any>("auto_copy_enabled" to true), "test", 1L)
-                zip.putNextEntry(java.util.zip.ZipEntry(BackupHistoryCodec.HISTORY_ENTRY))
-                zip.write(listOf(
-                    BackupHistoryCodec.rowToJson(r1, r1.result, r1.segments).toString(),
-                    BackupHistoryCodec.rowToJson(twin, twin.result, twin.segments).toString(),
-                    "{ not json").joinToString("\n").toByteArray())
-                zip.closeEntry()
-            }
-            out.toByteArray()
-        }
+        val bytes = BackupArchiveFixtures.archive(
+            settings = mapOf<String, Any>("auto_copy_enabled" to true),
+            historyLines = listOf(
+                BackupArchiveFixtures.lineOf(r1),
+                BackupArchiveFixtures.lineOf(twin),
+                "{ not json"))
         File(context.filesDir, "crafted.zip").writeBytes(bytes)
 
         val json = importReply("crafted.zip")
@@ -242,7 +213,7 @@ class TestSpiBackupOpsTest {
         }
         val failStore = TranscriptTextStore(db, throwing, db.transcriptPartDao())
         val failOps = TestSpiOps(
-            fake, ExternalModelStore(fake), stubImporter,
+            fake, ExternalModelStore(fake), FailLoudExternalImporter,
             appContext = context, transcriptTextStore = failStore)
         seedRow("f1", 10L, "text")
 
