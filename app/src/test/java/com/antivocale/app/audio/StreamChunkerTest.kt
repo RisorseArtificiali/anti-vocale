@@ -81,7 +81,10 @@ class StreamChunkerTest {
      * The accumulate/placeCut/emit loop and the EOS tail flush exactly as
      * they lived inline in AudioPreprocessor.prepareAudioStream before the
      * TASK-1041 factor. Any behavioral difference between this and
-     * [StreamChunker] is a fresh-run regression.
+     * [StreamChunker] on the caps the equivalence sweep drives (10, 30,
+     * null) is a fresh-run regression; wrap-band caps deliberately
+     * diverge since the TASK-1321 clamp, because this reference keeps
+     * the raw Int multiply that used to crash there.
      */
     private fun referenceChunks(buffers: List<FloatArray>, cap: Int?): List<FloatArray> {
         val outputSampleRate = sr
@@ -308,6 +311,50 @@ class StreamChunkerTest {
             chunker.append(b)
             assertTrue("held ${chunker.heldSamples} exceeds the buffering bound",
                 chunker.heldSamples < bound)
+        }
+    }
+
+    // ---- TASK-1321: absurd-cap arithmetic ----
+
+    @Test
+    fun `an absurdly large non-null cap behaves as effectively uncapped`() {
+        // The unfixed arithmetic on 200000s wrapped the product negative
+        // and the first append crashed in mergeAccumulated: the 27/12
+        // device crash shape, full story in StreamChunker's KDoc.
+        val content = speechLike(3)
+        val chunker = StreamChunker(sr, 200000)
+        val got = mutableListOf<FloatArray>()
+        for (b in packets(content)) got.addAll(chunker.append(b))
+        assertTrue("an absurd cap never cuts mid-stream", got.isEmpty())
+        val tail = chunker.flushTail()
+        assertEquals(1, tail.size)
+        assertTrue("the whole stream rides one tail chunk", tail[0].contentEquals(content))
+
+        // The absurd cap equals the null-cap whole-file convention for any
+        // stream that fits memory: the closest Int-expressible reading.
+        val uncapped = StreamChunker(sr, null)
+        val expected = mutableListOf<FloatArray>()
+        for (b in packets(content)) expected.addAll(uncapped.append(b))
+        expected.addAll(uncapped.flushTail())
+        assertChunksEqual(expected, got + tail, "absurd cap vs null cap")
+    }
+
+    @Test(timeout = 10_000L)
+    fun `caps in the wrap bands are clamped, not spun or silently re-cut`() {
+        // The dose-response pin over the two non-crashing wrap bands:
+        // Int.MAX_VALUE / 16000 seconds is the largest cap whose sample
+        // count still fits Int, but adding the 2s lookahead wrapped the
+        // append threshold negative, so the unfixed loop spanned emitting
+        // empty chunks forever; 268436s is the first cap whose wrap lands
+        // positive again (16000 * 268436 - 2^32 = 8704 samples), which
+        // silently re-chunked everything at ~0.5s. The timeout keeps a
+        // regression a fast failure instead of a hung build.
+        for (cap in listOf(Int.MAX_VALUE / sr, 268436)) {
+            val chunker = StreamChunker(sr, cap)
+            var midStream = 0
+            for (b in packets(speechLike(2))) midStream += chunker.append(b).size
+            assertEquals("cap=$cap: never cuts mid-stream", 0, midStream)
+            assertEquals("cap=$cap: the whole tail rides one chunk", 1, chunker.flushTail().size)
         }
     }
 }

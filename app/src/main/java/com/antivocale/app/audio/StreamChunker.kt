@@ -39,9 +39,25 @@ internal class StreamChunker(
     val heldSamples: Int get() = accumulatedSamples
 
     /** Chunk size in OUTPUT samples; loop-invariant (both inputs are).
-     * Unreachable-large when the backend chunks nothing (null cap). */
-    private val resampledChunkSamples =
-        outputSampleRate * (maxChunkDurationSeconds ?: Int.MAX_VALUE / outputSampleRate)
+     * Unreachable-large when the backend chunks nothing (null cap).
+     *
+     * TASK-1321: clamped in Long so the append loop's cap + lookahead
+     * sum can never wrap Int (the subtracted lookahead is the SAME
+     * SEARCH_WINDOW_SECONDS the loop adds: if one moves, the other
+     * must move with it). A non-null cap past that bound (~134216s at
+     * 16 kHz and up; no shipped producer passes one since the llm
+     * lane's whole-file sentinel answers null, TASK-1164) once
+     * wrapped the threshold negative and crashed mergeAccumulated
+     * with NegativeArraySizeException, or spun emitting empty chunks
+     * at the exact boundary; an absurd cap is therefore read as
+     * effectively uncapped: no mid-stream cut and the whole tail at
+     * EOS, the closest Int-expressible meaning of "chunk nothing". */
+    private val resampledChunkSamples: Int =
+        minOf(
+            outputSampleRate.toLong() * (maxChunkDurationSeconds ?: Int.MAX_VALUE / outputSampleRate),
+            Int.MAX_VALUE.toLong() -
+                (SilenceAwareCutPlacer.SEARCH_WINDOW_SECONDS * outputSampleRate.toLong()),
+        ).toInt()
 
     /**
      * Appends one decoded, resampled buffer and returns the chunks that
@@ -55,10 +71,10 @@ internal class StreamChunker(
     fun append(decoded: FloatArray): List<FloatArray> {
         accumulator.add(decoded)
         accumulatedSamples += decoded.size
-        // The null guard is load-bearing, not dead: without a cap,
-        // resampledChunkSamples + lookahead overflows Int and the loop
-        // condition would compare against a wrapped negative (the same
-        // short-circuit the inline loop used).
+        // The null guard is the whole-file early-out, not an overflow
+        // shield anymore: since the TASK-1321 clamp the threshold sum
+        // always fits Int, so this only skips the loop's arithmetic
+        // on uncapped runs.
         if (maxChunkDurationSeconds == null) return emptyList()
         val lookaheadSamples = SilenceAwareCutPlacer.SEARCH_WINDOW_SECONDS * outputSampleRate
         var ready: MutableList<FloatArray>? = null
