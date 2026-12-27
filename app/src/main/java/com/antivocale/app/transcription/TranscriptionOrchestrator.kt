@@ -2731,17 +2731,6 @@ class TranscriptionOrchestrator @Inject constructor(
     }
 
     /**
-     * Review round (TASK-1177): the language set of a Cohere variant dir, for
-     * the sibling switch's cross-language guard. Empty when the dir names no
-     * variant (the conservative answer: no switch).
-     */
-    private fun cohereVariantLanguages(dirName: String): Set<String> {
-        val entry = BundledCatalog.byId(BuiltInBackendIds.COHERE_TRANSCRIBE) ?: return emptySet()
-        val variant = entry.variants.firstOrNull { it.dirName == dirName } ?: return emptySet()
-        return entry.languagesFor(variant).toSet()
-    }
-
-    /**
      * TASK-1241: the 1.19.x download-completion bug stored the variant
      * DIRECTORY in the generic llm model path (the preference is a FILE
      * path). Both llm-lane loaders resolve such a stored value through the
@@ -2834,13 +2823,11 @@ class TranscriptionOrchestrator @Inject constructor(
         // language with the wrong model. A sibling may take over only when
         // it SHARES a language with the corrupt variant; otherwise the
         // corrupt verdict stands and the Models tab re-offers the download.
+        // TASK-1319: the rule moved to CohereVariantLanguages, shared with
+        // the delete arm's fallback (ONE copy, no second derivation).
         val corruptDirName = java.io.File(modelPath).parentFile?.name
-        val languageCompatible = siblingDir == null || run {
-            val corruptLanguages = corruptDirName?.let(::cohereVariantLanguages) ?: emptySet()
-            val siblingLanguages = cohereVariantLanguages(siblingDir.name)
-            corruptLanguages.isNotEmpty() && siblingLanguages.isNotEmpty() &&
-                corruptLanguages.intersect(siblingLanguages).isNotEmpty()
-        }
+        val languageCompatible = siblingDir == null ||
+            CohereVariantLanguages.siblingSharesLanguage(corruptDirName, siblingDir.name)
         val sibling = if (languageCompatible) {
             siblingDir?.let { dir ->
                 LlmTranscriptionBackend.litertlmBundleIn(dir)?.let { bundle -> dir to bundle }

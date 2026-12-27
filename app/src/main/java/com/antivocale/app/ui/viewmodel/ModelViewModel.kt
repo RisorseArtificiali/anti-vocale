@@ -38,6 +38,7 @@ import com.antivocale.app.transcription.CatalogModelInfo
 import com.antivocale.app.transcription.ModelFamilySupport
 import com.antivocale.app.transcription.BuiltInBackendIds
 import com.antivocale.app.transcription.CatalogVariantUi
+import com.antivocale.app.transcription.CohereVariantLanguages
 import com.antivocale.app.transcription.standaloneVariantTitle
 import com.antivocale.app.transcription.LlmTranscriptionBackend
 import com.antivocale.app.transcription.ModelFamilyDetector
@@ -1790,9 +1791,39 @@ class ModelViewModel @Inject constructor(
                 // path slot pointing at the still-valid saved copy.
                 val activePath = SherpaModelManager.of(entryId).resolveActiveModelPath(context)
                     ?: savedPathInfo(entryId, savedPath)?.path
-                if (variant != null && savedPath != null && savedPath.contains(variant.dirName)) {
-                    if (activePath != null) {
-                        preferencesManager.saveSherpaModelPath(entryId, activePath)
+                // The saved-variant predicate, hoisted (TASK-1319): one
+                // spelling for the guard and the arm below.
+                val deletedVariantWasSaved =
+                    variant != null && savedPath != null && savedPath.contains(variant.dirName)
+                // TASK-1319: the fallback above answers catalog order with no
+                // language check, and every Cohere variant is a distinct
+                // single-language bundle, so saving it unchanged would decode
+                // the user's language with the wrong model. The rule judges a
+                // SIBLING TAKEOVER only (the deleted variant WAS the saved
+                // one): when the deleted variant was not the saved one, the
+                // resolved path may be the incumbent saved variant itself,
+                // which the rule has no business judging and the card slot
+                // keeps its plain re-resolution. A takeover on the COHERE
+                // entry is accepted only through the SAME shared-language
+                // rule the orchestrator's corrupt-bundle heal rides
+                // (CohereVariantLanguages, TASK-1177 born, ONE copy); an
+                // incompatible sibling means NO fallback, and the arm below
+                // takes its no-model branch exactly as a null resolution
+                // does. Every other entry keeps the plain fallback.
+                val fallbackPath = if (variant != null && deletedVariantWasSaved &&
+                    BuiltInBackendIds.isCohereTranscribe(entryId)) {
+                    // deletedVariantWasSaved already implies variant != null;
+                    // the re-check exists for the smart cast.
+                    activePath?.takeIf { candidate ->
+                        CohereVariantLanguages.siblingSharesLanguage(
+                            variant.dirName, File(candidate).name)
+                    }
+                } else {
+                    activePath
+                }
+                if (deletedVariantWasSaved) {
+                    if (fallbackPath != null) {
+                        preferencesManager.saveSherpaModelPath(entryId, fallbackPath)
                     } else {
                         preferencesManager.clearSherpaModelPath(entryId)
                         _uiState.update { it.copy(modelPath = "", modelName = "") }
@@ -1807,7 +1838,7 @@ class ModelViewModel @Inject constructor(
                         }
                     }
                 }
-                updateEntry(entryId) { it.copy(modelPath = activePath) }
+                updateEntry(entryId) { it.copy(modelPath = fallbackPath) }
                 // TASK-1225: the standalone delete snackbar rides the shared
                 // resolver (a cohere variant title alone is a bare language name).
                 val displayName = context.standaloneVariantTitle(entryId, variantName)
