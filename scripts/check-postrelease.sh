@@ -16,7 +16,9 @@
 #      at the snapshot bump);
 #   4. the upstream fdroiddata recipe carries the version and the full
 #      cross-check passes (bot landed; absent is a WARNING, not a failure:
-#      the bot lands within ~a day of the tag).
+#      the bot lands within ~a day of the tag);
+#   5. a local release tag pointing at a DIFFERENT commit than origin's
+#      aborts the check BEFORE the forced tag fetch can overwrite it.
 #
 # Exit 0 all green; 1 any hard failure; 2 usage.
 
@@ -33,6 +35,32 @@ cd "$APP_REPO"
 # No --tags: moving tags the repo also carries (nightly) would clobber and
 # fail the fetch; this check needs origin/main and the ONE release tag.
 git fetch -q origin main
+# The tag refspec below is forced (+), so a local $TAG pointing at a
+# different commit than origin's would be silently overwritten (TASK-1262,
+# maintainer decision 2026-12-27: warn and stop). Annotated tags carry the
+# commit on the ^{} line; a lightweight tag's own line is already the commit.
+LOCAL_TAG_SHA="$(git rev-parse -q --verify "refs/tags/$TAG^{commit}" 2>/dev/null || true)"
+if [ -n "$LOCAL_TAG_SHA" ]; then
+  # Fail closed: if origin cannot be queried, the remote tag state is
+  # unknown, and proceeding would let the forced fetch below overwrite a
+  # possibly diverged local tag (an EMPTY answer, tag absent, still proceeds;
+  # the fetch itself then reports it).
+  if ! REMOTE_LINES="$(git ls-remote origin "refs/tags/$TAG" "refs/tags/$TAG^{}" 2>/dev/null)"; then
+    echo "FAIL: cannot query origin for tag $TAG (network/auth); refusing to risk overwriting the local tag" >&2
+    exit 1
+  fi
+  REMOTE_TAG_SHA="$(awk -F'\t' -v ref="refs/tags/$TAG" '
+    $2 == ref { plain = $1 }
+    $2 == ref "^{}" { peeled = $1 }
+    END { if (peeled != "") print peeled; else print plain }
+  ' <<<"$REMOTE_LINES")"
+  if [ -n "$REMOTE_TAG_SHA" ] && [ "$REMOTE_TAG_SHA" != "$LOCAL_TAG_SHA" ]; then
+    echo "FAIL: local tag $TAG points at $LOCAL_TAG_SHA but origin's points at $REMOTE_TAG_SHA." >&2
+    echo "The fetch below would silently overwrite the local tag, so the check stops here." >&2
+    echo "Resolve by hand (compare both commits, then delete or re-point the local tag) and re-run." >&2
+    exit 1
+  fi
+fi
 if ! git fetch -q origin "+refs/tags/$TAG:refs/tags/$TAG"; then
   echo "FAIL: cannot fetch tag $TAG from origin (not pushed yet, or network/auth)" >&2
   exit 1

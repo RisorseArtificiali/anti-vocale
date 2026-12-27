@@ -511,7 +511,10 @@ Proof: Play Console shows the new release in review/published.
 - **Close the day deterministically: `scripts/check-postrelease.sh vX.Y.Z`
   must print POST-RELEASE STATE OK** (exit 0). It asserts the merge-back, the
   next-SNAPSHOT versionName, the single renamed catalog index, and upstream
-  fdroiddata carrying the version with a green cross-check. The upstream leg
+  fdroiddata carrying the version with a green cross-check, and it refuses to
+  run when a local release tag points at a different commit than origin's
+  (a hard stop: resolve the tag by hand, the script will not overwrite it).
+  The upstream leg
   WARNs while the checkupdates bot has not landed yet (~a day after the tag):
   re-run later until it turns OK. This replaces the manual eye-proof that
   preceded it (`git log vX.Y.Z --not main` empty).

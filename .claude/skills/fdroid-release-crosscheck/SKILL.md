@@ -96,7 +96,9 @@ DOPO:
   post-release state: tag fully merged into main, versionName is the next
   SNAPSHOT, exactly one index-*.json not named for the released version,
   and upstream's recipe present and green (absent = WARN, the bot lands
-  within ~a day; re-run later). The runbook's Post-release section OWNS
+  within ~a day; re-run later). A local release tag diverging from origin's
+  is a hard stop resolved by hand, never an overwrite by the script. The
+  runbook's Post-release section OWNS
   this step (docs/release-runbook.md): every release path terminates at
   the script printing POST-RELEASE STATE OK.
 
