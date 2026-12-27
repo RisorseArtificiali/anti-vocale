@@ -66,6 +66,11 @@ class AskTranscriptsViewModel @Inject constructor(
      *  not resurrect when the abandoned generation completes). */
     private var askJob: kotlinx.coroutines.Job? = null
 
+    /** TASK-1311: test seam (the PinOverrides.cache precedent): the
+     *  cancellation test bounds its wait on the job settling, not on a
+     *  wall-clock guess. */
+    internal val askJobForTest: kotlinx.coroutines.Job? get() = askJob
+
     private val _state = MutableStateFlow<AskState>(AskState.Idle)
     val state: StateFlow<AskState> = _state.asStateFlow()
 
@@ -125,6 +130,13 @@ class AskTranscriptsViewModel @Inject constructor(
                         AskState.Error(e.message ?: "generation failed")
                     },
                 )
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                // TASK-1311: the cancel path (reset dismissing the dialog)
+                // sets Idle AFTER the job cancels; the old generic arm ran
+                // on the cancelled job and overwrote that Idle with Error
+                // (a bare cancellation carries a null message, so the user
+                // read "unknown error"). Propagate like the backup arms.
+                throw e
             } catch (e: Exception) {
                 _state.value = AskState.Error(e.message ?: "unknown error")
             }

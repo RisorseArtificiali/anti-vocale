@@ -1,12 +1,15 @@
 package com.antivocale.app.data.download
 
 import java.io.File
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -128,6 +131,28 @@ class PinOverridesTest {
         assertFalse("an unfetchable channel yields no verdict", PinOverrides.verdictFor("d", "f", shaA))
         PinOverrides.onDemand()
         assertEquals("no refetch loop on the degraded channel", 1, fetches)
+    }
+
+    /**
+     * TASK-1311 AC#2 pin: a failed fetch deliberately degrades to the
+     * bundled seed (the KDoc contract), but a CANCELLED consultation is
+     * not a failed fetch. The old fold cached the bundled seed under the
+     * mutex, degrading the whole process's pin channel for its remaining
+     * life; the cancellation now propagates and the next consultation
+     * fetches for real.
+     */
+    @Test
+    fun `a cancellation during the fetch propagates instead of caching the bundled seed`() {
+        PinOverrides.fetcher = { throw CancellationException("scope cancelled mid-fetch") }
+        PinOverrides.cache = null
+        try {
+            assertThrows(CancellationException::class.java) {
+                runBlocking { PinOverrides.onDemand() }
+            }
+            assertNull("the cancelled consultation leaves no poisoned cache", PinOverrides.cache)
+        } finally {
+            PinOverrides.fetcher = null
+        }
     }
 
     @get:Rule

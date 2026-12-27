@@ -59,6 +59,7 @@ import com.antivocale.app.ui.theme.fromName
 import com.antivocale.app.ui.theme.ThemeType
 import com.antivocale.app.util.LanguageNames
 import com.antivocale.app.util.LocaleManager
+import com.antivocale.app.util.onFailureRethrowingCancel
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.io.File
 import javax.inject.Inject
@@ -617,9 +618,13 @@ class SettingsViewModel @Inject constructor(
             // Look back 30 days: enough history to matter, bounded so the card
             // does not haunt users forever after one old incident.
             val since = System.currentTimeMillis() - 30L * 24 * 3600 * 1000
+            // TASK-1311: the guard keeps a cancelled count from landing as
+            // the 0 default (the same discipline the runCatching failure
+            // arms took at TASK-1137); a cancelled scope keeps the last
+            // real count instead of reporting a fresh zero.
             _backgroundKills.value = runCatching {
                 logDao.countInterruptedSince(since)
-            }.getOrDefault(0)
+            }.onFailureRethrowingCancel().getOrDefault(0)
         }
     }
 
@@ -1258,6 +1263,12 @@ class SettingsViewModel @Inject constructor(
                 // Clear success message after delay
                 kotlinx.coroutines.delay(2000)
                 _uiState.update { it.copy(saveSuccess = null) }
+            } catch (e: CancellationException) {
+                // TASK-1311: a cancelled scope (the page closing mid-save)
+                // is not a user-facing failure; it propagates like the
+                // backup arms' discipline instead of landing in
+                // error_save_settings with saveSuccess=false.
+                throw e
             } catch (e: Exception) {
                 _uiState.update { it.copy(
                     isSaving = false,
@@ -1694,6 +1705,10 @@ class SettingsViewModel @Inject constructor(
                 // Clear success message after delay
                 kotlinx.coroutines.delay(2000)
                 _uiState.update { it.copy(saveSuccess = null) }
+            } catch (e: CancellationException) {
+                // TASK-1311: the saveKeepAliveTimeout discipline; a
+                // cancelled scope is not an error_save_theme outcome.
+                throw e
             } catch (e: Exception) {
                 _uiState.update { it.copy(
                     isSaving = false,

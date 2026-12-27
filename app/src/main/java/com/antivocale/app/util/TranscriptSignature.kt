@@ -66,7 +66,8 @@ object TranscriptSignature {
             position = preferences.signaturePosition.first()
                 .ifBlank { com.antivocale.app.data.PreferencesManager.DEFAULT_SIGNATURE_POSITION },
         )
-    }.getOrDefault(Spec("", com.antivocale.app.data.PreferencesManager.DEFAULT_SIGNATURE_POSITION))
+    }.onFailureRethrowingCancel()
+        .getOrDefault(Spec("", com.antivocale.app.data.PreferencesManager.DEFAULT_SIGNATURE_POSITION))
         .also {
             lastResolved = it
             lastResolvedIsLive = true

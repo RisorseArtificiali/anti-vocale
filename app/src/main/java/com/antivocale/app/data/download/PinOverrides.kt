@@ -1,6 +1,7 @@
 package com.antivocale.app.data.download
 
 import android.content.Context
+import com.antivocale.app.util.onFailureRethrowingCancel
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -109,7 +110,13 @@ object PinOverrides {
         // degraded for this process, exactly today's behavior.
         fetchMutex.withLock {
             if (cache != null) return
+            // TASK-1311: a FAILED fetch deliberately degrades to the bundled
+            // seed (the contract above); a CANCELLED consultation is not a
+            // failed fetch. Without the guard a cancelled caller caches the
+            // bundled seed under this mutex, degrading the process's whole
+            // pin channel for its remaining life.
             cache = runCatching { (fetcher ?: ::defaultFetch)(RAW_URL) }
+                .onFailureRethrowingCancel()
                 .getOrNull()?.let(::parse) ?: bundledSeed()
         }
     }
