@@ -2453,26 +2453,53 @@ class TranscriptionOrchestrator @Inject constructor(
         val backendReady = activeBackend?.isReady() ?: false
         val preferredBackendId = backendOverride ?: preferencesManager.transcriptionBackend.first()
         val activeBackendId = activeBackend?.id
-        // TASK-1164-interim (TASK-1176): the Cohere catalog id and the llm
-        // backend id are ONE lane while the interim rides it. The preference
-        // keeps the entry id (the activation writes it; TASK-1161) while the
-        // loaded instance reports "llm" (setActiveBackend keys on the
+        // TASK-1164 slice 2 (the simplify round's efficiency pass): resolve
+        // the cohere keyed lane ONCE per residency evaluation and share it
+        // between the two checks that compare it. The interim's two
+        // comparisons read in-memory preferences; slice 2 made each side a
+        // KEYED READ plus a directory walk, so resolving twice per warm
+        // request would be real duplicated per-request IO. Null for every
+        // other id: no walk is paid unless the cohere id is preferred.
+        val cohereKeyedBundle = if (preferredBackendId == BuiltInBackendIds.COHERE_TRANSCRIBE) {
+            cohereKeyedBundlePath()
+        } else {
+            null
+        }
+        // TASK-1164 slice 2, the NAMED cohere seam (kept from the
+        // TASK-1176 interim by the maintainer-approved "one identity,
+        // shared engine" scope): the preference carries the entry id while
+        // the loaded instance reports "llm" (setActiveBackend keys on the
         // INSTANCE id), so that pair is not a mismatch, or every request
-        // would unload and reload the model. The first-class backend of
-        // TASK-1164 retires this seam.
+        // would unload and reload the model. A separate
+        // TranscriptionBackend instance carrying the cohere id would
+        // retire the seam, but lifting the exec lane out of LlmManager is
+        // its own deferred task, recorded in the task notes; the seam
+        // stays NAMED here and in the load dispatch below.
         val laneEquivalent = preferredBackendId == BuiltInBackendIds.COHERE_TRANSCRIBE &&
             activeBackendId == LlmTranscriptionBackend.BACKEND_ID &&
             // TASK-1176 review F2 (the TASK-626 class): the lane seam must
-            // not vouch for a warm engine holding a DIFFERENT bundle. The
-            // loaded path must still be the preference's model path, or the
-            // seam folds and the id mismatch reloads.
-            llmManager.getModelPath() == preferencesManager.modelPath.first()
+            // not vouch for a warm engine holding a DIFFERENT bundle.
+            // TASK-1164 slice 2, FAIL-CLOSED (the pre-suite review's F2):
+            // the cohere identity lives in the KEYED variant directory, so
+            // both sides compare BUNDLE against BUNDLE, the warm engine's
+            // litertlm file against the bundle resolved inside the keyed
+            // dir (never a directory against a file: that mismatch would
+            // reload on every request). A keyed lane that resolves nothing
+            // folds the seam too: vouching on the id pair alone would let
+            // a warm engine of unknown bundle (a Gemma selection gone
+            // warm, a TEST_SPI write, a partial restore) serve the request
+            // credited as Cohere, and the exec lane re-reads the bundle
+            // per call, so the sherpa blank-side serve-warm analogy does
+            // not reach it. The fold answers the honest no-model verdict
+            // through the keyed-only load below.
+            cohereKeyedBundle?.let { it == llmManager.getModelPath() } ?: false
         val backendMismatch = hasBackend && activeBackendId != preferredBackendId && !laneEquivalent
         // TASK-626: the backend id alone is not a residency identity. Switching
         // variant within one entry (useModel) or writing the saved path directly
         // (TEST_SPI) keeps the id and swaps the model: a warm backend would keep
         // decoding with the OLD recognizer while the UI names the new variant.
-        val variantMismatch = !backendMismatch && variantChanged(activeBackend, preferredBackendId)
+        val variantMismatch = !backendMismatch &&
+            variantChanged(activeBackend, preferredBackendId, cohereKeyedBundle)
         // TASK-546 AC3: the configured language is the third identity
         // component, compared by VALUE: a re-run override must reach the
         // recognizer, and the next ordinary request must recover the
@@ -2515,17 +2542,16 @@ class TranscriptionOrchestrator @Inject constructor(
                 BuiltInBackendIds.WHISTLE -> loadWhistleBackend(context, languageOverride)
                 // The LLM backend ("llm") stores its model in the generic preference.
                 LlmTranscriptionBackend.BACKEND_ID -> loadLlmBackend(context)
-                // TASK-1164-interim (TASK-1176): the Cohere entry rides the
-                // llm lane at LOAD too. Its catalog descriptor exists (BuiltIn-
-                // BackendIds.ALL) but no TranscriptionBackend INSTANCE carries
-                // the id, so the registry fallthrough ends at setActiveBackend's
-                // backends[id] lookup with "Unknown backend: cohere-transcribe"
-                // (proven on device, the 2026-12-12 regression battery). Naming
-                // the arm here routes the load through the generic modelPath ->
-                // LiteRT init -> DETECTION_MARKER -> OMNI_RUNNER chain, the same
-                // lane the useModel activation and the benchmark (Benchmark-
-                // ViewModel) already ride. TASK-1164's first-class migration
-                // retires this arm.
+                // TASK-1164 slice 2, the NAMED load arm (kept deliberately:
+                // the "one identity, shared engine" scope): no
+                // TranscriptionBackend INSTANCE carries the cohere id, so
+                // the registry fallthrough would end at setActiveBackend's
+                // backends[id] lookup with "Unknown backend:
+                // cohere-transcribe" (proven on device, the 2026-12-12
+                // regression battery). The identity is first-class now
+                // (the keyed lane through every door); the ENGINE stays
+                // the llm one, and a separate instance remains its own
+                // deferred task, recorded in the task notes.
                 BuiltInBackendIds.COHERE_TRANSCRIBE -> loadCohereBackend(context)
                 // TASK-681: the LAN-offload backend; its loader owns the
                 // not-enabled verdict so a disabled service can never fall
@@ -2572,19 +2598,27 @@ class TranscriptionOrchestrator @Inject constructor(
      */
     private suspend fun variantChanged(
         activeBackend: TranscriptionBackend?,
-        preferredBackendId: String
+        preferredBackendId: String,
+        cohereKeyedBundle: String?,
     ): Boolean {
         val loaded = activeBackend?.getModelPath()?.takeIf { it.isNotBlank() } ?: return false
         val expected = when {
             preferredBackendId == LlmTranscriptionBackend.BACKEND_ID ->
                 preferencesManager.modelPath.first()
-            // TASK-1176 lead review F2: the cohere id rides the SAME generic
-            // preference (the F2/F6 check compares it against the warm llm
-            // instance). The keyed sherpa path is a variant DIRECTORY and
-            // would manufacture a per-request reload against the warm
-            // engine's litertlm FILE path.
+            // TASK-1164 slice 2: the cohere id's saved identity is the KEYED
+            // variant directory, so the expected side is the BUNDLE resolved
+            // inside it (bundle against the warm engine's litertlm FILE,
+            // never a directory against a file: the interim's generic-lane
+            // comparison manufactured exactly that reload, TASK-1176 F2).
+            // The value is pre-resolved by the caller and shared with the
+            // [laneEquivalent] seam, so one residency evaluation pays one
+            // keyed read plus one walk. A keyed lane that resolves nothing
+            // answers the null convention above (no claim); unreachable in
+            // practice for this id, since the fail-closed seam has already
+            // folded and reloaded on a blank keyed lane before this check
+            // can run.
             preferredBackendId == BuiltInBackendIds.COHERE_TRANSCRIBE ->
-                preferencesManager.modelPath.first()
+                cohereKeyedBundle
             else -> backendRegistry.byBackendId(preferredBackendId)
                 ?.modelPathFlow?.invoke(preferencesManager)?.first()
         } ?: return false
@@ -2697,28 +2731,6 @@ class TranscriptionOrchestrator @Inject constructor(
     }
 
     /**
-     * TASK-1164-interim (TASK-1176, lead review F1): the Cohere bundle
-     * location depends on WHO activated it. The UI path (useModel ->
-     * useGemmaVariant) writes the GENERIC modelPath (the litertlm FILE);
-     * the headless shortcut trampoline (ModelActivator.activate's
-     * BundledCatalog arm) writes ONLY the keyed sherpaModelPath (the
-     * variant DIRECTORY). Prefer the keyed copy resolved to its litertlm
-     * file, fall back to the generic one: loading the generic default
-     * blindly after a headless activation would serve the GEMMA bundle
-     * credited as Cohere. TASK-1164's first-class backend retires this.
-     *
-     * TASK-1177: the load rides the TASK-661 heal contract (INTERIM: the
-     * second copy of the heal skeleton beside [healModelDir], inline because
-     * no BackendDescriptor exists for the keyed-preference lane and
-     * TASK-1164 retires it. One gap vs the sherpa arm: the sibling switch
-     * does not stamp the History row's switchedToSibling note). The backend's
-     * pin gate types a corrupt bundle [TranscriptionException.CorruptModelFiles];
-     * only that verdict deletes anything (the dir goes, the Models tab
-     * re-offers the download) and a validating sibling variant takes over
-     * with ONE transparent retry. No nested heal: a corrupt sibling gets
-     * its own heal chain on the next request (the sherpa arm's bound).
-     */
-    /**
      * Review round (TASK-1177): the language set of a Cohere variant dir, for
      * the sibling switch's cross-language guard. Empty when the dir names no
      * variant (the conservative answer: no switch).
@@ -2752,16 +2764,45 @@ class TranscriptionOrchestrator @Inject constructor(
         return bundle.absolutePath
     }
 
-    private suspend fun loadCohereBackend(context: Context): Result<Unit> {
-        val keyed = preferencesManager
-            .sherpaModelPath(BuiltInBackendIds.COHERE_TRANSCRIBE).first()
-        // litertlmBundleIn guards isDirectory itself, so a FILE value in the
-        // keyed preference resolves to null here and falls to the generic
-        // lane below (the interim TASK-1176 contract).
-        val fromKeyedDir = keyed
+    /**
+     * TASK-1164 slice 2: the Cohere lane's saved identity, ONE lane for
+     * every door (the interim's split persistence is retired). The KEYED
+     * preference holds the variant directory; this resolves the .litertlm
+     * bundle inside it, the same bundle-against-bundle identity the
+     * [laneEquivalent] seam and [variantChanged] compare, so the load and
+     * the residency checks can never disagree about what "the same model"
+     * means. Null when the keyed lane is blank or its directory resolves
+     * no bundle: every consumer treats that as NO identity (the seam folds
+     * fail-closed, the load answers the honest no-model verdict).
+     */
+    private suspend fun cohereKeyedBundlePath(): String? =
+        preferencesManager.sherpaModelPath(BuiltInBackendIds.COHERE_TRANSCRIBE).first()
             ?.let { dir -> LlmTranscriptionBackend.litertlmBundleIn(java.io.File(dir))?.absolutePath }
-        val modelPath = fromKeyedDir
-            ?: llmLaneModelPath()
+
+    /**
+     * TASK-1164 slice 2 (the interim TASK-1176 loader it replaces): the
+     * load reads the KEYED lane only. Every door now writes it (the Models
+     * tab, the completion, the shortcut, the SPI), the startup
+     * CohereIdentityCarryOver heals what older builds left in the generic
+     * slot, and a generic value is the GEMMA lane's alone: falling back to
+     * it after a headless activation would serve the Gemma bundle credited
+     * as Cohere, the exact class the interim's preferred-keyed ordering
+     * closed.
+     *
+     * TASK-1177: the load rides the TASK-661 heal contract (the second
+     * copy of the heal skeleton beside [healModelDir], kept inline because
+     * no TranscriptionBackend instance carries the cohere id: the
+     * deliberate slice-2 seam, its own deferred task. One gap vs the
+     * sherpa arm: the sibling switch does not stamp the History row's
+     * switchedToSibling note). The backend's pin gate types a corrupt
+     * bundle [TranscriptionException.CorruptModelFiles]; only that verdict
+     * deletes anything (the dir goes, the Models tab re-offers the
+     * download) and a validating sibling variant takes over with ONE
+     * transparent retry. No nested heal: a corrupt sibling gets its own
+     * heal chain on the next request (the sherpa arm's bound).
+     */
+    private suspend fun loadCohereBackend(context: Context): Result<Unit> {
+        val modelPath = cohereKeyedBundlePath()
             ?: return Result.failure(TranscriptionException.NotInitialized())
         val load = backendManager.setActiveBackend(
             backendId = LlmTranscriptionBackend.BACKEND_ID,
@@ -2817,16 +2858,10 @@ class TranscriptionOrchestrator @Inject constructor(
             )
         } else {
             preferencesManager.clearSherpaModelPath(BuiltInBackendIds.COHERE_TRANSCRIBE)
-            // TASK-1241: when this load came from the GENERIC lane
-            // (fromKeyedDir == null), that slot holds the deleted bundle's
-            // path (possibly this lane's own heal write). Leaving it dangling
-            // would surface a raw file-not-found on the llm lane instead of
-            // the coherent no-model state (ModelActivator.deactivateLlm's
-            // contract). The keyed lane's value belongs to another model
-            // and stays.
-            if (fromKeyedDir == null) {
-                preferencesManager.clearModelPath()
-            }
+            // TASK-1164 slice 2: the generic slot is the GEMMA lane's and
+            // stays untouched here (the interim's clear-it-when-this-load-
+            // came-from-it branch died with the generic fallback); a value
+            // this lane never reads cannot dangle for it.
             // Mirror the Models-tab delete's share-surface retirement (the
             // alias must not stay selectable for a not-installed model).
             shareTargetManager.onModelDeletedNow(BuiltInBackendIds.COHERE_TRANSCRIBE)

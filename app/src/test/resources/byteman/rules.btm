@@ -196,7 +196,9 @@ ENDRULE
 # launch. NOT a discrimination point (the combine collector can enter its
 # sweep before this marker lands, a lost race observed on the first red
 # run); the born-from-the-write discrimination lives in the fresh-token
-# check of the sweepborn rule.
+# check of the sweepborn rule. TASK-1164 slice 2: the COHERE arm's write
+# is saveSherpaModelPath, so this saveModelPath rule never fires for it
+# (the marker stays null there by design; the test never asserts it).
 RULE mark the completion write committed
 CLASS com.antivocale.app.data.FakePreferencesManager
 METHOD saveModelPath

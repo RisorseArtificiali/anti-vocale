@@ -36,7 +36,6 @@ import com.antivocale.app.data.ModelFamily
 import com.antivocale.app.transcription.BackendRegistry
 import com.antivocale.app.transcription.CatalogModelInfo
 import com.antivocale.app.transcription.ModelFamilySupport
-import com.antivocale.app.transcription.ActiveModelIdentity
 import com.antivocale.app.transcription.BuiltInBackendIds
 import com.antivocale.app.transcription.CatalogVariantUi
 import com.antivocale.app.transcription.standaloneVariantTitle
@@ -400,11 +399,13 @@ class ModelViewModel @Inject constructor(
      *  generic llm path alike (TASK-1301, pinned by
      *  ModelViewModelLlmSavedPathWindowBytemanTest). TASK-1310 closed the
      *  last lane: the cohere entry's KEYED family rides the combine too
-     *  (through [sweepSavedPathFlow], the lane its fallback read serves),
-     *  so its writers (the orchestrator's corrupt-sibling heal, the Delete
-     *  arm's keyed re-save/clear, ModelActivator's headless
-     *  activateCatalog, the debug SPI op) are covered by the same
-     *  mechanism, pinned by ModelViewModelCohereKeyedPathWindowBytemanTest.
+     *  (through [savedPathPreferenceFlow], the lane its fallback read
+     *  serves; TASK-1164 slice 2 collapsed the dual-lane mapping that once
+     *  needed a sweep-facing twin), so its writers (the orchestrator's
+     *  corrupt-sibling heal, the Delete arm's keyed re-save/clear,
+     *  ModelActivator's headless activateCatalog, the debug SPI op, and
+     *  since slice 2 the completion and the Use action) are covered by the
+     *  same mechanism, pinned by ModelViewModelCohereKeyedPathWindowBytemanTest.
      *  Declared above the init block that launches the sweeps: those
      *  coroutines run on Dispatchers.IO and must not see a
      *  half-constructed this. */
@@ -430,7 +431,8 @@ class ModelViewModel @Inject constructor(
      *  post-commit generic values too (pinned by
      *  ModelViewModelLlmSavedPathWindowBytemanTest). TASK-1310: the
      *  cohere-transcribe id rides the combine under its KEYED lane (the
-     *  one its card's sweep reads, through [sweepSavedPathFlow]), so the
+     *  one its card's sweep reads, through [savedPathPreferenceFlow] since
+     *  TASK-1164 slice 2 collapsed the dual-lane mapping), so the
      *  map carries post-commit keyed cohere values as well (pinned by
      *  ModelViewModelCohereKeyedPathWindowBytemanTest).
      *  Membership-over-value,
@@ -543,19 +545,19 @@ class ModelViewModel @Inject constructor(
         // TASK-1301: the llm entry rides the GENERIC model-path preference
         // (a file path) under its own id, so its writes fire this collector
         // too and refreshGemmaEntry reads post-commit values like the keyed
-        // arm. TASK-1310: the cohere entry rides its KEYED family through
-        // [sweepSavedPathFlow] (the lane refreshCatalogEntry's fallback
-        // reads), so every keyed write for it (the orchestrator's
-        // corrupt-sibling heal, deleteModel's keyed arm, ModelActivator's
-        // headless activateCatalog, the debug SPI op) fires this collector
-        // and the card re-derives from post-commit values like every other
-        // entry; the GENERIC lane it shares with the llm id stays served by
-        // [savedPathPreferenceFlow] for the pill, and the orchestrator's
-        // warm-load identity reads the same generic lane directly.
+        // arm. TASK-1310 gave the cohere entry this keyed-lane ride while
+        // its pill still read the generic lane; TASK-1164 slice 2 collapsed
+        // that split: cohere's saved lane IS the keyed family through
+        // [savedPathPreferenceFlow], so every keyed write for it (the
+        // orchestrator's corrupt-sibling heal, deleteModel's keyed arm,
+        // ModelActivator's headless activateCatalog, the debug SPI op, and
+        // since this slice the completion and the Use action too) fires
+        // this collector and the card re-derives from post-commit values
+        // like every other entry.
         viewModelScope.launch(Dispatchers.IO) {
             val savedPathFlows: List<Flow<Pair<String, String?>>> = BuiltInBackendIds.ALL
                 .map { entryId ->
-                    sweepSavedPathFlow(entryId).map { path -> entryId to path }
+                    savedPathPreferenceFlow(entryId).map { path -> entryId to path }
                 }
             combine(*savedPathFlows.toTypedArray()) { pairs -> pairs.toMap() }
                 .distinctUntilChanged()
@@ -741,26 +743,23 @@ class ModelViewModel @Inject constructor(
                     // completed directory for its bundle (the 1.19.1
                     // no-disk-read-on-Main class).
                     viewModelScope.launch(Dispatchers.IO) {
-                        if (com.antivocale.app.transcription.BuiltInBackendIds.isLlm(entryId) ||
-                            com.antivocale.app.transcription.BuiltInBackendIds.isCohereTranscribe(entryId)
-                        ) {
-                            // TASK-1161: the llm family owns the GENERIC
-                            // model-path preference. The Cohere entry joins
-                            // the llm arm (NOT the keyed sherpa family): a
-                            // keyed write would arm the share alias while
-                            // the engine can only load the bundle through
-                            // the llm lane, and sharing into a sherpa load
-                            // of a litertlm file fails (the review class).
-                            // TASK-1241: Complete(modelDir) carries the
-                            // variant DIRECTORY, and this preference is a
-                            // FILE path (LlmManager's size gate reads it
-                            // directly, and a directory answers 4096
-                            // bytes). Resolve through the shared bundle
-                            // resolver (the same walk the orchestrator's
-                            // llm loads and the benchmark coordinator
-                            // use); a completion that finds no bundle
-                            // writes NOTHING rather than an unloadable
-                            // directory.
+                        if (com.antivocale.app.transcription.BuiltInBackendIds.isLlm(entryId)) {
+                            // TASK-365: the Gemma entry owns the GENERIC
+                            // model-path preference. TASK-1241:
+                            // Complete(modelDir) carries the variant
+                            // DIRECTORY, and this preference is a FILE path
+                            // (LlmManager's size gate reads it directly, and
+                            // a directory answers 4096 bytes). Resolve
+                            // through the shared bundle resolver (the same
+                            // walk the orchestrator's llm loads and the
+                            // benchmark coordinator use); a completion that
+                            // finds no bundle writes NOTHING rather than an
+                            // unloadable directory. TASK-1164 slice 2: the
+                            // Cohere entry left this arm for the keyed
+                            // family below (one identity: its completion,
+                            // activation and load all ride the keyed variant
+                            // directory now, so a Gemma selection survives a
+                            // Cohere one and the reverse).
                             val bundle = LlmTranscriptionBackend.litertlmBundleIn(file)
                             if (bundle != null) {
                                 preferencesManager.saveModelPath(bundle.absolutePath)
@@ -1119,51 +1118,24 @@ class ModelViewModel @Inject constructor(
     private fun savedPathInfo(entryId: String, path: String?): CatalogModelInfo? =
         path?.let { SherpaModelManager.of(entryId).getModelInfo(it) }
 
-    /** The saved-path preference lane an entry's path lives in: the llm
-     *  family's ids own the GENERIC model-path preference (a FILE path;
-     *  TASK-365 Gemma, TASK-1161/1179 cohere, whose keyed read once
-     *  returned null and kept the variant card inactive), every other
-     *  entry its keyed sherpa path. The ONE owner of the
-     *  savedModelPath-facing mapping: the lane choice lived as parallel
-     *  inline predicates at the path collector and [savedModelPath], and
-     *  the next generic-lane entry adding one more copy is the missed-one
-     *  class [BuiltInBackendIds]'s KDoc warns about. Since TASK-1310 the
-     *  path collector reads [sweepSavedPathFlow], the owner of the
-     *  sweep-facing mapping: cohere's sweep lane is the KEYED family while
-     *  this mapping keeps the GENERIC one, so for that one id the two
-     *  owners answer different questions (the pill's engine file here, the
-     *  sweep's saved-path join source there). */
+    /** The saved-path preference lane an entry's path lives in: the Gemma
+     *  entry (the llm id) owns the GENERIC model-path preference (a FILE
+     *  path; TASK-365), every other entry its keyed sherpa path. The
+     *  MAPPING itself is the registry descriptors' ([BackendDescriptor
+     *  .modelPathFlow] owns the same lane per id); this is the ONE
+     *  ViewModel-side consumer of it, serving the pill's [savedModelPath]
+     *  and the path collector below so the two can never disagree, and
+     *  the next generic-lane entry adding one more inline copy is the
+     *  missed-one class [BuiltInBackendIds]'s KDoc warns about. TASK-1164
+     *  slice 2: the Cohere entry joined the keyed family (its completion,
+     *  activation and load all ride the keyed variant directory),
+     *  retiring the TASK-1310 dual-lane split whose sweep-facing twin
+     *  this mapping absorbed. */
     private fun savedPathPreferenceFlow(entryId: String): Flow<String?> =
-        if (BuiltInBackendIds.isLlm(entryId) || BuiltInBackendIds.isCohereTranscribe(entryId)) {
+        if (BuiltInBackendIds.isLlm(entryId)) {
             preferencesManager.modelPath
         } else {
             preferencesManager.sherpaModelPath(entryId)
-        }
-
-    /** TASK-1310: the saved-path lane the card's SWEEP derivation reads
-     *  for [entryId]: [refreshGemmaEntry] consumes the GENERIC preference
-     *  for the llm id, and [refreshCatalogEntry]'s fallback consumes the
-     *  KEYED family for every other entry, cohere included. Cohere is the
-     *  ONE entry whose sweep lane differs from [savedPathPreferenceFlow]'s
-     *  mapping: its dual-lane truth keeps the GENERIC preference for the
-     *  engine's litertlm FILE (the Active pill's [savedModelPath] and the
-     *  orchestrator's warm-load identity) while the KEYED preference holds
-     *  the variant DIRECTORY the sweep's saved-path join validates. The
-     *  path collector combines THIS mapping so its fresh map rides the
-     *  same lane the fallback serves: every keyed cohere write (the
-     *  orchestrator's corrupt-sibling heal, deleteModel's keyed arm,
-     *  ModelActivator's headless activateCatalog, the debug SPI op) fires
-     *  the collector and the card re-derives from post-commit values, the
-     *  closure TASK-1298 gave the six keyed entries. Combining
-     *  [savedPathPreferenceFlow] instead would join the GENERIC lane: the
-     *  keyed writes would fire nothing, and after any Gemma use the card
-     *  would stop trusting a valid keyed sibling dir. TASK-1164's
-     *  first-class cohere backend retires the split. */
-    private fun sweepSavedPathFlow(entryId: String): Flow<String?> =
-        if (BuiltInBackendIds.isCohereTranscribe(entryId)) {
-            preferencesManager.sherpaModelPath(entryId)
-        } else {
-            savedPathPreferenceFlow(entryId)
         }
 
     /** Saved model-path preference flow for a catalog entry (survives restarts). */
@@ -1225,22 +1197,17 @@ class ModelViewModel @Inject constructor(
                             dir.exists() && dir.isDirectory
                         }
                     }
-                    // TASK-1179/1224: an active cohere bundle labels with
-                    // the ENTRY title composed with the variant's ("Cohere
-                    // Transcribe 2 Nano (Italiano)"); the variant title
-                    // alone is a bare language name, meaningless standalone.
-                    // The same identity derivation the card state uses, so
-                    // the line and the button cannot disagree. TASK-1225:
-                    // the composition lives in the shared standalone-title
-                    // resolver, so every standalone surface renders one form.
-                    val identity = ActiveModelIdentity.forModelsTab(active.backendId, path)
-                    // The mapper carries the ENTRY; the shared resolver is
-                    // id-keyed so this line and every other standalone
-                    // surface render one form.
-                    val cohereVariantTitle = identity.cohere?.let {
-                        ctx.standaloneVariantTitle(it.entry.id, it.variantName)
-                    }
-                    val displayName = cohereVariantTitle ?: name ?: path.substringAfterLast("/")
+                    // TASK-1164 slice 2: the display name comes from the
+                    // repository's variant-aware derivation alone (the
+                    // registry descriptor titles family plus variant, so a
+                    // cohere row reads "Cohere Transcribe 2 Nano Italiano",
+                    // the same form the History row renders). The
+                    // TASK-1179 display mapper that composed the interim's
+                    // llm-id state is deleted: the carry-over heals that
+                    // state at every start, and a mid-session hand-copied
+                    // bundle through the Gemma door keeps the llm id and
+                    // the Gemma name by the accepted out-of-scope class.
+                    val displayName = name ?: path.substringAfterLast("/")
                     val isLlm = BuiltInBackendIds.isLlm(active.backendId)
                     // The "in use" line only claims a model the files back:
                     // a saved path whose directory is gone must not assert
@@ -1713,15 +1680,16 @@ class ModelViewModel @Inject constructor(
             // shortcut trampoline shares it); resolution ladder, the
             // backend+path writes, and the demotion clear are ONE
             // implementation.
-            if (com.antivocale.app.transcription.BuiltInBackendIds.isLlm(entryId) ||
-                com.antivocale.app.transcription.BuiltInBackendIds.isCohereTranscribe(entryId)
-            ) {
-                // TASK-1161: the Cohere entry rides the llm activation lane
-                // (the generic model-path preference + the llm backend id):
-                // the engine's LiteRT init fails on the speech2text bundle
-                // and routes to the omni_runner exec lane. A sherpa catalog
-                // activation would build a directory config for a single
-                // file (the review's TASK-660 heal-wipes-download class).
+            if (com.antivocale.app.transcription.BuiltInBackendIds.isLlm(entryId)) {
+                // TASK-365: the Gemma entry rides its own activation lane
+                // (the generic model-path preference + the llm backend id).
+                // TASK-1164 slice 2: the Cohere entry left this lane for
+                // the catalog activation below (one identity: backend id
+                // cohere-transcribe plus the keyed variant directory, the
+                // same pair the shortcut and the SPI already wrote); the
+                // load side accepts the id and the slice-1 header probe
+                // routes the speech2text bundle to the omni_runner exec
+                // lane before any engine work.
                 useGemmaVariant(context, entryId, variantName)
                 return@launch
             }
@@ -2079,21 +2047,14 @@ class ModelViewModel @Inject constructor(
 
     /**
      * The Models-tab active backend id, for card active-state keyed on
-     * identity (not display name). TASK-1179 trial round: the RAW persisted
-     * id rides through [ActiveModelIdentity.forModelsTab] so a Cohere
-     * selection (persisted as the llm lane id, per the TASK-1161 interim)
-     * lights the cohere-transcribe card; every other state, including
-     * Gemma's own .litertlm lane, passes through unchanged. The load lane
-     * and the Settings pickers keep the raw id (TASK-1164 is the real
-     * consolidation).
+     * identity (not display name). The RAW persisted id: TASK-1164 slice 2
+     * made the persisted id the card identity for every door (a Cohere
+     * selection persists cohere-transcribe through the Models tab too, the
+     * pair the shortcut already wrote), retiring the TASK-1179 display
+     * mapper that re-derived the cohere id from the llm lane's path.
      */
     val activeBackendId: StateFlow<String> =
-        kotlinx.coroutines.flow.combine(
-            preferencesManager.transcriptionBackend,
-            preferencesManager.modelPath,
-        ) { backend, path ->
-            ActiveModelIdentity.forModelsTab(backend, path).backendId
-        }
+        preferencesManager.transcriptionBackend
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000),
                 PreferencesManager.DEFAULT_TRANSCRIPTION_BACKEND)
 

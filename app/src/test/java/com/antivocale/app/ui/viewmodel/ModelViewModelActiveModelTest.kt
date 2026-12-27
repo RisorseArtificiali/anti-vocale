@@ -7,6 +7,7 @@ import com.antivocale.app.R
 import com.antivocale.app.data.ActiveModelRepository
 import com.antivocale.app.data.FakeExternalRecordsProvider
 import com.antivocale.app.data.FakePreferencesManager
+import com.antivocale.app.transcription.BuiltInBackendIds
 import com.antivocale.app.transcription.staticRegistry
 import io.mockk.mockk
 import java.nio.file.Files
@@ -134,30 +135,35 @@ class ModelViewModelActiveModelTest : ViewModelTeardownTest() {
     }
 
     @Test
-    fun `an active cohere bundle labels with the entry and variant titles composed`() = runTest {
-        // TASK-1224: the cohere variant titles are bare LANGUAGE names
-        // ("Italiano"), right under the entry header on the card but
-        // meaningless standalone; the Models "In use:" line must name the
-        // MODEL, composing the entry title with the variant's. The
-        // maintainer's shape: the llm backend id with a bundle path inside
-        // the cohere storage tree (ActiveModelIdentity's laneEquivalent
-        // seam resolves the variant), exactly how a cohere pick persists.
+    fun `an active cohere bundle labels with the repository's variant-aware name`() = runTest {
+        // TASK-1164 slice 2: a cohere selection persists the cohere id plus
+        // the KEYED variant directory (the pair every door writes now; the
+        // interim's llm-id state is the startup carry-over's input, not a
+        // live UI state). The "In use:" label is the repository's
+        // variant-aware derivation, the same form the History row renders:
+        // the entry's family title plus the variant's (the bare language
+        // name alone names nothing standalone).
         runCurrent()
-        val bundle = java.io.File(
-            filesRoot, "cohere-transcribe/cohere-transcribe-nano-it/cohere.litertlm")
-        bundle.parentFile!!.mkdirs()
-        bundle.writeText("stub-bundle-bytes")
-        fakePrefs._modelPath.value = bundle.absolutePath
-        fakePrefs._transcriptionBackend.value = "llm"
+        val variantDir = java.io.File(
+            filesRoot, "cohere-transcribe/cohere-transcribe-nano-it")
+        variantDir.mkdirs()
+        java.io.File(variantDir, "cohere.litertlm").writeText("stub-bundle-bytes")
+        fakePrefs._sherpaModelPath(BuiltInBackendIds.COHERE_TRANSCRIBE).value = variantDir.absolutePath
+        fakePrefs._transcriptionBackend.value = BuiltInBackendIds.COHERE_TRANSCRIBE
         runCurrent()
 
         assertEquals(
             "str:${R.string.cohere_transcribe_name} " +
-                "(str:${R.string.cohere_transcribe_nano_it_title})",
+                "str:${R.string.cohere_transcribe_nano_it_title}",
             viewModel.activeModelLabel.value,
         )
-        // The same identity rides uiState.modelName (one derivation).
+        // The same identity rides uiState.modelName (one derivation), and
+        // the cohere row takes the DIRECTORY validity branch (isLlm false),
+        // so the status is the catalog-ready form naming the model.
         assertEquals(viewModel.activeModelLabel.value, viewModel.uiState.value.modelName)
+        assertEquals(
+            "str:${R.string.backend_model_ready}:${viewModel.activeModelLabel.value}",
+            viewModel.uiState.value.statusMessage)
     }
 
     @Test

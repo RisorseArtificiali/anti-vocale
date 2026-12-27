@@ -128,15 +128,17 @@ internal fun downloadCompletionPathViewModel(
 }
 
 /**
- * TASK-1241: the download-completion arm's llm/cohere write. The shared
- * completion handler receives DownloadState.Complete(modelDir): the
- * variant DIRECTORY. The generic model-path preference is a FILE path
- * (LlmManager's size gate reads it directly, and a directory answers 4096
- * bytes, the "model file is empty or truncated" crash the emulator
- * reproduced), so the completion arm must resolve the directory to its
+ * TASK-1241/TASK-1164 slice 2: the download-completion arm's write. The
+ * shared completion handler receives DownloadState.Complete(modelDir): the
+ * variant DIRECTORY. The GEMMA entry's generic model-path preference is a
+ * FILE path (LlmManager's size gate reads it directly, and a directory
+ * answers 4096 bytes, the "model file is empty or truncated" crash the
+ * emulator reproduced), so the llm arm must resolve the directory to its
  * bundle FILE through the shared [LlmTranscriptionBackend.litertlmBundleIn]
  * walk before saving, and a completion that finds no bundle must write
- * NOTHING.
+ * NOTHING. The Cohere entry rides the KEYED family instead (slice 2: one
+ * identity), storing the directory like every other catalog entry and
+ * leaving the generic lane to the Gemma selection that owns it.
  *
  * AC6 decision, pinned here: a finished download MAY replace the lane's
  * saved path while another llm/cohere model is active (the pre-existing
@@ -194,9 +196,14 @@ class ModelViewModelDownloadCompletionPathTest : ViewModelTeardownTest() {
     }
 
     @Test
-    fun `a cohere completion stores the bundle file, never the variant directory`() = runTest {
+    fun `a cohere completion stores the keyed variant directory and leaves the gemma lane alone`() = runTest {
+        // TASK-1164 slice 2: the cohere entry rides the keyed family like
+        // every other catalog entry (one identity: the directory IS the
+        // saved path its card, load and share alias consume). The seeded
+        // active file is a GEMMA selection: it must survive the cohere
+        // completion, the "a Gemma selection survives a Cohere selection"
+        // premise, completion side.
         val dir = completedVariantDir(filesRoot, BuiltInBackendIds.COHERE_TRANSCRIBE, "nano-de")
-        val bundle = LlmTranscriptionBackend.litertlmBundleIn(dir)!!
         viewModel = buildViewModel()
         await("the active model name to show") {
             viewModel.uiState.value.modelName.isNotBlank()
@@ -204,9 +211,12 @@ class ModelViewModelDownloadCompletionPathTest : ViewModelTeardownTest() {
         emitCompletion(BuiltInBackendIds.COHERE_TRANSCRIBE, "nano-de", dir)
         awaitCompletionProcessed(viewModel, BuiltInBackendIds.COHERE_TRANSCRIBE, "nano-de")
         await("the completion write to land") {
-            fakePrefs._modelPath.value == bundle.absolutePath
+            fakePrefs._sherpaModelPath(BuiltInBackendIds.COHERE_TRANSCRIBE).value == dir.absolutePath
         }
-        assertEquals(bundle.absolutePath, fakePrefs._modelPath.value)
+        assertEquals(dir.absolutePath,
+            fakePrefs._sherpaModelPath(BuiltInBackendIds.COHERE_TRANSCRIBE).value)
+        assertEquals("the generic lane keeps the gemma selection",
+            activeFile.absolutePath, fakePrefs._modelPath.value)
     }
 
     @Test
@@ -226,15 +236,19 @@ class ModelViewModelDownloadCompletionPathTest : ViewModelTeardownTest() {
     }
 
     @Test
-    fun `a completion whose directory holds no bundle writes nothing`() = runTest {
-        val dir = completedVariantDir(filesRoot, BuiltInBackendIds.COHERE_TRANSCRIBE, "nano-fr", withBundle = false)
+    fun `a gemma completion whose directory holds no bundle writes nothing`() = runTest {
+        // The no-bundle guard is the GEMMA arm's alone since TASK-1164
+        // slice 2 (the keyed family stores the directory the downloader
+        // validated): the generic FILE preference must never receive a
+        // value the engine's size gate cannot read.
+        val dir = completedVariantDir(filesRoot, LlmTranscriptionBackend.BACKEND_ID, "gemma-4-e2b", withBundle = false)
         viewModel = buildViewModel()
         await("the active model name to show") {
             viewModel.uiState.value.modelName.isNotBlank()
         }
         val armsBefore = ModelViewModel.completionArmsForTest.get()
-        emitCompletion(BuiltInBackendIds.COHERE_TRANSCRIBE, "nano-fr", dir)
-        awaitCompletionProcessed(viewModel, BuiltInBackendIds.COHERE_TRANSCRIBE, "nano-fr")
+        emitCompletion(LlmTranscriptionBackend.BACKEND_ID, "gemma-4-e2b", dir)
+        awaitCompletionProcessed(viewModel, LlmTranscriptionBackend.BACKEND_ID, "gemma-4-e2b")
         // Await the completion arm's OWN finish signal (both branches bump
         // it), then hold the line: a bundle-less completion must write
         // NOTHING. The counter makes the no-write assertion deterministic

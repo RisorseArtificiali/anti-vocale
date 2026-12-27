@@ -320,6 +320,27 @@ class BridgeApplication : Application(), Configuration.Provider {
         }.onFailure { e ->
             android.util.Log.e("BridgeApplication", "Dangling-backend cleanup failed (will retry on next launch)", e)
         }
+        // TASK-1164 slice 2: the Cohere identity carry-over, the same
+        // persisted-backend heal family as the cleaner above, at EVERY
+        // start (two preference reads, plus a keyed-lane read and up to
+        // three writes when an interim state is found). Same runBlocking
+        // window and same failure contract: contained, logged, retried
+        // next launch, never a crash (the pre-heal state still loads
+        // through the slice-1 header-probe lane). Ordering: BEFORE the
+        // launched share-target sync below, so the alias derives from the
+        // healed keyed lane at THIS start.
+        runCatching {
+            kotlinx.coroutines.runBlocking {
+                val healed = com.antivocale.app.data.CohereIdentityCarryOver(preferencesManager)
+                    .carryOverIfNeeded()
+                if (healed) {
+                    android.util.Log.i("BridgeApplication",
+                        "Cohere identity carry-over healed an interim state")
+                }
+            }
+        }.onFailure { e ->
+            android.util.Log.e("BridgeApplication", "Cohere identity carry-over failed (will retry on next launch)", e)
+        }
         // TASK-657 (GH #117): external dirs whose record was deleted in an earlier
         // run accumulate invisibly; reconcile the external root against the store's
         // records. Launched, not runBlocking: the delete can span GBs and must not

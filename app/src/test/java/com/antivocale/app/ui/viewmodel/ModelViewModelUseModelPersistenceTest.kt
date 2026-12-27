@@ -66,6 +66,8 @@ class ModelViewModelUseModelPersistenceTest : ViewModelTeardownTest() {
     private val applicationScope = register(CoroutineScope(SupervisorJob()))
     private val backendKey = stringPreferencesKey("transcription_backend")
     private val sherpaWhisperKey = stringPreferencesKey("sherpa_model_path_whisper")
+    private val cohereKeyedPathKey = stringPreferencesKey("sherpa_model_path_cohere-transcribe")
+    private val genericModelPathKey = stringPreferencesKey("model_path")
 
     @get:Rule
     val ds = TempDataStoreRule("prefs-use")
@@ -129,10 +131,10 @@ class ModelViewModelUseModelPersistenceTest : ViewModelTeardownTest() {
 
     @Test
     fun `a cohere use composes the entry title in the selected-message snackbar`() = runTest {
-        // TASK-1225: the cohere USE route (useGemmaVariant) is a standalone
-        // surface; the variant title alone ("Italiano") names nothing there.
-        // The 1224 storage shape: the catalog bundle file inside the cohere
-        // variant dir, so the file probe in useGemmaVariant resolves.
+        // TASK-1225: the cohere USE route is a standalone surface; the
+        // variant title alone ("Italiano") names nothing there. The 1224
+        // storage shape: the catalog bundle file inside the cohere variant
+        // dir, so the ladder's disk probes resolve it.
         dataStore.edit { it[backendKey] = "external:gone-id" }
         prefs.initialize()
         runCurrent()
@@ -145,25 +147,49 @@ class ModelViewModelUseModelPersistenceTest : ViewModelTeardownTest() {
 
         val events = mutableListOf<ModelViewModel.SnackbarEvent>()
         val collector = launch { viewModel.snackbarEvent.collect { events.add(it) } }
-        viewModel.useModel("cohere-transcribe", "nano-it")
+        viewModel.useModel(
+            com.antivocale.app.transcription.BuiltInBackendIds.COHERE_TRANSCRIBE, "nano-it")
         runCurrent()
-        // activateLlm writes through the real DataStore's IO scope, which
-        // the virtual-time scheduler cannot advance (the first test's
-        // note): poll real time until the selection lands; the snackbar
-        // fires in the same coroutine right after.
-        await("the cohere selection to land") {
-            viewModel.uiState.value.modelName.startsWith("str:${R.string.cohere_transcribe_name}")
-        }
-
+        // activateCatalog writes through the real DataStore's IO scope,
+        // which the virtual-time scheduler cannot advance (the first
+        // test's note): poll real time until the selection lands. Await
+        // the EVENT itself, not a proxy state: the snackbar's delivery
+        // to the collector rides one more scheduler tick than the
+        // modelName write, and asserting immediately after a modelName
+        // observation is the TASK-1299 bistability class on a loaded
+        // runner; the poll's runCurrent drains the collector
+        // deterministically, so this await cannot race.
         val expected = "str:${R.string.model_selected_message}:" +
             "str:${R.string.cohere_transcribe_name} " +
             "(str:${R.string.cohere_transcribe_nano_it_title})"
+        await("the composed selected-message snackbar to land") {
+            events.any {
+                it is ModelViewModel.SnackbarEvent.Message && it.text == expected
+            }
+        }
         assertTrue(
             "Expected the composed selected-message snackbar, got: $events",
             events.any {
                 it is ModelViewModel.SnackbarEvent.Message && it.text == expected
             })
         collector.cancel()
+
+        // TASK-1164 slice 2: one identity. The USE on the cohere entry
+        // persists the cohere id plus the KEYED variant directory (the
+        // same pair the shortcut writes), never the llm lane: a Gemma
+        // selection's generic slot survives a Cohere one and the reverse.
+        await("the backend write to land in the real DataStore") {
+            dataStore.data.first()[backendKey] ==
+                com.antivocale.app.transcription.BuiltInBackendIds.COHERE_TRANSCRIBE
+        }
+        val stored = dataStore.data.first()
+        assertEquals(
+            com.antivocale.app.transcription.BuiltInBackendIds.COHERE_TRANSCRIBE,
+            stored[backendKey])
+        assertEquals("the keyed lane receives the variant directory",
+            bundle.parentFile!!.absolutePath, stored[cohereKeyedPathKey])
+        assertTrue("the generic gemma lane receives nothing",
+            stored[genericModelPathKey] == null)
     }
 
     @Test

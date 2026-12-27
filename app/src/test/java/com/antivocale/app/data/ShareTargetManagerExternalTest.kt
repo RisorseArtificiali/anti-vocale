@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import androidx.test.core.app.ApplicationProvider
 import com.antivocale.app.transcription.BackendRegistry
+import com.antivocale.app.transcription.BuiltInBackendIds
 import com.antivocale.app.transcription.emptyRecordsProvider
 import com.antivocale.app.transcription.seedCatalogForTest
 import kotlinx.coroutines.CoroutineScope
@@ -16,6 +17,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -30,6 +32,7 @@ import java.nio.file.Files
  * deleting the last record disables it; the blank-alias skip writes nothing.
  */
 @RunWith(RobolectricTestRunner::class)
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class ShareTargetManagerExternalTest {
 
     private lateinit var context: Context
@@ -65,7 +68,7 @@ class ShareTargetManagerExternalTest {
     }
 
     private suspend fun addRecord(id: String = "abc123def456", dirPresent: Boolean = true) {
-        val dir: File = if (dirPresent) Files.createTempDirectory("external-record").toFile() else File("/gone")
+        val dir: File = if (dirPresent) newTempDir("external-record") else File("/gone")
         store.add(
             ExternalModelRecord(
                 id = id,
@@ -86,6 +89,20 @@ class ShareTargetManagerExternalTest {
     private fun familyEnabled(): Boolean =
         context.packageManager.getComponentEnabledSetting(familyAlias) ==
             PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+
+    /** Every temp dir a test creates, so [deleteTempDirs] can reclaim it
+     *  (the simplify round's efficiency pass: the class had no teardown,
+     *  so every fixture dir leaked per run). */
+    private val tempDirs = mutableListOf<File>()
+
+    private fun newTempDir(prefix: String): File =
+        Files.createTempDirectory(prefix).toFile().also { tempDirs.add(it) }
+
+    @After
+    fun deleteTempDirs() {
+        tempDirs.forEach { it.deleteRecursively() }
+        tempDirs.clear()
+    }
 
     // ---- TASK-743: a stale saved path keeps its family OUT of the sheet ----
 
@@ -110,7 +127,7 @@ class ShareTargetManagerExternalTest {
         // advanced sharing must also be on: it is the other gate of the sync.
         fake._advancedSharingEnabled.value = true
         fake._sherpaModelPath("whisper").value =
-            Files.createTempDirectory("whisper-model").toFile().absolutePath
+            newTempDir("whisper-model").absolutePath
         manager = newManager(testScheduler)
         manager.syncAll()
 
@@ -190,5 +207,88 @@ class ShareTargetManagerExternalTest {
             PackageManager.COMPONENT_ENABLED_STATE_DEFAULT,
             context.packageManager.getComponentEnabledSetting(blank)
         )
+    }
+
+    // ---- TASK-1164 slice 2 (2e): the ShareCohereTranscribe alias ----
+    // Enabled iff advanced sharing AND the runner binary AND an installed
+    // Cohere bundle (the keyed variant directory every door now writes).
+    // The alias state converges at the sync sites every other entry rides
+    // (the cold-start sync, download/import completion, the delete arms and
+    // the advanced toggle; no entry fires a sync on bare activation).
+
+    private fun cohereAlias() = ComponentName(context, "com.antivocale.app.ShareCohereTranscribe")
+
+    private fun cohereEnabled(): Boolean =
+        context.packageManager.getComponentEnabledSetting(cohereAlias()) ==
+            PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+
+    private fun cohereDisabled(): Boolean =
+        context.packageManager.getComponentEnabledSetting(cohereAlias()) ==
+            PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+
+    /** A UNIQUE native dir per call: the runner-presence cache keys on the
+     *  dir path, so a fresh dir forces a fresh probe (no cross-test
+     *  poisoning) and creating or skipping the .so drives both arms. */
+    private fun nativeDir(withRunner: Boolean): File {
+        val dir = newTempDir("cohere-native")
+        if (withRunner) File(dir, "libomni_runner.so").createNewFile()
+        return dir
+    }
+
+    /** The shared arrange for the alias matrix: the advanced gate, the
+     *  runner binary and the keyed bundle, one discriminating axis per
+     *  parameter, ending in a completed sync (the simplify round
+     *  collapsed the five copies). */
+    private fun kotlinx.coroutines.test.TestScope.arrangeCohereAlias(
+        advanced: Boolean,
+        runner: Boolean,
+        bundle: Boolean,
+    ) {
+        fake._advancedSharingEnabled.value = advanced
+        context.applicationInfo.nativeLibraryDir = nativeDir(withRunner = runner).absolutePath
+        if (bundle) {
+            fake._sherpaModelPath(BuiltInBackendIds.COHERE_TRANSCRIBE).value =
+                newTempDir("cohere-transcribe-nano-it").absolutePath
+        }
+        manager = newManager(testScheduler)
+        manager.syncAll()
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun `the cohere alias arms with advanced sharing, the runner and the keyed bundle`() = runTest {
+        arrangeCohereAlias(advanced = true, runner = true, bundle = true)
+        assertTrue("advanced + runner + installed bundle must arm the alias", cohereEnabled())
+    }
+
+    @Test
+    fun `the cohere alias stays off without the runner binary`() = runTest {
+        arrangeCohereAlias(advanced = true, runner = false, bundle = true)
+        assertTrue("a bundle this build cannot load must not reach the sheet", cohereDisabled())
+    }
+
+    @Test
+    fun `the cohere alias stays off while advanced sharing is off`() = runTest {
+        arrangeCohereAlias(advanced = false, runner = true, bundle = true)
+        assertTrue("advanced sharing is the master gate", cohereDisabled())
+    }
+
+    @Test
+    fun `the cohere alias stays off without an installed bundle`() = runTest {
+        arrangeCohereAlias(advanced = true, runner = true, bundle = false)
+        assertTrue("no keyed bundle means no share target", cohereDisabled())
+    }
+
+    @Test
+    fun `the delete arm retires the cohere alias`() = runTest {
+        arrangeCohereAlias(advanced = true, runner = true, bundle = true)
+        assertTrue(cohereEnabled())
+
+        // The Models-tab delete arm and the orchestrator's no-sibling heal
+        // both retire the alias through this entry point.
+        manager.onModelDeleted(BuiltInBackendIds.COHERE_TRANSCRIBE)
+        advanceUntilIdle()
+
+        assertTrue("a deleted model must not stay selectable", cohereDisabled())
     }
 }

@@ -192,18 +192,25 @@ class ModelViewModelCompletionSweepOrderBytemanTest : ViewModelTeardownTest() {
     ) {
         val dir = completedVariantDir(filesRoot, entryId, variantName)
         val bundle = com.antivocale.app.transcription.LlmTranscriptionBackend.litertlmBundleIn(dir)!!
+        // TASK-1164 slice 2: the cohere arm's write is the KEYED variant
+        // directory (the lane its sweep reads); the gemma arm keeps the
+        // generic bundle FILE. The discriminator and the final write
+        // assert ride the lane each entry actually wrote.
+        val cohere = com.antivocale.app.transcription.BuiltInBackendIds.isCohereTranscribe(entryId)
+        val writtenPath = if (cohere) dir.absolutePath else bundle.absolutePath
         viewModel = buildViewModel()
         await("the active model name to show") {
             viewModel.uiState.value.modelName.isNotBlank()
         }
         System.setProperty(ENTRY_PROPERTY, entryId)
         // The born-from-the-write discriminator: the sweep whose fresh-input
-        // map already carries this bundle's PATH read post-commit values,
-        // so it can only be the combine emission the completion's own write
-        // fired (the pre-write map carries the seeded active file's path, a
-        // different location under the test's temp filesDir, so the match
+        // map already carries the WRITTEN VALUE's path read post-commit
+        // values, so it can only be the combine emission the completion's
+        // own write fired (the pre-write map carries the seeded active
+        // file's path on the llm member and null on the cohere one, both
+        // different locations under the test's temp filesDir, so the match
         // is structural, not filename luck).
-        System.setProperty(FRESH_PROPERTY, bundle.absolutePath)
+        System.setProperty(FRESH_PROPERTY, writtenPath)
         System.setProperty(ARM_PROPERTY, "true")
         emitCompletion(entryId, variantName, dir)
 
@@ -222,7 +229,9 @@ class ModelViewModelCompletionSweepOrderBytemanTest : ViewModelTeardownTest() {
         // The saved marker is deliberately NOT asserted: it lands at
         // saveModelPath's EXIT, which the combine sweep can overtake (the
         // rules.btm note on that marker), so asserting it here would flake
-        // on a loaded runner. The born-from-the-write proof is sweepborn's
+        // on a loaded runner. TASK-1164 slice 2: the cohere arm's write is
+        // saveSherpaModelPath, so that diagnostic rule never fires for it
+        // at all; the born-from-the-write proof is sweepborn's
         // fresh-path check, which is strictly stronger (the sweep's INPUT
         // already carried the written value); saved only renders in
         // chainState for red diagnostics.
@@ -241,8 +250,17 @@ class ModelViewModelCompletionSweepOrderBytemanTest : ViewModelTeardownTest() {
             postSweep.downloadedVariants.contains(variantName))
         // The completion's preference write precedes the sweep by the marker
         // chain, so it is final here.
-        assertEquals("the completion's bundle write must survive its own sweep",
-            bundle.absolutePath, fakePrefs._modelPath.value)
+        if (cohere) {
+            assertEquals("the completion's keyed write must survive its own sweep",
+                dir.absolutePath,
+                fakePrefs._sherpaModelPath(
+                    com.antivocale.app.transcription.BuiltInBackendIds.COHERE_TRANSCRIBE).value)
+            assertEquals("the gemma lane keeps the seeded selection (one identity)",
+                activeFile.absolutePath, fakePrefs._modelPath.value)
+        } else {
+            assertEquals("the completion's bundle write must survive its own sweep",
+                bundle.absolutePath, fakePrefs._modelPath.value)
+        }
     }
 
     @Test

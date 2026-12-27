@@ -120,23 +120,23 @@ class TranscriptionOrchestratorLlmPathHealTest : TranscriptionOrchestratorTestBa
     }
 
     @Test
-    fun `loadCohereBackend resolves a stored directory instead of answering no-model`() = runTest {
+    fun `loadCohereBackend answers no-model when the keyed lane is blank`() = runTest {
+        // TASK-1164 slice 2: the cohere load reads the KEYED lane only. The
+        // generic slot may still hold the 1.19.x stored-directory value (the
+        // startup CohereIdentityCarryOver owns healing it); the load must
+        // refuse it, never serve the generic lane's bundle credited as
+        // Cohere (the interim fallback this test used to pin).
         val dir = variantDirWithBundle()
-        val bundle = LlmTranscriptionBackend.litertlmBundleIn(dir)!!
         every { preferencesManager.transcriptionBackend } returns flowOf(BuiltInBackendIds.COHERE_TRANSCRIBE)
         every { preferencesManager.sherpaModelPath(BuiltInBackendIds.COHERE_TRANSCRIBE) } returns flowOf(null)
         every { preferencesManager.modelPath } returns flowOf(dir.absolutePath)
-        stubLoadFailsAtTheEngine()
 
         val result = runTextRequest(createMockContext(), this)
 
-        val configs = mutableListOf<BackendConfig>()
-        coVerify { backendManager.setActiveBackend(LlmTranscriptionBackend.BACKEND_ID, any(), capture(configs)) }
-        assertEquals("the cohere lane must fall back to the generic directory RESOLVED to its bundle",
-            bundle.absolutePath, (configs.first() as BackendConfig.LiteRTConfig).modelPath)
-        coVerify { preferencesManager.saveModelPath(bundle.absolutePath) }
-        assertTrue("the request aborts at the stubbed load gate",
-            result.exceptionOrNull() is TranscriptionException.ModelLoadError)
+        assertTrue("the keyed-only load must answer the honest no-model verdict",
+            result.exceptionOrNull() is TranscriptionException.NotInitialized)
+        coVerify(exactly = 0) { backendManager.setActiveBackend(any(), any(), any()) }
+        coVerify(exactly = 0) { preferencesManager.saveModelPath(any()) }
     }
 
     @Test
