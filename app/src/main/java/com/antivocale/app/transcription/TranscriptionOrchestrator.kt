@@ -36,6 +36,7 @@ import com.antivocale.app.data.ExternalModelRecord
 import com.antivocale.app.data.ExternalModelStore
 import com.antivocale.app.data.PreferencesManager
 import com.antivocale.app.data.TranscriptionCalibrator
+import com.antivocale.app.data.clearRefinementPinIfNaming
 import com.antivocale.app.data.catalog.BundledCatalog
 import com.antivocale.app.data.catalog.CatalogDisplay
 import com.antivocale.app.data.catalog.CatalogEntry
@@ -2853,6 +2854,10 @@ class TranscriptionOrchestrator @Inject constructor(
             // alias must not stay selectable for a not-installed model).
             shareTargetManager.onModelDeletedNow(BuiltInBackendIds.COHERE_TRANSCRIBE)
             shareShortcutManager.refresh()
+            // TASK-1320: the delete arms' dangling-pin scrub, same
+            // retirement set (the keyed lane just emptied; a pin on this
+            // entry would dangle).
+            preferencesManager.clearRefinementPinIfNaming(BuiltInBackendIds.COHERE_TRANSCRIBE)
             load
         }
     }
@@ -3060,9 +3065,10 @@ class TranscriptionOrchestrator @Inject constructor(
      * remaining healthy sibling variant stays active, none leaves the entry
      * not-installed for a clean re-download), INCLUDING the tab's
      * share-surface retirement on the cleared branch (review F2: the alias
-     * must not stay selectable for a not-installed model). The one tab side
-     * effect deliberately NOT mirrored is the in-memory CatalogState update:
-     * that cache belongs to the Models tab's ViewModel.
+     * must not stay selectable for a not-installed model) and its
+     * refinement-pin scrub (TASK-1320: the delete arms' dangling-pin rule).
+     * The one tab side effect deliberately NOT mirrored is the in-memory
+     * CatalogState update: that cache belongs to the Models tab's ViewModel.
      *
      * Layer split, deliberate (reviews F1+F3): the backend's gate leaves the
      * corrupt files ON DISK so its typed verdict stays repeatable for every
@@ -3104,6 +3110,10 @@ class TranscriptionOrchestrator @Inject constructor(
         // retirement lands BEFORE the shortcut refresh below.
         shareTargetManager.onModelDeletedNow(descriptor.backendId)
         shareShortcutManager.refresh()
+        // TASK-1320: the delete arms' dangling-pin scrub (the entry just
+        // became not-installed; a pin on it degrades every two-pass run
+        // until the user re-picks).
+        preferencesManager.clearRefinementPinIfNaming(descriptor.backendId)
         return HealOutcome.NoSibling
     }
 

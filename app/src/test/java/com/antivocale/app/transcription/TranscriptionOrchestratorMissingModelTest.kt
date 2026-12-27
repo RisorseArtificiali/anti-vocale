@@ -37,6 +37,10 @@ class TranscriptionOrchestratorMissingModelTest : TranscriptionOrchestratorTestB
         super.baseSetUp()
         every { preferencesManager.inferenceProvider } returns flowOf("auto")
         every { preferencesManager.transcriptionLanguage } returns flowOf("auto")
+        // TASK-1320: the no-sibling heal scrubs the refinement pin, so the
+        // heal arms now read the preference; unstubbed it is a relaxed-mock
+        // Flow and first() explodes (the modelPath trap). "" = inherit-active.
+        every { preferencesManager.refinementModelBackendId } returns flowOf("")
     }
 
     @After

@@ -20,6 +20,7 @@ import com.antivocale.app.di.ApplicationScope
 import com.antivocale.app.data.ShareShortcutManager
 import com.antivocale.app.data.ShareTargetManager
 import com.antivocale.app.data.ExternalModelDeleter
+import com.antivocale.app.data.clearRefinementPinIfNaming
 import com.antivocale.app.data.ExternalImportRepairer
 import com.antivocale.app.data.ExternalModelImportOperations
 import com.antivocale.app.data.ExternalModelImporter
@@ -1832,10 +1833,9 @@ class ModelViewModel @Inject constructor(
                         shareTargetManager.onModelDeletedNow(entryId)
                         shareShortcutManager.refresh()
                         // TASK-761: the entry has no loadable variant left;
-                        // a pin on it would silently skip every fast pass.
-                        if (preferencesManager.refinementModelBackendId.first() == entryId) {
-                            preferencesManager.saveRefinementModelBackendId("")
-                        }
+                        // a pin on it would dead-end every two-pass refine
+                        // load (the accurate side resolves to nothing).
+                        preferencesManager.clearRefinementPinIfNaming(entryId)
                     }
                 }
                 updateEntry(entryId) { it.copy(modelPath = fallbackPath) }
@@ -1929,9 +1929,7 @@ class ModelViewModel @Inject constructor(
                 _uiState.update { it.copy(modelPath = "", modelName = "") }
                 shareTargetManager.onModelDeletedNow(entryId)
                 shareShortcutManager.refresh()
-                if (preferencesManager.refinementModelBackendId.first() == entryId) {
-                    preferencesManager.saveRefinementModelBackendId("")
-                }
+                preferencesManager.clearRefinementPinIfNaming(entryId)
             }
         }
         if (deletedAny) {

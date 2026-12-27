@@ -41,10 +41,7 @@ class ExternalModelDeleter(
             preferencesManager.saveTranscriptionBackend(PreferencesManager.DEFAULT_TRANSCRIPTION_BACKEND)
         }
         val clearedRefinementPin =
-            preferencesManager.refinementModelBackendId.first() == record.backendId
-        if (clearedRefinementPin) {
-            preferencesManager.saveRefinementModelBackendId("")
-        }
+            preferencesManager.clearRefinementPinIfNaming(record.backendId)
         return Outcome(
             existed = removed != null,
             resetActiveBackend = resetActiveBackend,

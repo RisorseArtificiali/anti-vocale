@@ -3,6 +3,7 @@ package com.antivocale.app.data
 import com.antivocale.app.BuildConfig
 
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 
 interface PreferencesManager {
 
@@ -769,4 +770,21 @@ interface PreferencesManager {
          */
         val DEFAULT_EXTERNAL_CATALOG_URL: String get() = BuildConfig.CATALOG_INDEX_URL
     }
+}
+
+/**
+ * TASK-1320: the ONE dangling-pin scrub, shared by the arms that retire a
+ * built-in entry and carry it (the Models-tab delete arms and the
+ * orchestrator's no-sibling heal arms; the llm lane's heal arm is the known
+ * gap, TASK-1323). A pin naming an entry that just became not-installed
+ * keeps resolving the two-pass accurate side to a load nothing can satisfy
+ * ([DanglingBackendCleaner] nets EXTERNAL pins only), so it resets when,
+ * and only when, it names THAT entry; a pin naming anything else is none of
+ * the caller's business. Returns whether the pin was cleared
+ * ([ExternalModelDeleter] reports it in its Outcome).
+ */
+suspend fun PreferencesManager.clearRefinementPinIfNaming(backendId: String): Boolean {
+    if (refinementModelBackendId.first() != backendId) return false
+    saveRefinementModelBackendId("")
+    return true
 }
