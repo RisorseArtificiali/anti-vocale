@@ -5,6 +5,7 @@ import android.util.Log
 import com.antivocale.app.data.PreferencesManager
 import com.antivocale.app.di.ApplicationScope
 import com.antivocale.app.util.NativeKeepAlive
+import com.antivocale.app.util.onFailureRethrowingCancel
 import java.io.File
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
@@ -106,7 +107,12 @@ class WhistleBackend @Inject constructor(
         if (isReady() && cactPath == path) {
             return Result.success(Unit)
         }
-        return runCatching {
+        // TASK-1313: the interface contract; the guarded reset inside still
+        // armed the drain first, so the resource contract is untouched.
+        // runCatching<Unit>: the body's tail is a Log call (Int); without the
+        // explicit argument the chained helper infers Result<Int> and breaks
+        // initialize's contract.
+        return runCatching<Unit> {
             // withWork brackets the load AND cancels any pending idle fire
             // (an idle fire cannot run mid-load: the bracket holds the
             // count above zero; a DRAIN release can, and the epoch below
@@ -149,7 +155,7 @@ class WhistleBackend @Inject constructor(
             // (the sherpa/LlmManager precedent; start() is idempotent).
             keepAlive.start()
             Log.i(TAG, "loaded from $path")
-        }
+        }.onFailureRethrowingCancel()
     }
 
     override suspend fun transcribeAudio(
