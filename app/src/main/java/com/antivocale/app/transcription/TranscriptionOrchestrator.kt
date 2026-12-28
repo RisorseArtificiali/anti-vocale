@@ -2907,6 +2907,10 @@ class TranscriptionOrchestrator @Inject constructor(
             preferencesManager.clearModelPath()
             shareTargetManager.onModelDeletedNow(LlmTranscriptionBackend.BACKEND_ID)
             shareShortcutManager.refresh()
+            // TASK-1323: the delete arms' dangling-pin scrub (this lane's
+            // deleteGemmaVariant deactivate branch already carries it); the
+            // gemma lane just emptied and a pin naming it would dangle.
+            preferencesManager.clearRefinementPinIfNaming(LlmTranscriptionBackend.BACKEND_ID)
             load
         }
     }
