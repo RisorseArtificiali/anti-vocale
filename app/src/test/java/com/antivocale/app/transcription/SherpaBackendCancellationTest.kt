@@ -141,13 +141,14 @@ class SherpaBackendCancellationTest {
 }
 
 /**
- * TASK-1313 (/simplify): the ONE scaffolding behind this package's
- * cancellation-propagation tests. [launchCancelProbe] runs [block] on
- * Unconfined, records whether the engine ever ANSWERED (the block returned
- * normally) and the job's completion cause; the caller cancels/joins and
- * asserts its own contract. The assertions stay at the call sites because
- * each test names a different one (isCancelled, the CE type, resource
- * verifies, orchestrator writeback checks).
+ * TASK-1313 (/simplify): the ONE scaffolding behind the repo's
+ * cancellation-propagation tests (the transcription suites here plus the
+ * benchmark suite's BenchmarkManagerCancellationTest). [launchCancelProbe]
+ * runs [block] on Unconfined, records whether the engine ever ANSWERED (the
+ * block returned normally) and the job's completion cause; the caller
+ * cancels/joins and asserts its own contract. The assertions stay at the
+ * call sites because each test names a different one (isCancelled, the CE
+ * type, resource verifies, orchestrator writeback checks).
  */
 internal class CancelProbe {
     lateinit var job: Job

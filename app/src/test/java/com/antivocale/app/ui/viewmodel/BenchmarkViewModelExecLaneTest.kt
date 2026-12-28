@@ -83,6 +83,14 @@ class BenchmarkViewModelExecLaneTest : ViewModelTeardownTest() {
         // the llm BACKEND id (the coordinator's root gate routes catalog
         // entry ids there), so this is the only mapping the tests need.
         coEvery { backendManager.getBackend("llm") } returns llmBackend
+        stubSuccessfulRun()
+    }
+
+    /** The default success answer, one owner so a test that re-stubs the
+     *  manager (the rethrow test overrides it with a cancellation, then
+     *  restores) cannot drift from the setUp shape (mockk has no
+     *  restore-default operation). */
+    private fun stubSuccessfulRun() {
         coEvery {
             benchmarkManager.runBenchmark(any(), any(), any(), any())
         } answers {
@@ -300,6 +308,59 @@ class BenchmarkViewModelExecLaneTest : ViewModelTeardownTest() {
         assertEquals(false, vm().cancelBenchmark())
 
         verify(exactly = 0) { llmManager.cancelRunner() }
+    }
+
+
+
+    /**
+     * TASK-1313: the manager now RETHROWS the cancellation (the engine-lane
+     * alignment; see BenchmarkManagerCancellationTest for the red-then-green
+     * proof). This is the consumer-side pin, green before AND after that
+     * change: a cancelled run whose runBenchmark surfaces the CancellationException
+     * keeps the user state exactly where the folded shape kept it (Idle,
+     * cancelBenchmark's synchronous write; no Error lands after the cancel),
+     * and the coordinator's scope survives the rethrow - the rerun reaches
+     * the manager again and completes.
+     */
+    @Test
+    fun `a rethrown cancellation keeps the cancelled run silent and the coordinator rerunnable`() = kotlinx.coroutines.test.runTest(timeout = 60.seconds) {
+        val dir = tmp.newFolder("cohere-transcribe-nano-rethrow")
+        File(dir, "cohere.litertlm").writeText("x")
+
+        val runStarted = java.util.concurrent.CountDownLatch(1)
+        val ceSurfaced = java.util.concurrent.CountDownLatch(1)
+        coEvery { benchmarkManager.runBenchmark(any(), any(), any(), any()) } coAnswers {
+            runStarted.countDown()
+            try {
+                kotlinx.coroutines.awaitCancellation()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                ceSurfaced.countDown()
+                throw e
+            }
+        }
+
+        val coordinator = coordinator()
+        val laneJob = kotlinx.coroutines.SupervisorJob()
+        val asyncLane = register(kotlinx.coroutines.CoroutineScope(
+            Dispatchers.IO + laneJob))
+        coordinator.startBenchmark("cohere-transcribe", dir.absolutePath, "Cohere nano rethrow", asyncLane)
+        check(runStarted.await(5, java.util.concurrent.TimeUnit.SECONDS)) { "run never started" }
+        assertTrue(coordinator.cancelBenchmark())
+        check(ceSurfaced.await(5, java.util.concurrent.TimeUnit.SECONDS)) { "the cancellation never surfaced" }
+        // ceSurfaced counts down BEFORE the mock rethrows, so join the run
+        // job itself before reading state: the Idle assertion then has a
+        // happens-before edge with the cancelled coroutine's completion and
+        // cannot race a hypothetical post-cancel coordinator write.
+        laneJob.children.toList().forEach { it.join() }
+
+        assertTrue("the cancelled run must stay Idle, never Error",
+            coordinator.state.value is com.antivocale.app.benchmark.BenchmarkState.Idle)
+
+        // The rethrown CE must not take the lane down: a rerun reaches the
+        // manager again and completes normally.
+        stubSuccessfulRun()
+        coordinator.rerunBenchmark(asyncLane)
+        awaitRunComplete(coordinator)
     }
 
 

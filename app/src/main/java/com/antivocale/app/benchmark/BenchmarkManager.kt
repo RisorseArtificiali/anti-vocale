@@ -111,6 +111,10 @@ class BenchmarkManager @Inject constructor(
      * Run a benchmark for the given model configuration.
      * Temporarily initializes the backend, runs inference, measures time+memory, then unloads.
      *
+     * Rethrows [CancellationException] instead of folding it into the failure
+     * result (TASK-1313): a cancelled run settles through the caller's
+     * cancellation path; the unload and running-gate finally blocks still run.
+     *
      * @param resultModelId the id the result is persisted under; defaults to
      *   the backend's own id. TASK-1176: the Cohere exec lane drives the llm
      *   backend instance (a speech2text bundle routes it to the omni_runner
@@ -212,8 +216,13 @@ class BenchmarkManager @Inject constructor(
                 }
             }
         } catch (e: CancellationException) {
+            // TASK-1313 (maintainer decision 2026-12-28): rethrow like the
+            // engine lanes. The one caller (BenchmarkCoordinator) already
+            // suppresses every write after a cancel through its cancelled()
+            // guard, and cancelBenchmark writes Idle synchronously, so the
+            // user state is unchanged.
             Log.i(TAG, "Benchmark cancelled")
-            Result.failure(e)
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "Benchmark failed", e)
             Result.failure(e)
