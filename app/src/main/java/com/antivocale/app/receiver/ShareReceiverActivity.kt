@@ -643,6 +643,11 @@ class ShareReceiverActivity : ComponentActivity() {
             // mistake the staged copy's time for it; null when the
             // provider exposes no last-modified).
             val originTimestampMs = withContext(Dispatchers.IO) {
+                // TASK-1316 slice 1: the debug-only shape probe rides the
+                // SAME grant and lane (its BuildConfig.DEBUG gate makes
+                // release execute this block unchanged); shape only, per
+                // its KDoc contract.
+                com.antivocale.app.testing.ShareUriShapeProbe.record(applicationContext, uri, mimeType)
                 com.antivocale.app.util.SourceTimestamps.lastModifiedOrNull(applicationContext, uri)
             }
 

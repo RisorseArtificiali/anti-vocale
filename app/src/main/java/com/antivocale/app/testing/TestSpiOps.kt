@@ -223,6 +223,7 @@ internal class TestSpiOps(
             OP_EMBED_FILE -> embedFile(value)
             OP_TEXT_LINKS -> textLinks(value, entry)
             OP_TOAST_READ -> toastRead()
+            OP_SHARE_URI_SHAPE -> shareUriShape()
             OP_HELP -> help()
             else -> help(error = if (op == null) null else "unknown op '$op'")
         }
@@ -2026,6 +2027,34 @@ internal class TestSpiOps(
     }
 
     /**
+     * op=share_uri_shape, no extras: the last shared item's URI shape
+     * (TASK-1316 slice 1), the instrument for the missing original date: a
+     * WhatsApp share yields no originTimestampMs and what its URI offers
+     * was never observed on a device, so the probe records the provider's
+     * SHAPE (column names with null-ness and cursor type; date columns'
+     * numeric values; the display name's length, extension and embedded
+     * date), never the name, audio, transcript or sender. Process RAM,
+     * written in debug builds only; a restart clears it. The
+     * nothing-recorded state answers the ERROR envelope (the toast_read
+     * convention: a script verifying a share arrived must see a missing
+     * record loudly).
+     */
+    private fun shareUriShape(): String {
+        val record = ShareUriShapeProbe.lastRecorded()
+            ?: throw IllegalArgumentException(
+                "no share recorded in this process yet (debug builds record every " +
+                    "share's URI shape; a process restart clears the recording)")
+        return JSONObject()
+            .put("op", OP_SHARE_URI_SHAPE)
+            .put("record", JSONObject(record))
+            .put("note",
+                "URI shape only: column names, null-ness and type, date-column " +
+                    "values, display-name length/extension/date; never the name, " +
+                    "audio or transcript; process RAM only, a restart clears it")
+            .toString()
+    }
+
+    /**
      * op=embed_file, value=<absolute path of a 16 kHz mono 16-bit PCM wav>:
      * the runtime-divergence instrument (2026-12-01 investigation). Reads
      * the WAV samples directly (no MediaCodec: a 16k-mono PCM wav is exact),
@@ -3419,6 +3448,10 @@ internal class TestSpiOps(
          *  builds (see [toastRead] for the envelope and the snackbar
          *  exclusion). */
         const val OP_TOAST_READ = "toast_read"
+        /** TASK-1316 slice 1: no extras; the last shared item's URI shape,
+         *  from the debug-gated recording ShareUriShapeProbe keeps (see
+         *  [shareUriShape] for the envelope and the privacy contract). */
+        const val OP_SHARE_URI_SHAPE = "share_uri_shape"
 
         /** TASK-1125 AC1 spike: text_links' input cap beside the classifier's
          *  own, bounding the serialized reply under the binder limit (see
@@ -3461,7 +3494,7 @@ internal class TestSpiOps(
          * both are intercepted receiver-side before handle() runs, so they
          * live in the receiver's own table.
          */
-        val OPS = listOf(OP_GET, OP_SET, OP_RECORDS, OP_RECORD_DELETE, OP_IDENTITY_CACHE, OP_IMPORT, OP_IMPORT_STATE, OP_IMPORT_CANCEL, OP_IMPORT_RETRY, OP_NOTIFY_MEMORY_ERROR, OP_CLIPBOARD, OP_NOTIFICATIONS, OP_RAM_TIER, OP_MODELS_STATE, OP_UNLOAD, OP_VOICE_NOTE_STATE, OP_MODEL_DOWNLOAD, OP_CLEAR_ORPHANED, OP_BUNDLE_EXPORT, OP_BUNDLE_IMPORT, OP_MODEL_PRESENT, OP_BACKUP_EXPORT, OP_BACKUP_IMPORT, OP_SEARCH, OP_LOG, OP_LOG_READ, OP_LOG_DELETE, OP_VOICE_NOTE_WATERMARK_RESET, OP_VOICE_NOTE_SIMULATE, OP_NOTIFY_TEXT, OP_NOTIFY_ROW, OP_BUBBLE_SPIKE, OP_DECODE_PROBE, OP_DECODE_PROBE2, OP_DECODE_PROBE2_STATE, OP_SESSION_STATE, OP_SESSION_RESUME, OP_SESSION_PAUSE, OP_SESSION_CANCEL, OP_TRANSCRIBE_FILE, OP_RETRANSCRIBE, OP_ASK_PROBE, OP_AUTO_COPY_STATE, OP_RETIRED_MODEL_STATE, OP_RETIRED_MODEL_CHOOSE, OP_EMBED_FILE, OP_WORD_TAP, OP_PLAYBACK_TOGGLE, OP_PLAYBACK_STATE, OP_PLAYBACK_STOP, OP_BENCHMARK, OP_BENCHMARK_STATE, OP_BENCHMARK_CANCEL, OP_TEXT_LINKS, OP_TOAST_READ, OP_HELP)
+        val OPS = listOf(OP_GET, OP_SET, OP_RECORDS, OP_RECORD_DELETE, OP_IDENTITY_CACHE, OP_IMPORT, OP_IMPORT_STATE, OP_IMPORT_CANCEL, OP_IMPORT_RETRY, OP_NOTIFY_MEMORY_ERROR, OP_CLIPBOARD, OP_NOTIFICATIONS, OP_RAM_TIER, OP_MODELS_STATE, OP_UNLOAD, OP_VOICE_NOTE_STATE, OP_MODEL_DOWNLOAD, OP_CLEAR_ORPHANED, OP_BUNDLE_EXPORT, OP_BUNDLE_IMPORT, OP_MODEL_PRESENT, OP_BACKUP_EXPORT, OP_BACKUP_IMPORT, OP_SEARCH, OP_LOG, OP_LOG_READ, OP_LOG_DELETE, OP_VOICE_NOTE_WATERMARK_RESET, OP_VOICE_NOTE_SIMULATE, OP_NOTIFY_TEXT, OP_NOTIFY_ROW, OP_BUBBLE_SPIKE, OP_DECODE_PROBE, OP_DECODE_PROBE2, OP_DECODE_PROBE2_STATE, OP_SESSION_STATE, OP_SESSION_RESUME, OP_SESSION_PAUSE, OP_SESSION_CANCEL, OP_TRANSCRIBE_FILE, OP_RETRANSCRIBE, OP_ASK_PROBE, OP_AUTO_COPY_STATE, OP_RETIRED_MODEL_STATE, OP_RETIRED_MODEL_CHOOSE, OP_EMBED_FILE, OP_WORD_TAP, OP_PLAYBACK_TOGGLE, OP_PLAYBACK_STATE, OP_PLAYBACK_STOP, OP_BENCHMARK, OP_BENCHMARK_STATE, OP_BENCHMARK_CANCEL, OP_TEXT_LINKS, OP_TOAST_READ, OP_SHARE_URI_SHAPE, OP_HELP)
         /** clipboard op cap: keeps the result string far under the binder limit (TASK-506 class). */
         const val CLIPBOARD_TEXT_CAP = 64 * 1024
 
