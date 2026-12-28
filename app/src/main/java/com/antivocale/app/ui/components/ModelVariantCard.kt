@@ -118,6 +118,12 @@ fun ModelVariantCard(
     onExtraActionClick: () -> Unit = {},
     onUseClick: () -> Unit = {},
     onUpdateClick: () -> Unit = {},
+    /** TASK-1226 slice 3: retry a FAILED revision update from its notice. */
+    onRetryClick: () -> Unit = {},
+    /** TASK-1226 slice 3: dismiss a FAILED notice keeping the current revision. */
+    onKeepCurrentClick: () -> Unit = {},
+    /** TASK-1226 slice 3: the update notice slot (FORM A), null = no notice. */
+    revisionNotice: RevisionNoticeUi? = null,
     onDeleteClick: () -> Unit = {},
     onBenchmarkClick: (() -> Unit)? = null,
     /** TASK-742: share the model as an offline transfer bundle; null hides it. */
@@ -218,6 +224,20 @@ fun ModelVariantCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             variantMetrics?.invoke()
+
+            // TASK-1226 slice 3 (FORM A): the revision-update notice slot,
+            // between the description block and the progress section. The
+            // offer and the in-progress line are informational
+            // (primaryContainer); the failure is the error container with
+            // the Riprova/Mantieni pair. No baked sizes: the megabyte figure
+            // is a runtime probe value formatted through the string slot.
+            revisionNotice?.let { notice ->
+                Spacer(modifier = Modifier.height(8.dp))
+                RevisionNoticeBox(
+                    notice = notice,
+                    onRetryClick = onRetryClick,
+                    onKeepCurrentClick = onKeepCurrentClick)
+            }
 
             // Download progress
             if (state.isDownloading) {
@@ -341,6 +361,91 @@ fun ModelVariantCard(
                             Icon(Icons.Default.Download, contentDescription = null)
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(stringResource(downloadButtonTextResId))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * TASK-1226 slice 3 (FORM A): the update notice container. The texts state
+ * where the revision comes from (the model authors) without promising more
+ * than the server-declared fingerprint, and the failure names the honest
+ * outcome: the installed revision stays active and intact.
+ */
+@Composable
+private fun RevisionNoticeBox(
+    notice: RevisionNoticeUi,
+    onRetryClick: () -> Unit,
+    onKeepCurrentClick: () -> Unit,
+) {
+    val failed = notice is RevisionNoticeUi.Failed
+    Surface(
+        color = if (failed) MaterialTheme.colorScheme.errorContainer
+        else MaterialTheme.colorScheme.primaryContainer,
+        shape = MaterialTheme.shapes.small,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(10.dp)) {
+            when (notice) {
+                is RevisionNoticeUi.Available -> {
+                    Text(
+                        text = notice.sizeBytes?.let {
+                            stringResource(
+                                R.string.model_update_available_with_size,
+                                RevisionNoticeUi.megabytes(it))
+                        } ?: stringResource(R.string.model_update_available_no_size),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                    Text(
+                        text = stringResource(R.string.model_update_keep_old_line),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                }
+                is RevisionNoticeUi.InProgress -> {
+                    Text(
+                        text = stringResource(R.string.model_update_in_progress_line),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                }
+                is RevisionNoticeUi.Failed -> {
+                    Text(
+                        text = stringResource(R.string.model_update_verify_failed),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                    )
+                    notice.message?.let { cause ->
+                        Text(
+                            text = cause,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                    }
+                    Text(
+                        text = stringResource(R.string.model_update_verify_failed_detail),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedButton(onClick = onRetryClick, modifier = Modifier.weight(1f)) {
+                            Text(stringResource(R.string.retry),
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        OutlinedButton(
+                            onClick = onKeepCurrentClick,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(stringResource(R.string.model_update_keep_current),
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }

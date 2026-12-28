@@ -381,6 +381,14 @@
     <string name="variant_more_actions">Mais ações</string>
     <string name="download">Baixar</string>
     <string name="model_update_button">Atualizar</string>
+    <string name="models_check_updates_action">Verificar atualizações</string>
+    <string name="model_update_available_with_size">Atualização disponível: os autores do modelo publicaram uma nova revisão (~%1$d MB)</string>
+    <string name="model_update_available_no_size">Atualização disponível: os autores do modelo publicaram uma nova revisão</string>
+    <string name="model_update_keep_old_line">A revisão instalada continua funcionando até que a nova seja verificada.</string>
+    <string name="model_update_in_progress_line">Atualizando: a revisão instalada continua utilizável até que a nova seja verificada.</string>
+    <string name="model_update_verify_failed">A verificação da nova revisão falhou. A revisão instalada permanece ativa e intacta.</string>
+    <string name="model_update_verify_failed_detail">Os arquivos parcialmente baixados foram removidos.</string>
+    <string name="model_update_keep_current">Manter a revisão atual</string>
     <string name="gemma_update_confirm_title">Atualizar %1$s</string>
     <string name="gemma_update_confirm_message">Há uma versão mais rápida com decodificação especulativa. Baixar novamente (~%1$d MB)?</string>
     <string name="view">Ver</string>

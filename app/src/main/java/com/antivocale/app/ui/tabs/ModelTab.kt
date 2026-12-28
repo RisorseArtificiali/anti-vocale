@@ -98,6 +98,7 @@ import com.antivocale.app.transcription.SherpaModelDownloader
 import androidx.compose.ui.text.style.TextOverflow
 import com.antivocale.app.ui.components.ReadOnlyDropdownField
 import com.antivocale.app.ui.components.DownloadButtonState
+import com.antivocale.app.ui.components.RevisionNoticeUi
 import com.antivocale.app.ui.components.DownloadProgressView
 import com.antivocale.app.ui.components.InfoIconButton
 import com.antivocale.app.ui.components.VariantOverflowMenu
@@ -684,6 +685,32 @@ fun ModelTab(
                 onRecover = { viewModel.recoverWipedImports() },
                 onForget = { viewModel.forgetWipedImports() },
             )
+        }
+
+        // TASK-1226 slice 3: the ONE revision-probe gesture (the
+        // maintainer's mockup choice: the explicit action lives at the
+        // Models-tab level, not inside an entry). Visible in the curated
+        // view too: it inspects installed models, it does not browse the
+        // catalog. Disabled while a sweep runs or an update is in flight
+        // (a re-probe mid-update would clobber its notice).
+        val revisionNotices by viewModel.revisionNotices.collectAsState()
+        val checkingUpdates by viewModel.checkingUpdates.collectAsState()
+        val updatesInFlight = revisionNotices.values.any { it is RevisionNoticeUi.InProgress }
+        OutlinedButton(
+            onClick = { viewModel.checkCatalogRevisions() },
+            enabled = !checkingUpdates && !updatesInFlight,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            if (checkingUpdates) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.dp,
+                )
+            } else {
+                Icon(Icons.Default.Refresh, contentDescription = null)
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(stringResource(R.string.models_check_updates_action))
         }
 
         // TASK-1021 (trial round 2): the header stack (language filter,
@@ -1712,6 +1739,8 @@ private fun CatalogModelSection(
 ) {
     val context = LocalContext.current
     val savedPath by viewModel.savedModelPath(entry.id).collectAsState()
+    // TASK-1226 slice 3: the update notices, keyed "$entryId/$variantName".
+    val revisionNotices by viewModel.revisionNotices.collectAsState()
     val isEntryActive = activeBackendId == entry.id
     // TASK-675: demoted entries keep their card (the Use button is the
     // give-it-another-chance path) but say why auto-selection skips them.
@@ -1865,6 +1894,12 @@ private fun CatalogModelSection(
                 val variantState = state.variantDownloadStates[variant.variantName]
                 val needsExtraction = state.variantsNeedingExtraction.contains(variant.variantName)
                 val isOrphaned = state.orphanedVariants.contains(variant.variantName)
+                // TASK-1226 slice 3: the update notice exists only for a
+                // variant the disk still holds (a delete after the probe
+                // must not keep offering an update of nothing).
+                val revisionNotice = if (state.downloadedVariants.contains(variant.variantName)) {
+                    revisionNotices[RevisionNoticeUi.key(entry.id, variant.variantName)]
+                } else null
                 ModelVariantCard(
                     // TASK-1159: entry id + variant name, the pair the
                     // download/use dialogs key on; entry id alone would
@@ -1889,6 +1924,11 @@ private fun CatalogModelSection(
                         partialDownload = variantState?.partialDownload,
                         buttonState = when {
                             variantState?.isDownloading == true -> DownloadButtonState.Downloading
+                            // TASK-1226 slice 3: the offer state (Use +
+                            // Aggiorna + Delete; the reviewed UpdateAvailable
+                            // layout, the recorded mockup deviation P4).
+                            revisionNotice is RevisionNoticeUi.Available ->
+                                DownloadButtonState.UpdateAvailable
                             state.downloadedVariants.contains(variant.variantName) -> DownloadButtonState.Downloaded
                             // TASK-870: on stub builds an orphaned dir
                             // must offer the clear affordance, never a
@@ -1975,6 +2015,10 @@ private fun CatalogModelSection(
                         else
                             stringResource(R.string.cancel_download)
                     },
+                    revisionNotice = revisionNotice,
+                    onUpdateClick = { viewModel.startRevisionUpdate(entry.id, variant.variantName) },
+                    onRetryClick = { viewModel.startRevisionUpdate(entry.id, variant.variantName) },
+                    onKeepCurrentClick = { viewModel.keepCurrentRevision(entry.id, variant.variantName) },
                     onDownloadClick = { viewModel.showDownloadDialog(entry.id, variant.variantName) },
                     onCancelClick = { viewModel.cancelDownload(entry.id, variant.variantName) },
                     onResumeClick = { viewModel.resumeDownload(entry.id, variant.variantName) },

@@ -455,6 +455,14 @@
     <string name="variant_more_actions">Більше дій</string>
     <string name="download">Завантажити</string>
     <string name="model_update_button">Оновити</string>
+    <string name="models_check_updates_action">Перевірити оновлення</string>
+    <string name="model_update_available_with_size">Доступне оновлення: автори моделі опублікували нову ревізію (~%1$d МБ)</string>
+    <string name="model_update_available_no_size">Доступне оновлення: автори моделі опублікували нову ревізію</string>
+    <string name="model_update_keep_old_line">Встановлена ревізія продовжує працювати, доки нову не буде перевірено.</string>
+    <string name="model_update_in_progress_line">Оновлення: встановлена ревізія залишається придатною, доки нову не буде перевірено.</string>
+    <string name="model_update_verify_failed">Не вдалося перевірити нову ревізію. Встановлена ревізія залишається активною і недоторканою.</string>
+    <string name="model_update_verify_failed_detail">Частково завантажені файли видалено.</string>
+    <string name="model_update_keep_current">Залишити поточну ревізію</string>
     <string name="gemma_update_confirm_title">Оновити %1$s</string>
     <string name="gemma_update_confirm_message">Доступна швидша версія зі спекулятивним декодуванням. Завантажити знову (~%1$d МБ)?</string>
     <string name="view">Переглянути</string>

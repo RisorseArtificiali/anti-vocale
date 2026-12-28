@@ -441,6 +441,14 @@
     <string name="variant_more_actions">اقدامات بیشتر</string>
     <string name="download">دانلود</string>
     <string name="model_update_button">به‌روزرسانی</string>
+    <string name="models_check_updates_action">بررسی به‌روزرسانی‌ها</string>
+    <string name="model_update_available_with_size">به‌روزرسانی موجود است: سازندگان مدل یک نسخهٔ جدید منتشر کرده‌اند (~%1$d مگابایت)</string>
+    <string name="model_update_available_no_size">به‌روزرسانی موجود است: سازندگان مدل یک نسخهٔ جدید منتشر کرده‌اند</string>
+    <string name="model_update_keep_old_line">نسخهٔ نصب‌شده تا زمان تأیید نسخهٔ جدید به کار خود ادامه می‌دهد.</string>
+    <string name="model_update_in_progress_line">در حال به‌روزرسانی: نسخهٔ نصب‌شده تا تأیید نسخهٔ جدید قابل استفاده می‌ماند.</string>
+    <string name="model_update_verify_failed">تأیید نسخهٔ جدید ناموفق بود. نسخهٔ نصب‌شده فعال و دست‌نخورده باقی می‌ماند.</string>
+    <string name="model_update_verify_failed_detail">پرونده‌های نیمه‌بارگیری‌شده حذف شدند.</string>
+    <string name="model_update_keep_current">نگه‌داشتن نسخهٔ فعلی</string>
     <string name="gemma_update_confirm_title">به‌روزرسانی %1$s</string>
     <string name="gemma_update_confirm_message">نسخه سریع‌تری با رمزگشایی حدسی در دسترس است. دوباره دانلود شود (~%1$d MB)؟</string>
     <string name="view">مشاهده</string>

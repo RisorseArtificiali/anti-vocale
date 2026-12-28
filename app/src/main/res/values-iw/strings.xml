@@ -447,6 +447,14 @@
     <string name="variant_more_actions">פעולות נוספות</string>
     <string name="download">הורדה</string>
     <string name="model_update_button">עדכון</string>
+    <string name="models_check_updates_action">בדיקת עדכונים</string>
+    <string name="model_update_available_with_size">עדכון זמין: מחברי המודל פרסמו גרסה חדשה (~%1$d MB)</string>
+    <string name="model_update_available_no_size">עדכון זמין: מחברי המודל פרסמו גרסה חדשה</string>
+    <string name="model_update_keep_old_line">הגרסה המותקנת ממשיכה לעבוד עד שהחדשה תאומת.</string>
+    <string name="model_update_in_progress_line">מעדכן: הגרסה המותקנת נשארת שמישה עד שהחדשה תאומת.</string>
+    <string name="model_update_verify_failed">אימות הגרסה החדשה נכשל. הגרסה המותקנת נשארת פעילה ושלמה.</string>
+    <string name="model_update_verify_failed_detail">הקבצים שהורדו חלקית הוסרו.</string>
+    <string name="model_update_keep_current">השאר את הגרסה הנוכחית</string>
     <string name="gemma_update_confirm_title">עדכון %1$s</string>
     <string name="gemma_update_confirm_message">זמינה גרסה מהירה יותר עם פענוח ספקולטיבי. להוריד מחדש (~%1$d MB)?</string>
     <string name="view">הצגה</string>

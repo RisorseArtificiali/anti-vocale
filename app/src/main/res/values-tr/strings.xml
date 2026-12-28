@@ -447,6 +447,14 @@
     <string name="variant_more_actions">Diğer eylemler</string>
     <string name="download">İndir</string>
     <string name="model_update_button">Güncelle</string>
+    <string name="models_check_updates_action">Güncellemeleri denetle</string>
+    <string name="model_update_available_with_size">Güncelleme var: model yazarları yeni bir sürüm yayımladı (~%1$d MB)</string>
+    <string name="model_update_available_no_size">Güncelleme var: model yazarları yeni bir sürüm yayımladı</string>
+    <string name="model_update_keep_old_line">Yeni sürüm doğrulanana kadar yüklü sürüm çalışmaya devam eder.</string>
+    <string name="model_update_in_progress_line">Güncelleniyor: yüklü sürüm, yenisi doğrulanana kadar kullanılabilir kalır.</string>
+    <string name="model_update_verify_failed">Yeni sürüm doğrulanamadı. Yüklü sürüm etkin ve bozulmamış kalır.</string>
+    <string name="model_update_verify_failed_detail">Kısmen indirilen dosyalar kaldırıldı.</string>
+    <string name="model_update_keep_current">Geçerli sürümü koru</string>
     <string name="gemma_update_confirm_title">%1$s güncelle</string>
     <string name="gemma_update_confirm_message">Spekülatif kod çözme içeren daha hızlı bir sürüm var. Yeniden indirilsin mi (~%1$d MB)?</string>
     <string name="view">Görüntüle</string>

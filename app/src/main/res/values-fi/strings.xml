@@ -400,6 +400,14 @@
     <string name="variant_more_actions">Lisää toimintoja</string>
     <string name="download">Lataa</string>
     <string name="model_update_button">Päivitä</string>
+    <string name="models_check_updates_action">Tarkista päivitykset</string>
+    <string name="model_update_available_with_size">Päivitys saatavilla: mallin tekijät ovat julkaisseet uuden revisio (~%1$d Mt)</string>
+    <string name="model_update_available_no_size">Päivitys saatavilla: mallin tekijät ovat julkaisseet uuden revisio</string>
+    <string name="model_update_keep_old_line">Asennettu revisio toimii, kunnes uusi on vahvistettu.</string>
+    <string name="model_update_in_progress_line">Päivitetään: asennettu revisio pysyy käytettävissä, kunnes uusi on vahvistettu.</string>
+    <string name="model_update_verify_failed">Uuden revision vahvistus epäonnistui. Asennettu revisio pysyy käytössä ja ehjänä.</string>
+    <string name="model_update_verify_failed_detail">Osittain ladatut tiedostot poistettiin.</string>
+    <string name="model_update_keep_current">Pidä nykyinen revisio</string>
     <string name="gemma_update_confirm_title">Päivitä %1$s</string>
     <string name="gemma_update_confirm_message">Saatavilla on nopeampi versio spekulatiivisella dekoodauksella. Ladataanko uudelleen (~%1$d Mt)?</string>
     <string name="view">Näytä</string>

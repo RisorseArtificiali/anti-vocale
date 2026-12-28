@@ -352,6 +352,14 @@
     <string name="delete">删除</string>
     <string name="download">下载</string>
     <string name="model_update_button">更新</string>
+    <string name="models_check_updates_action">检查更新</string>
+    <string name="model_update_available_with_size">有可用更新：模型作者发布了新版本（约 %1$d MB）</string>
+    <string name="model_update_available_no_size">有可用更新：模型作者发布了新版本</string>
+    <string name="model_update_keep_old_line">已安装的版本将继续工作，直到新版本通过验证。</string>
+    <string name="model_update_in_progress_line">正在更新：在新版本通过验证之前，已安装的版本仍可使用。</string>
+    <string name="model_update_verify_failed">新版本验证失败。已安装的版本保持活动和完好。</string>
+    <string name="model_update_verify_failed_detail">已移除部分下载的文件。</string>
+    <string name="model_update_keep_current">保留当前版本</string>
     <string name="gemma_update_confirm_title">更新 %1$s</string>
     <string name="gemma_update_confirm_message">有支持投机解码的更快版本可用。重新下载（约 %1$d MB）？</string>
     <string name="view">查看</string>

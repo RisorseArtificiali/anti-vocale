@@ -425,6 +425,14 @@
     <string name="variant_more_actions">Ещё действия</string>
     <string name="download">Скачать</string>
     <string name="model_update_button">Обновить</string>
+    <string name="models_check_updates_action">Проверить обновления</string>
+    <string name="model_update_available_with_size">Доступно обновление: авторы модели опубликовали новую ревизию (~%1$d МБ)</string>
+    <string name="model_update_available_no_size">Доступно обновление: авторы модели опубликовали новую ревизию</string>
+    <string name="model_update_keep_old_line">Установленная ревизия продолжает работать, пока новая не будет проверена.</string>
+    <string name="model_update_in_progress_line">Обновление: установленная ревизия остаётся рабочей, пока новая не будет проверена.</string>
+    <string name="model_update_verify_failed">Не удалось проверить новую ревизию. Установленная ревизия остаётся активной и нетронутой.</string>
+    <string name="model_update_verify_failed_detail">Частично загруженные файлы были удалены.</string>
+    <string name="model_update_keep_current">Оставить текущую ревизию</string>
     <string name="gemma_update_confirm_title">Обновить %1$s</string>
     <string name="gemma_update_confirm_message">Доступна более быстрая версия со спекулятивным декодированием. Скачать заново (~%1$d МБ)?</string>
     <string name="view">Показать</string>

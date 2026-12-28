@@ -442,6 +442,14 @@
     <string name="variant_more_actions">Altre azioni</string>
     <string name="download">Scarica</string>
     <string name="model_update_button">Aggiorna</string>
+    <string name="models_check_updates_action">Verifica aggiornamenti</string>
+    <string name="model_update_available_with_size">Aggiornamento disponibile: gli autori del modello hanno pubblicato una revisione nuova (~%1$d MB)</string>
+    <string name="model_update_available_no_size">Aggiornamento disponibile: gli autori del modello hanno pubblicato una revisione nuova</string>
+    <string name="model_update_keep_old_line">La revisione installata continua a funzionare finché quella nuova non è verificata.</string>
+    <string name="model_update_in_progress_line">Aggiornamento in corso: la revisione installata resta utilizzabile finché la nuova non è verificata.</string>
+    <string name="model_update_verify_failed">Verifica della nuova revisione fallita. La revisione installata resta attiva e intatta.</string>
+    <string name="model_update_verify_failed_detail">I file parzialmente scaricati sono stati rimossi.</string>
+    <string name="model_update_keep_current">Mantieni la revisione attuale</string>
     <string name="gemma_update_confirm_title">Aggiorna %1$s</string>
     <string name="gemma_update_confirm_message">È disponibile una versione più veloce con decodifica speculativa. Scaricarla di nuovo (~%1$d MB)?</string>
     <string name="view">Visualizza</string>

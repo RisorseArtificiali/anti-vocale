@@ -384,6 +384,14 @@
     <string name="variant_more_actions">إجراءات أخرى</string>
     <string name="download">تنزيل</string>
     <string name="model_update_button">تحديث</string>
+    <string name="models_check_updates_action">التحقق من التحديثات</string>
+    <string name="model_update_available_with_size">يتوفر تحديث: نشر مطوّرو النموذج مراجعة جديدة (~%1$d ميغابايت)</string>
+    <string name="model_update_available_no_size">يتوفر تحديث: نشر مطوّرو النموذج مراجعة جديدة</string>
+    <string name="model_update_keep_old_line">تظل المراجعة المثبَّتة تعمل حتى يتم التحقق من المراجعة الجديدة.</string>
+    <string name="model_update_in_progress_line">جارٍ التحديث: تظل المراجعة المثبَّتة قابلة للاستخدام حتى يتم التحقق من الجديدة.</string>
+    <string name="model_update_verify_failed">فشل التحقق من المراجعة الجديدة. المراجعة المثبَّتة تبقى نشطة وسليمة.</string>
+    <string name="model_update_verify_failed_detail">تمت إزالة الملفات التي نُزِّلت جزئيًا.</string>
+    <string name="model_update_keep_current">الإبقاء على المراجعة الحالية</string>
     <string name="gemma_update_confirm_title">تحديث %1$s</string>
     <string name="gemma_update_confirm_message">يتوفر إصدار أسرع يدعم فك الترميز التخميني. هل تريد إعادة تنزيله (~%1$d ميغابايت)؟</string>
     <string name="view">عرض</string>

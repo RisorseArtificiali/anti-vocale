@@ -528,6 +528,14 @@
     <string name="model_unknown">不明</string>
     <string name="model_unloaded">モデルを読み込み解除しました</string>
     <string name="model_update_button">更新</string>
+    <string name="models_check_updates_action">更新を確認</string>
+    <string name="model_update_available_with_size">更新があります: モデルの作者が新しいリビジョンを公開しました (~%1$d MB)</string>
+    <string name="model_update_available_no_size">更新があります: モデルの作者が新しいリビジョンを公開しました</string>
+    <string name="model_update_keep_old_line">インストール済みのリビジョンは、新しいものが検証されるまで動作し続けます。</string>
+    <string name="model_update_in_progress_line">更新中: 新しいリビジョンが検証されるまで、インストール済みのものは引き続き使用できます。</string>
+    <string name="model_update_verify_failed">新しいリビジョンの検証に失敗しました。インストール済みのリビジョンはそのまま動作し続けます。</string>
+    <string name="model_update_verify_failed_detail">一部ダウンロードされたファイルは削除されました。</string>
+    <string name="model_update_keep_current">現在のリビジョンを維持</string>
     <string name="model_use_missing_files">%1$s のモデルファイルが不足しているか不完全です。「モデル」タブからこのバリアントを再ダウンロードしてください。</string>
     <string name="native_crash_go_to_model">モデルタブへ</string>
     <string name="native_crash_model_warning">前回の文字起こし中にアプリが予期せず終了しました。モデルの読み込み中だった場合、ファイルが破損している可能性があります。「モデル」タブから再ダウンロードしてみてください。</string>

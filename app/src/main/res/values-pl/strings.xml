@@ -453,6 +453,14 @@
     <string name="variant_more_actions">Więcej działań</string>
     <string name="download">Pobierz</string>
     <string name="model_update_button">Zaktualizuj</string>
+    <string name="models_check_updates_action">Sprawdź aktualizacje</string>
+    <string name="model_update_available_with_size">Dostępna aktualizacja: autorzy modelu opublikowali nową rewizję (~%1$d MB)</string>
+    <string name="model_update_available_no_size">Dostępna aktualizacja: autorzy modelu opublikowali nową rewizję</string>
+    <string name="model_update_keep_old_line">Zainstalowana rewizja działa, dopóki nowa nie zostanie zweryfikowana.</string>
+    <string name="model_update_in_progress_line">Aktualizowanie: zainstalowana rewizja pozostaje użyteczna, dopóki nowa nie zostanie zweryfikowana.</string>
+    <string name="model_update_verify_failed">Weryfikacja nowej rewizji nie powiodła się. Zainstalowana rewizja pozostaje aktywna i nienaruszona.</string>
+    <string name="model_update_verify_failed_detail">Częściowo pobrane pliki zostały usunięte.</string>
+    <string name="model_update_keep_current">Zachowaj bieżącą rewizję</string>
     <string name="gemma_update_confirm_title">Zaktualizuj %1$s</string>
     <string name="gemma_update_confirm_message">Dostępna jest szybsza wersja z dekodowaniem spekulatywnym. Pobrać ponownie (~%1$d MB)?</string>
     <string name="view">Wyświetl</string>

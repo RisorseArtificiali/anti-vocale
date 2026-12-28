@@ -378,6 +378,14 @@ delete,Delete,plain,
 variant_more_actions,More actions,plain,
 download,Download,plain,
 model_update_button,Update,plain,
+models_check_updates_action,Check for updates,plain,
+model_update_available_with_size,Update available: the model authors published a new revision (~%1$d MB),formatted,keep verbatim: ['%1$d']
+model_update_available_no_size,Update available: the model authors published a new revision,plain,
+model_update_keep_old_line,The installed revision keeps working until the new one is verified.,plain,
+model_update_in_progress_line,Updating: the installed revision stays usable until the new one is verified.,plain,
+model_update_verify_failed,Verifying the new revision failed. The installed revision stays active and intact.,plain,
+model_update_verify_failed_detail,The partially downloaded files were removed.,plain,
+model_update_keep_current,Keep the current revision,plain,
 gemma_update_confirm_title,Update %1$s,formatted,keep verbatim: ['%1$s']
 gemma_update_confirm_message,A faster version with speculative decoding is available. Re-download (~%1$d MB)?,formatted,keep verbatim: ['%1$d']
 view,View,plain,

@@ -451,6 +451,14 @@
     <string name="variant_more_actions">Meer acties</string>
     <string name="download">Downloaden</string>
     <string name="model_update_button">Bijwerken</string>
+    <string name="models_check_updates_action">Controleren op updates</string>
+    <string name="model_update_available_with_size">Update beschikbaar: de modelauteurs hebben een nieuwe revisie gepubliceerd (~%1$d MB)</string>
+    <string name="model_update_available_no_size">Update beschikbaar: de modelauteurs hebben een nieuwe revisie gepubliceerd</string>
+    <string name="model_update_keep_old_line">De geïnstalleerde revisie blijft werken tot de nieuwe is geverifieerd.</string>
+    <string name="model_update_in_progress_line">Updaten: de geïnstalleerde revisie blijft bruikbaar tot de nieuwe is geverifieerd.</string>
+    <string name="model_update_verify_failed">Verifiëren van de nieuwe revisie is mislukt. De geïnstalleerde revisie blijft actief en intact.</string>
+    <string name="model_update_verify_failed_detail">De gedeeltelijk gedownloade bestanden zijn verwijderd.</string>
+    <string name="model_update_keep_current">Huidige revisie behouden</string>
     <string name="gemma_update_confirm_title">%1$s bijwerken</string>
     <string name="gemma_update_confirm_message">Er is een snellere versie met speculative decoding beschikbaar. Opnieuw downloaden (~%1$d MB)?</string>
     <string name="view">Weergeven</string>
