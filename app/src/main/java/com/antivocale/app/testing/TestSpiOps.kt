@@ -150,6 +150,10 @@ internal class TestSpiOps(
      *  the Model tab's ViewModel exposes). Null under the shared unit fakes,
      *  where the ack's fitFilterOn field answers null. */
     private val fitFilterOn: (() -> Boolean)? = null,
+    /** TASK-1335: the deferred orphan sweep log_delete arms, the History
+     *  delete's own path. Debug receiver passes the singleton; null under
+     *  the shared unit fakes, which then simply do not arm anything. */
+    private val orphanSweeper: com.antivocale.app.data.StagedAudioOrphanSweeper? = null,
 ) {
     /** TASK-974: the record_delete op runs the shared delete semantics over
      *  the same store+preferences pair every other op uses. */
@@ -1202,6 +1206,8 @@ internal class TestSpiOps(
      * reading-bubble shortcut (the row is read BEFORE deletion to get its
      * task id; the planted sweep has none, planted rows carry no
      * shortcuts).
+     * TASK-1335: both arms arm the deferred orphan sweep (the History
+     * delete's own path); no file is unlinked at deletion time.
      */
     private suspend fun deleteLog(value: String?): String {
         if (value.isNullOrBlank()) {
@@ -1217,6 +1223,13 @@ internal class TestSpiOps(
                 com.antivocale.app.service.BubbleConversations.removeForTask(appContext!!, taskId)
             }
         }
+        // TASK-1335: NO unlink at deletion time (the premortem's hand-staged
+        // fixture and in-flight stories); the debug op arms the same
+        // deferred orphan sweep the History delete arms, guarded the same
+        // way (nothing actually deleted arms nothing), so the trial cannot
+        // diverge from the product arms. Null under the shared unit fakes,
+        // which then simply do not arm anything.
+        if (deleted > 0) orphanSweeper?.scheduleAfterRowDeletion()
         return JSONObject().put("op", OP_LOG_DELETE).put("deleted", deleted).toString()
     }
 

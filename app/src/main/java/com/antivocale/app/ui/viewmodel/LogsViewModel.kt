@@ -242,6 +242,11 @@ class LogsViewModel @Inject constructor(
      *  its own dispatcher. */
     @com.antivocale.app.di.IoDispatcher
     private val ioDispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO,
+    /** TASK-1335: the deferred orphan sweep the deletion arms arm. The
+     *  nullable-with-default seam is the TestSpiOps fitFilterOn idiom: Hilt
+     *  always injects the singleton, and a construction that does not
+     *  care about arming simply skips it. */
+    private val orphanSweeper: com.antivocale.app.data.StagedAudioOrphanSweeper? = null,
 ) : ViewModel() {
     companion object {
         private const val TAG = "LogsViewModel"
@@ -892,7 +897,7 @@ class LogsViewModel @Inject constructor(
         evictRow(id)
         viewModelScope.launch {
             val entity = logDao.getById(id)
-            logDao.deleteByIdWithParts(id)
+            val deleted = logDao.deleteByIdWithParts(id)
             entity?.let {
                 // TASK-1037 phase 4 review: a PAUSED row's session must not
                 // outlive its row (the paused notification would stay posted
@@ -901,6 +906,19 @@ class LogsViewModel @Inject constructor(
                 // lives in the removal itself).
                 orchestrator.discardSession(it.taskId, appContext)
                 BubbleConversations.removeForTask(appContext, it.taskId)
+            }
+            // TASK-1335: NO unlink at deletion time (the premortem's Undo,
+            // in-flight-work and owners-without-a-row stories); the arm
+            // fires only when a row actually went, so a double tap on an
+            // already-deleted row parks nothing. The deferred sweep decides
+            // after the grace, with the full ownership checks. The arm
+            // lands on the application scope (the shareOriginalAudio
+            // pattern above): leaving History must not cancel an arm for a
+            // row that is already gone.
+            if (deleted > 0) {
+                appScope.launch(ioDispatcher) {
+                    orphanSweeper?.scheduleAfterRowDeletion()
+                }
             }
         }
     }
@@ -919,6 +937,13 @@ class LogsViewModel @Inject constructor(
             // TASK-1204 cleanup: the wipe's own arm (the removal's
             // runCatching owns the containment).
             BubbleConversations.removeAllOurs(appContext)
+        }
+        // TASK-1335: the wipe arms the same deferred sweep; a queued
+        // batch's files stay held by the service's own exemption (c). The
+        // arm rides the application scope like deleteLog's: a mid-wipe
+        // cancellation must not leave the wiped rows' files unaccounted.
+        appScope.launch(ioDispatcher) {
+            orphanSweeper?.scheduleAfterRowDeletion()
         }
     }
 

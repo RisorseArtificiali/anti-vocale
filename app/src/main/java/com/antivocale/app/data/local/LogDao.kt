@@ -397,6 +397,15 @@ interface LogDao {
     @Query("SELECT filePath FROM logs WHERE taskId = :taskId LIMIT 1")
     suspend fun filePathByTaskId(taskId: String): String?
 
+    /**
+     * TASK-1335: the deferred orphan sweep's ownership corpus, every row's
+     * stored path. Only the path column (TASK-390 column-scoped rule); the
+     * caller canonicalizes both sides before comparing, so a Tasker-forwarded
+     * raw spelling and the app's stamped spelling of one file still match.
+     */
+    @Query("SELECT DISTINCT filePath FROM logs WHERE filePath IS NOT NULL")
+    suspend fun distinctFilePaths(): List<String>
+
     /** TASK-912: the SPI log_read op reads one row without a run-as DB pull.
      *  Same lean projection as the list queries: the heavy segments,
      *  firstPassTranscript and rawTranscript blobs stay out of the row

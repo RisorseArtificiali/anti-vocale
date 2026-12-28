@@ -78,6 +78,11 @@ class TestSpiReceiver : BroadcastReceiver() {
     @com.antivocale.app.di.ApplicationScope
     lateinit var appScope: CoroutineScope
 
+    /** TASK-1335: the deferred orphan sweep log_delete arms (the singleton;
+     *  the broadcast window never carries the grace, the process scope does). */
+    @Inject
+    lateinit var orphanSweeper: com.antivocale.app.data.StagedAudioOrphanSweeper
+
     companion object {
         /** TASK-984: single-sourced in TestSpiOps (the async import arm in
          *  main logs on the same channel; a twin literal there could drift
@@ -469,7 +474,11 @@ class TestSpiReceiver : BroadcastReceiver() {
             benchmarkCoordinator = benchmarkCoordinator,
             // TASK-1159: op=models_state's chip-selection read (the
             // ModelsSurfaceState holder the ModelViewModel also exposes).
-            fitFilterOn = { modelsSurfaceState.fitFilterOn.value })
+            fitFilterOn = { modelsSurfaceState.fitFilterOn.value },
+            // TASK-1335: log_delete arms the History delete's own deferred
+            // orphan sweep (the singleton, never a receive-local scope: the
+            // grace outlives the broadcast window by design).
+            orphanSweeper = orphanSweeper)
         val key = intent.getStringExtra(EXTRA_KEY)
         val value = intent.getStringExtra(EXTRA_VALUE)
         val entry = intent.getStringExtra(EXTRA_ENTRY)

@@ -112,6 +112,29 @@ class InferenceService : Service(), TranscriptionListener {
 
         private val pendingRearm = java.util.concurrent.atomic.AtomicBoolean(false)
 
+        /** TASK-1335: the live instance pointer the deferred orphan sweep's
+         *  exemption (c) reads. Same truth-owner shape as [alive] and the
+         *  re-arm pair: the service owns the facts about its own work. */
+        @Volatile
+        private var liveInstance: InferenceService? = null
+
+        /**
+         * TASK-1335: the source paths of every request the service could
+         * still consume, queued or mid-drain. requesterByTask retains each
+         * request from enqueue until the success-or-error forget; a cancel
+         * deliberately never forgets, so its entry lingers to service
+         * teardown, one more way this set errs toward keeping (the sweep's
+         * exemption direction; the 24h sweep remains the net for anything
+         * kept too long). The map's weakly consistent iteration is a
+         * snapshot: a request enqueued in the millisecond window between
+         * this read and the sweep's delete loop can be missed, the same
+         * snapshot-window shape the 24h sweep already carries against
+         * sessions.
+         */
+        fun inFlightSourcePaths(): Set<String> =
+            liveInstance?.requesterByTask?.values?.mapNotNull { it.filePath }?.toSet()
+                ?: emptySet()
+
         /** Defer a backend re-arm unload to the next idle drain (TASK-1010). */
         fun requestRearm() {
             pendingRearm.set(true)
@@ -519,6 +542,7 @@ class InferenceService : Service(), TranscriptionListener {
     override fun onCreate() {
         super.onCreate()
         alive = true
+        liveInstance = this
         createNotificationChannel()
         createResultNotificationChannel()
         // TASK-1014: promote before the delivery. The onStartCommand
@@ -790,6 +814,7 @@ class InferenceService : Service(), TranscriptionListener {
 
     override fun onDestroy() {
         alive = false
+        liveInstance = null
         // TASK-1010: an edit landing between the drain tail's check and the
         // stopSelf must not carry a stale recognizer into the next service
         // instance; at teardown nothing is in flight, so drain here.
@@ -1911,7 +1936,12 @@ class InferenceService : Service(), TranscriptionListener {
      */
     private val requesterByTask = java.util.concurrent.ConcurrentHashMap<String, PendingRequest>()
     private fun rememberRequester(request: PendingRequest) {
-        requesterByTask[request.taskId] = request
+        // TASK-1335 (code review): putIfAbsent, never overwrite. A same-id
+        // redelivery fires this BEFORE the duplicate guard rejects its own
+        // enqueue, and the LIVE arrival's staged copy is the path the
+        // queued-or-mid-drain run actually consumes; overwriting it would
+        // blind the orphan sweep's exemption (c) to the live file.
+        requesterByTask.putIfAbsent(request.taskId, request)
     }
     private fun forgetRequester(taskId: String) {
         requesterByTask.remove(taskId)

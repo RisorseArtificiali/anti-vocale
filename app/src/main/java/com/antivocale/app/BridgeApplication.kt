@@ -41,6 +41,8 @@ class BridgeApplication : Application(), Configuration.Provider {
     @Inject lateinit var scheduledFolderStore: com.antivocale.app.data.ScheduledFolderStore
     @Inject lateinit var voiceNoteDetectionCoordinators: com.antivocale.app.data.VoiceNoteDetectionCoordinators
     @Inject lateinit var biasingVocabSupplement: com.antivocale.app.data.download.BiasingVocabSupplement
+    /** TASK-1335: the deferred orphan sweep; the app-start arm below. */
+    @Inject lateinit var stagedAudioOrphanSweeper: com.antivocale.app.data.StagedAudioOrphanSweeper
 
     /**
      * Shared process-lifetime scope for startup work that must not block the
@@ -108,6 +110,13 @@ class BridgeApplication : Application(), Configuration.Provider {
             }.onFailure { e ->
                 android.util.Log.w("BridgeApplication", "shared_audio cleanup failed", e)
             }
+            // TASK-1335: the deferred orphan sweep's app-start arm, the same
+            // debounced pass the row-deletion arms schedule. It rides the
+            // sweeper's own grace (ORPHAN_SWEEP_GRACE_MS), so a file
+            // orphaned while the process was dead is never taken closer
+            // than the grace to this start; the 24h cleanup above stays the
+            // net either way.
+            stagedAudioOrphanSweeper.scheduleAtStartup()
         }
         // TASK-741: reconcile the folder-watch schedules with the records at
         // every process start (off the main thread; the DataStore read is

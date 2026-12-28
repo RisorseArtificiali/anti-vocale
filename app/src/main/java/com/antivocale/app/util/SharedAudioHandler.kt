@@ -234,7 +234,7 @@ object SharedAudioHandler {
             Log.d(TAG, "Extension: $extension")
 
             // Create output directory if needed
-            val outputDir = File(context.filesDir, SHARED_AUDIO_DIR).apply {
+            val outputDir = stagedCopyDir(context).apply {
                 if (!exists()) mkdirs()
             }
 
@@ -270,7 +270,7 @@ object SharedAudioHandler {
         preCopyGate: PreCopyDurationGate?,
         durationProbe: (Uri) -> UriDurationProbe,
     ): CopyResult {
-        val outputDir = File(context.filesDir, SHARED_AUDIO_DIR).apply {
+        val outputDir = stagedCopyDir(context).apply {
             if (!exists()) mkdirs()
         }
         val outputFile = File(outputDir, fileName)
@@ -698,6 +698,37 @@ object SharedAudioHandler {
     fun deleteStagedCopy(path: String): Boolean =
         runCatching { File(path).delete() }.getOrDefault(false)
 
+    /** TASK-1335: the staging dir itself, the deferred orphan sweep's scan
+     *  root. One owner of the directory name for this file: every same-file
+     *  construction goes through here. Two OUT-OF-FILE sites still spell
+     *  the path inline and stay out of this change on purpose
+     *  (VoiceNoteTreeGrant's tree-copy staging, TaskerRequestReceiver's
+     *  allowlist read); they are the declared drift surface this gate
+     *  names, matching the prefix note below. */
+    fun stagedCopyDir(context: Context): File =
+        File(context.filesDir, SHARED_AUDIO_DIR)
+
+    /**
+     * TASK-1335: the fixed name prefix both voice-note producers stage
+     * under (VoiceNoteTreeGrant, VoiceNoteAutoTranscriber spell it inline
+     * at their own construction sites, a pre-diff habit; this named owner
+     * exists so the sweep's (a) gate cannot drift from a silent literal
+     * edit here).
+     */
+    internal const val VOICENOTE_STAGED_PREFIX = "voicenote_"
+
+    /**
+     * TASK-1335: did THIS app stage the file? The deferred orphan sweep
+     * only ever reclaims copies the app itself created: the share/browse
+     * staging shape ([isStagedCopyName], the one owner of that contract)
+     * and the voice-note producers' fixed [VOICENOTE_STAGED_PREFIX].
+     * Anything else under the directory arrived some other way
+     * (docs/testing-spi.md tells operators to copy a clip in by hand) and
+     * is never ours to take.
+     */
+    fun isAppStagedName(name: String): Boolean =
+        isStagedCopyName(name) || name.startsWith(VOICENOTE_STAGED_PREFIX)
+
     /**
      * Cleans up old shared audio files to save storage.
      * Call periodically (e.g., on app start).
@@ -715,7 +746,7 @@ object SharedAudioHandler {
         exemptPaths: Set<String> = emptySet(),
     ) {
         try {
-            val outputDir = File(context.filesDir, SHARED_AUDIO_DIR)
+            val outputDir = stagedCopyDir(context)
             if (!outputDir.exists()) return
 
             val now = System.currentTimeMillis()

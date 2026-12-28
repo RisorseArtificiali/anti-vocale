@@ -22,6 +22,7 @@ import com.antivocale.app.service.ResultNotificationFactory
 import com.antivocale.app.transcription.BuiltInBackendIds
 import java.io.File
 import kotlinx.coroutines.runBlocking
+import io.mockk.verify
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -64,6 +65,10 @@ class TestSpiRowOpsTest {
     private lateinit var ops: TestSpiOps
     private lateinit var context: Context
 
+    /** TASK-1335: the mock the log_delete arms pin their arming on; the
+     *  deferred pass's own laws live in StagedAudioOrphanSweeperTest. */
+    private lateinit var spiOrphanSweeper: com.antivocale.app.data.StagedAudioOrphanSweeper
+
     private val stubImporter = object : ExternalModelImportOperations {
         override suspend fun importFromDirectory(src: File, modelType: String?, family: ModelFamily, options: Map<String, String>, languages: List<String>, streaming: Boolean, displayName: String?, linkedCatalog: com.antivocale.app.data.LinkedCatalogRef?, licence: String?): ExternalModelRecord = throw UnsupportedOperationException()
         override suspend fun importFromTreeUri(context: android.content.Context, treeUri: android.net.Uri, modelType: String?, family: ModelFamily, options: Map<String, String>, languages: List<String>, streaming: Boolean): ExternalModelRecord = throw UnsupportedOperationException()
@@ -89,12 +94,14 @@ class TestSpiRowOpsTest {
         // from (the catalog is the real bundled asset, the registry the
         // StaticRegistry construction over this test's fake).
         com.antivocale.app.transcription.seedCatalogForTest()
+        spiOrphanSweeper = io.mockk.mockk(relaxed = true)
         ops = TestSpiOps(
             fake, ExternalModelStore(fake), stubImporter,
             appContext = context, logDao = logDao, transcriptTextStore = store,
             backendRegistry = com.antivocale.app.transcription.BackendRegistry(
                 ExternalModelStore(fake),
-                com.antivocale.app.transcription.emptyRecordsProvider()))
+                com.antivocale.app.transcription.emptyRecordsProvider()),
+            orphanSweeper = spiOrphanSweeper)
     }
 
     @After
@@ -261,6 +268,43 @@ class TestSpiRowOpsTest {
         assertTrue(
             "expected the audio-gone error naming the path, got: $toggle",
             toggle.getString("error").contains("gone.wav"))
+    }
+
+    /** TASK-1335: a REAL staged file under the Robolectric app's
+     *  files/shared_audio, the shape every audio row a share, browse,
+     *  voice-note or Tasker run leaves behind. */
+    private fun stageClip(name: String): File =
+        File(com.antivocale.app.util.SharedAudioHandler.stagedCopyDir(context)
+            .apply { mkdirs() }, name)
+            .apply { writeText("invented clip bytes $name") }
+
+    @Test
+    fun `log_delete single row arms the deferred sweep and keeps the file`() = runBlocking {
+        val staged = stageClip("shared_1765773000000_cafebabe.opus")
+        seedAudioRow("spidel", staged.absolutePath)
+
+        val json = JSONObject(ops.handle(TestSpiOps.OP_LOG_DELETE, value = "spidel"))
+
+        assertEquals(1, json.getInt("deleted"))
+        assertNull("the deletion arm ran", logDao.getById("spidel"))
+        // TASK-1335: the op is the History delete's twin arm: it ARMS the
+        // deferred orphan sweep and unlinks nothing at deletion time (the
+        // premortem's hand-staged fixture and in-flight stories).
+        verify(exactly = 1) { spiOrphanSweeper.scheduleAfterRowDeletion() }
+        assertTrue("the staged copy waits for the deferred pass", staged.exists())
+    }
+
+    @Test
+    fun `log_delete planted sweep arms the deferred sweep and keeps the copies`() = runBlocking {
+        val staged = stageClip("planted.opus")
+        ops.handle(TestSpiOps.OP_LOG, value = "prima riga piantata", entry = staged.absolutePath)
+        ops.handle(TestSpiOps.OP_LOG, value = "seconda riga piantata", entry = staged.absolutePath)
+
+        val json = JSONObject(ops.handle(TestSpiOps.OP_LOG_DELETE, value = "planted"))
+
+        assertEquals(2, json.getInt("deleted"))
+        verify(exactly = 1) { spiOrphanSweeper.scheduleAfterRowDeletion() }
+        assertTrue("the trial rows' copy waits for the deferred pass", staged.exists())
     }
 
     /** TASK-1159 slice D: an AUDIO row whose file exists on disk, the shape
