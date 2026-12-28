@@ -101,6 +101,21 @@ class RevisionProbeWiringTest {
     }
 
     @Test
+    fun `the service's update arm removes the acceptance rows on failure or cancel`() {
+        // P3 must not depend on a ViewModel collector being alive (the user
+        // can leave the Models tab mid-update): the failure site itself -
+        // which outlives every ViewModel - owns the removal, idempotent
+        // with the ViewModel-side arm.
+        val service = productionSources()
+            .first { it.invariantSeparatorsPath.endsWith("service/ExtractionService.kt") }
+            .readText()
+        assertTrue(
+            "executeRevisionUpdate must removeAcceptanceRows on the runner's failure",
+            service.contains("result.onFailure {") &&
+                service.contains("removeAcceptanceRows(catalogVariant.dirName, update.drifted)"))
+    }
+
+    @Test
     fun `the only UI caller of the gesture is the Models tab action row`() {
         val offenders = productionSources()
             .filter { it.readText().contains("checkCatalogRevisions") }

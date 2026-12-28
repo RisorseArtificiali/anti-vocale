@@ -127,13 +127,20 @@ object RevisionAcceptanceStore {
         }
     }
 
-    /** Test isolation: forces a fresh store rooted at [filesDir]. */
+    /**
+     * Test isolation: forces a fresh store rooted at [filesDir]. ONE lock
+     * scope covers the wipe AND the re-init (java monitors re-enter, so
+     * init's own synchronized is fine inside): a record() or init() from a
+     * still-running coroutine of a previous test can otherwise land
+     * between the two sections, repopulate [accepted], and make init's
+     * early-return keep the wrong state for the rest of the class.
+     */
     internal fun resetForTest(filesDir: File) {
         synchronized(lock) {
             accepted = null
             storeFile = File(filesDir, STORE_FILE)
+            init(filesDir)
         }
-        init(filesDir)
     }
 
     private fun persist(store: File, map: Map<String, Map<String, List<String>>>) {

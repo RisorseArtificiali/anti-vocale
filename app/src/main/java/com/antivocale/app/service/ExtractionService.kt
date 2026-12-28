@@ -11,6 +11,7 @@ import androidx.core.app.NotificationCompat
 import com.antivocale.app.R
 import com.antivocale.app.data.download.DownloadState
 import com.antivocale.app.data.download.RevisionProbe
+import com.antivocale.app.data.download.RevisionAcceptanceStore
 import com.antivocale.app.data.download.RevisionUpdateRunner
 import java.io.File
 import com.antivocale.app.data.HuggingFaceTokenManager
@@ -598,17 +599,30 @@ class ExtractionService : Service() {
         }
         val missing = update.drifted.keys - urls.keys
         if (missing.isNotEmpty()) {
+            removeAcceptanceRows(catalogVariant.dirName, update.drifted)
             emit(DownloadState.Error("no branch url for the drifted file(s): ${missing.joinToString()}"))
             return
         }
-        // Unknown remote sizes fall back to the WHOLE variant estimate per
-        // file: an over-estimate is the safe direction for the pre-flight
-        // (a failure is safe anyway; an under-estimate is not).
+        // Unknown remote sizes fall back to the file's pinned size first;
+        // files with neither share the WHOLE variant estimate ONCE (the
+        // sum's ceiling, never multiplied per unknown file: two size-less
+        // drifted files must not double a 3GB pre-flight on a 4GB-free
+        // device). An over-estimate stays the safe direction for the
+        // pre-flight; a failure is safe anyway, an under-estimate is not.
         val variantFallbackBytes = catalogVariant.estimatedSizeMB * 1024L * 1024L
-        val sizes = update.drifted.keys.associateWith { name ->
+        val known = update.drifted.keys.associateWith { name ->
             update.remoteSizes[name]
                 ?: catalogVariant.files.firstOrNull { it.name == name }?.size
-                ?: variantFallbackBytes
+        }
+        val unknown = update.drifted.keys.filter { known[it] == null }
+        val sizes = if (unknown.isEmpty()) {
+            known.mapValues { it.value!! }
+        } else {
+            // Ceiling arithmetic: the fallback tops the pre-flight up to
+            // the whole-variant figure, spread over the unknown files.
+            val knownSum = known.values.filterNotNull().sum()
+            val perUnknown = ((variantFallbackBytes - knownSum).coerceAtLeast(0L)) / unknown.size
+            known.mapValues { it.value ?: perUnknown }
         }
         // The cooperative cancel flag: the service's cancel path cancels
         // THIS job, and the runner's blocking steps poll it.
@@ -624,11 +638,28 @@ class ExtractionService : Service() {
             onStateChange = emit,
             isCancelled = { job?.isCancelled == true },
         )
+        // P3 at the failure site: the service outlives any ViewModel, so
+        // the tap's acceptance rows are removed HERE on failure or cancel
+        // too (a user leaving the Models tab mid-update leaves no collector
+        // for the terminal emission; stale rows would both hide the
+        // re-offer from the probe baseline and linger in the load gate's
+        // accepted set). Idempotent with the ViewModel-side removal.
+        result.onFailure {
+            removeAcceptanceRows(catalogVariant.dirName, update.drifted)
+        }
         // The runner reports its own Downloading/Error/Cancelled states;
         // SUCCESS is this arm's to announce (the completion emission the
         // ViewModel's update arm clears the notice on, the same shape the
         // fresh lane's downloader emits).
         result.onSuccess { dir -> emit(DownloadState.Complete(dir)) }
+    }
+
+    /** P3's service-side arm: removes exactly this update's acceptance rows. */
+    private fun removeAcceptanceRows(dirName: String, drifted: Map<String, String>) {
+        runCatching {
+            RevisionAcceptanceStore.init(applicationContext.filesDir)
+            drifted.forEach { (name, sha) -> RevisionAcceptanceStore.remove(dirName, name, sha) }
+        }
     }
 
     /** The parsed update extras of one dispatch (see [EXTRA_REVISION_UPDATE]). */

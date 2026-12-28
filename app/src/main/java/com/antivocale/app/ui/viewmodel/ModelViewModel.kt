@@ -309,6 +309,11 @@ class ModelViewModel @Inject constructor(
             is RevisionNoticeUi.Failed -> n.drifted to n.sizeBytes
             else -> return
         }
+        // A Failed notice born with no drift (the recreation arm builds it
+        // from a missing InProgress entry) must not dispatch: the empty
+        // extras payload is malformed at the service and would only land
+        // back in the same Failed notice, a dead-end retry loop.
+        if (drifted.isEmpty()) return
         val entry = BundledCatalog.byId(entryId) ?: return
         val variant = entry.variant(variantName) ?: return
         if (_catalogStates.value[entryId]?.variantDownloadStates
@@ -369,11 +374,16 @@ class ModelViewModel @Inject constructor(
      */
     fun keepCurrentRevision(entryId: String, variantName: String) {
         val key = RevisionNoticeUi.key(entryId, variantName)
+        // Captured BEFORE the async launch (finishRevisionUpdate's own
+        // rule): a concurrent gesture sweep could otherwise swap the
+        // notice between the tap and the IO body's read.
+        val drifted = when (val n = _revisionNotices.value[key]) {
+            is RevisionNoticeUi.Failed -> n.drifted
+            is RevisionNoticeUi.Available -> n.drifted
+            else -> emptyMap()
+        }
         viewModelScope.launch(Dispatchers.IO) {
-            removeRevisionRecords(entryId, variantName,
-                (_revisionNotices.value[key] as? RevisionNoticeUi.Failed)?.drifted
-                    ?: (_revisionNotices.value[key] as? RevisionNoticeUi.Available)?.drifted
-                    ?: emptyMap())
+            removeRevisionRecords(entryId, variantName, drifted)
             _revisionNotices.update { it - key }
         }
     }

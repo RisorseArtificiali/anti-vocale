@@ -31,15 +31,37 @@ import org.robolectric.internal.bytecode.InstrumentationConfiguration
  * making the exclusion effective regardless of which Robolectric class runs
  * first.
  *
- * Only byteman-gated tests use this runner. Without -Pbyteman it is inert:
- * the byteman classes are then simply absent and the exclusion resolves
- * nothing. Every other Robolectric class keeps the stock runner.
+ * Only byteman-gated tests use this runner. Without -Pbyteman,
+ * createClassLoaderConfig short-circuits to the stock configuration:
+ * merely BUILDING the divergent sandbox when the agent is absent poisons
+ * the fork's later stock-sandbox Robolectric classes (the TASK-1226
+ * follow-up finding; the full chain lives in the comment inside
+ * createClassLoaderConfig). Every other Robolectric class keeps the stock
+ * runner.
  */
 class BytemanSandboxRunner(testClass: Class<*>) : RobolectricTestRunner(testClass) {
 
-    override fun createClassLoaderConfig(method: FrameworkMethod): InstrumentationConfiguration =
-        InstrumentationConfiguration.Builder(super.createClassLoaderConfig(method))
+    override fun createClassLoaderConfig(method: FrameworkMethod): InstrumentationConfiguration {
+        // TASK-1226 slice-3 follow-up (constant-geometry substitution,
+        // twice-proven on the full suite): the divergent sandbox below is
+        // NOT inert without the agent, contradicting the KDoc's old claim.
+        // Merely BUILDING this runner's sandbox - even for a class whose
+        // every test is assume-skipped, with empty bodies and no app-class
+        // imports - leaves the fork's later stock-sandbox Robolectric
+        // classes (InferenceServicePromotionGate/TeardownRace/
+        // ProgressiveReadingInterim) with dispatches that never complete:
+        // 12 deterministic failures, green the moment the slot carries the
+        // plain RobolectricTestRunner instead. Without the agent there are
+        // no byteman classes to exclude, so the exclusion resolves nothing
+        // the stock config does not already give: short-circuit to the
+        // stock config and never build the second sandbox in a normal run.
+        // With -Pbyteman the exclusion applies exactly as designed.
+        if (System.getProperty("byteman.agent") != "true") {
+            return super.createClassLoaderConfig(method)
+        }
+        return InstrumentationConfiguration.Builder(super.createClassLoaderConfig(method))
             .doNotAcquireClass("org.jboss.byteman.rule.Rule")
             .doNotAcquirePackage("org.jboss.byteman")
             .build()
+    }
 }

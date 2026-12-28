@@ -42,7 +42,12 @@ class HistoryTabOriginTimestampFormatTest {
     @Test
     fun `a full origin today renders Today with the time (unchanged TASK-1040 form)`() {
         val now = System.currentTimeMillis()
-        val then = now - 3_600_000L // one hour ago, same day by construction
+        // One hour ago, clamped to the local day start: "same day by
+        // construction" is false without the clamp when the test runs in
+        // the first hour after local midnight (TASK-1348's flake window).
+        val then = maxOf(
+            now - 3_600_000L,
+            java.time.LocalDate.now(zone).atStartOfDay(zone).toInstant().toEpochMilli())
         org.junit.Assert.assertTrue("fixture must be same-day", sameCalendarDay(now, then))
         assertEquals(
             context.getString(R.string.today) + " " + SimpleDateFormat("HH:mm", locale()).format(Date(then)),

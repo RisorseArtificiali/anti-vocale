@@ -303,8 +303,14 @@ class ModelViewModelRevisionUpdateTest : ViewModelTeardownTest() {
         }
         val failed = viewModel.revisionNotices.value["${entryId}/${variantName}"] as RevisionNoticeUi.Failed
         assertEquals(mapOf("encoder.int8.onnx" to newSha), failed.drifted.mapValues { it.value.sha256 })
-        // P3: the tap's records did not survive the failure.
-        assertTrue(RevisionAcceptanceStore.acceptedFor(dirName).isEmpty())
+        // P3: the tap's records did not survive the failure. The removal
+        // rides one IO hop behind the synchronous notice flip, so the
+        // contract is AWAITED, not asserted on the next line (the full
+        // suite's load makes the hop lose that race deterministically
+        // enough to flake the battery-green ordering).
+        await("the failure's record removal to land") {
+            RevisionAcceptanceStore.acceptedFor(dirName).isEmpty()
+        }
     }
 
     @Test
@@ -322,7 +328,39 @@ class ModelViewModelRevisionUpdateTest : ViewModelTeardownTest() {
             downloadState = DownloadState.Cancelled("User cancelled")))
 
         awaitNotice("$entryId/$variantName") { it is RevisionNoticeUi.Available }
-        assertTrue(RevisionAcceptanceStore.acceptedFor(dirName).isEmpty())
+        // Same eventual-removal contract as the failure arm: the notice
+        // flips synchronously, the record removal rides one IO hop.
+        await("the cancel's record removal to land") {
+            RevisionAcceptanceStore.acceptedFor(dirName).isEmpty()
+        }
+    }
+
+    @Test
+    fun `a Failed notice with no drift dispatches nothing`() = runVmTest {
+        val dir = installVariant()
+        // Warm the service-progress collector first (the SharedFlow has no
+        // replay; the sibling flag-routing test's shape: a seeded active
+        // model gives the name the awaits key on).
+        fakePrefs._transcriptionBackend.value = com.antivocale.app.transcription.BuiltInBackendIds.PARAKEET
+        fakePrefs._sherpaModelPath(entryId).value = dir.absolutePath
+        viewModel = buildViewModel()
+        await("the active model name to show") { viewModel.uiState.value.modelName.isNotBlank() }
+        // The recreation shape: a payload-flagged failure with NO InProgress
+        // notice in the map builds Failed with an empty drift map.
+        ExtractionService.emitProgressForTest(ExtractionService.ExtractionProgress(
+            modelKey = entryId, variant = variantName,
+            downloadState = DownloadState.Error("late error"),
+            isRevisionUpdate = true))
+        await("the Failed notice") {
+            viewModel.revisionNotices.value["${entryId}/${variantName}"] is RevisionNoticeUi.Failed
+        }
+
+        viewModel.startRevisionUpdate(entryId, variantName)
+        testDispatcher.scheduler.runCurrent()
+
+        // The empty-drift guard: no dispatch, no malformed-extras round trip.
+        Thread.sleep(200)
+        assertTrue(updateIntents().isEmpty())
     }
 
     @Test
