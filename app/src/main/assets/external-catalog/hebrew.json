@@ -24,7 +24,7 @@
     },
     {
       "name": "tokens.txt",
-      "url": "https://huggingface.co/pantinor/whisper-large-v3-turbo-hebrew-sherpa/resolve/main/tokens.txt",
+      "url": "https://huggingface.co/pantinor/whisper-large-v3-turbo-hebrew-sherpa/resolve/9dffea5951395ea70c3ced62cce35a94d9769338/tokens.txt",
       "sha256": "b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126",
       "size": 816730
     }

@@ -5,8 +5,6 @@ import importlib.util
 import sys
 from pathlib import Path
 
-import pytest
-
 _SCRIPT_PATH = str(Path(__file__).resolve().parent.parent / "check-catalog-health.py")
 _spec = importlib.util.spec_from_file_location("check_catalog_health", _SCRIPT_PATH)
 mod = importlib.util.module_from_spec(_spec)
@@ -98,10 +96,12 @@ def test_community_row_without_its_own_url_is_a_finding():
     ]
 
 
-def test_allowlisted_leftover_is_not_a_finding():
-    if not mod.RESOLVE_MAIN_ALLOWLIST:
-        pytest.skip("no reported leftovers today")
-    url = next(iter(mod.RESOLVE_MAIN_ALLOWLIST))
+def test_allowlisted_leftover_is_not_a_finding(monkeypatch):
+    # decoupled from the production table (empty since TASK-1330): a
+    # parked URL must pass in ANY table state, so park a synthetic one
+    # instead of skipping when the real table happens to be empty
+    url = "https://huggingface.co/o/r/resolve/main/f.txt"
+    monkeypatch.setattr(mod, "RESOLVE_MAIN_ALLOWLIST", {url: "12"})
     assert mod.mutable_url_findings("x.json", "E", {"name": "f", "url": url}) == []
 
 

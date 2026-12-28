@@ -21,7 +21,7 @@
     },
     {
       "name": "tokens.txt",
-      "url": "https://huggingface.co/pantinor/whisper-small-turkish-sherpa/resolve/main/tokens.txt",
+      "url": "https://huggingface.co/pantinor/whisper-small-turkish-sherpa/resolve/06958d7792bb894fd5819424be6f7d069c4fa5c4/tokens.txt",
       "sha256": "b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126",
       "size": 816730
     }

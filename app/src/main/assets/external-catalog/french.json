@@ -24,7 +24,7 @@
     },
     {
       "name": "tokens.txt",
-      "url": "https://huggingface.co/pantinor/sherpa-onnx-whisper-large-v3-french-distil/resolve/main/tokens.txt",
+      "url": "https://huggingface.co/pantinor/sherpa-onnx-whisper-large-v3-french-distil/resolve/b40a3f0cba56359c9d86d98d6c258bf046f7f559/tokens.txt",
       "sha256": "b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126",
       "size": 816730
     }

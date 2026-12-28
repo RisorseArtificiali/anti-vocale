@@ -28,7 +28,7 @@
     },
     {
       "name": "tokens.txt",
-      "url": "https://huggingface.co/mentisialog/sherpa-onnx-nemotron-asr-streaming-farsi-1120ms-int8/resolve/main/tokens.txt",
+      "url": "https://huggingface.co/mentisialog/sherpa-onnx-nemotron-asr-streaming-farsi-1120ms-int8/resolve/773e3d8f6ce043100a5dff6083271aa7811299bd/tokens.txt",
       "sha256": "7ace7d33f3784d50f9a46156cce7c411f39faab64b43df17bd5796abc56a3057",
       "size": 15037
     }
@@ -36,7 +36,7 @@
   "supplements": [
     {
       "name": "bpe.vocab",
-      "url": "https://huggingface.co/pantinor/nemotron-asr-streaming-farsi/resolve/main/bpe.vocab",
+      "url": "https://huggingface.co/pantinor/nemotron-asr-streaming-farsi/resolve/8aa87c95cd89e2c14b7bbad6f76280592bff55f4/bpe.vocab",
       "sha256": "796eae910f47a7d81255d83e76b644ebe74b98bb2ccf77b955ad70fdaa66cdb1"
     }
   ]

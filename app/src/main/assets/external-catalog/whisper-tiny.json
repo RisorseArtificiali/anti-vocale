@@ -119,7 +119,7 @@
         },
         {
             "name": "tiny-tokens.txt",
-            "url": "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-tiny/resolve/main/tiny-tokens.txt",
+            "url": "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-tiny/resolve/65176e2deb88badc814a94058666cadccc29b61c/tiny-tokens.txt",
             "sha256": "b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126",
             "size": 816730
         }

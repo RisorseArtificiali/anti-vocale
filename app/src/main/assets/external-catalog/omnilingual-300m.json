@@ -16,7 +16,7 @@
         },
         {
             "name": "tokens.txt",
-            "url": "https://huggingface.co/Hinotsuba/sherpa-onnx-omnilingual-asr-1600-languages-300M-ctc-int8-2025-11-12/resolve/main/tokens.txt",
+            "url": "https://huggingface.co/Hinotsuba/sherpa-onnx-omnilingual-asr-1600-languages-300M-ctc-int8-2025-11-12/resolve/4d35f6375ef05b1e8e7b474fb85df493bbb8876e/tokens.txt",
             "sha256": "a7a044c52cb29cbe8b0dc1953e92cefd4ca16b0ed968177b6beab21f9a7d0b31",
             "size": 86423
         }

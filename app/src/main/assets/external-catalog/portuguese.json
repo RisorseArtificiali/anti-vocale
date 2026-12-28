@@ -19,7 +19,7 @@
     },
     {
       "name": "tokens.txt",
-      "url": "https://huggingface.co/pantinor/distil-whisper-large-v3-ptbr-sherpa/resolve/main/tokens.txt",
+      "url": "https://huggingface.co/pantinor/distil-whisper-large-v3-ptbr-sherpa/resolve/c4ac7dcc079505c3d4d54ebe709bea23eebc5d65/tokens.txt",
       "sha256": "b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126",
       "size": 816730
     }

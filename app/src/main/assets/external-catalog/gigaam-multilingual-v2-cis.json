@@ -40,7 +40,7 @@
   },
   {
    "name": "tokens.txt",
-   "url": "https://huggingface.co/mercxry/sherpa-onnx-gigaam-multilingual-v2-e2e-int8/resolve/main/tokens.txt",
+   "url": "https://huggingface.co/mercxry/sherpa-onnx-gigaam-multilingual-v2-e2e-int8/resolve/9a5fe011966fc4a9292e800bd00522a9ebb75de0/tokens.txt",
    "sha256": "0d6873073f5ba056dcd2ecd57654f27ff84c2474c7b399b6d39a9dfecdf533f1",
    "size": 40401
   }

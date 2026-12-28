@@ -21,7 +21,7 @@
     },
     {
       "name": "tokens.txt",
-      "url": "https://huggingface.co/pantinor/sherpa-whisper-small-arabic-dialectal-v2/resolve/main/tokens.txt",
+      "url": "https://huggingface.co/pantinor/sherpa-whisper-small-arabic-dialectal-v2/resolve/8e302bf869145f33ee66c3702df5c1b82d7902d8/tokens.txt",
       "sha256": "b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126",
       "size": 816730
     }

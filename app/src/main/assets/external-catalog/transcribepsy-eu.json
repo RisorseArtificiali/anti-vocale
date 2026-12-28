@@ -46,7 +46,7 @@
     },
     {
       "name": "tokens.txt",
-      "url": "https://huggingface.co/pantinor/transcribepsy-250m-eu-sherpa/resolve/main/tokens.txt",
+      "url": "https://huggingface.co/pantinor/transcribepsy-250m-eu-sherpa/resolve/6a233aada1e8888233c788e9c8a1632db8f814ff/tokens.txt",
       "sha256": "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d",
       "size": 93939
     }

@@ -44,48 +44,15 @@ UA = "anti-vocale-catalog-health/1.0"
 # so the checker sends its own UA everywhere (measured 2026-12-07).
 OPENER_HEADERS = {"User-Agent": UA}
 
-# TASK-1318: the reported leftovers, one per URL that could not be
-# pinned. Each value is the x-linked-size measured at main on the proof
-# run, equal to the row's pinned size when the row pins one (the farsi
-# bpe.vocab supplement pins only its sha256); the shared reason (small text
-# files are plain git blobs, whose response headers expose only the
-# blob sha1, so the pinned sha256 cannot be proven without a download)
-# lives once in mutable_url_findings' docstring. These URLs stay on
-# resolve/main until the maintainer pins them by hand. A NEW movable
-# resolve/ URL not in this table is a finding, so the
+# Parking place for a community file that cannot be proven without a
+# download (value = its measured size); the shared why lives once in
+# mutable_url_findings' docstring. Empty since TASK-1330 proved and
+# pinned the 39 leftover URL rows TASK-1318 had reported (30 distinct
+# files; evidence archived with the task), so the rule has no standing
+# exceptions: a NEW movable
+# resolve/ URL not in this table is a finding, and the
 # re-export-breaks-the-pin class (TASK-1292) cannot return.
-RESOLVE_MAIN_ALLOWLIST = {
-    "https://huggingface.co/Hinotsuba/sherpa-onnx-omnilingual-asr-1600-languages-300M-ctc-int8-2025-11-12/resolve/main/tokens.txt": "86423",
-    "https://huggingface.co/Reza2kn/Shenava-Koochik-v1.5-RNNT-sherpa-onnx/resolve/main/tokens.txt": "12236",
-    "https://huggingface.co/bnoordhuis/canary-1b-v2-sherpa-onnx-nl-int8/resolve/main/tokens.txt": "208022",
-    "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-canary-180m-flash-en-es-de-fr-int8/resolve/main/tokens.txt": "53555",
-    "https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/main/tokens.txt": "315894",
-    "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-de-kroko-2025-08-06/resolve/main/tokens.txt": "5606",
-    "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-es-kroko-2025-08-06/resolve/main/tokens.txt": "6385",
-    "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-tiny/resolve/main/tiny-tokens.txt": "816730",
-    "https://huggingface.co/csukuangfj/sherpa-onnx-zipformer-ru-int8-2025-04-20/resolve/main/tokens.txt": "6388",
-    "https://huggingface.co/csukuangfj2/sherpa-onnx-moonshine-base-es-quantized-2026-02-27/resolve/main/tokens.txt": "532090",
-    "https://huggingface.co/csukuangfj2/sherpa-onnx-moonshine-base-uk-quantized-2026-02-27/resolve/main/tokens.txt": "549350",
-    "https://huggingface.co/csukuangfj2/sherpa-onnx-moonshine-base-vi-quantized-2026-02-27/resolve/main/tokens.txt": "549350",
-    "https://huggingface.co/mentisialog/sherpa-onnx-nemotron-asr-streaming-farsi-1120ms-int8/resolve/main/tokens.txt": "15037",
-    "https://huggingface.co/mercxry/sherpa-onnx-gigaam-multilingual-v2-e2e-int8/resolve/main/tokens.txt": "40401",
-    "https://huggingface.co/oruk/orukeet/resolve/main/onnx/sherpa-v0.1.0-int8/tokens.txt": "93939",
-    "https://huggingface.co/pantinor/distil-whisper-large-v3-ptbr-sherpa/resolve/main/tokens.txt": "816730",
-    "https://huggingface.co/pantinor/gigaam-v3/resolve/main/bpe.vocab": "28693",
-    "https://huggingface.co/pantinor/gigaam-v3/resolve/main/gigaam_v3_e2e_rnnt_tokens.txt": "13353",
-    "https://huggingface.co/pantinor/nemotron-asr-streaming-farsi/resolve/main/bpe.vocab": "20107",
-    "https://huggingface.co/pantinor/sherpa-onnx-whisper-large-finnish-v3/resolve/main/tokens.txt": "816730",
-    "https://huggingface.co/pantinor/sherpa-onnx-whisper-large-v3-french-distil/resolve/main/tokens.txt": "816730",
-    "https://huggingface.co/pantinor/sherpa-onnx-whisper-large-v3-german/resolve/main/tokens.txt": "816730",
-    "https://huggingface.co/pantinor/sherpa-whisper-small-arabic-dialectal-v2/resolve/main/tokens.txt": "816730",
-    "https://huggingface.co/pantinor/transcribepsy-250m-eu-sherpa/resolve/main/tokens.txt": "93939",
-    "https://huggingface.co/pantinor/whisper-arabic-dialectal-sherpa/resolve/main/tokens.txt": "816730",
-    "https://huggingface.co/pantinor/whisper-large-v3-turbo-german-sherpa/resolve/main/tokens.txt": "816730",
-    "https://huggingface.co/pantinor/whisper-large-v3-turbo-hebrew-sherpa/resolve/main/tokens.txt": "816730",
-    "https://huggingface.co/pantinor/whisper-large-v3-turbo-swiss-german-sherpa/resolve/main/tokens.txt": "816730",
-    "https://huggingface.co/pantinor/whisper-small-turkish-sherpa/resolve/main/tokens.txt": "816730",
-    "https://huggingface.co/parismitaglobalsolutions/indicconformer-sherpa-onnx/resolve/main/tokens.txt": "67605",
-}
+RESOLVE_MAIN_ALLOWLIST = {}
 
 
 # A full commit sha is the only revision form whose bytes HF guarantees
@@ -112,12 +79,12 @@ def mutable_url_findings(catalog, entry_name, f):
     resolve/ reference is one upstream re-export away from breaking its
     sha256 pin overnight (the TASK-1292 Parakeet Ultra class), so every
     entry URL must point at an immutable revision (resolve/<40-or-64-hex
-    commit sha>/) and only the reported leftovers are exempt: each one
-    is a small text file stored as a plain git blob, whose response
-    headers expose only the blob sha1, so its pinned sha256 cannot be
-    proven without a download, and it stays on resolve/main until the
-    maintainer pins it by hand (RESOLVE_MAIN_ALLOWLIST carries the
-    per-URL measured size). A community row without its own url (the
+    commit sha>/). A small plain-git-blob file cannot be proven from its
+    response headers (they expose only the blob sha1), so one that
+    cannot be downloaded for a content proof parks on resolve/main in
+    RESOLVE_MAIN_ALLOWLIST with its measured size; that table has been
+    empty since TASK-1330 closed the last leftovers, so today a movable
+    URL is always a finding. A community row without its own url (the
     built-in repo+name form) is a finding too: the importer downloads
     community files by their explicit url. The built-in models_catalog
     pins by repo layout and downloads through the app's own URL

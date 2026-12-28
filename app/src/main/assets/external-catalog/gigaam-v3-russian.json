@@ -27,13 +27,13 @@
   },
   {
    "name": "gigaam_v3_e2e_rnnt_tokens.txt",
-   "url": "https://huggingface.co/pantinor/gigaam-v3/resolve/main/gigaam_v3_e2e_rnnt_tokens.txt",
+   "url": "https://huggingface.co/pantinor/gigaam-v3/resolve/96b73ea0dc14e6a0e6996140bf3167bd260d9388/gigaam_v3_e2e_rnnt_tokens.txt",
    "sha256": "7ddf22514c42c531358182c81446a8159771e9921019f09ae743ea622d40221d",
    "size": 13353
   },
   {
    "name": "bpe.vocab",
-   "url": "https://huggingface.co/pantinor/gigaam-v3/resolve/main/bpe.vocab",
+   "url": "https://huggingface.co/pantinor/gigaam-v3/resolve/96b73ea0dc14e6a0e6996140bf3167bd260d9388/bpe.vocab",
    "sha256": "af72e53d851552fca7510fd1aa8ca7db340407ee1c57bd34c4bafaec1a79529c",
    "size": 28693
   }

@@ -50,7 +50,7 @@
         },
         {
             "name": "tokens.txt",
-            "url": "https://huggingface.co/oruk/orukeet/resolve/main/onnx/sherpa-v0.1.0-int8/tokens.txt",
+            "url": "https://huggingface.co/oruk/orukeet/resolve/1fb87865d4f49b9b8b805e8c70d38200a229a07d/onnx/sherpa-v0.1.0-int8/tokens.txt",
             "sha256": "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d",
             "size": 93939
         }

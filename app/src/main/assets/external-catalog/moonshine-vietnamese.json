@@ -20,7 +20,7 @@
     },
     {
       "name": "tokens.txt",
-      "url": "https://huggingface.co/csukuangfj2/sherpa-onnx-moonshine-base-vi-quantized-2026-02-27/resolve/main/tokens.txt",
+      "url": "https://huggingface.co/csukuangfj2/sherpa-onnx-moonshine-base-vi-quantized-2026-02-27/resolve/2946c5272fcb2d92f5cd99edb6e828c66be94f2e/tokens.txt",
       "sha256": "2870d843e14c1e187bf1913a521562a63b53933814bd7f2145120468f494a049",
       "size": 549350
     }

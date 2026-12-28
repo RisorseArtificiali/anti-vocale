@@ -22,7 +22,7 @@
     },
     {
       "name": "tokens.txt",
-      "url": "https://huggingface.co/pantinor/sherpa-onnx-whisper-large-finnish-v3/resolve/main/tokens.txt",
+      "url": "https://huggingface.co/pantinor/sherpa-onnx-whisper-large-finnish-v3/resolve/040de481cf4bf343360bb821460811faaf2b11f6/tokens.txt",
       "sha256": "b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126",
       "size": 816730
     }

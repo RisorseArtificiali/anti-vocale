@@ -18,7 +18,7 @@
     },
     {
       "name": "tokens.txt",
-      "url": "https://huggingface.co/pantinor/whisper-large-v3-turbo-german-sherpa/resolve/main/tokens.txt",
+      "url": "https://huggingface.co/pantinor/whisper-large-v3-turbo-german-sherpa/resolve/2cca2a601dbf70908f159da9cf7d6f8c2db2a61d/tokens.txt",
       "sha256": "b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126",
       "size": 816730
     },
