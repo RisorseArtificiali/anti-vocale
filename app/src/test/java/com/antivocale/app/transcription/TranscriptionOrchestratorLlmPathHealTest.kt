@@ -1,6 +1,5 @@
 package com.antivocale.app.transcription
 
-import android.app.ActivityManager
 import android.content.Context
 import com.antivocale.app.data.catalog.BundledCatalog
 import io.mockk.*
@@ -65,15 +64,6 @@ class TranscriptionOrchestratorLlmPathHealTest : TranscriptionOrchestratorTestBa
         dir.mkdirs()
         return dir
     }
-
-    private fun createMockContext(): Context =
-        mockk<Context>(relaxed = true) {
-            every { getSystemService(ActivityManager::class.java) } returns null
-            every { filesDir } returns File(System.getProperty("java.io.tmpdir"), "ctx-${System.nanoTime()}").apply {
-                mkdirs()
-                tempDirs.add(this)
-            }
-        }
 
     /** The load gate: the load itself fails AFTER its path resolution, so
      *  every captured value below is the loader's own resolution. */

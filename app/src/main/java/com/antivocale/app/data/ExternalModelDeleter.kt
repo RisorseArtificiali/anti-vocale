@@ -11,7 +11,8 @@ import kotlinx.coroutines.flow.first
  * ACTIVE model repoints to the default backend (the orchestrator's registry
  * lookup would otherwise fall through to the LLM loader), and a refinement
  * pin on the deleted model would degrade every two-pass run (TASK-761: the
- * pin is honored, the load fails, phase 1 silently skips). Deleting a
+ * pin drives the phase-2 refine load, which fails and silently keeps the
+ * first-pass text). Deleting a
  * selected model is therefore a RESET, never a refusal, and
  * [DanglingBackendCleaner] remains the startup net for any path that misses.
  *

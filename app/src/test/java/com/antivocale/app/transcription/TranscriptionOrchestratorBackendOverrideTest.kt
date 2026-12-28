@@ -1,7 +1,5 @@
 package com.antivocale.app.transcription
 
-import android.app.ActivityManager
-import android.content.Context
 import com.antivocale.app.data.PreferencesManager
 import io.mockk.*
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -47,20 +45,12 @@ class TranscriptionOrchestratorBackendOverrideTest : TranscriptionOrchestratorTe
     }
 
     /**
-     * Creates a mock Context with getSystemService(ActivityManager) stubbed to null so the
-     * OOM pre-flight memory check in configureSherpaBackend fails open (availBytes=0) instead
-     * of throwing a ClassCastException from the relaxed mock. filesDir points at a real empty
-     * temp dir so SherpaModelManager.resolveActiveModelPath (used when no saved path exists)
-     * scans real paths instead of NPE-ing on a mock File with a null path.
+     * The base mock Context with the legacy temp-dir prefix this class's
+     * pre-consolidation copy used, kept explicit in ONE place (TASK-1324
+     * preserves the differing prefix as a parameter; nothing behavioral
+     * hangs on the string).
      */
-    private fun createMockContext(): Context {
-        val contextFilesDir = File(System.getProperty("java.io.tmpdir"), "context-files-${System.nanoTime()}").apply { mkdirs() }
-        tempDirs.add(contextFilesDir)
-        return mockk<Context>(relaxed = true) {
-            every { getSystemService(ActivityManager::class.java) } returns null
-            every { filesDir } returns contextFilesDir
-        }
-    }
+    private fun mockContextWithLegacyPrefix() = createMockContext(filesDirPrefix = "context-files-")
 
     @Test
     fun `backend override loads specified backend instead of preference`() = runTest {
@@ -74,7 +64,7 @@ class TranscriptionOrchestratorBackendOverrideTest : TranscriptionOrchestratorTe
         every { backendManager.hasActiveBackend() } returns false
         coEvery { backendManager.setActiveBackend(any(), any(), any()) } returns Result.success(Unit)
 
-        val context = createMockContext()
+        val context = mockContextWithLegacyPrefix()
         orchestrator.processRequest(
             taskId = "test-override-parakeet",
             requestType = "text",
@@ -119,7 +109,7 @@ class TranscriptionOrchestratorBackendOverrideTest : TranscriptionOrchestratorTe
         every { backendManager.hasActiveBackend() } returns false
         coEvery { backendManager.setActiveBackend(any(), any(), any()) } returns Result.success(Unit)
 
-        val context = createMockContext()
+        val context = mockContextWithLegacyPrefix()
         orchestrator.processRequest(
             taskId = "test-override-whisper",
             requestType = "text",
@@ -158,7 +148,7 @@ class TranscriptionOrchestratorBackendOverrideTest : TranscriptionOrchestratorTe
         every { backendManager.hasActiveBackend() } returns false
         coEvery { backendManager.setActiveBackend(any(), any(), any()) } returns Result.success(Unit)
 
-        val context = createMockContext()
+        val context = mockContextWithLegacyPrefix()
         orchestrator.processRequest(
             taskId = "test-no-override",
             requestType = "text",
@@ -203,7 +193,7 @@ class TranscriptionOrchestratorBackendOverrideTest : TranscriptionOrchestratorTe
         every { preferencesManager.keepAliveTimeout } returns flowOf(5)
         coEvery { backendManager.setActiveBackend(any(), any(), any()) } returns Result.success(Unit)
 
-        val context = createMockContext()
+        val context = mockContextWithLegacyPrefix()
         orchestrator.processRequest(
             taskId = "test-override-reload",
             requestType = "text",
@@ -238,7 +228,7 @@ class TranscriptionOrchestratorBackendOverrideTest : TranscriptionOrchestratorTe
         every { preferencesManager.sherpaModelPath(BuiltInBackendIds.PARAKEET) } returns flowOf(null)
         every { backendManager.hasActiveBackend() } returns false
 
-        val context = createMockContext()
+        val context = mockContextWithLegacyPrefix()
         val result = orchestrator.processRequest(
             taskId = "test-override-no-model",
             requestType = "text",
@@ -275,7 +265,7 @@ class TranscriptionOrchestratorBackendOverrideTest : TranscriptionOrchestratorTe
         every { backendManager.hasActiveBackend() } returns false
         coEvery { backendManager.setActiveBackend(any(), any(), any()) } returns Result.success(Unit)
 
-        val context = createMockContext()
+        val context = mockContextWithLegacyPrefix()
         orchestrator.processRequest(
             taskId = "test-override-external",
             requestType = "text",
@@ -317,7 +307,7 @@ class TranscriptionOrchestratorBackendOverrideTest : TranscriptionOrchestratorTe
         every { preferencesManager.inferenceProvider } returns flowOf("cpu")
         every { backendManager.hasActiveBackend() } returns false
 
-        val context = createMockContext()
+        val context = mockContextWithLegacyPrefix()
         val result = orchestrator.processRequest(
             taskId = "test-override-external-unknown",
             requestType = "text",
@@ -357,7 +347,7 @@ class TranscriptionOrchestratorBackendOverrideTest : TranscriptionOrchestratorTe
         coEvery { backendManager.setActiveBackend(any(), any(), any()) } returns Result.success(Unit)
         every { backendManager.unloadActiveBackend() } returns Unit
 
-        val context = createMockContext()
+        val context = mockContextWithLegacyPrefix()
         orchestrator.processRequest(
             taskId = "test-restore",
             requestType = "text",

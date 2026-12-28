@@ -1,6 +1,5 @@
 package com.antivocale.app.transcription
 
-import android.app.ActivityManager
 import android.content.Context
 import com.antivocale.app.data.catalog.BundledCatalog
 import io.mockk.*
@@ -37,10 +36,6 @@ class TranscriptionOrchestratorMissingModelTest : TranscriptionOrchestratorTestB
         super.baseSetUp()
         every { preferencesManager.inferenceProvider } returns flowOf("auto")
         every { preferencesManager.transcriptionLanguage } returns flowOf("auto")
-        // TASK-1320: the no-sibling heal scrubs the refinement pin, so the
-        // heal arms now read the preference; unstubbed it is a relaxed-mock
-        // Flow and first() explodes (the modelPath trap). "" = inherit-active.
-        every { preferencesManager.refinementModelBackendId } returns flowOf("")
     }
 
     @After
@@ -73,23 +68,6 @@ class TranscriptionOrchestratorMissingModelTest : TranscriptionOrchestratorTestB
             }
         }
         return variantDir
-    }
-
-    private fun createMockContext(): Context =
-        mockk<Context>(relaxed = true) {
-            every { getSystemService(ActivityManager::class.java) } returns null
-            every { filesDir } returns File(System.getProperty("java.io.tmpdir"), "ctx-${System.nanoTime()}").apply {
-                mkdirs()
-                tempDirs.add(this)
-            }
-        }
-
-    private fun stubWhisperLoad(savedDir: File) {
-        every { preferencesManager.transcriptionBackend } returns flowOf(BuiltInBackendIds.WHISPER)
-        every { preferencesManager.sherpaModelPath(BuiltInBackendIds.WHISPER) } returns flowOf(savedDir.absolutePath)
-        every { preferencesManager.threadCount } returns flowOf(4)
-        every { preferencesManager.keepAliveTimeout } returns flowOf(5)
-        every { backendManager.hasActiveBackend() } returns false
     }
 
     private suspend fun runTextRequest(context: Context, scope: kotlinx.coroutines.CoroutineScope): Result<String> =

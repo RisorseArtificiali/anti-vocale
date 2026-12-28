@@ -1,6 +1,5 @@
 package com.antivocale.app.transcription
 
-import android.app.ActivityManager
 import android.content.Context
 import com.antivocale.app.data.catalog.BundledCatalog
 import io.mockk.*
@@ -42,42 +41,6 @@ class TranscriptionOrchestratorHealRefinementPinTest : TranscriptionOrchestrator
         tempDirs.clear()
     }
 
-    /**
-     * The corrupt turbo fixture from TranscriptionOrchestratorCorruptModelTest:
-     * healthy files around an all-zeros encoder, the typed verdict's exact
-     * shape. The dir sits OUTSIDE the manager's storage root, so the heal's
-     * sibling resolution finds nothing: the no-sibling arm.
-     */
-    private fun createCorruptTurboDir(): File {
-        val entry = BundledCatalog.byId(BuiltInBackendIds.WHISPER)!!
-        val variant = entry.variant("turbo")!!
-        val parent = File(System.getProperty("java.io.tmpdir"), "heal-pin-${System.nanoTime()}")
-        parent.mkdirs()
-        tempDirs.add(parent)
-        val variantDir = File(parent, variant.dirName)
-        variantDir.mkdirs()
-        variant.files.forEach { f ->
-            val file = File(variantDir, f.name)
-            when {
-                f.name.endsWith(".onnx") && f.name.contains("encoder") ->
-                    file.writeBytes(ByteArray(2048))
-                f.name.endsWith(".onnx") ->
-                    file.writeBytes(ByteArray(2048).also { it[0] = 0x08 })
-                else -> file.writeText((1..100).joinToString("\n") { "tok$it $it" })
-            }
-        }
-        return variantDir
-    }
-
-    private fun createMockContext(): Context =
-        mockk<Context>(relaxed = true) {
-            every { getSystemService(ActivityManager::class.java) } returns null
-            every { filesDir } returns File(System.getProperty("java.io.tmpdir"), "ctx-${System.nanoTime()}").apply {
-                mkdirs()
-                tempDirs.add(this)
-            }
-        }
-
     private suspend fun runTextRequest(context: Context, scope: CoroutineScope): Result<String> =
         orchestrator.processRequest(
             taskId = "heal-refinement-pin-test",
@@ -94,17 +57,13 @@ class TranscriptionOrchestratorHealRefinementPinTest : TranscriptionOrchestrator
 
     @Test
     fun `sherpa no-sibling heal resets a refinement pin naming the entry`() = runTest {
-        val dir = createCorruptTurboDir()
-        every { preferencesManager.transcriptionBackend } returns flowOf(BuiltInBackendIds.WHISPER)
-        every { preferencesManager.sherpaModelPath(BuiltInBackendIds.WHISPER) } returns flowOf(dir.absolutePath)
-        every { preferencesManager.threadCount } returns flowOf(4)
-        every { preferencesManager.keepAliveTimeout } returns flowOf(5)
+        val dir = createCorruptTurboDir("heal-pin-")
+        stubWhisperLoad(dir)
         every { preferencesManager.refinementModelBackendId } returns flowOf(BuiltInBackendIds.WHISPER)
         // TASK-1329: the scrub is the manager's one-step member now; the
         // matching-pin answer the real store would give is stubbed here so
         // the verify below proves the arm ROUTES through it.
         coEvery { preferencesManager.clearRefinementPinIfNaming(BuiltInBackendIds.WHISPER) } returns true
-        every { backendManager.hasActiveBackend() } returns false
         delegateSetActiveBackendToRealBackend()
 
         val result = runTextRequest(createMockContext(), this)
@@ -155,18 +114,14 @@ class TranscriptionOrchestratorHealRefinementPinTest : TranscriptionOrchestrator
 
     @Test
     fun `a refinement pin naming another entry survives the heal untouched`() = runTest {
-        val dir = createCorruptTurboDir()
-        every { preferencesManager.transcriptionBackend } returns flowOf(BuiltInBackendIds.WHISPER)
-        every { preferencesManager.sherpaModelPath(BuiltInBackendIds.WHISPER) } returns flowOf(dir.absolutePath)
-        every { preferencesManager.threadCount } returns flowOf(4)
-        every { preferencesManager.keepAliveTimeout } returns flowOf(5)
+        val dir = createCorruptTurboDir("heal-pin-")
+        stubWhisperLoad(dir)
         // The pin names Parakeet, not the healed entry: the scrub must not
         // touch it (the guard keys on the healed entry id alone). The
         // scrub member answers false to the healed id and no pin write may
         // happen anywhere in the request.
         every { preferencesManager.refinementModelBackendId } returns flowOf(BuiltInBackendIds.PARAKEET)
         coEvery { preferencesManager.clearRefinementPinIfNaming(BuiltInBackendIds.WHISPER) } returns false
-        every { backendManager.hasActiveBackend() } returns false
         delegateSetActiveBackendToRealBackend()
 
         val result = runTextRequest(createMockContext(), this)

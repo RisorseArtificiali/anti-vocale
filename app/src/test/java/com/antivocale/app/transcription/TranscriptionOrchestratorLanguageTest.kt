@@ -1,7 +1,5 @@
 package com.antivocale.app.transcription
 
-import android.app.ActivityManager
-import android.content.Context
 import com.antivocale.app.data.catalog.BundledCatalog
 import io.mockk.*
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -56,16 +54,6 @@ class TranscriptionOrchestratorLanguageTest : TranscriptionOrchestratorTestBase(
         variant.files.forEach { f -> File(variantDir, f.name).writeBytes(byteArrayOf(1)) }
         return variantDir
     }
-
-    /** OOM pre-flight fails open on a mock Context (see TranscriptionOrchestratorBackendOverrideTest). */
-    private fun createMockContext(): Context =
-        mockk<Context>(relaxed = true) {
-            every { getSystemService(ActivityManager::class.java) } returns null
-            every { filesDir } returns File(System.getProperty("java.io.tmpdir"), "ctx-${System.nanoTime()}").apply {
-                mkdirs()
-                tempDirs.add(this)
-            }
-        }
 
     private fun assertLoadedLanguage(
         dir: File,

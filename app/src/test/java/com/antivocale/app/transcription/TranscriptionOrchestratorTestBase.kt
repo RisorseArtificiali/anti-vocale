@@ -13,12 +13,24 @@ import com.antivocale.app.data.PreferencesManager
 import com.antivocale.app.data.TranscriptionCalibrator
 import com.antivocale.app.data.local.LogDao
 import com.antivocale.app.service.TranscriptionListener
+import android.app.ActivityManager
+import android.content.Context
+import com.antivocale.app.data.catalog.BundledCatalog
 import io.mockk.*
 import kotlinx.coroutines.flow.flowOf
+import org.junit.After
 import org.junit.Before
 import java.util.concurrent.atomic.AtomicBoolean
 
 abstract class TranscriptionOrchestratorTestBase {
+
+    /**
+     * Fixture temp dirs created by the base helpers; swept by [baseTearDown].
+     * Separate from each subclass's own `tempDirs` list (JUnit runs subclass
+     * @After first, then [baseTearDown]); NEW BASE HELPERS must register
+     * their dirs here or [baseTearDown] never deletes them.
+     */
+    protected val baseTempDirs = mutableListOf<File>()
 
     protected lateinit var preferencesManager: PreferencesManager
     protected lateinit var logDao: LogDao
@@ -138,6 +150,89 @@ abstract class TranscriptionOrchestratorTestBase {
         // the identity behavior (an unstubbed relaxed-mock Flow explodes on
         // first(), the modelPath trap above).
         every { preferencesManager.earlyPreviewEnabled } returns flowOf(false)
+        // TASK-1320/740: the heal arms read the refinement pin to scrub a
+        // dangling one, so the read is as unavoidable as modelPath above;
+        // unstubbed it is a relaxed-mock Flow and first() explodes (the
+        // modelPath trap). "" = inherit-active, the same value the unstubbed
+        // relaxed-mock path degraded to inside runCatching (the orchestrator's
+        // wrapped read; the UNWRAPPED readers in DanglingBackendCleaner and
+        // ExternalImportRepairer would previously THROW here and now see "",
+        // none of the current subclasses reach them). Tests that pin a
+        // refinement model re-stub this after baseSetUp and win.
+        every { preferencesManager.refinementModelBackendId } returns flowOf("")
+    }
+
+    /** Sweeps the fixture dirs the base helpers created (TASK-1324). */
+    @After
+    fun baseTearDown() {
+        baseTempDirs.forEach { it.deleteRecursively() }
+        baseTempDirs.clear()
+    }
+
+    /**
+     * A mock Context whose OOM pre-flight fails open: getSystemService
+     * (ActivityManager) answers null so configureSherpaBackend treats the
+     * memory read as unavailable instead of throwing on a relaxed mock, and
+     * filesDir points at a real empty temp dir so resolveActiveModelPath
+     * scans real paths instead of NPE-ing on a mock File. Consolidated from
+     * the heal-family copies (TASK-1324); the temp-dir name prefix is the one
+     * difference the copies carried.
+     */
+    protected fun createMockContext(filesDirPrefix: String = "ctx-"): Context =
+        mockk<Context>(relaxed = true) {
+            every { getSystemService(ActivityManager::class.java) } returns null
+            every { filesDir } returns File(System.getProperty("java.io.tmpdir"), "$filesDirPrefix${System.nanoTime()}").apply {
+                mkdirs()
+                baseTempDirs.add(this)
+            }
+        }
+
+    /**
+     * A real whisper turbo variant dir (the 1.13.1 Play-crash variant) whose
+     * ENCODER is corrupted on disk: over the size floor but garbage bytes,
+     * the exact shape the header check must reject. The other files stay
+     * healthy so the failure isolates the corrupt file. The dir sits OUTSIDE
+     * the manager's storage root, so the heal's sibling resolution finds
+     * nothing: the no-sibling arm. Consolidated from the corrupt/heal-pin
+     * pair (TASK-1324); the temp-dir prefix is the one difference they
+     * carried.
+     */
+    protected fun createCorruptTurboDir(tmpDirPrefix: String = "whisper-corrupt-"): File {
+        val entry = BundledCatalog.byId(BuiltInBackendIds.WHISPER)!!
+        val variant = entry.variant("turbo")!!
+        val parent = File(System.getProperty("java.io.tmpdir"), "$tmpDirPrefix${System.nanoTime()}")
+        parent.mkdirs()
+        baseTempDirs.add(parent)
+        val variantDir = File(parent, variant.dirName)
+        variantDir.mkdirs()
+        variant.files.forEach { f ->
+            val file = File(variantDir, f.name)
+            when {
+                f.name.endsWith(".onnx") && f.name.contains("encoder") ->
+                    // 2KB of zeros: past the 1KB floor, first byte is not the
+                    // ONNX protobuf tag 0x08.
+                    file.writeBytes(ByteArray(2048))
+                f.name.endsWith(".onnx") ->
+                    file.writeBytes(ByteArray(2048).also { it[0] = 0x08 })
+                else -> file.writeText((1..100).joinToString("\n") { "tok$it $it" })
+            }
+        }
+        return variantDir
+    }
+
+    /**
+     * The whisper-load preference stub shared by the heal-family harnesses:
+     * whisper active with [savedDir] as the saved path, engine knobs set,
+     * NO live backend in the manager (the load gate runs). Exact copy of the
+     * pre-consolidation stubs (TASK-1324): every edit here moves all eleven
+     * call sites (CorruptModel x5, MissingModel x4, HealPin x2).
+     */
+    protected fun stubWhisperLoad(savedDir: File) {
+        every { preferencesManager.transcriptionBackend } returns flowOf(BuiltInBackendIds.WHISPER)
+        every { preferencesManager.sherpaModelPath(BuiltInBackendIds.WHISPER) } returns flowOf(savedDir.absolutePath)
+        every { preferencesManager.threadCount } returns flowOf(4)
+        every { preferencesManager.keepAliveTimeout } returns flowOf(5)
+        every { backendManager.hasActiveBackend() } returns false
     }
 
     /**
