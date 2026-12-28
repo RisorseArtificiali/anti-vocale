@@ -11,13 +11,13 @@
   "files": [
     {
       "name": "encoder.int8.onnx",
-      "url": "https://huggingface.co/bnoordhuis/canary-1b-v2-sherpa-onnx-nl-int8/resolve/main/encoder.int8.onnx",
+      "url": "https://huggingface.co/bnoordhuis/canary-1b-v2-sherpa-onnx-nl-int8/resolve/28a965808e76ab3182c10591338a0f7914d59c0d/encoder.int8.onnx",
       "sha256": "8342623508dcf97c81d48f930655bb26aeb05bae7ae9336cd0001e6f5f544888",
       "size": 1161643089
     },
     {
       "name": "decoder.int8.onnx",
-      "url": "https://huggingface.co/bnoordhuis/canary-1b-v2-sherpa-onnx-nl-int8/resolve/main/decoder.int8.onnx",
+      "url": "https://huggingface.co/bnoordhuis/canary-1b-v2-sherpa-onnx-nl-int8/resolve/28a965808e76ab3182c10591338a0f7914d59c0d/decoder.int8.onnx",
       "sha256": "ac51ba4975dc058013b041142981a376105874eb267db8a5817952154a3b7e11",
       "size": 223741759
     },

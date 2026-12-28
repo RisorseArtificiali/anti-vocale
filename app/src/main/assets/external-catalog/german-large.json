@@ -12,13 +12,13 @@
   "files": [
     {
       "name": "encoder.int8.onnx",
-      "url": "https://huggingface.co/pantinor/sherpa-onnx-whisper-large-v3-german/resolve/main/encoder.int8.onnx",
+      "url": "https://huggingface.co/pantinor/sherpa-onnx-whisper-large-v3-german/resolve/adebc1b7ec31d641329fc8e04d32011cf793a41a/encoder.int8.onnx",
       "sha256": "0b2db823b3e8783215d72cdd4f3ed3bc58181af0903c46a24adefcb5cb1dbc75",
       "size": 766681404
     },
     {
       "name": "decoder.int8.onnx",
-      "url": "https://huggingface.co/pantinor/sherpa-onnx-whisper-large-v3-german/resolve/main/decoder.int8.onnx",
+      "url": "https://huggingface.co/pantinor/sherpa-onnx-whisper-large-v3-german/resolve/adebc1b7ec31d641329fc8e04d32011cf793a41a/decoder.int8.onnx",
       "sha256": "4bb43a19f04202cd25438ab17a29e50727ab415eeb687e1c433e04460e816525",
       "size": 1011267563
     },

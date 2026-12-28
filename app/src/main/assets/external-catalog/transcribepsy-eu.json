@@ -28,19 +28,19 @@
   "files": [
     {
       "name": "encoder.onnx",
-      "url": "https://huggingface.co/pantinor/transcribepsy-250m-eu-sherpa/resolve/main/encoder.onnx",
+      "url": "https://huggingface.co/pantinor/transcribepsy-250m-eu-sherpa/resolve/6a233aada1e8888233c788e9c8a1632db8f814ff/encoder.onnx",
       "sha256": "b8bb98c98e0eaba9f7005abf0e30ec17aa386a8bbe1d6cd45c9ddb685a041cac",
       "size": 269930725
     },
     {
       "name": "decoder.onnx",
-      "url": "https://huggingface.co/pantinor/transcribepsy-250m-eu-sherpa/resolve/main/decoder.onnx",
+      "url": "https://huggingface.co/pantinor/transcribepsy-250m-eu-sherpa/resolve/6a233aada1e8888233c788e9c8a1632db8f814ff/decoder.onnx",
       "sha256": "2c0e8d272d5c42754538883581fc422b191f0cd7f7a3e3406ccdd08d08a14cad",
       "size": 8543695
     },
     {
       "name": "joiner.onnx",
-      "url": "https://huggingface.co/pantinor/transcribepsy-250m-eu-sherpa/resolve/main/joiner.onnx",
+      "url": "https://huggingface.co/pantinor/transcribepsy-250m-eu-sherpa/resolve/6a233aada1e8888233c788e9c8a1632db8f814ff/joiner.onnx",
       "sha256": "1501bd4cc2943d22294564c86f7ec35a0417c650fddc8f5d293b719d1a5304ef",
       "size": 6109808
     },

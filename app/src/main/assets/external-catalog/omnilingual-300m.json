@@ -10,7 +10,7 @@
     "files": [
         {
             "name": "encoder.int8.onnx",
-            "url": "https://huggingface.co/Hinotsuba/sherpa-onnx-omnilingual-asr-1600-languages-300M-ctc-int8-2025-11-12/resolve/main/model.int8.onnx",
+            "url": "https://huggingface.co/Hinotsuba/sherpa-onnx-omnilingual-asr-1600-languages-300M-ctc-int8-2025-11-12/resolve/4d35f6375ef05b1e8e7b474fb85df493bbb8876e/model.int8.onnx",
             "sha256": "e7c4e54ee4c4c47829cc6667d5d00ed8ea7bef1dcfeef0fce766f77752a2726c",
             "size": 365352120
         },

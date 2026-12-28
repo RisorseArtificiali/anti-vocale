@@ -8,13 +8,13 @@
   "files": [
     {
       "name": "encoder_model.ort",
-      "url": "https://huggingface.co/csukuangfj2/sherpa-onnx-moonshine-base-vi-quantized-2026-02-27/resolve/main/encoder_model.ort",
+      "url": "https://huggingface.co/csukuangfj2/sherpa-onnx-moonshine-base-vi-quantized-2026-02-27/resolve/2946c5272fcb2d92f5cd99edb6e828c66be94f2e/encoder_model.ort",
       "sha256": "5a63cf0e248ef463776fbad50784813b4185eb73136f1fb062c5722e667130dc",
       "size": 31326816
     },
     {
       "name": "decoder_model_merged.ort",
-      "url": "https://huggingface.co/csukuangfj2/sherpa-onnx-moonshine-base-vi-quantized-2026-02-27/resolve/main/decoder_model_merged.ort",
+      "url": "https://huggingface.co/csukuangfj2/sherpa-onnx-moonshine-base-vi-quantized-2026-02-27/resolve/2946c5272fcb2d92f5cd99edb6e828c66be94f2e/decoder_model_merged.ort",
       "sha256": "0a4f007e9d585348d94124d8de47f7aefbc3e2d3fa44152646af7b94c639770d",
       "size": 109424520
     },

@@ -10,13 +10,13 @@
   "files": [
     {
       "name": "encoder.int8.onnx",
-      "url": "https://huggingface.co/pantinor/sherpa-onnx-whisper-large-finnish-v3/resolve/main/encoder.int8.onnx",
+      "url": "https://huggingface.co/pantinor/sherpa-onnx-whisper-large-finnish-v3/resolve/040de481cf4bf343360bb821460811faaf2b11f6/encoder.int8.onnx",
       "sha256": "c66b4236d822a88d6814e0a314c0cad9c12ca2ed8a0f22e38cbc5f1c745786c3",
       "size": 766681404
     },
     {
       "name": "decoder.pc-int8.onnx",
-      "url": "https://huggingface.co/pantinor/sherpa-onnx-whisper-large-finnish-v3/resolve/main/decoder.pc-int8.onnx",
+      "url": "https://huggingface.co/pantinor/sherpa-onnx-whisper-large-finnish-v3/resolve/040de481cf4bf343360bb821460811faaf2b11f6/decoder.pc-int8.onnx",
       "sha256": "83c497cabe9f9f1932839c7b95f5f439afe10baa031024c7fe18413c691b6afa",
       "size": 1011267563
     },

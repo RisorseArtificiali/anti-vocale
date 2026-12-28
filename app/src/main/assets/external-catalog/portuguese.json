@@ -7,13 +7,13 @@
   "files": [
     {
       "name": "encoder.int8.onnx",
-      "url": "https://huggingface.co/pantinor/distil-whisper-large-v3-ptbr-sherpa/resolve/main/encoder.int8.onnx",
+      "url": "https://huggingface.co/pantinor/distil-whisper-large-v3-ptbr-sherpa/resolve/c4ac7dcc079505c3d4d54ebe709bea23eebc5d65/encoder.int8.onnx",
       "sha256": "9262531aa69e5e54f74f1dea6971c471c889b0a876612fd5fc774b9fba303ac6",
       "size": 668053303
     },
     {
       "name": "decoder.int8.onnx",
-      "url": "https://huggingface.co/pantinor/distil-whisper-large-v3-ptbr-sherpa/resolve/main/decoder.int8.onnx",
+      "url": "https://huggingface.co/pantinor/distil-whisper-large-v3-ptbr-sherpa/resolve/c4ac7dcc079505c3d4d54ebe709bea23eebc5d65/decoder.int8.onnx",
       "sha256": "64e0f4ea0bd413d8e903f037edd19503a1c650e81ef2fa7039a4affeda1e4f18",
       "size": 315006906
     },

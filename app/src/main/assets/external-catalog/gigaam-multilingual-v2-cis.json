@@ -22,19 +22,19 @@
  "files": [
   {
    "name": "encoder.int8.onnx",
-   "url": "https://huggingface.co/mercxry/sherpa-onnx-gigaam-multilingual-v2-e2e-int8/resolve/main/encoder.int8.onnx",
+   "url": "https://huggingface.co/mercxry/sherpa-onnx-gigaam-multilingual-v2-e2e-int8/resolve/9a5fe011966fc4a9292e800bd00522a9ebb75de0/encoder.int8.onnx",
    "sha256": "bc67832ad5d1a8ede9950e91227c6545bdea9d9f8fb3b1590280e8a674fdd912",
    "size": 777709751
   },
   {
    "name": "decoder.onnx",
-   "url": "https://huggingface.co/mercxry/sherpa-onnx-gigaam-multilingual-v2-e2e-int8/resolve/main/decoder.onnx",
+   "url": "https://huggingface.co/mercxry/sherpa-onnx-gigaam-multilingual-v2-e2e-int8/resolve/9a5fe011966fc4a9292e800bd00522a9ebb75de0/decoder.onnx",
    "sha256": "0aa0e1987a497ba6c4350728128045bf1938470a61b182531bd6292b528226a7",
    "size": 8442683
   },
   {
    "name": "joiner.onnx",
-   "url": "https://huggingface.co/mercxry/sherpa-onnx-gigaam-multilingual-v2-e2e-int8/resolve/main/joiner.onnx",
+   "url": "https://huggingface.co/mercxry/sherpa-onnx-gigaam-multilingual-v2-e2e-int8/resolve/9a5fe011966fc4a9292e800bd00522a9ebb75de0/joiner.onnx",
    "sha256": "e752fc91d782eccec993ce1e9fc8b3edc100cc3c0e0a1e796189ac6122fc4234",
    "size": 6895150
   },

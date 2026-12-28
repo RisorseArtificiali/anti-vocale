@@ -14,7 +14,7 @@
   "files": [
     {
       "name": "encoder.int8.onnx",
-      "url": "https://huggingface.co/pantinor/whisper-large-v3-turbo-swiss-german-sherpa/resolve/main/encoder.int8.onnx",
+      "url": "https://huggingface.co/pantinor/whisper-large-v3-turbo-swiss-german-sherpa/resolve/36355f43573e8c5259caf011f7299f7f5c9ac674/encoder.int8.onnx",
       "sha256": "2895dc0ffe94c8f43c54450510ac4d79139ce0b472b716645261e4bd2f41c421",
       "size": 673900343
     },
@@ -26,7 +26,7 @@
     },
     {
       "name": "decoder.pc-int8.onnx",
-      "url": "https://huggingface.co/pantinor/whisper-large-v3-turbo-swiss-german-sherpa/resolve/main/decoder.pc-int8.onnx",
+      "url": "https://huggingface.co/pantinor/whisper-large-v3-turbo-swiss-german-sherpa/resolve/36355f43573e8c5259caf011f7299f7f5c9ac674/decoder.pc-int8.onnx",
       "sha256": "8994b6bd19a23706b547e99d2a25727c85790ec10ef14c090e2bc375216ed7ac",
       "size": 361352573
     }
