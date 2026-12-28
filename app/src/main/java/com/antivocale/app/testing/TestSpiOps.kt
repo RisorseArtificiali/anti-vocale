@@ -30,6 +30,8 @@ import com.antivocale.app.ui.theme.ThemeMode
 import com.antivocale.app.ui.theme.TextScale
 import com.antivocale.app.ui.theme.ThemeType
 import com.antivocale.app.ui.DeviceFitSuggestion
+import com.antivocale.app.ui.onboarding.TourStep
+import com.antivocale.app.ui.onboarding.TourStepState
 import com.antivocale.app.ui.viewmodel.deriveExternalModelsState
 import com.antivocale.app.util.DeviceCompatibility
 import com.antivocale.app.util.MarkdownExport
@@ -228,6 +230,8 @@ internal class TestSpiOps(
             OP_TEXT_LINKS -> textLinks(value, entry)
             OP_TOAST_READ -> toastRead()
             OP_SHARE_URI_SHAPE -> shareUriShape()
+            OP_DIALOG -> dialogOp(value, entry)
+            OP_TOUR -> tourOp(value)
             OP_HELP -> help()
             else -> help(error = if (op == null) null else "unknown op '$op'")
         }
@@ -2024,6 +2028,252 @@ internal class TestSpiOps(
      * instrumenting each emission site is the scattered-readback class the
      * slice rejected (inventory in the task).
      */
+    /**
+     * TASK-1315: the seven dialog surfaces TASK-1159 slice C tagged. The
+     * entry carries "action" or "action:argument" (absent entry = read):
+     * the actions ARE the dialog buttons' own calls through the
+     * [DialogSpiBridge] handles, so a scripted trial exercises the
+     * production path and the reply carries STRUCTURAL state only (which
+     * dialog, which arm, which row; never transcript text). `intake` rides
+     * the History browse FAB's real intake, the ONE honest opener for the
+     * two intake-gated dialogs (the long-audio advisory and the
+     * browse-arm duplicate); the ack says dispatched, the dialog appears
+     * when the gate fires exactly as on a pick.
+     */
+    private fun dialogOp(value: String?, entry: String?): String {
+        val targets = "long_audio_warning|duplicate_browse|duplicate_share|delete_confirm|clear_history|share_format|voices"
+        val target = value
+            ?: throw IllegalArgumentException("missing dialog target; valid targets (value=): $targets")
+        val actions = when (target) {
+            "long_audio_warning" -> "read|intake|confirm|cancel"
+            "duplicate_browse" -> "read|intake|open|reprocess"
+            "duplicate_share" -> "read|open|reprocess"
+            "delete_confirm" -> "read|open|confirm|cancel"
+            "clear_history" -> "read|open|confirm|cancel"
+            "share_format" -> "read|open|pick|cancel"
+            "voices" -> "read|open|pick|cancel"
+            else -> throw IllegalArgumentException("unknown dialog '$target'; valid targets (value=): $targets")
+        }
+        fun actionError(): Nothing =
+            throw IllegalArgumentException(
+                "unknown action '${entry ?: "(absent entry = read)"}' for $target; valid actions (entry=): $actions")
+        fun parseAction(): Pair<String, String?> {
+            val raw = entry ?: return "read" to null
+            val sep = raw.indexOf(':')
+            return if (sep < 0) raw to null else raw.substring(0, sep) to raw.substring(sep + 1)
+        }
+        val (action, arg) = parseAction()
+        val ack = JSONObject().put("op", OP_DIALOG).put("target", target)
+        return when (target) {
+            "long_audio_warning" -> when (action) {
+                "read" -> ack.readArm(DialogSpiBridge.longAudio)
+                "intake" -> ackDispatchIntake(arg, ack)
+                "confirm" -> ack.act("confirm", DialogSpiBridge.confirmLongAudio, DialogSpiBridge.longAudio)
+                "cancel" -> ack.act("cancel", DialogSpiBridge.cancelLongAudio, DialogSpiBridge.longAudio)
+                else -> actionError()
+            }
+            "duplicate_browse" -> when (action) {
+                "read" -> ack.readArm(DialogSpiBridge.browseDuplicate)
+                "intake" -> ackDispatchIntake(arg, ack)
+                "open" -> ack.act("open", DialogSpiBridge.openBrowseDuplicate, DialogSpiBridge.browseDuplicate)
+                "reprocess" -> ack.act("reprocess", DialogSpiBridge.reprocessBrowseDuplicate, DialogSpiBridge.browseDuplicate)
+                else -> actionError()
+            }
+            "duplicate_share" -> when (action) {
+                "read" -> {
+                    val list = DialogSpiBridge.shareDuplicate ?: notWiredShare()
+                    ack.put("pending", list() ?: org.json.JSONArray())
+                }
+                "open" -> ack.actArg("open", arg, DialogSpiBridge.openShareDuplicate, "taskId", ::notWiredShare)
+                "reprocess" -> ack.actArg("reprocess", arg, DialogSpiBridge.reprocessShareDuplicate, "taskId", ::notWiredShare)
+                else -> actionError()
+            }
+            "delete_confirm" -> when (action) {
+                "read" -> ack.readArm(DialogSpiBridge.deleteConfirm)
+                "open" -> {
+                    val sep = arg?.indexOf('/')
+                    if (arg.isNullOrBlank() || sep == null || sep <= 0 || sep == arg.length - 1) {
+                        throw IllegalArgumentException(
+                            "delete_confirm open addresses 'entryId/variant' (entry=sherpa-onnx/tdt shape); got '$arg'")
+                    }
+                    val entryId = arg.substring(0, sep)
+                    val variantName = arg.substring(sep + 1)
+                    val open = DialogSpiBridge.openDeleteConfirm ?: notWiredKnownTarget()
+                    open(entryId, variantName)
+                    ack.put("action", "open").put("entryId", entryId).put("variantName", variantName)
+                }
+                "confirm" -> ack.act("confirm", DialogSpiBridge.confirmDelete, DialogSpiBridge.deleteConfirm)
+                "cancel" -> ack.act("cancel", DialogSpiBridge.dismissDelete, DialogSpiBridge.deleteConfirm)
+                else -> actionError()
+            }
+            "clear_history" -> when (action) {
+                "read" -> ack.readArm(DialogSpiBridge.clearHistory)
+                "open" -> ack.act("open", DialogSpiBridge.openClearHistory, DialogSpiBridge.clearHistory)
+                "confirm" -> ack.act("confirm", DialogSpiBridge.confirmClearHistory, DialogSpiBridge.clearHistory)
+                "cancel" -> ack.act("cancel", DialogSpiBridge.cancelClearHistory, DialogSpiBridge.clearHistory)
+                else -> actionError()
+            }
+            "share_format" -> when (action) {
+                "read" -> ack.readArm(DialogSpiBridge.shareFormat)
+                "open" -> ack.actArg("open", arg, DialogSpiBridge.openShareFormat, "row taskId")
+                "pick" -> {
+                    val format = arg
+                        ?: throw IllegalArgumentException(
+                            "share_format pick needs the format token (entry=pick:<format>); valid formats: " + SHARE_FORMAT_TOKENS)
+                    if (format !in SHARE_FORMATS) {
+                        throw IllegalArgumentException(
+                            "unknown share format '$format'; valid formats: " + SHARE_FORMAT_TOKENS)
+                    }
+                    val pick = DialogSpiBridge.pickShareFormat
+                        ?: throw IllegalArgumentException(
+                            "no share-format picker composed (open it first: entry=open:<row taskId>); " +
+                                "the picker registers its pick dispatch while the dialog is on screen")
+                    if (!pick(format)) throw IllegalArgumentException(
+                        "the composed picker refused the pick")
+                    ack.put("action", "pick").put("format", format)
+                }
+                "cancel" -> ack.act("cancel", DialogSpiBridge.cancelShareFormat, DialogSpiBridge.shareFormat)
+                else -> actionError()
+            }
+            else -> when (action) { // voices
+                "read" -> ack.readArm(DialogSpiBridge.voices)
+                "open" -> ack.actArg("open", arg, DialogSpiBridge.openVoices, "row taskId")
+                "pick" -> {
+                    val count = arg?.toIntOrNull()
+                        ?: throw IllegalArgumentException("voices pick needs a count 1..6 (entry=pick:<count>); got '$arg'")
+                    if (count !in 1..6) {
+                        throw IllegalArgumentException("voices pick count must be 1..6; got $count")
+                    }
+                    val pick = DialogSpiBridge.pickVoices
+                        ?: throw IllegalArgumentException(
+                            "no voices picker composed (open it first: entry=open:<row taskId>); " +
+                                "the picker registers its pick dispatch while the dialog is on screen")
+                    if (!pick(count)) throw IllegalArgumentException(
+                        "the composed picker refused the pick")
+                    ack.put("action", "pick").put("count", count)
+                }
+                "cancel" -> ack.act("cancel", DialogSpiBridge.cancelVoices, DialogSpiBridge.voices)
+                else -> actionError()
+            }
+        }.toString()
+    }
+
+    /** The share-format picker's validated tokens (the static options; the
+     *  dynamic filename arms stay out: their labels depend on per-row
+     *  previews the composition owns). */
+    private val SHARE_FORMATS = listOf("TXT", "TXT_TIMED", "SRT", "SRT_WORD", "VTT", "original_audio")
+    private val SHARE_FORMAT_TOKENS = SHARE_FORMATS.joinToString("|")
+
+    /** Runs a wired read handle; null handle means the caller answers the
+     *  not-wired error (never a silent hollow read). */
+    private fun wiredState(read: (() -> JSONObject?)?): JSONObject? {
+        if (read == null) return null
+        return read.invoke() ?: JSONObject().put("open", false)
+    }
+
+    /** The read arm, the one wording for all seven targets. */
+    private fun JSONObject.readArm(read: (() -> JSONObject?)?): JSONObject =
+        put("state", wiredState(read) ?: notWiredKnownTarget())
+
+    /** The ONE not-wired wording for the tab-owned arms (read, act, arg):
+     *  the remedy named once instead of a per-call variant. */
+    private fun notWiredKnownTarget(): Nothing = throw IllegalArgumentException(
+        "dialog surface not wired (open the owning tab once: History for the dialog surfaces, Models for delete_confirm)")
+
+    /** The share arm's own wording: no tab composes it, the share flow does. */
+    private fun notWiredShare(): Nothing = throw IllegalArgumentException(
+        "share-arm duplicate surface not wired (no share activity is alive: fire op=share_open once)")
+
+    private fun JSONObject.act(
+        name: String, act: (() -> Boolean)?, read: (() -> JSONObject?)?,
+    ): JSONObject {
+        if (act == null) throw notWiredKnownTarget()
+        // The handle says whether the arm matched anything: a miss answers
+        // the error envelope (the TASK-1308 hollow-ok class gains no member).
+        if (!act()) throw IllegalArgumentException(
+            "nothing to act on (the expected dialog state is absent)")
+        put("action", name)
+        // A failing readback throws through to the error envelope, like
+        // every other arm; never a silent missing-state ok.
+        read?.let { put("state", it()) }
+        return this
+    }
+
+    private fun JSONObject.actArg(
+        name: String, arg: String?, act: ((String) -> Boolean)?, argName: String,
+        notWired: (() -> Nothing)? = null,
+    ): JSONObject {
+        // Argument validation BEFORE the wiring check: a malformed request
+        // is malformed whatever the surface state, and the error must name
+        // the argument, not the tab.
+        if (arg.isNullOrBlank()) {
+            throw IllegalArgumentException("$name needs $argName (entry=$name:<$argName>)")
+        }
+        if (act == null) throw (notWired?.invoke() ?: notWiredKnownTarget())
+        if (!act(arg)) throw IllegalArgumentException(
+            "nothing to act on (no matching entry for '$arg')")
+        put("action", name).put(argName, arg)
+        return this
+    }
+
+    /** Dispatches a staged file through the History browse intake (the
+     *  browse FAB's own path), the honest opener for the two intake-gated
+     *  dialogs; the dialogs appear when the gates fire, as on a pick. */
+    private fun ackDispatchIntake(path: String?, ack: JSONObject): JSONObject {
+        val intake = DialogSpiBridge.browseIntake ?: notWiredKnownTarget()
+        if (path.isNullOrBlank()) {
+            throw IllegalArgumentException("intake needs a staged absolute path (entry=intake:<path>)")
+        }
+        val context = appContext
+            ?: throw IllegalArgumentException("no app context (the debug receiver passes it; the JVM fakes answer this arm)")
+        intake(context, path)
+        return ack.put("action", "intake").put("dispatched", true).put("path", path)
+    }
+
+    /**
+     * TASK-1315: the welcome tour's step. No value reads (armed, step,
+     * finished); `next` advances exactly like the overlay tap, and the
+     * last step's next finishes; `skip` exits. Finishing writes the SAME
+     * preference the Done/Skip tap writes. DELTA, named: the production
+     * first-completion also seeds model_filter_language (SettingsViewModel.
+     * setOnboardingCompleted's guard); an SPI finish writes the onboarding
+     * key only, so a NEVER-completed install finished over the SPI skips
+     * that seed. A trial re-armed with set key=onboarding value=false is
+     * never that scene (the install completed once by definition), and
+     * retranscribe's named-delta convention covers the rest.
+     */
+    private suspend fun tourOp(value: String?): String {
+        val ack = JSONObject().put("op", OP_TOUR)
+        val step = TourStepState.step.value
+        when (value) {
+            null -> {
+                ack.put("armed", step != null)
+                ack.put("finished", step == null)
+                step?.let { ack.put("step", it.key.removePrefix("tour_")) }
+            }
+            "next", "skip" -> {
+                if (step == null) {
+                    throw IllegalArgumentException(
+                        "no tour step armed (re-arm: set key=onboarding value=false, relaunch the app); " +
+                            "valid values (value=): next|skip")
+                }
+                val next = step.nextOrNull()
+                if (value == "skip" || next == null) {
+                    TourStepState.step.value = null
+                    preferences.saveOnboardingCompleted(true)
+                    ack.put("finished", true)
+                } else {
+                    TourStepState.step.value = next
+                    ack.put("action", value).put("step", next.key.removePrefix("tour_"))
+                }
+            }
+            else -> throw IllegalArgumentException(
+                "unknown tour value '$value'; valid values (value=): next|skip (absent value = read)")
+        }
+        return ack.toString()
+    }
+
+
     private fun toastRead(): String {
         val text = com.antivocale.app.util.ToastCompat.lastShownMessage()?.toString()
             ?: throw IllegalArgumentException(
@@ -3461,6 +3711,10 @@ internal class TestSpiOps(
          *  builds (see [toastRead] for the envelope and the snackbar
          *  exclusion). */
         const val OP_TOAST_READ = "toast_read"
+        /** TASK-1315: the seven dialog surfaces slice C tagged; value=the target token, entry=the action. */
+        const val OP_DIALOG = "dialog"
+        /** TASK-1315: the welcome tour step; value absent=read, next|skip=advance. */
+        const val OP_TOUR = "tour"
         /** TASK-1316 slice 1: no extras; the last shared item's URI shape,
          *  from the debug-gated recording ShareUriShapeProbe keeps (see
          *  [shareUriShape] for the envelope and the privacy contract). */
@@ -3507,7 +3761,7 @@ internal class TestSpiOps(
          * both are intercepted receiver-side before handle() runs, so they
          * live in the receiver's own table.
          */
-        val OPS = listOf(OP_GET, OP_SET, OP_RECORDS, OP_RECORD_DELETE, OP_IDENTITY_CACHE, OP_IMPORT, OP_IMPORT_STATE, OP_IMPORT_CANCEL, OP_IMPORT_RETRY, OP_NOTIFY_MEMORY_ERROR, OP_CLIPBOARD, OP_NOTIFICATIONS, OP_RAM_TIER, OP_MODELS_STATE, OP_UNLOAD, OP_VOICE_NOTE_STATE, OP_MODEL_DOWNLOAD, OP_CLEAR_ORPHANED, OP_BUNDLE_EXPORT, OP_BUNDLE_IMPORT, OP_MODEL_PRESENT, OP_BACKUP_EXPORT, OP_BACKUP_IMPORT, OP_SEARCH, OP_LOG, OP_LOG_READ, OP_LOG_DELETE, OP_VOICE_NOTE_WATERMARK_RESET, OP_VOICE_NOTE_SIMULATE, OP_NOTIFY_TEXT, OP_NOTIFY_ROW, OP_BUBBLE_SPIKE, OP_DECODE_PROBE, OP_DECODE_PROBE2, OP_DECODE_PROBE2_STATE, OP_SESSION_STATE, OP_SESSION_RESUME, OP_SESSION_PAUSE, OP_SESSION_CANCEL, OP_TRANSCRIBE_FILE, OP_RETRANSCRIBE, OP_ASK_PROBE, OP_AUTO_COPY_STATE, OP_RETIRED_MODEL_STATE, OP_RETIRED_MODEL_CHOOSE, OP_EMBED_FILE, OP_WORD_TAP, OP_PLAYBACK_TOGGLE, OP_PLAYBACK_STATE, OP_PLAYBACK_STOP, OP_BENCHMARK, OP_BENCHMARK_STATE, OP_BENCHMARK_CANCEL, OP_TEXT_LINKS, OP_TOAST_READ, OP_SHARE_URI_SHAPE, OP_HELP)
+        val OPS = listOf(OP_GET, OP_SET, OP_RECORDS, OP_RECORD_DELETE, OP_IDENTITY_CACHE, OP_IMPORT, OP_IMPORT_STATE, OP_IMPORT_CANCEL, OP_IMPORT_RETRY, OP_NOTIFY_MEMORY_ERROR, OP_CLIPBOARD, OP_NOTIFICATIONS, OP_RAM_TIER, OP_MODELS_STATE, OP_UNLOAD, OP_VOICE_NOTE_STATE, OP_MODEL_DOWNLOAD, OP_CLEAR_ORPHANED, OP_BUNDLE_EXPORT, OP_BUNDLE_IMPORT, OP_MODEL_PRESENT, OP_BACKUP_EXPORT, OP_BACKUP_IMPORT, OP_SEARCH, OP_LOG, OP_LOG_READ, OP_LOG_DELETE, OP_VOICE_NOTE_WATERMARK_RESET, OP_VOICE_NOTE_SIMULATE, OP_NOTIFY_TEXT, OP_NOTIFY_ROW, OP_BUBBLE_SPIKE, OP_DECODE_PROBE, OP_DECODE_PROBE2, OP_DECODE_PROBE2_STATE, OP_SESSION_STATE, OP_SESSION_RESUME, OP_SESSION_PAUSE, OP_SESSION_CANCEL, OP_TRANSCRIBE_FILE, OP_RETRANSCRIBE, OP_ASK_PROBE, OP_AUTO_COPY_STATE, OP_RETIRED_MODEL_STATE, OP_RETIRED_MODEL_CHOOSE, OP_EMBED_FILE, OP_WORD_TAP, OP_PLAYBACK_TOGGLE, OP_PLAYBACK_STATE, OP_PLAYBACK_STOP, OP_BENCHMARK, OP_BENCHMARK_STATE, OP_BENCHMARK_CANCEL, OP_TEXT_LINKS, OP_TOAST_READ, OP_SHARE_URI_SHAPE, OP_DIALOG, OP_TOUR, OP_HELP)
         /** clipboard op cap: keeps the result string far under the binder limit (TASK-506 class). */
         const val CLIPBOARD_TEXT_CAP = 64 * 1024
 

@@ -908,7 +908,15 @@ fun HistoryTab(
     var expandedSenderGroups by remember { mutableStateOf<Set<String>>(emptySet()) }
     var revealedLogId by remember { mutableStateOf<String?>(null) }
 
-    var showClearDialog by remember { mutableStateOf(false) }
+    // TASK-1315: hoisted from a composable-local remember into the
+    // ViewModel so the debug SPI can open, confirm and cancel the dialog;
+    // the rendering and the user experience are unchanged.
+    val showClearDialog by viewModel.clearHistoryDialogOpen.collectAsState()
+    // TASK-1315: the share-format and voices pickers' open targets, hoisted
+    // at the tab (one collector each, the TASK-546-AC3 convention) and
+    // threaded to the rows; the debug SPI drives them.
+    val shareFormatTarget by viewModel.shareFormatTarget.collectAsState()
+    val voicesTarget by viewModel.voicesTarget.collectAsState()
     // TASK-992: the Ask answer dialog state. Searching/Generating render a
     // progress dialog too: the first Ask loads Gemma (10-30s) and silence
     // for that long reads as a dead feature.
@@ -1095,19 +1103,16 @@ fun HistoryTab(
     if (showClearDialog) {
         AlertDialog(
             modifier = TestTags.dialogRootTag(TestTags.DIALOG_CLEAR_HISTORY),
-            onDismissRequest = { showClearDialog = false },
+            onDismissRequest = viewModel::cancelClearHistoryDialog,
             title = { Text(stringResource(R.string.logs_clear)) },
             text = { Text(stringResource(R.string.logs_clear_confirmation)) },
             confirmButton = {
-                TextButton(onClick = {
-                    viewModel.clearLogs()
-                    showClearDialog = false
-                }) {
+                TextButton(onClick = viewModel::confirmClearHistoryDialog) {
                     Text(stringResource(R.string.logs_confirm))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showClearDialog = false }) {
+                TextButton(onClick = viewModel::cancelClearHistoryDialog) {
                     Text(stringResource(R.string.logs_cancel))
                 }
             }
@@ -1310,7 +1315,7 @@ fun HistoryTab(
                                 )
                             }
                         } else {
-                            IconButton(onClick = { showClearDialog = true }) {
+                            IconButton(onClick = viewModel::openClearHistoryDialog) {
                                 Icon(
                                     Icons.Default.DeleteSweep,
                                     contentDescription = stringResource(R.string.logs_clear),
@@ -1413,6 +1418,8 @@ fun HistoryTab(
                         log = log,
                         searchQuery = searchQuery,
                         pausableTaskId = pausableTaskId,
+                        shareFormatTarget = shareFormatTarget,
+                        voicesTarget = voicesTarget,
                         isExpandedProvider = { log.taskId in expandedTaskIds },
                         swipeActionMode = swipeActionMode,
                         revealedLogIdProvider = { revealedLogId },
@@ -1820,6 +1827,15 @@ fun LogEntryItem(
     compactActions: Boolean = PreferencesManager.DEFAULT_COMPACT_RESULT_ACTIONS,
     /** TASK-800: the Share… format-picker button; default OFF. */
     advancedShareFormats: Boolean = PreferencesManager.DEFAULT_ADVANCED_SHARE_FORMATS,
+    /** TASK-1315: the pickers' open targets (this row's taskId when its
+     *  dialog is up) and their open/cancel actions, hoisted so the debug
+     *  SPI can open, cancel and pick without a tap. */
+    shareFormatTarget: String? = null,
+    onOpenShareFormat: (String) -> Unit = {},
+    onCancelShareFormat: () -> Unit = {},
+    voicesTarget: String? = null,
+    onOpenVoices: (String) -> Unit = {},
+    onCancelVoices: () -> Unit = {},
     onNavigateToSettings: (() -> Unit)? = null,
     onOpenLanguageSetting: (() -> Unit)? = null,
     /** TASK-546: render the language chip (the Settings flag's value). */
@@ -2463,7 +2479,11 @@ fun LogEntryItem(
                             if (speakerAnnotated != null) {
                                 VoicesChip(
                                     taskId = log.taskId,
-                                    onReRunWithCount = onReRunWithSpeakerCount)
+                                    onReRunWithCount = onReRunWithSpeakerCount,
+                                    open = voicesTarget == log.taskId,
+                                    onOpenChange = { open ->
+                                        if (open) onOpenVoices(log.taskId) else onCancelVoices()
+                                    })
                             }
                             // TASK-1060.6: the identify-speakers chip on an
                             // UNLABELED audio row, the voices chip's
@@ -2597,7 +2617,10 @@ fun LogEntryItem(
                                 // reasonable default); the ellipsis one
                                 // opens the format picker (timed/subtitle
                                 // formats, the advanced path).
-                                var shareFormatOpen by remember { mutableStateOf(false) }
+                                // TASK-1315: hoisted per-row open state (the ViewModel's
+                                // single target taskId); the SPI can open and cancel, and the
+                                // pick dispatch registers into the debug bridge while open.
+                                val shareFormatOpen = shareFormatTarget == log.taskId
                                 ResultActionButton(
                                     compact = compactActions,
                                     onClick = {
@@ -2611,16 +2634,42 @@ fun LogEntryItem(
                                 if (advancedShareFormats) {
                                     ResultActionButton(
                                         compact = compactActions,
-                                        onClick = { shareFormatOpen = true },
+                                        onClick = { onOpenShareFormat(log.taskId) },
                                         icon = Icons.AutoMirrored.Filled.Send,
                                         labelRes = R.string.share_transcription_more,
                                         contentDescriptionRes = R.string.share_format_title
                                     )
                                 }
                                 if (shareFormatOpen) {
+                                    // TASK-1315: the debug SPI's pick dispatch, registered
+                                    // while THIS dialog is on screen (the closure carries the
+                                    // row context the option buttons close over). Debug-gated
+                                    // like the ToastCompat recording: release never writes
+                                    // the bridge, and the same format-token semantics the
+                                    // static options run (stored text, cue-derived timed).
+                                    DisposableEffect(log.taskId) {
+                                        if (com.antivocale.app.BuildConfig.DEBUG) {
+                                            com.antivocale.app.testing.DialogSpiBridge.pickShareFormat = { format ->
+                                                onCancelShareFormat()
+                                                if (format == "original_audio") {
+                                                    onShareOriginalAudio(log.filePath)
+                                                } else {
+                                                    shareInFormat(
+                                                        rowScope, context,
+                                                        com.antivocale.app.util.SubtitleFormatter.Format.valueOf(format),
+                                                        { resolveFullText(null) },
+                                                        rowSegmentsJson ?: log.segments, log.failedChunkCount)
+                                                }
+                                                true
+                                            }
+                                        }
+                                        onDispose {
+                                            com.antivocale.app.testing.DialogSpiBridge.pickShareFormat = null
+                                        }
+                                    }
                                     androidx.compose.material3.AlertDialog(
                                         modifier = TestTags.dialogRootTag(TestTags.DIALOG_SHARE_FORMAT),
-                                        onDismissRequest = { shareFormatOpen = false },
+                                        onDismissRequest = { onCancelShareFormat() },
                                         title = { Text(stringResource(R.string.share_format_title)) },
                                         text = {
                                             Column {
@@ -2651,7 +2700,7 @@ fun LogEntryItem(
                                                     ShareFormatOption(
                                                         label = stringResource(labelRes),
                                                     ) {
-                                                        shareFormatOpen = false
+                                                        onCancelShareFormat()
                                                         // The STORED transcript (review F1): the txt
                                                         // exits re-derive the speaker-annotated form;
                                                         // timed formats are cue-derived regardless.
@@ -2682,7 +2731,7 @@ fun LogEntryItem(
                                                         ShareFormatOption(
                                                             label = stringResource(labelRes, fileName),
                                                         ) {
-                                                            shareFormatOpen = false
+                                                            onCancelShareFormat()
                                                             shareInFormat(
                                                                 rowScope, context,
                                                                 com.antivocale.app.util.SubtitleFormatter.Format.TXT,
@@ -2728,7 +2777,7 @@ fun LogEntryItem(
                                                             R.string.share_format_txt_timed_file_audio_name,
                                                             timedFileName),
                                                     ) {
-                                                        shareFormatOpen = false
+                                                        onCancelShareFormat()
                                                         // The EXPLICIT name arm (like the
                                                         // GH#185 options above): the user
                                                         // picked a file, so the previewed
@@ -2772,7 +2821,7 @@ fun LogEntryItem(
                                                     true -> ShareFormatOption(
                                                         label = stringResource(R.string.share_format_original_audio)
                                                     ) {
-                                                        shareFormatOpen = false
+                                                        onCancelShareFormat()
                                                         onShareOriginalAudio(log.filePath)
                                                     }
                                                     false -> {}
@@ -2788,7 +2837,7 @@ fun LogEntryItem(
                                         },
                                         confirmButton = {},
                                         dismissButton = {
-                                            TextButton(onClick = { shareFormatOpen = false }) {
+                                            TextButton(onClick = { onCancelShareFormat() }) {
                                                 Text(stringResource(android.R.string.cancel))
                                             }
                                         },
@@ -3039,6 +3088,10 @@ private fun LogEntryWithSwipe(
     onOpenLanguageSetting: (() -> Unit)? = null,
     /** TASK-1037 phase 4: the live pausable stint's task id (tab-hoisted). */
     pausableTaskId: String? = null,
+    /** TASK-1315: the pickers' open targets (this row's taskId when its
+     *  dialog is up), tab-hoisted like pausableTaskId. */
+    shareFormatTarget: String? = null,
+    voicesTarget: String? = null,
 ) {
     val context = LocalContext.current
     // TASK-546/546-AC3/616 + TASK-898: the three tab-wide flags arrive as
@@ -3160,6 +3213,12 @@ private fun LogEntryWithSwipe(
                 onDelete = { onDeleted(log); viewModel.deleteLog(log.id) },
                 compactActions = compactActions,
                 advancedShareFormats = advancedShareFormats,
+                shareFormatTarget = shareFormatTarget,
+                onOpenShareFormat = viewModel::openShareFormatPicker,
+                onCancelShareFormat = viewModel::cancelShareFormatPicker,
+                voicesTarget = voicesTarget,
+                onOpenVoices = viewModel::openVoicesPicker,
+                onCancelVoices = viewModel::cancelVoicesPicker,
                 onNavigateToSettings = onNavigateToSettings,
                 onOpenLanguageSetting = onOpenLanguageSetting,
                 showLanguageChip = showLanguageChip,
@@ -3235,6 +3294,12 @@ private fun LogEntryWithSwipe(
                 onDelete = { onDeleted(log); onDeleteLog(log.id) },
                 compactActions = compactActions,
                 advancedShareFormats = advancedShareFormats,
+                shareFormatTarget = shareFormatTarget,
+                onOpenShareFormat = viewModel::openShareFormatPicker,
+                onCancelShareFormat = viewModel::cancelShareFormatPicker,
+                voicesTarget = voicesTarget,
+                onOpenVoices = viewModel::openVoicesPicker,
+                onCancelVoices = viewModel::cancelVoicesPicker,
                 onNavigateToSettings = onNavigateToSettings,
                 onOpenLanguageSetting = onOpenLanguageSetting,
                 showLanguageChip = showLanguageChip,
@@ -3597,17 +3662,36 @@ private fun LanguageChip(
  * that opens the tagged dialog.
  */
 @Composable
-private fun VoicesChip(taskId: String, onReRunWithCount: (Int) -> Unit) {
-    var open by remember { mutableStateOf(false) }
+private fun VoicesChip(
+    taskId: String,
+    onReRunWithCount: (Int) -> Unit,
+    /** TASK-1315: the open state is the ViewModel's hoisted target (this
+     *  row's taskId when open); the debug SPI can open, pick and cancel. */
+    open: Boolean,
+    onOpenChange: (Boolean) -> Unit,
+) {
     RowChipButton(
         label = stringResource(R.string.voices_chip_label),
-        onClick = { open = true },
+        onClick = { onOpenChange(true) },
         modifier = Modifier.testTag(TestTags.historyVoicesChip(taskId)),
     )
     if (open) {
+        // The debug SPI's pick dispatch, registered while THIS dialog is on
+        // screen; debug-gated like the ToastCompat recording, so release
+        // never writes the bridge and the count arms run identically.
+        DisposableEffect(taskId) {
+            if (com.antivocale.app.BuildConfig.DEBUG) {
+                com.antivocale.app.testing.DialogSpiBridge.pickVoices = { count ->
+                    onOpenChange(false)
+                    onReRunWithCount(count)
+                    true
+                }
+            }
+            onDispose { com.antivocale.app.testing.DialogSpiBridge.pickVoices = null }
+        }
         AlertDialog(
             modifier = TestTags.dialogRootTag(TestTags.DIALOG_VOICES),
-            onDismissRequest = { open = false },
+            onDismissRequest = { onOpenChange(false) },
             title = { Text(stringResource(R.string.voices_dialog_title)) },
             text = {
                 Column {
@@ -3621,7 +3705,7 @@ private fun VoicesChip(taskId: String, onReRunWithCount: (Int) -> Unit) {
                             for (k in row) {
                                 OutlinedButton(
                                     onClick = {
-                                        open = false
+                                        onOpenChange(false)
                                         onReRunWithCount(k)
                                     },
                                     contentPadding = PaddingValues(horizontal = 12.dp),
@@ -3633,7 +3717,7 @@ private fun VoicesChip(taskId: String, onReRunWithCount: (Int) -> Unit) {
             },
             confirmButton = {},
             dismissButton = {
-                TextButton(onClick = { open = false }) {
+                TextButton(onClick = { onOpenChange(false) }) {
                     Text(stringResource(android.R.string.cancel))
                 }
             },

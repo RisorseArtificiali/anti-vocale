@@ -2082,8 +2082,9 @@ private fun CatalogModelSection(
         val variant = state.variantToDelete?.let { CatalogVariantUi.of(entry.id, it) }
         val variantDisplayName = variant?.let { it.titleRes() }
             ?: placeholderAwareStringResource(entryTitleResId, entryTitleFormatArgs)
-        val isVariantActive = (isEntryActive && variant != null && savedPath?.endsWith(variant.dirName) == true) ||
-            (variant != null && activeBackendId == state.linkedVariantBackendIds[variant.dirName])
+        // TASK-1315: the ONE active-model predicate (the debug SPI's dialog
+        // op reads the same derivation), moved here from the inline copy.
+        val isVariantActive = viewModel.isDeleteVariantActive(entry.id, state.variantToDelete)
         DeleteConfirmationDialog(
             modelName = variantDisplayName,
             isTranscribing = isTranscribing,

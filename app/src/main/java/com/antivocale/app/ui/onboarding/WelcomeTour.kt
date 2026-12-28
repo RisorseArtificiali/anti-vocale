@@ -72,6 +72,13 @@ enum class TourStep(val key: String, val titleRes: Int, val bodyRes: Int) {
         "tour_reading_mode",
         R.string.tour_title_reading_mode, R.string.tour_body_reading_mode,
     ),
+    ;
+
+    /** The step after this one, null on the last: the ONE next-step
+     *  derivation (TASK-1315). MainScreen's overlay tap, the text card's
+     *  Next and the debug SPI's `tour` op all read it, so a future step
+     *  insertion changes one line, not three. */
+    fun nextOrNull(): TourStep? = entries.getOrNull(ordinal + 1)
 }
 
 /** TASK-1029: the bound on waiting for a step's revealable to register.

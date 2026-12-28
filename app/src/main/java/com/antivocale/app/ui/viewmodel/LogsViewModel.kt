@@ -387,6 +387,104 @@ class LogsViewModel @Inject constructor(
     val interruptedTranscription: StateFlow<String?> = _interruptedTranscription.asStateFlow()
 
     init {
+        // TASK-1315: the dialog SPI bridge's LogsViewModel-side handles
+        // (long-audio advisory, browse intake, browse-arm duplicate,
+        // clear-history confirm). Wire here, unwire in onCleared: the
+        // ExternalImportSpiBridge story. Inert in release: nothing but the
+        // debug receiver's TestSpiOps consults the bridge. The replies
+        // carry STRUCTURAL state only, never transcript text.
+        com.antivocale.app.testing.DialogSpiBridge.wireLogs(this)
+        com.antivocale.app.testing.DialogSpiBridge.longAudio = {
+            pendingLongAudioWarning.value?.let { w ->
+                org.json.JSONObject()
+                    .put("open", true)
+                    .put("durationMinutes", w.durationMinutes)
+                    .put("estimateMinutes", w.estimateMinutes)
+                    .put("isRough", w.isRough)
+                    .put("speakerLabelsAtRisk", w.speakerLabelsAtRisk)
+            } ?: org.json.JSONObject().put("open", false)
+        }
+        com.antivocale.app.testing.DialogSpiBridge.confirmLongAudio = {
+            if (pendingLongAudioWarning.value != null) {
+                confirmLongAudioWarning(); true
+            } else false
+        }
+        com.antivocale.app.testing.DialogSpiBridge.cancelLongAudio = {
+            if (pendingLongAudioWarning.value != null) {
+                cancelLongAudioWarning(); true
+            } else false
+        }
+        com.antivocale.app.testing.DialogSpiBridge.browseIntake = { context, path ->
+            // The browse FAB's own intake on a staged file: copy, hash and
+            // the duration/duplicate gates run exactly as on a pick, so the
+            // gated dialogs appear honestly.
+            transcribeLocalFiles(context, listOf(android.net.Uri.fromFile(java.io.File(path))))
+        }
+        com.antivocale.app.testing.DialogSpiBridge.browseDuplicate = {
+            pendingBrowseDuplicate.value?.let { p ->
+                org.json.JSONObject()
+                    .put("open", true)
+                    .put("existingTaskId", p.existingTaskId)
+                    .put("modelName", p.modelName)
+            } ?: org.json.JSONObject().put("open", false)
+        }
+        com.antivocale.app.testing.DialogSpiBridge.openBrowseDuplicate = {
+            val pending = pendingBrowseDuplicate.value
+            if (pending == null) false else { onBrowseDuplicateOpen(pending); true }
+        }
+        com.antivocale.app.testing.DialogSpiBridge.reprocessBrowseDuplicate = {
+            val pending = pendingBrowseDuplicate.value
+            if (pending == null) false else { reprocessPendingBrowseDuplicate(pending); true }
+        }
+        com.antivocale.app.testing.DialogSpiBridge.clearHistory = {
+            org.json.JSONObject().put("open", _clearHistoryDialogOpen.value)
+        }
+        com.antivocale.app.testing.DialogSpiBridge.openClearHistory = {
+            openClearHistoryDialog(); true
+        }
+        com.antivocale.app.testing.DialogSpiBridge.confirmClearHistory = {
+            if (_clearHistoryDialogOpen.value) { confirmClearHistoryDialog(); true } else false
+        }
+        com.antivocale.app.testing.DialogSpiBridge.cancelClearHistory = {
+            val was = _clearHistoryDialogOpen.value
+            cancelClearHistoryDialog(); was
+        }
+        com.antivocale.app.testing.DialogSpiBridge.shareFormat = {
+            _shareFormatTarget.value?.let {
+                org.json.JSONObject().put("open", true).put("taskId", it)
+            } ?: org.json.JSONObject().put("open", false)
+        }
+        com.antivocale.app.testing.DialogSpiBridge.openShareFormat = { taskId ->
+            if (logs.value.any { it.taskId == taskId }) {
+                openShareFormatPicker(taskId); true
+            } else false
+        }
+        com.antivocale.app.testing.DialogSpiBridge.cancelShareFormat = {
+            val was = _shareFormatTarget.value != null
+            cancelShareFormatPicker(); was
+        }
+        com.antivocale.app.testing.DialogSpiBridge.voices = {
+            _voicesTarget.value?.let {
+                org.json.JSONObject().put("open", true).put("taskId", it)
+            } ?: org.json.JSONObject().put("open", false)
+        }
+        com.antivocale.app.testing.DialogSpiBridge.openVoices = { taskId ->
+            if (logs.value.any { it.taskId == taskId }) {
+                openVoicesPicker(taskId); true
+            } else false
+        }
+        com.antivocale.app.testing.DialogSpiBridge.cancelVoices = {
+            val was = _voicesTarget.value != null
+            cancelVoicesPicker(); was
+        }
+    }
+
+    override fun onCleared() {
+        com.antivocale.app.testing.DialogSpiBridge.unwireLogs(this)
+        super.onCleared()
+    }
+
+    init {
         // TASK-650 F5: keep the signature snapshot live while the History
         // tab is subscribed so its non-suspend copy/share helpers sign with
         // the current preference state.
@@ -921,6 +1019,64 @@ class LogsViewModel @Inject constructor(
                 }
             }
         }
+    }
+
+    /**
+     * TASK-1315: the History clear-all confirm's open state, hoisted here
+     * from the tab's composable-local `remember` so the debug SPI can
+     * open, confirm and cancel the dialog (the maintainer decision that
+     * reopened TASK-1159's slice C reduction). The rendering reads this
+     * flow instead of a local boolean: identical dialog, identical user
+     * experience, release included.
+     */
+    private val _clearHistoryDialogOpen = MutableStateFlow(false)
+    val clearHistoryDialogOpen: StateFlow<Boolean> = _clearHistoryDialogOpen.asStateFlow()
+
+    /** Raises the clear-all confirm (the header sweep button's own write). */
+    fun openClearHistoryDialog() {
+        _clearHistoryDialogOpen.value = true
+    }
+
+    /** The Cancel and outside-tap arm. */
+    fun cancelClearHistoryDialog() {
+        _clearHistoryDialogOpen.value = false
+    }
+
+    /** The Confirm button's own call: the SAME clearLogs the button runs. */
+    fun confirmClearHistoryDialog() {
+        _clearHistoryDialogOpen.value = false
+        clearLogs()
+    }
+
+    /**
+     * TASK-1315: which expanded History row's advanced share-format picker
+     * is open: the row's taskId, null = closed. Hoisted from the row's
+     * composable-local remember (one row open at a time, exactly what the
+     * per-row boolean could express) so the debug SPI can open and cancel
+     * the picker; the pick dispatch itself registers from the dialog
+     * composition while open (its closure carries the row context).
+     */
+    private val _shareFormatTarget = MutableStateFlow<String?>(null)
+    val shareFormatTarget: StateFlow<String?> = _shareFormatTarget.asStateFlow()
+
+    fun openShareFormatPicker(taskId: String) {
+        _shareFormatTarget.value = taskId
+    }
+
+    fun cancelShareFormatPicker() {
+        _shareFormatTarget.value = null
+    }
+
+    /** The voices count picker's twin, same shape. */
+    private val _voicesTarget = MutableStateFlow<String?>(null)
+    val voicesTarget: StateFlow<String?> = _voicesTarget.asStateFlow()
+
+    fun openVoicesPicker(taskId: String) {
+        _voicesTarget.value = taskId
+    }
+
+    fun cancelVoicesPicker() {
+        _voicesTarget.value = null
     }
 
     fun clearLogs() {

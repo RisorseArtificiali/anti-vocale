@@ -17,6 +17,7 @@ import androidx.compose.ui.res.stringResource
 import com.antivocale.app.R
 import com.antivocale.app.ui.components.PipTranscriptionView
 import com.antivocale.app.ui.onboarding.TourStep
+import com.antivocale.app.ui.onboarding.TourStepState
 import com.antivocale.app.ui.onboarding.ReadingModeTourCard
 import com.antivocale.app.ui.onboarding.tourCardModifier
 import com.antivocale.app.ui.onboarding.TourOverlayCard
@@ -84,15 +85,20 @@ fun MainScreen(
     val onboardingCompleted by settingsViewModel.onboardingCompleted.collectAsState()
     val revealCanvasState = rememberRevealCanvasState()
     val revealState = rememberRevealState()
-    var tourStep by remember { mutableStateOf<TourStep?>(null) }
+    // TASK-1315: hoisted from a composable-local remember into
+    // TourStepState so the debug SPI can read and advance the tour; the
+    // rendering, the reveal drive and the user experience are unchanged.
+    val tourStep by TourStepState.step.collectAsState()
 
     fun finishTour() {
-        tourStep = null
+        TourStepState.step.value = null
         settingsViewModel.setOnboardingCompleted()
     }
 
     LaunchedEffect(onboardingCompleted) {
-        if (!onboardingCompleted && tourStep == null) tourStep = TourStep.Welcome
+        if (!onboardingCompleted && tourStep == null) {
+            TourStepState.step.value = TourStep.Welcome
+        }
     }
 
     // A transcription ARRIVING while the tour is up dismisses it (AC#3):
@@ -319,13 +325,18 @@ fun MainScreen(
                 // Overlay tap advances to the next step: a dead-end dismissal
                 // (or worse, finishing + persisting) on an accidental tap
                 // would be the most common way to lose the tour.
-                tourStep?.let { step ->
-                    val next = TourStep.entries.getOrNull(
-                        TourStep.entries.indexOf(step) + 1
-                    )
-                    tourStep = next
+                // TASK-1315 review: the decision reads the CAPTURED step, not
+                // the collected delegate (a write through the holder is not
+                // visible to `tourStep` in this composition pass): the last
+                // step's overlay tap finishes the tour exactly like the old
+                // remember delegate did.
+                val current = tourStep
+                val next = current?.nextOrNull()
+                if (current == null || next == null) {
+                    finishTour()
+                } else {
+                    TourStepState.step.value = next
                 }
-                if (tourStep == null) finishTour()
             },
             overlayContent = { key ->
                 val step = TourStep.entries.firstOrNull { it.key == key }
@@ -348,7 +359,7 @@ fun MainScreen(
                         return@Reveal
                     }
                     val isLast = step == TourStep.entries.last()
-                    val nextStep = TourStep.entries.getOrNull(TourStep.entries.indexOf(step) + 1)
+                    val nextStep = step.nextOrNull()
                     TourOverlayCard(
                         step = step,
                         isLast = isLast,
@@ -358,7 +369,9 @@ fun MainScreen(
                         // covering the tab row the tour teaches the user to tap.
                         modifier = tourCardModifier(this, step),
                         onNext = {
-                            if (nextStep != null) tourStep = nextStep else finishTour()
+                            if (nextStep != null) {
+                                TourStepState.step.value = nextStep
+                            } else finishTour()
                         },
                         onSkip = { finishTour() },
                     )

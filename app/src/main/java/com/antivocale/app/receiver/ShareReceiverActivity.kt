@@ -352,6 +352,34 @@ class ShareReceiverActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        // TASK-1315: the dialog SPI bridge's share-arm handles (the
+        // pending-duplicate list and its Open/Reprocess arms). Wire here,
+        // unwire in onDestroy, the owner-guarded bridge story. Debug-gated
+        // writes: a release instance registers nothing and the release
+        // share flow is untouched.
+        if (com.antivocale.app.BuildConfig.DEBUG) {
+            val bridge = com.antivocale.app.testing.DialogSpiBridge
+            fun duplicateDialogs() = pendingDialogs.filterIsInstance<PendingDialog.Duplicate>()
+            bridge.wireShare(this)
+            bridge.shareDuplicate = {
+                org.json.JSONArray().apply {
+                    duplicateDialogs().forEach { d ->
+                        put(org.json.JSONObject()
+                            .put("taskId", d.taskId)
+                            .put("existingTaskId", d.existingTaskId))
+                    }
+                }
+            }
+            bridge.openShareDuplicate = { taskId ->
+                val pending = duplicateDialogs().firstOrNull { it.taskId == taskId }
+                if (pending == null) false else { onDuplicateOpen(pending); true }
+            }
+            bridge.reprocessShareDuplicate = { taskId ->
+                val pending = duplicateDialogs().firstOrNull { it.taskId == taskId }
+                if (pending == null) false else { onDuplicateReprocess(pending); true }
+            }
+        }
+
         // A recreation redelivers the share intent to a NEW instance. A
         // saved stamp from THIS process means the original instance's
         // copy-and-dispatch coroutine is still alive on the app scope:
@@ -977,6 +1005,9 @@ class ShareReceiverActivity : ComponentActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        if (com.antivocale.app.BuildConfig.DEBUG) {
+            com.antivocale.app.testing.DialogSpiBridge.unwireShare(this)
+        }
         cleanup()
     }
 

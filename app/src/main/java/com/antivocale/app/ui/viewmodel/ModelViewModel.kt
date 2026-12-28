@@ -479,6 +479,40 @@ class ModelViewModel @Inject constructor(
         }
         ExternalImportSpiBridge.dispatchUrlImport =
             { url -> importExternalFromUrl(url, ModelFamily.TRANSDUCER) }
+        // TASK-1315: the delete confirm's bridge handles (the same wire in
+        // init / unwire in onCleared story). The arm derivation mirrors the
+        // ModelTab call site's predicates: blocked = transcribing on the
+        // active model variant, confirm arm otherwise.
+        com.antivocale.app.testing.DialogSpiBridge.wireModels(this)
+        fun pendingDelete() = _catalogStates.value.entries.firstOrNull { it.value.showDeleteDialog }
+        com.antivocale.app.testing.DialogSpiBridge.deleteConfirm = {
+            val pending = pendingDelete()
+            if (pending == null) {
+                org.json.JSONObject().put("open", false)
+            } else {
+                val transcribing = com.antivocale.app.service.InferenceService.isTranscribing.value
+                val variantActive = isDeleteVariantActive(pending.key, pending.value.variantToDelete)
+                org.json.JSONObject()
+                    .put("open", true)
+                    .put("entryId", pending.key)
+                    .put("variantName", pending.value.variantToDelete ?: "")
+                    .put("arm", if (transcribing && variantActive) "blocked" else "confirm")
+                    .put("transcribing", transcribing)
+            }
+        }
+        com.antivocale.app.testing.DialogSpiBridge.openDeleteConfirm = { entryId, variantName ->
+            if (_catalogStates.value.containsKey(entryId)) {
+                showDeleteDialog(entryId, variantName); true
+            } else false
+        }
+        com.antivocale.app.testing.DialogSpiBridge.confirmDelete = {
+            val pending = pendingDelete()
+            if (pending == null) false else { confirmDelete(pending.key); true }
+        }
+        com.antivocale.app.testing.DialogSpiBridge.dismissDelete = {
+            val pending = pendingDelete()
+            if (pending == null) false else { dismissDeleteDialog(pending.key); true }
+        }
         // Set up auto-unload callback
         llmManager.setOnAutoUnloadCallback {
             onModelAutoUnloaded()
@@ -1982,6 +2016,25 @@ class ModelViewModel @Inject constructor(
         updateEntry(entryId) { it.copy(showDeleteDialog = true, variantToDelete = variantName) }
     }
 
+    /**
+     * TASK-1315: the delete-confirm dialog's active-model predicate, the
+     * ONE derivation (the ModelTab render site and the debug SPI's dialog
+     * op both read it, so the SPI's arm readback cannot drift from what
+     * the user sees). Blocked = transcribing on the ACTIVE model's
+     * variant: the saved-path arm requires the ENTRY to own the active
+     * model, the linked external-record arm keys on the variant's backend
+     * id, exactly the two conjuncts the render site ran.
+     */
+    fun isDeleteVariantActive(entryId: String, variantName: String?): Boolean {
+        val variant = variantName?.takeIf { it.isNotBlank() }
+            ?.let { CatalogVariantUi.of(entryId, it) } ?: return false
+        val isEntryActive = activeBackendId.value == entryId
+        val savedPath = lastCombinedSavedPaths.get()[entryId]
+        return (isEntryActive && savedPath?.endsWith(variant.dirName) == true) ||
+            activeBackendId.value == _catalogStates.value[entryId]
+                ?.linkedVariantBackendIds?.get(variant.dirName)
+    }
+
     fun dismissDeleteDialog(entryId: String) {
         updateEntry(entryId) { it.copy(showDeleteDialog = false, variantToDelete = null) }
     }
@@ -2606,6 +2659,7 @@ class ModelViewModel @Inject constructor(
     override fun onCleared() {
         super.onCleared()
         ExternalImportSpiBridge.unwire(this)
+        com.antivocale.app.testing.DialogSpiBridge.unwireModels(this)
         llmManager.setOnAutoUnloadCallback(null)
         llmManager.setOnExternalLoadCallback(null)
     }
