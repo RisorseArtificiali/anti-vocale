@@ -7,9 +7,11 @@ import com.antivocale.app.data.local.TranscriptionSessionEntity
 import com.antivocale.app.service.TranscriptionListener
 import com.antivocale.app.ui.viewmodel.LogEntry
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.flow
@@ -2383,15 +2385,58 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
     }
 
     @Test
-    fun `a cancellation from landFullInterim during a cooperative pause propagates out of the pipelined run`() = runTest {
-        // TASK-1137 (the task's AC): the park arm's cancel-rethrow is the
-        // one guard the consolidation must not drop or reorder. The stint
-        // arms a cooperative pause at chunk 2 (requestSessionPause, the
-        // real boundary sentinel path), the park's landFullInterim then
-        // throws the cancellation, and it must escape processRequest
-        // instead of being logged and parked past: without the rethrow the
-        // runCatching would swallow it, park the row PAUSED_USER, and
-        // return failure(paused) as if the pause had completed.
+    fun `a cancellation landing mid-park on a cancelled job still escapes the pipelined run`() = runTest {
+        // TASK-1137's guard (the park arm's cancel-rethrow is the one guard
+        // the consolidation must not drop or reorder), in its PRODUCTION
+        // shape under TASK-1337's contract: the landFullInterim write dies
+        // with the caller's own cancel, exactly what a cancelled DataStore
+        // write does at its suspension point. The stint arms a cooperative
+        // pause at chunk 2 (requestSessionPause, the real boundary sentinel
+        // path), the park's landing suspends, the job is cancelled, and the
+        // rethrown cancellation must still ESCAPE processRequest: the main
+        // frame sees an inactive job and keeps the Cancelled rethrow,
+        // leaving the row to the cancelling caller's settle.
+        stubStream()
+        stubDecode { index ->
+            if (index == 2) {
+                assertTrue("a mid-stint pause must arm", orchestrator.requestSessionPause(taskId))
+            }
+            Result.success(TranscriptionResult(text = "w$index"))
+        }
+        val landingStarted = CompletableDeferred<Unit>()
+        coEvery { transcriptTextStore.landFullInterim(taskId, any()) } coAnswers {
+            landingStarted.complete(Unit)
+            awaitCancellation()
+        }
+
+        val probe = CancelProbe()
+        launchCancelProbe(probe) { request() }
+        withTimeout(10_000) { landingStarted.await() }
+        probe.job.cancelAndJoin()
+
+        assertFalse("a cancelled park must not be answered", probe.answered.get())
+        assertTrue("the cancellation must escape the pipelined run's park arm",
+            probe.completion.get() is CancellationException)
+        // TASK-1132's narrowing, pinned: the aborted park leaves the ACTIVE
+        // row to the cold-start recovery (the PAUSED_USER write and the row
+        // park both sit after the landing and never ran).
+        val row = sessionDao.sessions[taskId]
+        assertNotNull("the aborted park keeps the session row", row)
+        assertEquals(TranscriptionSessionEntity.STATE_ACTIVE, row?.state)
+        io.mockk.coVerify(exactly = 0) { logDao.parkProcessingAsPaused(any(), any()) }
+    }
+
+    @Test
+    fun `a live-job cancellation from the park landing closes the row as a failure instead of escaping`() = runTest {
+        // TASK-1337 narrowed TASK-1137's escape to the cancelled-job shape
+        // above: a CE from the landing while the job is still LIVE is an
+        // inner cancellation, and nobody cancels the job, so the old escape
+        // self-cancelled the run with no listener terminal and left the row
+        // PROCESSING until the cold-start sweep. The main frame now closes
+        // it through the failure arms. The 1137 guard itself stays pinned
+        // here: the CE still ESCAPES the park (the session never reaches
+        // PAUSED_USER and the row never parks); only the main frame's
+        // interpretation of a live-job CE changed.
         stubStream()
         stubDecode { index ->
             if (index == 2) {
@@ -2402,16 +2447,26 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
         coEvery { transcriptTextStore.landFullInterim(taskId, any()) } throws
             CancellationException("cancelled mid-landing")
 
-        val thrown = try {
-            request(); null
-        } catch (e: CancellationException) { e }
-        assertNotNull("the cancellation must escape the pipelined run's park arm", thrown)
-        // TASK-1132's narrowing, pinned: the aborted park leaves the ACTIVE
-        // row to the cold-start recovery (the PAUSED_USER write and the row
-        // park both sit after the landing and never ran).
-        val row = sessionDao.sessions[taskId]
-        assertNotNull("the aborted park keeps the session row", row)
-        assertEquals(TranscriptionSessionEntity.STATE_ACTIVE, row?.state)
+        val probe = CancelProbe()
+        launchCancelProbe(probe) { request() }
+        probe.job.join()
+
+        assertTrue("a live-job inner cancellation must be answered as a failure",
+            probe.answered.get())
+        assertFalse("nobody cancelled this job; it must not end cancelled",
+            probe.job.isCancelled)
+        io.mockk.coVerify(exactly = 1) {
+            listener.onError(any(), any(), any(), any(), any(), any(), any(), any(), any())
+        }
+        io.mockk.coVerify(atLeast = 1) { logDao.closeAsError(any(), any(), any()) }
+        // The session rides the SAME state machine as any mid-session
+        // engine failure: logError's unconditional "error" cleanup deletes
+        // the session rows (TASK-1037's "any + error -> session rows
+        // deleted, assembled text kept as partial"), so no orphan session
+        // outlives the failed row and the cold-start sweep has nothing to
+        // offer. The park writes themselves never ran.
+        assertNull("the failure funnel deletes the aborted park's session",
+            sessionDao.sessions[taskId])
         io.mockk.coVerify(exactly = 0) { logDao.parkProcessingAsPaused(any(), any()) }
     }
 }

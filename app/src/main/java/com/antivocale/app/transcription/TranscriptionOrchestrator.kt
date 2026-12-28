@@ -608,7 +608,9 @@ class TranscriptionOrchestrator @Inject constructor(
         /** The body completed (or parked/short-circuited) with its final Result. */
         class Done(val result: Result<String>) : RequestMainOutcome
 
-        /** A real cancellation; rethrown by the small caller. */
+        /** The caller's own cancellation: the job was already inactive when
+         *  the CE reached the main frame (a live-job inner CE maps to
+         *  [Errored] instead, TASK-1337). Rethrown by the small caller. */
         class Cancelled(val exception: CancellationException) : RequestMainOutcome
 
         /** OutOfMemoryError arm (an Error, not an Exception, so it needs its own channel). */
@@ -710,7 +712,26 @@ class TranscriptionOrchestrator @Inject constructor(
             runSpeakerLabeling(state)?.let { return it }
             runFinalFunnel(state)
         } catch (e: CancellationException) {
-            RequestMainOutcome.Cancelled(e)
+            // TASK-1337: the same isActive gate the pipeline phase's CE arm
+            // in [runPipelinedDecode] uses decides here (the gate is the
+            // shared piece; this arm adds the failure-close policy). A CE
+            // while THIS request's job is still live is an inner
+            // cancellation (a child scope or timeout aborting at a
+            // suspension point, the second CE class [decodeResultCatching]'s
+            // KDoc enumerates): nobody cancels the job, so nobody ever runs
+            // the settle the Cancelled arm assumes, and the rethrow would
+            // self-cancel the service's task job with no listener terminal,
+            // parking the row in PROCESSING until the cold-start sweep.
+            // Close it through the failure arms instead. A CE with the job
+            // no longer active is the caller's own cancel (user tap, batch,
+            // scope teardown; isActive is already false in Cancelling, so a
+            // user cancel can never be mistaken for this error path): keep
+            // the rethrow, the cancelling caller settles.
+            if (currentCoroutineContext().isActive) {
+                RequestMainOutcome.Errored(e)
+            } else {
+                RequestMainOutcome.Cancelled(e)
+            }
         } catch (e: OutOfMemoryError) {
             RequestMainOutcome.Oom(e)
         } catch (e: Exception) {
@@ -5446,7 +5467,11 @@ class TranscriptionOrchestrator @Inject constructor(
         /** A terminal arm (honored pause, park, or failure) already holds the final result. */
         data class Terminal(val result: Result<TranscriptionResult>) : PipelineDecodeOutcome
 
-        /** A real cancellation; rethrown by the small caller. */
+        /** A CancellationException handed out for the small caller to
+         *  rethrow; whether it SURFACES as the Cancelled rethrow or a
+         *  failure close is the main frame's job-state discrimination
+         *  (TASK-1337: a live-job CE there is an inner cancellation that
+         *  closes the row). */
         class Cancelled(val exception: CancellationException) : PipelineDecodeOutcome
     }
 
@@ -6691,9 +6716,10 @@ class TranscriptionOrchestrator @Inject constructor(
             // Phase 4: the pause boundary's escape vehicle. A sentinel in
             // the state means THIS is the cooperative pause: convert back
             // to the sentinel Result the interception site parks. Without
-            // one it is a real cancellation (job cancel, service stop):
-            // TASK-1075 carries it out for the small caller to rethrow
-            // (never rethrown from inside this phase).
+            // one the CE rides out for the small caller to rethrow (never
+            // rethrown from inside this phase): a job cancel, a service
+            // stop, or an inner CE alike; the MAIN FRAME discriminates
+            // those by job state (TASK-1337).
             // TASK-1049: a sentinel alone is not proof of a pause when the
             // JOB is also cancelled (the service's user-cancel marks and
             // cancels; a Pause honored in the same chunk window leaves the
