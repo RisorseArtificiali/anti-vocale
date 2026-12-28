@@ -36,7 +36,6 @@ import com.antivocale.app.data.ExternalModelRecord
 import com.antivocale.app.data.ExternalModelStore
 import com.antivocale.app.data.PreferencesManager
 import com.antivocale.app.data.TranscriptionCalibrator
-import com.antivocale.app.data.clearRefinementPinIfNaming
 import com.antivocale.app.data.catalog.BundledCatalog
 import com.antivocale.app.data.catalog.CatalogDisplay
 import com.antivocale.app.data.catalog.CatalogEntry

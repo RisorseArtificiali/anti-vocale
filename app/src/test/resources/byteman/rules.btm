@@ -236,3 +236,48 @@ IF java.lang.Boolean.getBoolean("byteman.1301b.order") == true && java.lang.Syst
 DO java.lang.System.setProperty("byteman.1301b.published", "1"),
    signalWake("byteman.1301b.order.wait")
 ENDRULE
+
+# TASK-1329 RefinementPinScrubWindow, structural pin form (the 1322 rule:
+# it replaces the park drafts the first pass sketched). The scrub's old
+# shape was a read-then-write pair: refinementModelBackendId.first() (the
+# onStart cache seed answers it synchronously), then an unconditional
+# saveRefinementModelBackendId("") in a SECOND DataStore edit, so a pin
+# the user switched between the two steps was wiped and no deterministic
+# behavioral interleave exists from test code alone. The fix rides the
+# compare inside the ONE edit transform the store's single actor applies.
+# Three rules, all one-shot, property-gated, flag-only: no waitFor, no
+# park, so the reverted tree fails in milliseconds instead of holding the
+# scrub. The CANARY fires at the scrub member's edit INVOKE, a join point
+# that exists on every tree that has the fix (edit is a non-inline
+# suspend extension, so the invoke stays in the member's frame however
+# the body is shaped); the test asserts it FIRED, so a dead agent or dead
+# rule text is a FAILURE, not a mute pass. The WINDOW flags fire at the
+# gap's join points: the OLD flag at saveRefinementModelBackendId in the
+# historical extension's frame (the red the standing test shows on the
+# reverted production tree, where the plain scrub call itself makes it
+# fire), the MEMBER flag at first in the member's own frame (a pair
+# rebuilt inside it). Both must stay SILENT. Declared limitation, same as
+# the 1322 pins: a pair rebuilt inside a private helper frame stays mute.
+RULE canary on the refinement-pin scrub member's edit invoke
+CLASS com.antivocale.app.data.PreferencesManagerImpl
+METHOD clearRefinementPinIfNaming
+AT INVOKE edit
+IF java.lang.Boolean.getBoolean("byteman.1329.canary") == true && java.lang.System.getProperty("byteman.1329.canary.hit") == null
+DO java.lang.System.setProperty("byteman.1329.canary.hit", "1")
+ENDRULE
+
+RULE window flag on the historical read-then-write scrub frame
+CLASS com.antivocale.app.data.PreferencesManagerKt
+METHOD clearRefinementPinIfNaming
+AT INVOKE saveRefinementModelBackendId
+IF java.lang.Boolean.getBoolean("byteman.1329.window.old") == true && java.lang.System.getProperty("byteman.1329.window.old.hit") == null
+DO java.lang.System.setProperty("byteman.1329.window.old.hit", "1")
+ENDRULE
+
+RULE window flag on a read-then-write pair rebuilt inside the scrub member
+CLASS com.antivocale.app.data.PreferencesManagerImpl
+METHOD clearRefinementPinIfNaming
+AT INVOKE first
+IF java.lang.Boolean.getBoolean("byteman.1329.window.member") == true && java.lang.System.getProperty("byteman.1329.window.member.hit") == null
+DO java.lang.System.setProperty("byteman.1329.window.member.hit", "1")
+ENDRULE

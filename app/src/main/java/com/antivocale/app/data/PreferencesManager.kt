@@ -91,6 +91,25 @@ interface PreferencesManager {
     val refinementModelBackendId: Flow<String>
     suspend fun saveRefinementModelBackendId(backendId: String)
     /**
+     * TASK-1329: the ONE dangling-pin scrub, shared by the arms that retire
+     * an entry and carry it (the Models-tab delete arms and the
+     * orchestrator's no-sibling heal arms for built-in entries, plus
+     * [ExternalModelDeleter]'s external-record delete; the llm lane's heal
+     * arm is the known gap, TASK-1323). A pin naming an entry that just
+     * became not-installed keeps resolving the two-pass accurate side to a
+     * load nothing can satisfy ([DanglingBackendCleaner] nets EXTERNAL
+     * pins only), so it resets when, and only when, it names THAT entry.
+     * The compare and the clear ride ONE DataStore edit transform: the
+     * read-then-write pair this replaced could wipe a pin the user
+     * switched while the scrub ran (its read answered the retired entry,
+     * its unconditional clear then erased the fresh choice), while the
+     * single-actor compare either sees the switched pin and spares it or
+     * the clear has already committed and cannot overwrite it. Returns
+     * whether the pin was cleared ([ExternalModelDeleter] reports it in its
+     * Outcome).
+     */
+    suspend fun clearRefinementPinIfNaming(backendId: String): Boolean
+    /**
      * Saved model-path preference for a built-in sherpa-onnx catalog entry,
      * keyed by the entry id (BackendRegistry descriptors delegate to this).
      * The per-model preference keys of older app versions are read as a
@@ -770,21 +789,4 @@ interface PreferencesManager {
          */
         val DEFAULT_EXTERNAL_CATALOG_URL: String get() = BuildConfig.CATALOG_INDEX_URL
     }
-}
-
-/**
- * TASK-1320: the ONE dangling-pin scrub, shared by the arms that retire a
- * built-in entry and carry it (the Models-tab delete arms and the
- * orchestrator's no-sibling heal arms; the llm lane's heal arm is the known
- * gap, TASK-1323). A pin naming an entry that just became not-installed
- * keeps resolving the two-pass accurate side to a load nothing can satisfy
- * ([DanglingBackendCleaner] nets EXTERNAL pins only), so it resets when,
- * and only when, it names THAT entry; a pin naming anything else is none of
- * the caller's business. Returns whether the pin was cleared
- * ([ExternalModelDeleter] reports it in its Outcome).
- */
-suspend fun PreferencesManager.clearRefinementPinIfNaming(backendId: String): Boolean {
-    if (refinementModelBackendId.first() != backendId) return false
-    saveRefinementModelBackendId("")
-    return true
 }

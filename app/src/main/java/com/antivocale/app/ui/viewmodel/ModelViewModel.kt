@@ -20,7 +20,6 @@ import com.antivocale.app.di.ApplicationScope
 import com.antivocale.app.data.ShareShortcutManager
 import com.antivocale.app.data.ShareTargetManager
 import com.antivocale.app.data.ExternalModelDeleter
-import com.antivocale.app.data.clearRefinementPinIfNaming
 import com.antivocale.app.data.ExternalImportRepairer
 import com.antivocale.app.data.ExternalModelImportOperations
 import com.antivocale.app.data.ExternalModelImporter

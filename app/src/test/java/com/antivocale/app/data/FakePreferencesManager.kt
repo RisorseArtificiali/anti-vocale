@@ -350,6 +350,12 @@ internal class FakePreferencesManager : PreferencesManager {
         _refinementModelBackendId.value = backendId
     }
 
+    // TASK-1329: the one-step compare-and-clear the real scrub's single
+    // edit transform performs; the StateFlow's CAS is the fake's whole
+    // store, so no read-then-write window exists here by construction.
+    override suspend fun clearRefinementPinIfNaming(backendId: String): Boolean =
+        _refinementModelBackendId.compareAndSet(backendId, "")
+
     // TASK-588.1: the advanced-reveal state (default collapsed, like prod).
     val _transcriptionAdvancedExpanded = MutableStateFlow(false)
     override val settingsTranscriptionAdvancedExpanded: Flow<Boolean> = _transcriptionAdvancedExpanded

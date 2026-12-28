@@ -98,6 +98,10 @@ class TranscriptionOrchestratorHealRefinementPinTest : TranscriptionOrchestrator
         every { preferencesManager.threadCount } returns flowOf(4)
         every { preferencesManager.keepAliveTimeout } returns flowOf(5)
         every { preferencesManager.refinementModelBackendId } returns flowOf(BuiltInBackendIds.WHISPER)
+        // TASK-1329: the scrub is the manager's one-step member now; the
+        // matching-pin answer the real store would give is stubbed here so
+        // the verify below proves the arm ROUTES through it.
+        coEvery { preferencesManager.clearRefinementPinIfNaming(BuiltInBackendIds.WHISPER) } returns true
         every { backendManager.hasActiveBackend() } returns false
         delegateSetActiveBackendToRealBackend()
 
@@ -109,7 +113,7 @@ class TranscriptionOrchestratorHealRefinementPinTest : TranscriptionOrchestrator
         coVerify(exactly = 1) {
             preferencesManager.clearSherpaModelPath(BuiltInBackendIds.WHISPER)
         }
-        coVerify(exactly = 1) { preferencesManager.saveRefinementModelBackendId("") }
+        coVerify(exactly = 1) { preferencesManager.clearRefinementPinIfNaming(BuiltInBackendIds.WHISPER) }
     }
 
     @Test
@@ -130,6 +134,8 @@ class TranscriptionOrchestratorHealRefinementPinTest : TranscriptionOrchestrator
             flowOf(File(corruptDir, variant.files.first().name).absolutePath)
         every { preferencesManager.refinementModelBackendId } returns
             flowOf(BuiltInBackendIds.COHERE_TRANSCRIBE)
+        // TASK-1329: same as the sherpa arm's stub; see there.
+        coEvery { preferencesManager.clearRefinementPinIfNaming(BuiltInBackendIds.COHERE_TRANSCRIBE) } returns true
         every { backendManager.hasActiveBackend() } returns false
         coEvery { backendManager.setActiveBackend(any(), any(), any()) } returns
             Result.failure(TranscriptionException.CorruptModelFiles("corrupt bundle (test)"))
@@ -142,7 +148,7 @@ class TranscriptionOrchestratorHealRefinementPinTest : TranscriptionOrchestrator
         coVerify(exactly = 1) {
             preferencesManager.clearSherpaModelPath(BuiltInBackendIds.COHERE_TRANSCRIBE)
         }
-        coVerify(exactly = 1) { preferencesManager.saveRefinementModelBackendId("") }
+        coVerify(exactly = 1) { preferencesManager.clearRefinementPinIfNaming(BuiltInBackendIds.COHERE_TRANSCRIBE) }
     }
 
     @Test
@@ -153,8 +159,11 @@ class TranscriptionOrchestratorHealRefinementPinTest : TranscriptionOrchestrator
         every { preferencesManager.threadCount } returns flowOf(4)
         every { preferencesManager.keepAliveTimeout } returns flowOf(5)
         // The pin names Parakeet, not the healed entry: the scrub must not
-        // touch it (the guard keys on the healed entry id alone).
+        // touch it (the guard keys on the healed entry id alone). The
+        // scrub member answers false to the healed id and no pin write may
+        // happen anywhere in the request.
         every { preferencesManager.refinementModelBackendId } returns flowOf(BuiltInBackendIds.PARAKEET)
+        coEvery { preferencesManager.clearRefinementPinIfNaming(BuiltInBackendIds.WHISPER) } returns false
         every { backendManager.hasActiveBackend() } returns false
         delegateSetActiveBackendToRealBackend()
 
@@ -163,6 +172,7 @@ class TranscriptionOrchestratorHealRefinementPinTest : TranscriptionOrchestrator
         assertTrue("the heal must run to its no-sibling end, got: ${result.exceptionOrNull()}",
             result.exceptionOrNull() is TranscriptionException.CorruptModelFiles)
         assertFalse("the corrupt model dir must be deleted", dir.exists())
+        coVerify(exactly = 1) { preferencesManager.clearRefinementPinIfNaming(BuiltInBackendIds.WHISPER) }
         coVerify(exactly = 0) { preferencesManager.saveRefinementModelBackendId(any()) }
     }
 }

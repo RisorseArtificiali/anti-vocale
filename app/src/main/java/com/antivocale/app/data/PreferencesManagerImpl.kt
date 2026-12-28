@@ -606,6 +606,33 @@ class PreferencesManagerImpl(
         cache.updateAndGet { it.copy(refinementModelBackendId = backendId) }
     }
 
+    override suspend fun clearRefinementPinIfNaming(backendId: String): Boolean {
+        var cleared = false
+        try {
+            dataStore.edit { preferences ->
+                if ((preferences[REFINEMENT_MODEL_BACKEND_ID] ?: "") == backendId) {
+                    preferences[REFINEMENT_MODEL_BACKEND_ID] = ""
+                    // TASK-1329: the 1322 rule for this field's cache: the
+                    // refresh rides inside the edit's transform, so it lands
+                    // before the actor publishes the cleared snapshot and
+                    // serializes with the commit. The compare rides the same
+                    // transform on purpose: a pin another writer installs
+                    // while the scrub runs is either already committed (the
+                    // compare sees it and spares it) or lands after (the
+                    // clear has committed and cannot overwrite it); the
+                    // read-then-write pair this replaced could wipe the
+                    // fresh choice between its two steps.
+                    cache.updateAndGet { it.copy(refinementModelBackendId = "") }
+                    cleared = true
+                }
+            }
+        } catch (failure: Throwable) {
+            if (cleared) reseedRefinementPinAfterFailedWrite()
+            throw failure
+        }
+        return cleared
+    }
+
     override suspend fun saveTranscriptionBackend(backendId: String) {
         dataStore.edit { preferences ->
             preferences[TRANSCRIPTION_BACKEND] = backendId
@@ -741,6 +768,46 @@ class PreferencesManagerImpl(
             } catch (reseedFailure: Throwable) {
                 // Best-effort by contract: a reconcile that itself fails
                 // (the timeout, the cold-store edge, a corruption re-read)
+                // must never mask the original write failure the caller
+                // rethrows. Catching Throwable is safe from cancellation
+                // here: this block runs under NonCancellable, and the
+                // only cancellation it can see is withTimeout's own.
+            }
+        }
+    }
+
+    /** TASK-1329: the scrub's failed-write reconcile, the 1322 rule scoped
+     * to the pin's single cache field. The clearing transform already
+     * applied the cache update when the edit failed or was cancelled
+     * mid-write (DataStore's write path is straight-line: the in-memory
+     * state never moves on a failed write), leaving the cache ahead of
+     * the store; the read lane serves the onStart cache seed alone, so it
+     * would keep answering the cleared pin until the next write or
+     * process restart. The reconcile restores the field from the store's
+     * in-memory snapshot, bounded and best-effort under NonCancellable,
+     * and the original failure is rethrown untouched either way. A
+     * no-match edit never dirtied the cache, so the scrub calls this only
+     * when its transform actually cleared.
+     *
+     * The reconcile bounds only the AHEAD direction. The transform runs
+     * under the caller's context, so a cancellation during it prevents
+     * the commit and the snapshot reseed below is the store's truth; but
+     * the commit itself rides the store's write actor, which does not
+     * wait for the caller: a cancellation landing between the transform's
+     * return and the actor's write lets the clear commit AFTER the reseed
+     * read the pre-commit snapshot, leaving the lane serving the retired
+     * pin until the next write or restart. The 1322 reconcile above
+     * carries the same residual; closing it needs a store-commit
+     * watcher, not a wider catch. */
+    private suspend fun reseedRefinementPinAfterFailedWrite() {
+        withContext(NonCancellable) {
+            try {
+                withTimeout(RESEED_READ_TIMEOUT_MS) {
+                    val persisted = dataStore.data.first()[REFINEMENT_MODEL_BACKEND_ID] ?: ""
+                    cache.updateAndGet { it.copy(refinementModelBackendId = persisted) }
+                }
+            } catch (reseedFailure: Throwable) {
+                // Best-effort by contract: a reconcile that itself fails
                 // must never mask the original write failure the caller
                 // rethrows. Catching Throwable is safe from cancellation
                 // here: this block runs under NonCancellable, and the
