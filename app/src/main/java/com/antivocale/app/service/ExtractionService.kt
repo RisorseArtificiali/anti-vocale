@@ -10,6 +10,9 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.antivocale.app.R
 import com.antivocale.app.data.download.DownloadState
+import com.antivocale.app.data.download.RevisionProbe
+import com.antivocale.app.data.download.RevisionUpdateRunner
+import java.io.File
 import com.antivocale.app.data.HuggingFaceTokenManager
 import com.antivocale.app.data.catalog.BundledCatalog
 import com.antivocale.app.transcription.BuiltInBackendIds
@@ -80,6 +83,39 @@ class ExtractionService : Service() {
         const val EXTRA_CANCEL_VARIANT = "cancel_variant"
 
         /**
+         * TASK-1226 slice 3: this dispatch is a REVISION UPDATE of an
+         * installed variant, not a fresh download. The drifted files and
+         * their probe-asserted shas ride along (parallel lists); sizes carry
+         * -1 for files whose remote size the probe did not report.
+         */
+        const val EXTRA_REVISION_UPDATE = "revision_update"
+        const val EXTRA_UPDATE_FILES = "update_files"
+        const val EXTRA_UPDATE_SHAS = "update_shas"
+        const val EXTRA_UPDATE_SIZES = "update_sizes"
+
+        /**
+         * TASK-1226 slice 3: the ONE revision-update dispatch intent (the
+         * downloadIntent twin). [drifted] maps fileName -> probe-asserted
+         * sha; [remoteSizes] the per-file remote byte size the probe
+         * reported (null for unknown).
+         */
+        fun revisionUpdateIntent(
+            context: android.content.Context,
+            entryId: String,
+            variantName: String,
+            drifted: Map<String, String>,
+            remoteSizes: Map<String, Long?>,
+        ): Intent = Intent(context, ExtractionService::class.java).apply {
+            putExtra(EXTRA_MODEL_KEY, entryId)
+            putExtra(EXTRA_VARIANT, variantName)
+            putExtra(EXTRA_REVISION_UPDATE, true)
+            putStringArrayListExtra(EXTRA_UPDATE_FILES, ArrayList(drifted.keys))
+            putStringArrayListExtra(EXTRA_UPDATE_SHAS, ArrayList(drifted.values))
+            putExtra(EXTRA_UPDATE_SIZES, LongArray(drifted.size) { i ->
+                remoteSizes[drifted.keys.elementAt(i)] ?: -1L })
+        }
+
+        /**
          * Shared progress state — ViewModel collects this.
          *
          * Uses [MutableSharedFlow] (not StateFlow) so that concurrent progress
@@ -106,7 +142,16 @@ class ExtractionService : Service() {
     data class ExtractionProgress(
         val modelKey: String,
         val variant: String? = null,
-        val downloadState: DownloadState
+        val downloadState: DownloadState,
+        /**
+         * TASK-1226 slice 3: this emission belongs to a REVISION UPDATE,
+         * not a fresh download. The service outlives the ViewModel (a
+         * foreground service with its own scope), so the routing
+         * discriminator must ride the PAYLOAD, never ViewModel memory: a
+         * ViewModel recreated mid-update reads the flag and keeps the
+         * update's terminal arms (no saved-path rewrite, no auto-select).
+         */
+        val isRevisionUpdate: Boolean = false,
     )
 
     private val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob() + CrashReporter.handler)
@@ -204,8 +249,38 @@ class ExtractionService : Service() {
         // Only restart if the exact same download is already running
         activeJobs[key]?.cancel()
 
+        var malformedUpdateExtras = false
+        val update = if (intent.getBooleanExtra(EXTRA_REVISION_UPDATE, false)) {
+            val files = intent.getStringArrayListExtra(EXTRA_UPDATE_FILES).orEmpty()
+            val shas = intent.getStringArrayListExtra(EXTRA_UPDATE_SHAS).orEmpty()
+            val sizes = intent.getLongArrayExtra(EXTRA_UPDATE_SIZES)
+            if (files.size == shas.size && files.isNotEmpty()) {
+                RevisionUpdateExtras(
+                    drifted = files.indices.associate { files[it] to shas[it] },
+                    remoteSizes = files.indices.associate {
+                        files[it] to sizes?.getOrNull(it)?.takeIf { sz -> sz >= 0 } })
+            } else {
+                // A malformed update payload must FAIL LOUD, never degrade
+                // to the fresh download lane: that lane writes in place
+                // into the live dir, the exact shape this flow forbids.
+                malformedUpdateExtras = true
+                null
+            }
+        } else null
+        if (malformedUpdateExtras) {
+            val key = jobKey(modelKey, variant)
+            _progressState.tryEmit(ExtractionProgress(
+                modelKey, variant,
+                DownloadState.Error("malformed revision-update extras; refusing to run"),
+                isRevisionUpdate = true))
+            updateNotificationFromState(key, DownloadState.Error(
+                "malformed revision-update extras; refusing to run"))
+            stopSelf(lastStartId)
+            return START_NOT_STICKY
+        }
+
         val job = serviceScope.launch {
-            executeDownload(modelKey, variant)
+            executeDownload(modelKey, variant, update)
             activeJobs.remove(key)
         }
         activeJobs[key] = job
@@ -228,15 +303,23 @@ class ExtractionService : Service() {
         Log.i(TAG, "Service destroyed")
     }
 
-    private suspend fun executeDownload(modelKey: String, variant: String?) {
+    private suspend fun executeDownload(
+        modelKey: String,
+        variant: String?,
+        revisionUpdate: RevisionUpdateExtras? = null,
+    ) {
         val key = jobKey(modelKey, variant)
         val nid = notificationIdForKey(key)
         try {
             val onStateChange: (DownloadState) -> Unit = { state ->
-                _progressState.tryEmit(ExtractionProgress(modelKey, variant, downloadState = state))
+                _progressState.tryEmit(ExtractionProgress(
+                    modelKey, variant, downloadState = state,
+                    isRevisionUpdate = revisionUpdate != null))
                 updateNotificationFromState(key, state)
             }
-            if (BundledCatalog.byId(modelKey) != null) {
+            if (revisionUpdate != null) {
+                executeRevisionUpdate(modelKey, variant, revisionUpdate)
+            } else if (BundledCatalog.byId(modelKey) != null) {
                 SherpaModelDownloader.of(modelKey).downloadModel(
                     context = applicationContext,
                     variantName = variant,
@@ -471,6 +554,88 @@ class ExtractionService : Service() {
             else -> {}
         }
     }
+
+    /**
+     * TASK-1226 slice 3: the revision-update arm. Derives the branch urls
+     * from the catalog (the probe's own grammar: the file's own url when
+     * the entry declares one, else the variant source's resolve url,
+     * rewritten to the BRANCH form by [RevisionProbe.branchUrl] - never a
+     * frozen resolve/<sha> pin), resolves the size fallback for files whose
+     * remote size the probe did not report, and runs the staging-swap
+     * runner with the job's cancelled state as the cooperative cancel flag.
+     * Notifications reuse the existing texts and the existing banded ids.
+     */
+    private suspend fun executeRevisionUpdate(
+        modelKey: String,
+        variant: String?,
+        update: RevisionUpdateExtras,
+    ) {
+        val key = jobKey(modelKey, variant)
+        // F7 fix shape: every emission of this arm rides the SAME
+        // emit+notification pair the download lane uses, so an early error
+        // updates the foreground notification instead of leaving it on
+        // "connecting" until teardown.
+        val emit: (DownloadState) -> Unit = { state ->
+            _progressState.tryEmit(ExtractionProgress(
+                modelKey, variant, downloadState = state, isRevisionUpdate = true))
+            updateNotificationFromState(key, state)
+        }
+        val entry = BundledCatalog.byId(modelKey)
+        val catalogVariant = entry?.variant(variant)
+        if (catalogVariant == null) {
+            emit(DownloadState.Error("Unknown model key: $modelKey"))
+            return
+        }
+        val storageDir = File(applicationContext.filesDir, entry.storageDir ?: entry.id)
+        // The ONE shared derivation (RevisionProbe.branchUrlFor): the
+        // download fetches exactly what the probe offered.
+        val urls = buildMap {
+            for (name in update.drifted.keys) {
+                val file = catalogVariant.files.firstOrNull { it.name == name } ?: continue
+                val branch = RevisionProbe.branchUrlFor(catalogVariant, file)
+                if (branch != null) put(name, branch)
+            }
+        }
+        val missing = update.drifted.keys - urls.keys
+        if (missing.isNotEmpty()) {
+            emit(DownloadState.Error("no branch url for the drifted file(s): ${missing.joinToString()}"))
+            return
+        }
+        // Unknown remote sizes fall back to the WHOLE variant estimate per
+        // file: an over-estimate is the safe direction for the pre-flight
+        // (a failure is safe anyway; an under-estimate is not).
+        val variantFallbackBytes = catalogVariant.estimatedSizeMB * 1024L * 1024L
+        val sizes = update.drifted.keys.associateWith { name ->
+            update.remoteSizes[name]
+                ?: catalogVariant.files.firstOrNull { it.name == name }?.size
+                ?: variantFallbackBytes
+        }
+        // The cooperative cancel flag: the service's cancel path cancels
+        // THIS job, and the runner's blocking steps poll it.
+        val job = kotlin.coroutines.coroutineContext[Job]
+        val runner = RevisionUpdateRunner(
+            liveDir = File(storageDir, catalogVariant.dirName),
+            drifted = update.drifted,
+            branchUrls = urls,
+            driftedSizes = sizes,
+            requiredFiles = catalogVariant.files.map { it.name }.toSet(),
+        )
+        val result = runner.run(
+            onStateChange = emit,
+            isCancelled = { job?.isCancelled == true },
+        )
+        // The runner reports its own Downloading/Error/Cancelled states;
+        // SUCCESS is this arm's to announce (the completion emission the
+        // ViewModel's update arm clears the notice on, the same shape the
+        // fresh lane's downloader emits).
+        result.onSuccess { dir -> emit(DownloadState.Complete(dir)) }
+    }
+
+    /** The parsed update extras of one dispatch (see [EXTRA_REVISION_UPDATE]). */
+    internal data class RevisionUpdateExtras(
+        val drifted: Map<String, String>,
+        val remoteSizes: Map<String, Long?>,
+    )
 
     // ---- Variant helpers ----
 

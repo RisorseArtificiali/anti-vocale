@@ -176,7 +176,10 @@ class LlmTranscriptionBackend @Inject constructor(
             // history after the heal overlay, so an install made on an older
             // shipped pin keeps loading when the catalog re-pins (the gemma-4
             // class, TASK-1222); bytes matching no accepted sha still fail.
+            // TASK-1226 slice 3: the acceptance store joins the composition
+            // additively (a user-accepted revision keeps loading).
             PinHeals.init(context.filesDir)
+            com.antivocale.app.data.download.RevisionAcceptanceStore.init(context.filesDir)
             val verdict = ModelDirIntegrity.split(
                 ModelDirIntegrity.verifyAccepted(dir,
                     ModelDirIntegrity.healedAcceptablePinSets(variant, pins)))

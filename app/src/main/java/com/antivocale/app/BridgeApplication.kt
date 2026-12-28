@@ -118,6 +118,32 @@ class BridgeApplication : Application(), Configuration.Provider {
             // net either way.
             stagedAudioOrphanSweeper.scheduleAtStartup()
         }
+        // TASK-1226 slice 3 (P2): the revision-update crash-window recovery.
+        // A kill between the swap's two renames leaves an installed variant
+        // without its live dir; a leftover staging dir is an update that
+        // never completed. The sweep restores/ deletes and prunes the stale
+        // acceptance rows; the built-in orphan cleaner's valid set carries
+        // the twin names too (ModelViewModel's sweep), so the two IO passes
+        // cannot race each other into deleting the old bytes. Contained:
+        // one unreadable dir must not abort the rest of the startup.
+        applicationScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                com.antivocale.app.data.download.RevisionAcceptanceStore
+                    .init(this@BridgeApplication.filesDir)
+            }
+            for (entryId in com.antivocale.app.transcription.BuiltInBackendIds.ALL) {
+                runCatching {
+                    val manager = com.antivocale.app.transcription.SherpaModelManager.of(entryId)
+                    com.antivocale.app.data.download.RevisionUpdateRecovery.sweep(
+                        manager.getModelStorageDir(this@BridgeApplication),
+                        manager.validModelDirNames +
+                            com.antivocale.app.data.catalog.RetiredModelDirs.retiredDirNames,
+                    )
+                }.onFailure { e ->
+                    android.util.Log.w("BridgeApplication", "revision-update recovery failed for $entryId", e)
+                }
+            }
+        }
         // TASK-741: reconcile the folder-watch schedules with the records at
         // every process start (off the main thread; the DataStore read is
         // disk IO). WorkManager persists periodic work itself, but a crash

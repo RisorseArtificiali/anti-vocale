@@ -336,6 +336,18 @@ object AppModule {
             .build()
     }
 
+    /**
+     * TASK-1226 slice 3: the revision probe's executor, derived from the
+     * shared client (the RevisionProbeClient constructor derives its
+     * no-redirect twin through newBuilder, so the pool and timeouts stay
+     * shared). Injected into ModelViewModel's constructor seam; the wiring
+     * test pins that these are the ONLY production construction sites.
+     */
+    @Provides
+    @Singleton
+    fun provideRevisionProbeClient(client: OkHttpClient): com.antivocale.app.data.download.RevisionProbeClient =
+        com.antivocale.app.data.download.RevisionProbeClient(client)
+
     @Provides
     @Singleton
     fun provideHuggingFaceAuthManager(

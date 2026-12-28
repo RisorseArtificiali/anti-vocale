@@ -673,7 +673,10 @@ class SherpaBackend(
             // pin, then superseded revisions), so an install made on an older
             // shipped pin keeps loading when the catalog re-pins (the 1.19.2
             // transition class); bytes matching no accepted sha still fail.
+            // TASK-1226 slice 3: the acceptance store joins the composition
+            // additively (a user-accepted revision keeps loading).
             PinHeals.init(context.filesDir)
+            com.antivocale.app.data.download.RevisionAcceptanceStore.init(context.filesDir)
             val pinSets =
                 if (variantMatchesDir) {
                     ModelDirIntegrity.healedAcceptablePinSets(variant)

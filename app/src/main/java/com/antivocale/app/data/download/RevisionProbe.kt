@@ -155,6 +155,27 @@ object RevisionProbe {
         return base.substring(0, markerAt + marker.length) + "main" +
             afterMarker.substring(pathAt) + query
     }
+
+    /**
+     * TASK-1226 slice 3: the ONE derivation of a catalog file's branch url -
+     * the file's own url when the entry declares one, else the variant
+     * source's resolve url, rewritten to the branch form by [branchUrl].
+     * The probe (what the gesture offers) and the update runner (what the
+     * download fetches) MUST derive through this same helper: the
+     * probe-offers-what-the-gate-accepts contract collapses the moment the
+     * two derivations drift apart. Null = no comparable/fetchable branch
+     * form (the caller stays silent on the probe side, fails fast on the
+     * download side).
+     */
+    fun branchUrlFor(
+        variant: com.antivocale.app.data.catalog.CatalogVariant,
+        file: com.antivocale.app.data.catalog.CatalogFile,
+    ): String? {
+        val resolveUrl = file.url
+            ?: runCatching { variant.source.resolveUrl(file.name) }.getOrNull()
+            ?: return null
+        return branchUrl(resolveUrl)
+    }
 }
 
 /**

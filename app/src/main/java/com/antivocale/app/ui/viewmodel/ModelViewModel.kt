@@ -46,13 +46,19 @@ import com.antivocale.app.transcription.SherpaModelDownloader
 import com.antivocale.app.transcription.SherpaModelManager
 import com.antivocale.app.transcription.SilentModelDemoter
 import com.antivocale.app.transcription.ModelActivator
+import com.antivocale.app.transcription.ModelDirIntegrity
 import com.antivocale.app.transcription.cleanOrphanedModelDirs
 import com.antivocale.app.R
+import com.antivocale.app.ui.components.RevisionNoticeUi
 import com.antivocale.app.data.catalog.BundledCatalog
 import com.antivocale.app.data.catalog.CatalogEntry
 import com.antivocale.app.data.download.CatalogModelValidator
 import com.antivocale.app.data.download.DownloadConfig
 import com.antivocale.app.data.download.DownloadState
+import com.antivocale.app.data.download.RevisionAcceptanceStore
+import com.antivocale.app.data.download.RevisionProbe
+import com.antivocale.app.data.download.RevisionProbeClient
+import com.antivocale.app.data.download.RevisionProbeResult
 import com.antivocale.app.data.download.ResumeDownloadHelper
 import com.antivocale.app.manager.LlmManager
 import com.antivocale.app.receiver.WipedImportRepairReceiver
@@ -179,7 +185,211 @@ class ModelViewModel @Inject constructor(
     // so the existing manual test constructions stay unchanged; Hilt
     // ignores the default and injects the singleton.
     private val modelsSurfaceState: ModelsSurfaceState = ModelsSurfaceState(),
+    // TASK-1226 slice 3: the revision probe's executor seam. Defaulted LAST
+    // so the existing manual test constructions stay unchanged; Hilt
+    // ignores the default and injects the AppModule-provided singleton
+    // (shared OkHttp pool and timeouts).
+    private val revisionProbeClient: RevisionProbeClient = RevisionProbeClient(),
 ) : ViewModel() {
+
+    // ==================== TASK-1226 slice 3: revision notices ====================
+
+    /**
+     * The probe verdicts the Models tab renders, keyed "$entryId/$variantName".
+     * MEMORY-ONLY by contract (the slice-2 handoff: no persisted trace of
+     * the probing; after a process restart the indicator is gone until the
+     * user taps the gesture again). Written by [checkCatalogRevisions] and
+     * the update state machine; the acceptance BASELINE (what keeps
+     * loading) lives in [RevisionAcceptanceStore], never here.
+     */
+    private val _revisionNotices = MutableStateFlow<Map<String, RevisionNoticeUi>>(emptyMap())
+    val revisionNotices: StateFlow<Map<String, RevisionNoticeUi>> = _revisionNotices.asStateFlow()
+
+    /** True while the gesture's sweep is in flight (drives the row's spinner). */
+    private val _checkingUpdates = MutableStateFlow(false)
+    val checkingUpdates: StateFlow<Boolean> = _checkingUpdates.asStateFlow()
+
+    /**
+     * The variants with an update dispatched and not yet terminal
+     * (concurrent: written on IO at tap, read on the Main collector). A
+     * LATCH, not a second source of truth: it is authoritative for the
+     * sub-dispatch window where the records are written but the notice has
+     * not flipped to InProgress yet, and for the guards that must hold
+     * even if the notice map were ever rebuilt (startDownload, the
+     * progress-arm bypass).
+     */
+    private val revisionUpdatesInFlight =
+        java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
+
+    /**
+     * TASK-1226 slice 3 (AC#4, ACCETTARE): the ONE probe trigger, the
+     * explicit user gesture on the Models tab. Never at startup, never in
+     * the background, never from a collector or init (the privacy
+     * contract; RevisionProbeWiringTest pins the call sites by source
+     * scan). For every INSTALLED, non-deprecated, not-downloading variant:
+     * one HEAD per PINNED file against the branch url, with the acceptable
+     * shas derived through the load gates' own composition
+     * ([ModelDirIntegrity.healedAcceptablePinSets]), so the probe can
+     * never offer what a gate would reject or hide what a gate accepts.
+     * Gated repos short-circuit to silent Unknown with NO request (the
+     * catalog's requiresAuth flag; no 401 round trip). Network failures
+     * are silent Unknown (decision D8). The notice map is REBUILT each
+     * gesture, so a stale offer drops; a sweep while an update is in
+     * flight is refused (the in-flight notice must not be clobbered).
+     */
+    fun checkCatalogRevisions() {
+        if (_checkingUpdates.value) return
+        if (revisionUpdatesInFlight.isNotEmpty()) return
+        _checkingUpdates.value = true
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                RevisionAcceptanceStore.init(ctx.filesDir)
+                val fresh = mutableMapOf<String, RevisionNoticeUi>()
+                for (entry in BundledCatalog.entries()) {
+                    val storage = File(ctx.filesDir, entry.storageDir ?: entry.id)
+                    for (variant in entry.variants) {
+                        if (variant.deprecated || variant.dirName.isEmpty()) continue
+                        if (!File(storage, variant.dirName).isDirectory) continue
+                        if (_catalogStates.value[entry.id]?.variantDownloadStates
+                                ?.get(variant.name)?.isDownloading == true) continue
+                        if (variant.requiresAuth) continue  // Unknown without a request
+                        val verdict = probeVariant(variant)
+                        if (verdict != null) {
+                            fresh[RevisionNoticeUi.key(entry.id, variant.name)] = verdict
+                        }
+                    }
+                }
+                _revisionNotices.value = fresh
+            } finally {
+                _checkingUpdates.value = false
+            }
+        }
+    }
+
+    /** One variant's probe: Available when any pinned file drifted, else null. */
+    private suspend fun probeVariant(
+        variant: com.antivocale.app.data.catalog.CatalogVariant,
+    ): RevisionNoticeUi? {
+        val pinSets = ModelDirIntegrity.healedAcceptablePinSets(variant)
+        val drifted = LinkedHashMap<String, RevisionNoticeUi.Drift>()
+        var sizeBytes: Long? = 0L
+        for (file in variant.files) {
+            val acceptable = pinSets[file.name] ?: continue  // unpinned: not comparable
+            val branchUrl = RevisionProbe.branchUrlFor(variant, file) ?: continue
+            val metadata = revisionProbeClient.fetchMetadata(branchUrl) ?: continue  // Unknown
+            when (val verdict = RevisionProbe.evaluate(metadata, acceptable)) {
+                is RevisionProbeResult.NewRevision -> {
+                    drifted[file.name] = RevisionNoticeUi.Drift(verdict.contentId, verdict.sizeBytes)
+                    val known = verdict.sizeBytes ?: file.size
+                    sizeBytes = if (known == null) null else sizeBytes?.plus(known)
+                }
+                RevisionProbeResult.Unchanged -> {}
+                RevisionProbeResult.Unknown -> {}
+            }
+        }
+        if (drifted.isEmpty()) return null
+        return RevisionNoticeUi.Available(drifted, sizeBytes)
+    }
+
+    /**
+     * The Aggiorna tap. Writes the acceptance records FIRST (D14: a hard
+     * kill after the swap must find them on disk), then marks the update
+     * in flight (the completion arm's bypass key) and dispatches the
+     * service intent carrying the probe-asserted shas. Refused while a
+     * download of the same variant runs (the service job key is shared;
+     * a dispatch would cancel the fresh download mid-flight).
+     */
+    fun startRevisionUpdate(entryId: String, variantName: String) {
+        val key = RevisionNoticeUi.key(entryId, variantName)
+        // The offer AND the failed notice both carry the tap's payload:
+        // Riprova re-enters through this same function (F1: a Failed-only
+        // cast made the retry button a silent no-op).
+        val (drifted, sizeBytes) = when (val n = _revisionNotices.value[key]) {
+            is RevisionNoticeUi.Available -> n.drifted to n.sizeBytes
+            is RevisionNoticeUi.Failed -> n.drifted to n.sizeBytes
+            else -> return
+        }
+        val entry = BundledCatalog.byId(entryId) ?: return
+        val variant = entry.variant(variantName) ?: return
+        if (_catalogStates.value[entryId]?.variantDownloadStates
+                ?.get(variantName)?.isDownloading == true) return
+        // F2: the latch is claimed SYNCHRONOUSLY, check-and-set, BEFORE any
+        // IO: a double tap during the record persists would otherwise
+        // dispatch twice, and the service restart's cancel of job A would
+        // delete the just-written records while job B still downloads -
+        // the TASK-1222 loop this slice exists to close.
+        if (!revisionUpdatesInFlight.add(key)) return
+        _revisionNotices.update {
+            it + (key to RevisionNoticeUi.InProgress(drifted, sizeBytes))
+        }
+        updateEntry(entryId) {
+            it.copy(
+                variantDownloadStates = it.variantDownloadStates.updateVariant(variantName) {
+                    VariantDownloadState(
+                        downloadState = DownloadState.Connecting(""),
+                        downloadProgress = 0f,
+                        isDownloading = true,
+                        errorMessage = null,
+                        partialDownload = null)
+                })
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                RevisionAcceptanceStore.init(ctx.filesDir)
+                // F4: the staging twin exists BEFORE the records persist,
+                // so a kill in between always leaves a twin for the startup
+                // recovery to prune against (the records-imply-a-twin
+                // invariant; without it, rows written before any staging
+                // byte outlived every sweep).
+                val storage = File(ctx.filesDir, entry.storageDir ?: entry.id)
+                File(storage, com.antivocale.app.data.download.UpdateDirNames
+                    .stagingName(variant.dirName)).mkdirs()
+                drifted.forEach { (name, drift) ->
+                    RevisionAcceptanceStore.record(variant.dirName, name, drift.sha256)
+                }
+                val intent = ExtractionService.revisionUpdateIntent(
+                    ctx, entryId, variantName,
+                    drifted = drifted.mapValues { it.value.sha256 },
+                    remoteSizes = drifted.mapValues { it.value.remoteSize })
+                ContextCompat.startForegroundService(ctx, intent)
+            }.onFailure { e ->
+                Log.w(TAG, "revision-update dispatch failed for $key", e)
+                revisionUpdatesInFlight.remove(key)
+                _revisionNotices.update {
+                    it + (key to RevisionNoticeUi.Failed(drifted, sizeBytes, e.message))
+                }
+            }
+        }
+    }
+
+    /**
+     * The "keep the current revision" dismissal on a Failed notice: closes
+     * the notice and re-removes the records (idempotent belt-and-braces;
+     * the failure arm already removed them).
+     */
+    fun keepCurrentRevision(entryId: String, variantName: String) {
+        val key = RevisionNoticeUi.key(entryId, variantName)
+        viewModelScope.launch(Dispatchers.IO) {
+            removeRevisionRecords(entryId, variantName,
+                (_revisionNotices.value[key] as? RevisionNoticeUi.Failed)?.drifted
+                    ?: (_revisionNotices.value[key] as? RevisionNoticeUi.Available)?.drifted
+                    ?: emptyMap())
+            _revisionNotices.update { it - key }
+        }
+    }
+
+    /** P3: removes exactly the rows a failed/cancelled update's tap wrote. */
+    private fun removeRevisionRecords(
+        entryId: String,
+        variantName: String,
+        drifted: Map<String, RevisionNoticeUi.Drift>,
+    ) {
+        val dirName = BundledCatalog.byId(entryId)?.variant(variantName)?.dirName ?: return
+        RevisionAcceptanceStore.init(ctx.filesDir)
+        drifted.forEach { (name, drift) ->
+            RevisionAcceptanceStore.remove(dirName, name, drift.sha256)
+        }
+    }
 
     /**
      * TASK-1159: the device-fit suggestion chip's selection, the tab's one
@@ -654,8 +864,13 @@ class ModelViewModel @Inject constructor(
                 // unconditional union cannot shield anything but the retired
                 // installs, and SherpaModelManager stays purely
                 // catalog-derived.
-                val validNames = manager.validModelDirNames +
-                    com.antivocale.app.data.catalog.RetiredModelDirs.retiredDirNames
+                // TASK-1226 slice 3 (P2): the update staging/old twins join
+                // the valid set so the name-based sweep (which has NO grace
+                // period) can never eat them mid-update or mid-swap; the
+                // startup recovery owns their lifecycle.
+                val validNames = com.antivocale.app.data.download.UpdateDirNames.guarded(
+                    manager.validModelDirNames +
+                        com.antivocale.app.data.catalog.RetiredModelDirs.retiredDirNames)
                 val reclaimed = cleanOrphanedModelDirs(
                     manager.getModelStorageDir(context),
                     validNames,
@@ -744,6 +959,19 @@ class ModelViewModel @Inject constructor(
      */
     private fun handleCatalogProgress(entryId: String, progress: ExtractionService.ExtractionProgress) {
         val variantName = progress.variant
+        // TASK-1226 slice 3: an in-flight revision update owns its own
+        // terminal arms - the download completion arm would rewrite the
+        // entry's saved path (stealing the active model's lane) and
+        // auto-select; an update of variant B while variant A is active
+        // must do neither. The discriminator is the PAYLOAD's flag first
+        // (the service outlives this ViewModel; a recreation mid-update
+        // must keep routing to the update arms), with the local latch as
+        // the sub-dispatch-window backstop.
+        if (variantName != null && (progress.isRevisionUpdate ||
+                revisionUpdatesInFlight.contains(RevisionNoticeUi.key(entryId, variantName)))) {
+            handleRevisionUpdateProgress(entryId, variantName, progress)
+            return
+        }
         handleServiceProgress(
             state = progress.downloadState,
             updateFlow = { state, prog ->
@@ -839,6 +1067,93 @@ class ModelViewModel @Inject constructor(
                 detectPartialDownloads()
             }
         )
+    }
+
+    /**
+     * TASK-1226 slice 3: the update's own progress handling. Progress rides
+     * the same per-variant download state the card renders; the terminal
+     * arms are update-specific: Complete clears the notice and keeps every
+     * saved path untouched (the records SURVIVE - they are the baseline
+     * keeping the new bytes loading); Error and Cancelled remove the tap's
+     * records (P3) and surface the Failed notice (with Riprova/Mantieni)
+     * or return to the offerable Available one.
+     */
+    private fun handleRevisionUpdateProgress(
+        entryId: String,
+        variantName: String,
+        progress: ExtractionService.ExtractionProgress,
+    ) {
+        val key = RevisionNoticeUi.key(entryId, variantName)
+        when (val state = progress.downloadState) {
+            is DownloadState.Downloading -> updateEntry(entryId) {
+                it.copy(variantDownloadStates = it.variantDownloadStates.updateVariant(variantName) {
+                    copy(downloadState = state,
+                        downloadProgress = state.progressPercent / 100f)
+                })
+            }
+            is DownloadState.Error -> {
+                val cause = state.message
+                finishRevisionUpdate(
+                    entryId, variantName, key,
+                    followUp = { drifted, sizeBytes ->
+                        RevisionNoticeUi.Failed(drifted, sizeBytes, cause) },
+                    detectPartial = false)
+            }
+            is DownloadState.Complete -> {
+                revisionUpdatesInFlight.remove(key)
+                _revisionNotices.update { it - key }
+                updateEntry(entryId) {
+                    it.copy(
+                        downloadedVariants = it.downloadedVariants + variantName,
+                        variantDownloadStates = it.variantDownloadStates.removeVariant(variantName),
+                        variantsNeedingExtraction = it.variantsNeedingExtraction - variantName,
+                        orphanedVariants = it.orphanedVariants - variantName,
+                    )
+                }
+            }
+            is DownloadState.Cancelled -> finishRevisionUpdate(
+                entryId, variantName, key,
+                followUp = { drifted, sizeBytes -> RevisionNoticeUi.Available(drifted, sizeBytes) },
+                detectPartial = true)
+            else -> updateEntry(entryId) {
+                it.copy(variantDownloadStates = it.variantDownloadStates.updateVariant(variantName) {
+                    copy(downloadState = state)
+                })
+            }
+        }
+    }
+
+    /**
+     * The shared terminal shape of a FAILED or CANCELLED update (P3): the
+     * tap's records are removed (captured BEFORE the async launch, so the
+     * notice flip cannot race the read), the in-flight latch opens, the
+     * follow-up notice lands ([followUp]: Failed for an error, Available
+     * again for a cancel), and the variant's download slot clears. The
+     * cancel arm additionally re-detects partials like every other cancel
+     * path in this class.
+     */
+    private fun finishRevisionUpdate(
+        entryId: String,
+        variantName: String,
+        key: String,
+        followUp: (Map<String, RevisionNoticeUi.Drift>, Long?) -> RevisionNoticeUi,
+        detectPartial: Boolean,
+    ) {
+        val previous = _revisionNotices.value[key] as? RevisionNoticeUi.InProgress
+        val drift = previous?.drifted ?: emptyMap()
+        viewModelScope.launch(Dispatchers.IO) {
+            removeRevisionRecords(entryId, variantName, drift)
+        }
+        revisionUpdatesInFlight.remove(key)
+        _revisionNotices.update {
+            it + (key to followUp(drift, previous?.sizeBytes))
+        }
+        updateEntry(entryId) {
+            it.copy(variantDownloadStates = it.variantDownloadStates.updateVariant(variantName) {
+                copy(isDownloading = false, errorMessage = null)
+            })
+        }
+        if (detectPartial) detectPartialDownloads()
     }
 
     /** Applies a block to one catalog entry's UI state, creating the default when absent. */
@@ -1568,6 +1883,12 @@ class ModelViewModel @Inject constructor(
     fun startDownload(entryId: String, variantName: String, dismissDialog: Boolean = false, initialState: DownloadState = DownloadState.Connecting("")) {
         var restoreInProgress = false
         var deprecated = false
+        // TASK-1226 slice 3: an update owns the same service job key
+        // (modelKey:variant); a fresh download dispatched now would cancel
+        // it mid-flight. The card cannot offer the tap while the update
+        // shows Downloading; this is the enforcement for the paths that
+        // still reach here (a lingering confirm dialog).
+        if (revisionUpdatesInFlight.contains(RevisionNoticeUi.key(entryId, variantName))) return
         // TASK-1222: the ONE enforcement point for retired variants. Every
         // download lane funnels here (the card button, the confirm dialog,
         // resumeDownload after a partial), so the refusal at this seam is

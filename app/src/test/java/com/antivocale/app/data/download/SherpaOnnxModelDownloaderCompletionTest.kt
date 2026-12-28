@@ -105,4 +105,33 @@ class SherpaOnnxModelDownloaderCompletionTest {
             result.isSuccess)
         assertTrue(File(storage, "cohere-test-v2/bundle.litertlm").isFile)
     }
+
+    // ==================== TASK-1226 slice 3: the fresh lane's acceptance arm ====================
+
+    /** Isolates the process-wide acceptance store per test. */
+    @org.junit.Before
+    fun resetAcceptanceStore() {
+        RevisionAcceptanceStore.resetForTest(tmp.newFolder())
+    }
+
+    @Test
+    fun `a hash accepted through the update flow passes the fresh lane without reopening 1222`() = runTest {
+        // The user accepted an upstream revision through the update flow,
+        // then deleted and re-downloaded the variant: the branch serves the
+        // accepted bytes, which no catalog pin knows. The mismatch step must
+        // honor the acceptance store like the pin-override channel, or every
+        // re-download self-deletes at the pinned-sha check (the TASK-1222
+        // class re-opened through the back door).
+        val accepted = "the accepted revision bytes".toByteArray()
+        RevisionAcceptanceStore.record("cohere-acc-v1", "bundle.litertlm", sha256(accepted))
+        stubLanding(accepted)
+
+        val result = SherpaOnnxModelDownloader(config(
+            "cohere-acc-v1", sha256("the original pin".toByteArray())))
+            .downloadModel(context, "k")
+
+        assertTrue("expected success, got: ${result.exceptionOrNull()}",
+            result.isSuccess)
+        assertTrue(File(storage, "cohere-acc-v1/bundle.litertlm").isFile)
+    }
 }

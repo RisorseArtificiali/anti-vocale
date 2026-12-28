@@ -251,6 +251,7 @@ class SherpaOnnxModelDownloader<V>(
         if (hashes != null && hashes.isNotEmpty()) {
             PinOverrides.onDemand { PinOverrides.bundled(context) }
             PinHeals.init(context.filesDir)
+            RevisionAcceptanceStore.init(context.filesDir)
             val failed = HashVerifier.verifyDirectory(modelDir, hashes)
             if (failed.isNotEmpty()) {
                 val accepted = mutableListOf<String>()
@@ -264,6 +265,19 @@ class SherpaOnnxModelDownloader<V>(
                         accepted += fileName
                         Log.i(config.tag, "PIN-OVERRIDE: $fileName accepted via project override " +
                             "(sha ${actual.take(12)}...); record a catalog re-pin in the next release")
+                    } else if (actual != null && RevisionAcceptanceStore.accepted(modelDirName, fileName)
+                            .any { it.equals(actual, ignoreCase = true) }) {
+                        // TASK-1226 slice 3: a hash this device accepted
+                        // through the update flow passes exactly like a
+                        // project override, so deleting and re-downloading
+                        // after an accepted update does not reopen the
+                        // TASK-1222 self-delete class. No PinHeals row is
+                        // recorded: the acceptance store IS the persisted
+                        // memory of this sha, and a heal row would claim
+                        // override-channel provenance (decision D14).
+                        accepted += fileName
+                        Log.i(config.tag, "REVISION-UPDATE: $fileName matches the accepted " +
+                            "revision (sha ${actual.take(12)}...)")
                     } else {
                         rejected += fileName
                     }

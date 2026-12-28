@@ -294,4 +294,71 @@ class ModelDirIntegrityTest {
         val wrongSet = mapOf("encoder.int8.onnx" to listOf("b".repeat(64)))
         assertEquals(1, ModelDirIntegrity.verifyPinsAccepted(dir, wrongSet, cache).size)
     }
+
+    // ==================== TASK-1226 slice 3: the acceptance union ====================
+
+    /** Isolates the process-wide acceptance store per test. */
+    @org.junit.Before
+    fun resetAcceptanceStore() {
+        com.antivocale.app.data.download.RevisionAcceptanceStore
+            .resetForTest(tmp.newFolder())
+    }
+
+    @Test
+    fun `bytes of a revision accepted through the update flow load through the gate composition`() {
+        val dir = tmp.newFolder()
+        val newBytes = onnxBytes().also { it[1000] = 0x55 }
+        writeOnnx(dir, "encoder.int8.onnx", newBytes)
+        File(dir, "encoder.int8.onnx.size").writeText(newBytes.size.toString())
+        com.antivocale.app.data.download.RevisionAcceptanceStore.record(
+            "test", "encoder.int8.onnx", sha256ForTest(newBytes))
+
+        val failures = ModelDirIntegrity.verifyAccepted(
+            dir, ModelDirIntegrity.healedAcceptablePinSets(variant(
+                CatalogFile("encoder.int8.onnx", sha256 = sha256ForTest(onnxBytes().also { it[1000] = 0x42 })))))
+
+        assertTrue("an accepted-revision install must keep loading, got $failures", failures.isEmpty())
+    }
+
+    @Test
+    fun `old bytes keep passing with the acceptance record present - the union is additive`() {
+        val dir = tmp.newFolder()
+        val currentBytes = onnxBytes().also { it[1000] = 0x42 }
+        writeOnnx(dir, "encoder.int8.onnx", currentBytes)
+        File(dir, "encoder.int8.onnx.size").writeText(currentBytes.size.toString())
+        // The user accepted a NEW revision (a different sha) but the update
+        // has not landed yet: the disk still holds the current pin's bytes.
+        com.antivocale.app.data.download.RevisionAcceptanceStore.record(
+            "test", "encoder.int8.onnx", "e".repeat(64))
+
+        val failures = ModelDirIntegrity.verifyAccepted(
+            dir, ModelDirIntegrity.healedAcceptablePinSets(variant(
+                CatalogFile("encoder.int8.onnx", sha256 = sha256ForTest(currentBytes)))))
+
+        assertTrue("the current pin must stay in the accepted set after a tap, got $failures",
+            failures.isEmpty())
+    }
+
+    @Test
+    fun `the composition feeds the probe baseline - no re-offer after an accepted update`() {
+        val newBytes = onnxBytes().also { it[1000] = 0x55 }
+        val newSha = sha256ForTest(newBytes)
+        com.antivocale.app.data.download.RevisionAcceptanceStore.record(
+            "test", "encoder.int8.onnx", newSha)
+        val v = variant(
+            CatalogFile("encoder.int8.onnx", sha256 = sha256ForTest(onnxBytes().also { it[1000] = 0x42 })))
+
+        val acceptable = ModelDirIntegrity.healedAcceptablePinSets(v).getValue("encoder.int8.onnx")
+
+        // The probe reads the SAME composition the gate verifies against:
+        // after the update lands, the branch's new bytes read Unchanged.
+        assertTrue(newSha in acceptable)
+        assertEquals(
+            com.antivocale.app.data.download.RevisionProbeResult.Unchanged,
+            com.antivocale.app.data.download.RevisionProbe.evaluate(
+                com.antivocale.app.data.download.RevisionProbe.RemoteFileMetadata(newSha, 1L),
+                acceptable))
+        // Newest-first: the accepted revision leads the list.
+        assertEquals(newSha, acceptable.first())
+    }
 }

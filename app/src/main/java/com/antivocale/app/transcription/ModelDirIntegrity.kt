@@ -4,6 +4,7 @@ import com.antivocale.app.data.catalog.CatalogVariant
 import com.antivocale.app.data.download.DownloadedModelIntegrity
 import com.antivocale.app.data.download.HashVerifier
 import com.antivocale.app.data.download.PinHeals
+import com.antivocale.app.data.download.RevisionAcceptanceStore
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
@@ -147,12 +148,27 @@ object ModelDirIntegrity {
      * applied, then the shipped history - so a third gate copies the right
      * sequence instead of re-deriving it. Pure: the heal-store init stays
      * with the call sites (they own the Context).
+     *
+     * TASK-1226 slice 3: the acceptance store's rows join ADDITIVELY
+     * (newest first, before the current pin): a revision the user accepted
+     * through the update flow keeps loading, and the OLD revision keeps
+     * loading while the update is in flight (the current pin and the
+     * history stay in the set). The probe baseline derives through this
+     * SAME composition, so it can never re-offer what a gate accepts. The
+     * store init rides the same call-site rule as PinHeals.
      */
     fun healedAcceptablePinSets(
         variant: CatalogVariant,
         latest: Map<String, String> = pinnedFiles(variant),
-    ): Map<String, List<String>> =
-        acceptablePinSets(variant, PinHeals.overlay(variant.dirName, latest))
+    ): Map<String, List<String>> {
+        val healed = acceptablePinSets(variant, PinHeals.overlay(variant.dirName, latest))
+        val accepted = RevisionAcceptanceStore.acceptedFor(variant.dirName)
+        if (accepted.isEmpty()) return healed
+        return healed.mapValues { (name, shas) ->
+            val extra = accepted[name] ?: return@mapValues shas
+            (extra.asReversed() + shas).distinct()
+        }
+    }
 
     /**
      * Verifies [dir] against [variant], history-aware. TEST-FACING

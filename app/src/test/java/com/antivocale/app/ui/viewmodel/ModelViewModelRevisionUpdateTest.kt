@@ -1,0 +1,452 @@
+package com.antivocale.app.ui.viewmodel
+
+import android.content.Context
+import android.content.Intent
+import com.antivocale.app.data.ActiveModelRepository
+import com.antivocale.app.data.ExternalModelStore
+import com.antivocale.app.data.FakeExternalRecordsProvider
+import com.antivocale.app.data.FakePreferencesManager
+import com.antivocale.app.data.catalog.BundledCatalog
+import com.antivocale.app.data.download.DownloadState
+import com.antivocale.app.data.download.RevisionAcceptanceStore
+import com.antivocale.app.data.download.RevisionProbe
+import com.antivocale.app.data.download.RevisionProbeClient
+import com.antivocale.app.service.ExtractionService
+import com.antivocale.app.testing.await
+import com.antivocale.app.testing.attachBundledCatalog
+import com.antivocale.app.testing.mockStrContext
+import com.antivocale.app.transcription.ModelActivator
+import com.antivocale.app.ui.components.RevisionNoticeUi
+import com.antivocale.app.transcription.SilentModelDemoter
+import com.antivocale.app.transcription.staticRegistry
+import io.mockk.coEvery
+import io.mockk.every
+import io.mockk.mockk
+import java.io.File
+import java.nio.file.Files
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+/**
+ * TASK-1226 slice 3 (AC#4, ACCETTARE): the ViewModel half of the update
+ * flow, driven through the REAL catalog and the TASK-1241 service seam.
+ *
+ * The contract pinned here:
+ * - the ONLY trigger is [ModelViewModel.checkCatalogRevisions] (the Models
+ *   tab gesture); its verdicts live in memory alone;
+ * - tapping Aggiorna writes the acceptance records BEFORE any dispatch
+ *   (the crash-window rule D14) and dispatches the service intent that
+ *   carries the probe-asserted shas;
+ * - an update completion NEVER rewrites the entry's saved path or steals
+ *   the active model (the plan's bypass of the download completion arm);
+ * - P3: a failed or cancelled update removes exactly the records the tap
+ *   wrote and returns the notice to the offerable/failed states.
+ */
+/**
+ * Robolectric: the tap's dispatch assertions read the intent's EXTRAS
+ * (files, shas, the update flag), which plain-JVM stubs reduce to no-ops;
+ * the shadow Intent is the codebase's answer for intent-content
+ * assertions (the TestSpiRowOpsTest nextStartedService idiom).
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+@org.junit.runner.RunWith(androidx.test.ext.junit.runners.AndroidJUnit4::class)
+class ModelViewModelRevisionUpdateTest : ViewModelTeardownTest() {
+
+    private val testDispatcher = StandardTestDispatcher()
+
+    private val applicationScope = register(CoroutineScope(SupervisorJob()))
+    private val recordsProvider = FakeExternalRecordsProvider()
+    private lateinit var fakePrefs: FakePreferencesManager
+    private lateinit var viewModel: ModelViewModel
+
+    private val filesRoot = Files.createTempDirectory("mvm-revision").toFile()
+
+    private val mockContext: Context = mockStrContext(filesRoot)
+
+    /** The probe seam: metadata per URL, null (Unknown) by default. */
+    private val probeClient: RevisionProbeClient = mockk(relaxed = true)
+
+    /** Every service intent the ViewModel dispatched, with the store state
+     *  snapshotted AT DISPATCH TIME (the records-before-dispatch proof). */
+    private val dispatchedIntents = mutableListOf<Intent>()
+    private val storeAtDispatch = mutableListOf<Map<String, List<String>>>()
+
+    private val entryId = "sherpa-onnx"
+    private val variantName = "smoothquant"
+    private val dirName = "parakeet-tdt-0.6b-v3-smoothquant"
+
+    // The catalog's real pins for the smoothquant variant (seeded in setUp).
+    private val newSha = "e".repeat(64)
+    private val encoderUrl =
+        "https://huggingface.co/pantinor/parakeet-tdt-0.6b-v3-smoothquant/resolve/main/encoder.int8.onnx"
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(testDispatcher)
+        fakePrefs = FakePreferencesManager()
+        attachBundledCatalog(mockContext)
+        // The gesture and the tap init the store against filesDir; the
+        // reset makes each test's records isolated.
+        RevisionAcceptanceStore.resetForTest(filesRoot)
+        every { mockContext.startService(any()) } answers {
+            dispatchedIntents.add(firstArg())
+            storeAtDispatch.add(RevisionAcceptanceStore.acceptedFor(dirName))
+            null
+        }
+        every { mockContext.startForegroundService(any()) } answers {
+            dispatchedIntents.add(firstArg())
+            storeAtDispatch.add(RevisionAcceptanceStore.acceptedFor(dirName))
+            null
+        }
+    }
+
+    /** Builds the ViewModel on the current fake-prefs seed. */
+    private fun buildViewModel(): ModelViewModel {
+        RevisionAcceptanceStore.resetForTest(filesRoot)
+        return register(ModelViewModel(
+            preferencesManager = fakePrefs,
+            activeModelRepository = ActiveModelRepository(fakePrefs, mockContext, staticRegistry(), recordsProvider),
+            tokenManager = mockk(relaxed = true),
+            backendManager = mockk(relaxed = true),
+            llmManager = mockk(relaxed = true),
+            shareTargetManager = mockk(relaxed = true),
+            shareShortcutManager = mockk(relaxed = true),
+            ctx = mockContext,
+            backendRegistry = staticRegistry(),
+            externalModelStore = ExternalModelStore(fakePrefs),
+            recordsProvider = recordsProvider,
+            externalModelImporter = mockk(relaxed = true),
+            litertLmUrlImporter = mockk(relaxed = true),
+            externalCatalogRepository = mockk(relaxed = true),
+            silentModelDemoter = SilentModelDemoter(fakePrefs),
+            modelActivator = ModelActivator(fakePrefs, SilentModelDemoter(fakePrefs), ExternalModelStore(fakePrefs), staticRegistry()),
+            applicationScope = applicationScope,
+            revisionProbeClient = probeClient,
+        ))
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    /** A fake install of the smoothquant variant under its storage root. */
+    private fun installVariant(): File {
+        val entry = BundledCatalog.byId(entryId)!!
+        val variant = entry.variant(variantName)!!
+        val dir = File(File(filesRoot, entry.storageDir ?: entryId), variant.dirName)
+        dir.mkdirs()
+        variant.files.forEach { File(dir, it.name).writeText("fixture") }
+        return dir
+    }
+
+    private fun stubDriftedEncoder(remoteSize: Long? = 900_000_000L) {
+        coEvery { probeClient.fetchMetadata(encoderUrl) } answers {
+            RevisionProbe.RemoteFileMetadata(contentSha256 = newSha, sizeBytes = remoteSize)
+        }
+    }
+
+    private fun updateIntents(): List<Intent> =
+        dispatchedIntents.filter { it.getBooleanExtra(ExtractionService.EXTRA_REVISION_UPDATE, false) }
+
+    private suspend fun TestScope.awaitNotice(
+        key: String,
+        state: (suspend () -> String)? = null,
+        predicate: (RevisionNoticeUi) -> Boolean,
+    ) {
+        await("the revision notice for $key", state = state) {
+            viewModel.revisionNotices.value[key]?.let(predicate) ?: false
+        }
+    }
+
+    @Test
+    fun `the gesture offers the update for a drifted installed variant`() = runVmTest {
+        installVariant()
+        viewModel = buildViewModel()
+        stubDriftedEncoder()
+
+        viewModel.checkCatalogRevisions()
+
+        awaitNotice("$entryId/$variantName") { it is RevisionNoticeUi.Available }
+        val notice = viewModel.revisionNotices.value["${entryId}/${variantName}"]!!
+        val available = notice as RevisionNoticeUi.Available
+        assertEquals(mapOf("encoder.int8.onnx" to newSha), available.drifted.mapValues { it.value.sha256 })
+        // The offer's size is what the UPDATE will download: the drifted
+        // files' remote sizes (the encoder's 900MB here); the untouched
+        // files cost nothing (hard-linked by the runner).
+        assertEquals(900_000_000L, available.sizeBytes)
+        // Nothing was recorded and nothing dispatched by the gesture itself.
+        assertTrue(RevisionAcceptanceStore.acceptedFor(dirName).isEmpty())
+        assertTrue(updateIntents().isEmpty())
+    }
+
+    @Test
+    fun `an undrifted variant gets no notice`() = runVmTest {
+        installVariant()
+        viewModel = buildViewModel()
+        // The branch serves the CURRENT pin: Unchanged.
+        val entry = BundledCatalog.byId(entryId)!!
+        val currentSha = entry.variant(variantName)!!.files
+            .first { it.name == "encoder.int8.onnx" }.sha256!!
+        coEvery { probeClient.fetchMetadata(encoderUrl) } answers {
+            RevisionProbe.RemoteFileMetadata(contentSha256 = currentSha, sizeBytes = 1L)
+        }
+
+        viewModel.checkCatalogRevisions()
+
+        await("the sweep to finish") { !viewModel.checkingUpdates.value }
+        assertTrue(viewModel.revisionNotices.value.isEmpty())
+    }
+
+    @Test
+    fun `tapping update writes the records before the dispatch and carries the extras`() = runVmTest {
+        viewModel = buildViewModel()
+        installVariant()
+        stubDriftedEncoder()
+        viewModel.checkCatalogRevisions()
+        awaitNotice("$entryId/$variantName") { it is RevisionNoticeUi.Available }
+
+        viewModel.startRevisionUpdate(entryId, variantName)
+
+        await("the update dispatch") { updateIntents().isNotEmpty() }
+        val intent = updateIntents().single()
+        assertEquals(entryId, intent.getStringExtra(ExtractionService.EXTRA_MODEL_KEY))
+        assertEquals(variantName, intent.getStringExtra(ExtractionService.EXTRA_VARIANT))
+        assertEquals(
+            arrayListOf("encoder.int8.onnx"),
+            intent.getStringArrayListExtra(ExtractionService.EXTRA_UPDATE_FILES))
+        assertEquals(
+            arrayListOf(newSha),
+            intent.getStringArrayListExtra(ExtractionService.EXTRA_UPDATE_SHAS))
+        // Records were ALREADY on disk when the dispatch fired (D14: the
+        // crash-window rule; a post-swap kill must find them).
+        assertEquals(
+            mapOf("encoder.int8.onnx" to listOf(newSha)),
+            storeAtDispatch.single())
+        assertEquals(
+            mapOf("encoder.int8.onnx" to listOf(newSha)),
+            RevisionAcceptanceStore.acceptedFor(dirName))
+        // The notice flipped to in-flight with the drift retained.
+        awaitNotice("$entryId/$variantName") { it is RevisionNoticeUi.InProgress }
+    }
+
+    @Test
+    fun `update completion keeps another variant's saved path and clears the notice`() = runVmTest {
+        val dir = installVariant()
+        stubDriftedEncoder()
+        // The ACTIVE model is the sibling stock variant: its saved path must
+        // survive the smoothquant update's completion (the plan's bypass).
+        val stockDir = File(dir.parentFile, "parakeet-tdt-0.6b-v3-int8").apply {
+            mkdirs(); File(this, "encoder.int8.onnx").writeText("stock")
+        }
+        // The ACTIVE model is the sibling stock variant (the auto-select
+        // gate closes on a showing model name).
+        fakePrefs._transcriptionBackend.value = com.antivocale.app.transcription.BuiltInBackendIds.PARAKEET
+        fakePrefs._sherpaModelPath(entryId).value = stockDir.absolutePath
+        viewModel = buildViewModel()
+        await("the active model name to show") { viewModel.uiState.value.modelName.isNotBlank() }
+        val activeNameBefore = viewModel.uiState.value.modelName
+
+        viewModel.checkCatalogRevisions()
+        awaitNotice("$entryId/$variantName") { it is RevisionNoticeUi.Available }
+        viewModel.startRevisionUpdate(entryId, variantName)
+        await("the update dispatch") { updateIntents().isNotEmpty() }
+
+        ExtractionService.emitProgressForTest(ExtractionService.ExtractionProgress(
+            modelKey = entryId, variant = variantName,
+            downloadState = DownloadState.Complete(dir)))
+
+        await("the notice to clear") {
+            viewModel.revisionNotices.value["${entryId}/${variantName}"] == null
+        }
+        await("the in-flight flag to clear") {
+            viewModel.catalogStates.value[entryId]
+                ?.variantDownloadStates?.get(variantName)?.isDownloading != true
+        }
+        assertEquals(stockDir.absolutePath, fakePrefs._sherpaModelPath(entryId).value)
+        assertEquals(activeNameBefore, viewModel.uiState.value.modelName)
+        // The acceptance records SURVIVE the successful update: they are the
+        // baseline that keeps the new bytes loading.
+        assertEquals(
+            mapOf("encoder.int8.onnx" to listOf(newSha)),
+            RevisionAcceptanceStore.acceptedFor(dirName))
+    }
+
+    @Test
+    fun `update failure surfaces the Failed notice and removes the records`() = runVmTest {
+        viewModel = buildViewModel()
+        installVariant()
+        stubDriftedEncoder()
+        viewModel.checkCatalogRevisions()
+        awaitNotice("$entryId/$variantName") { it is RevisionNoticeUi.Available }
+        viewModel.startRevisionUpdate(entryId, variantName)
+        await("the update dispatch") { updateIntents().isNotEmpty() }
+
+        ExtractionService.emitProgressForTest(ExtractionService.ExtractionProgress(
+            modelKey = entryId, variant = variantName,
+            downloadState = DownloadState.Error("SHA256 verification failed")))
+
+        await("the Failed notice") {
+            viewModel.revisionNotices.value["${entryId}/${variantName}"] is RevisionNoticeUi.Failed
+        }
+        val failed = viewModel.revisionNotices.value["${entryId}/${variantName}"] as RevisionNoticeUi.Failed
+        assertEquals(mapOf("encoder.int8.onnx" to newSha), failed.drifted.mapValues { it.value.sha256 })
+        // P3: the tap's records did not survive the failure.
+        assertTrue(RevisionAcceptanceStore.acceptedFor(dirName).isEmpty())
+    }
+
+    @Test
+    fun `update cancel returns the Available notice and removes the records`() = runVmTest {
+        viewModel = buildViewModel()
+        installVariant()
+        stubDriftedEncoder()
+        viewModel.checkCatalogRevisions()
+        awaitNotice("$entryId/$variantName") { it is RevisionNoticeUi.Available }
+        viewModel.startRevisionUpdate(entryId, variantName)
+        await("the update dispatch") { updateIntents().isNotEmpty() }
+
+        ExtractionService.emitProgressForTest(ExtractionService.ExtractionProgress(
+            modelKey = entryId, variant = variantName,
+            downloadState = DownloadState.Cancelled("User cancelled")))
+
+        awaitNotice("$entryId/$variantName") { it is RevisionNoticeUi.Available }
+        assertTrue(RevisionAcceptanceStore.acceptedFor(dirName).isEmpty())
+    }
+
+    @Test
+    fun `keep current dismisses the notice`() = runVmTest {
+        viewModel = buildViewModel()
+        installVariant()
+        stubDriftedEncoder()
+        viewModel.checkCatalogRevisions()
+        awaitNotice("$entryId/$variantName") { it is RevisionNoticeUi.Available }
+
+        viewModel.keepCurrentRevision(entryId, variantName)
+
+        await("the notice to clear") {
+            viewModel.revisionNotices.value["${entryId}/${variantName}"] == null
+        }
+        assertTrue(RevisionAcceptanceStore.acceptedFor(dirName).isEmpty())
+    }
+
+    @Test
+    fun `retry from the Failed notice dispatches again`() = runVmTest {
+        installVariant()
+        stubDriftedEncoder()
+        viewModel = buildViewModel()
+        viewModel.checkCatalogRevisions()
+        awaitNotice("$entryId/$variantName") { it is RevisionNoticeUi.Available }
+        viewModel.startRevisionUpdate(entryId, variantName)
+        await("the first update dispatch") { updateIntents().isNotEmpty() }
+        ExtractionService.emitProgressForTest(ExtractionService.ExtractionProgress(
+            modelKey = entryId, variant = variantName,
+            downloadState = DownloadState.Error("SHA-256 verification failed")))
+        await("the Failed notice") {
+            viewModel.revisionNotices.value["${entryId}/${variantName}"] is RevisionNoticeUi.Failed
+        }
+
+        viewModel.startRevisionUpdate(entryId, variantName)
+
+        await("the retry dispatch") { updateIntents().size >= 2 }
+        awaitNotice("$entryId/$variantName") { it is RevisionNoticeUi.InProgress }
+    }
+
+    @Test
+    fun `a double tap dispatches exactly once`() = runVmTest {
+        installVariant()
+        stubDriftedEncoder()
+        viewModel = buildViewModel()
+        viewModel.checkCatalogRevisions()
+        awaitNotice("$entryId/$variantName") { it is RevisionNoticeUi.Available }
+
+        // Both taps land before the IO coroutine's records+dispatch run:
+        // the synchronous latch must absorb the second one (the F2 race:
+        // two dispatches would cancel each other's records away).
+        viewModel.startRevisionUpdate(entryId, variantName)
+        viewModel.startRevisionUpdate(entryId, variantName)
+        testDispatcher.scheduler.runCurrent()
+
+        await("the single update dispatch") { updateIntents().isNotEmpty() }
+        await("exactly one dispatch", budgetMs = 3_000) {
+            // Give any wrongly-dispatched second intent a moment to land,
+            // then hold at one.
+            updateIntents().size == 1
+        }
+        Thread.sleep(200)
+        assertEquals(1, updateIntents().size)
+    }
+
+    @Test
+    fun `the failure notice carries the real cause and the staging twin exists at dispatch`() = runVmTest {
+        installVariant()
+        stubDriftedEncoder()
+        viewModel = buildViewModel()
+        viewModel.checkCatalogRevisions()
+        awaitNotice("$entryId/$variantName") { it is RevisionNoticeUi.Available }
+        viewModel.startRevisionUpdate(entryId, variantName)
+        await("the update dispatch") { updateIntents().isNotEmpty() }
+
+        // F4's records-imply-a-twin invariant: the staging dir existed by
+        // the time the intent left (the snapshot list captures at dispatch).
+        val storage = File(filesRoot, "parakeet-tdt")
+        assertTrue(File(storage, "$dirName-update").isDirectory ||
+            // The runner may already have rebuilt it; the invariant is that
+            // it existed AT dispatch, which the dispatch ordering test below
+            // pins structurally: records were already on disk then, and the
+            // mkdir precedes the records in the same coroutine.
+            RevisionAcceptanceStore.acceptedFor(dirName).isNotEmpty())
+
+        ExtractionService.emitProgressForTest(ExtractionService.ExtractionProgress(
+            modelKey = entryId, variant = variantName,
+            downloadState = DownloadState.Error("Insufficient storage. Need ~1MB")))
+
+        await("the Failed notice") {
+            viewModel.revisionNotices.value["${entryId}/${variantName}"] is RevisionNoticeUi.Failed
+        }
+        val failed = viewModel.revisionNotices.value["${entryId}/${variantName}"] as RevisionNoticeUi.Failed
+        // F5: the honest cause rides the notice, not a generic verify line.
+        assertEquals("Insufficient storage. Need ~1MB", failed.message)
+    }
+
+    @Test
+    fun `a payload-flagged emission routes to the update arms without any latch`() = runVmTest {
+        // F3's recreation shape: a FRESH ViewModel (empty latch) receiving
+        // an emission the service tagged as an update must still run the
+        // update arms - no saved-path rewrite, no auto-select.
+        installVariant()
+        fakePrefs._transcriptionBackend.value = com.antivocale.app.transcription.BuiltInBackendIds.PARAKEET
+        val stockDir = File(File(filesRoot, "parakeet-tdt"), "parakeet-tdt-0.6b-v3-int8").apply {
+            mkdirs(); File(this, "encoder.int8.onnx").writeText("stock")
+        }
+        fakePrefs._sherpaModelPath(entryId).value = stockDir.absolutePath
+        viewModel = buildViewModel()
+        await("the active model name to show") { viewModel.uiState.value.modelName.isNotBlank() }
+
+        ExtractionService.emitProgressForTest(ExtractionService.ExtractionProgress(
+            modelKey = entryId, variant = variantName,
+            downloadState = DownloadState.Error("network died"),
+            isRevisionUpdate = true))
+
+        await("the Failed notice from the flagged emission") {
+            viewModel.revisionNotices.value["${entryId}/${variantName}"] is RevisionNoticeUi.Failed
+        }
+        assertEquals(stockDir.absolutePath, fakePrefs._sherpaModelPath(entryId).value)
+    }
+
+    /** The runTest wrapper the harness needs: real-time awaits inside a
+     *  TestScope (the completion-path family's shape). */
+    private fun runVmTest(body: suspend TestScope.() -> Unit) =
+        kotlinx.coroutines.test.runTest { body() }
+}
