@@ -22,7 +22,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
-import java.security.MessageDigest
 
 /**
  * TASK-1177: the llm/exec lane under the TASK-661 integrity contract. A
@@ -44,7 +43,7 @@ class LlmTranscriptionBackendIntegrityTest {
 
     private val bundleName = "cohere-test.litertlm"
     private val goodBytes = "pin-valid bundle payload".toByteArray()
-    private val pin = sha256(goodBytes)
+    private val pin = sha256ForTest(goodBytes)
 
     @Before
     fun setUp() {
@@ -59,9 +58,6 @@ class LlmTranscriptionBackendIntegrityTest {
         // leak into other tests (they re-seed or parse the real asset).
         BundledCatalog.seed(emptyList())
     }
-
-    private fun sha256(bytes: ByteArray): String =
-        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
     /** A catalog whose single entry pins [bundleName] under dirName
      *  [dirName]; [pinHistory] rides the file (TASK-1226's post-repin
@@ -188,7 +184,7 @@ class LlmTranscriptionBackendIntegrityTest {
         // shipped revision (the gemma-4 transition class, TASK-1222): the
         // load gate accepts the history row, so the native lane runs.
         val dir = tmp.newFolder("cohere-dir")
-        seedCatalog(dir.name, listOf(CatalogPin(bundleName, sha256(oldBytes))))
+        seedCatalog(dir.name, listOf(CatalogPin(bundleName, sha256ForTest(oldBytes))))
         File(dir, bundleName).writeBytes(oldBytes)
 
         val result = backend().initialize(context, BackendConfig.LiteRTConfig(
@@ -202,7 +198,7 @@ class LlmTranscriptionBackendIntegrityTest {
     @Test
     fun `bytes matching no shipped revision still fail CorruptModelFiles with the history present`() = runTest {
         val dir = tmp.newFolder("cohere-dir")
-        seedCatalog(dir.name, listOf(CatalogPin(bundleName, sha256(oldBytes))))
+        seedCatalog(dir.name, listOf(CatalogPin(bundleName, sha256ForTest(oldBytes))))
         File(dir, bundleName).writeBytes("0nknown-revision payload".toByteArray())
 
         val result = backend().initialize(context, BackendConfig.LiteRTConfig(

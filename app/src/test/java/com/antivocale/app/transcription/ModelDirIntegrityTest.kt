@@ -10,7 +10,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
-import java.security.MessageDigest
 
 /**
  * TASK-479 / GH #88: the content layer of load-time model validation. The
@@ -38,9 +37,6 @@ class ModelDirIntegrityTest {
         files = files.toList(),
     )
 
-    private fun sha256(b: ByteArray) =
-        MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) }
-
     /** Same length, valid header, different bytes: only the hash catches it. */
     private fun corrupt(b: ByteArray): ByteArray =
         b.clone().also { it[1000] = (it[1000] + 1).toByte() }
@@ -53,7 +49,7 @@ class ModelDirIntegrityTest {
         File(dir, "encoder.int8.onnx.size").writeText(bytes.size.toString())
 
         val failures = ModelDirIntegrity.verify(dir, variant(
-            CatalogFile("encoder.int8.onnx", sha256 = sha256(bytes))))
+            CatalogFile("encoder.int8.onnx", sha256 = sha256ForTest(bytes))))
 
         assertTrue("expected no failures, got $failures", failures.isEmpty())
     }
@@ -69,7 +65,7 @@ class ModelDirIntegrityTest {
         File(dir, "encoder.int8.onnx.size").writeText(goodBytes.size.toString())
 
         val failures = ModelDirIntegrity.verify(dir, variant(
-            CatalogFile("encoder.int8.onnx", sha256 = sha256(goodBytes))))
+            CatalogFile("encoder.int8.onnx", sha256 = sha256ForTest(goodBytes))))
 
         assertEquals(listOf("encoder.int8.onnx"), failures.map { it.file.name })
         assertTrue(failures.single().reason.contains("SHA-256"))
@@ -116,7 +112,7 @@ class ModelDirIntegrityTest {
         val dir = tmp.newFolder()
         val goodBytes = onnxBytes()
         val file = writeOnnx(dir, "encoder.int8.onnx", goodBytes)
-        val pins = variant(CatalogFile("encoder.int8.onnx", sha256 = sha256(goodBytes)))
+        val pins = variant(CatalogFile("encoder.int8.onnx", sha256 = sha256ForTest(goodBytes)))
         val cache = ModelDirIntegrity.PinVerdictCache()
 
         assertTrue(ModelDirIntegrity.verify(dir, pins, pinCache = cache).isEmpty())
@@ -180,8 +176,8 @@ class ModelDirIntegrityTest {
         val goodBytes = onnxBytes()
         writeOnnx(dir, "encoder.int8.onnx", goodBytes)
         val cache = ModelDirIntegrity.PinVerdictCache()
-        val goodPin = variant(CatalogFile("encoder.int8.onnx", sha256 = sha256(goodBytes)))
-        val otherPin = variant(CatalogFile("encoder.int8.onnx", sha256 = sha256(corrupt(goodBytes))))
+        val goodPin = variant(CatalogFile("encoder.int8.onnx", sha256 = sha256ForTest(goodBytes)))
+        val otherPin = variant(CatalogFile("encoder.int8.onnx", sha256 = sha256ForTest(corrupt(goodBytes))))
 
         assertTrue(ModelDirIntegrity.verify(dir, goodPin, pinCache = cache).isEmpty())
         assertEquals(1, ModelDirIntegrity.verify(dir, otherPin, pinCache = cache).size)
@@ -206,8 +202,8 @@ class ModelDirIntegrityTest {
         val failures = ModelDirIntegrity.verifyPins(
             dir,
             mapOf(
-                "encoder.int8.onnx" to sha256(onnxBytes().also { it[1000] = 0x33 }), // wrong pin
-                "decoder.int8.onnx" to sha256(decoderBytes),                          // correct pin
+                "encoder.int8.onnx" to sha256ForTest(onnxBytes().also { it[1000] = 0x33 }), // wrong pin
+                "decoder.int8.onnx" to sha256ForTest(decoderBytes),                          // correct pin
                 "joiner.int8.onnx" to "00",                                          // not on disk
             ),
             ModelDirIntegrity.PinVerdictCache(),
@@ -233,9 +229,9 @@ class ModelDirIntegrityTest {
         val failures = ModelDirIntegrity.verify(dir, variant(
             CatalogFile(
                 "encoder.int8.onnx",
-                sha256 = sha256(newBytes),
+                sha256 = sha256ForTest(newBytes),
                 pinHistory = listOf(
-                    CatalogPin("encoder.int8.onnx", sha256(oldBytes), oldBytes.size.toLong())),
+                    CatalogPin("encoder.int8.onnx", sha256ForTest(oldBytes), oldBytes.size.toLong())),
             )))
 
         assertTrue("an old-pin install must keep loading, got $failures", failures.isEmpty())
@@ -254,8 +250,8 @@ class ModelDirIntegrityTest {
         val failures = ModelDirIntegrity.verify(dir, variant(
             CatalogFile(
                 "encoder.int8.onnx",
-                sha256 = sha256(onnxBytes().also { it[1000] = 0x42 }),
-                pinHistory = listOf(CatalogPin("encoder.int8.onnx", sha256(oldBytes))),
+                sha256 = sha256ForTest(onnxBytes().also { it[1000] = 0x42 }),
+                pinHistory = listOf(CatalogPin("encoder.int8.onnx", sha256ForTest(oldBytes))),
             )))
 
         assertEquals(listOf("encoder.int8.onnx"), failures.map { it.file.name })
@@ -285,13 +281,13 @@ class ModelDirIntegrityTest {
         writeOnnx(dir, "encoder.int8.onnx", oldBytes)
         val cache = ModelDirIntegrity.PinVerdictCache()
 
-        val oldSet = mapOf("encoder.int8.onnx" to listOf("b".repeat(64), sha256(oldBytes)))
+        val oldSet = mapOf("encoder.int8.onnx" to listOf("b".repeat(64), sha256ForTest(oldBytes)))
         assertTrue(ModelDirIntegrity.verifyPinsAccepted(dir, oldSet, cache).isEmpty())
 
         // A warm cache answers only for the set it verified: a GROWN set
         // (a new shipped revision appended) re-hashes and still accepts.
         val grownSet = mapOf(
-            "encoder.int8.onnx" to listOf("b".repeat(64), sha256(oldBytes), "d".repeat(64)))
+            "encoder.int8.onnx" to listOf("b".repeat(64), sha256ForTest(oldBytes), "d".repeat(64)))
         assertTrue(ModelDirIntegrity.verifyPinsAccepted(dir, grownSet, cache).isEmpty())
 
         // A set that no longer contains the on-disk sha re-verifies and fails.

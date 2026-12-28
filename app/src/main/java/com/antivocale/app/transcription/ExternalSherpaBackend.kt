@@ -16,6 +16,7 @@ import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig
 import com.antivocale.app.data.PreferencesManager
 import com.antivocale.app.util.CrashReporter
 import com.antivocale.app.util.NativeKeepAlive
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -538,6 +539,12 @@ class ExternalSherpaBackend @Inject constructor(
 
                 Log.i(TAG, "External backend initialized: ${configured.id} (family=${record.family}, modelType=${record.modelType})")
                 Result.success(Unit)
+            } catch (e: CancellationException) {
+                // TASK-1313: the interface contract (an inner cancellation at
+                // the dictionary/biasing reads reaches the cancellation arms,
+                // not BACKEND_LOAD_FAILED; an external cancel already escapes
+                // at the withContext exit).
+                throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to initialize external model ${record.backendId}", e)
                 Result.failure(TranscriptionException.ModelLoadError(e.message ?: "unknown", e))
@@ -584,6 +591,7 @@ class ExternalSherpaBackend @Inject constructor(
             // deterministically, not left to GC finalization (NemotronStreamingBackend pattern).
             var stream: OfflineStream? = null
             try {
+                decodeResultCatching(TAG, logLabel = "External transcription failed") {
                 // 1s tail pad, kept deliberately: the pad's effect is
                 // quantization-dependent (parakeet stock-int8 pays 2.5pp for
                 // it, smoothquant GAINS 0.9pp; TASK-715 + 717 A/B), so no
@@ -626,9 +634,7 @@ class ExternalSherpaBackend @Inject constructor(
                             casedTokens(result.tokens, lower), result.timestamps, result.durations),
                     ))
                 }
-            } catch (e: Exception) {
-                Log.e(TAG, "External transcription failed", e)
-                Result.failure(TranscriptionException.NativeError(e.message ?: "unknown", e))
+                }
             } finally {
                 stream?.release()
             }
@@ -651,7 +657,10 @@ class ExternalSherpaBackend @Inject constructor(
         hotwords: String,
     ): Result<TranscriptionResult> {
         var stream: OnlineStream? = null
-        try {
+        return try {
+            // TASK-1313: no suspend call lives in this body today; the guard
+            // is the seam that keeps a future one honest.
+            decodeResultCatching(TAG, logLabel = "External streaming transcription failed") {
             stream = if (hotwords.isNotEmpty()) rec.createStream(hotwords) else rec.createStream()
             stream.acceptWaveform(samples, sampleRate)
             stream.acceptWaveform(FloatArray(sampleRate), sampleRate) // streaming flush pad (TASK-715: the streaming verdict was the opposite; without it trailing words are lost)
@@ -661,17 +670,16 @@ class ExternalSherpaBackend @Inject constructor(
             val result = rec.getResult(stream)
             val transcription = applyTextCase(result.text, lower)
             if (transcription.isBlank()) {
-                return Result.failure(TranscriptionException.NoTranscriptionProduced())
+                Result.failure(TranscriptionException.NoTranscriptionProduced())
+            } else {
+                Result.success(TranscriptionResult(
+                    text = transcription,
+                    confidence = TranscriptionResult.computeConfidence(transcription, samples.size, sampleRate),
+                    tokens = TimedTokens.fromRecognizer(
+                        casedTokens(result.tokens, lower), result.timestamps, FloatArray(0)),
+                ))
             }
-            return Result.success(TranscriptionResult(
-                text = transcription,
-                confidence = TranscriptionResult.computeConfidence(transcription, samples.size, sampleRate),
-                tokens = TimedTokens.fromRecognizer(
-                    casedTokens(result.tokens, lower), result.timestamps, FloatArray(0)),
-            ))
-        } catch (e: Exception) {
-            Log.e(TAG, "External streaming transcription failed", e)
-            return Result.failure(TranscriptionException.NativeError(e.message ?: "unknown", e))
+            }
         } finally {
             stream?.release()
         }
