@@ -82,6 +82,14 @@ class StagedAudioOrphanSweeper @Inject constructor(
          * closer than this to the deletion or startup that scheduled it.
          * Ten minutes past the last arm, against the Undo window and the
          * owners-without-a-row-yet window; the 24h net bounds the rest.
+         *
+         * A LOWER bound, not a deadline (TASK-1336, accepted limit, maintainer
+         * decision 2026-12-28): the delay is an in-process coroutine, so
+         * while the system keeps the app frozen in the background the pass
+         * does not fire at the grace; it runs at the next wake of the
+         * process (measured on the emulator: due at ten minutes, ran three
+         * seconds after the first wake). Do not move it to WorkManager to
+         * "fix" this without a new decision.
          */
         const val ORPHAN_SWEEP_GRACE_MS: Long = 10 * 60 * 1000L
     }
