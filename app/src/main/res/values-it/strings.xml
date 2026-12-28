@@ -125,8 +125,8 @@
     <string name="tour_body_welcome">La trascrizione avviene interamente su questo telefono; l\'audio non lo lascia mai. Tre indicazioni prima di iniziare.</string>
     <string name="tour_title_welcome">Benvenuto in Anti-Vocale</string>
     <string name="tour_title_reading_mode">Come si aprono i risultati?</string>
-    <string name="tour_body_reading_mode">Quando una trascrizione è pronta, toccare la notifica può aprire il testo in un riquadro a mezza schermata sopra l\'app che stai usando, in una bubble, oppure nell\'elenco dell\'app, come prima. Scegli cosa preferisci; puoi cambiarlo quando vuoi nelle impostazioni.</string>
-    <string name="tour_bubble_caveat">Su alcuni telefoni (ColorOS) la bubble si apre espansa una sola volta e non lascia una bolla flottante dopo.</string>
+    <string name="tour_body_reading_mode">Quando una trascrizione è pronta, toccare la notifica può aprire il testo in un riquadro a mezza schermata sopra l\'app che stai usando, in una bolla, oppure nell\'elenco dell\'app, come prima. Scegli cosa preferisci; puoi cambiarlo quando vuoi nelle impostazioni.</string>
+    <string name="tour_bubble_caveat">Su alcuni telefoni (ColorOS) la bolla si apre espansa una sola volta e non lascia una bolla flottante dopo.</string>
     <string name="voice_message_duration">messaggio vocale</string>
     <string name="source_was_video">Origine: file video</string>
     <string name="processed_in">Elaborato in %1$s</string>
@@ -576,14 +576,14 @@
     <string name="auto_copy_title">Copia automatica</string>
     <string name="auto_copy_description">Copia il testo finito negli appunti. La copia manuale dalla notifica resta disponibile. Spegnere questa opzione blocca anche la copia per le app con la propria impostazione di copia.</string>
     <string name="reading_mode_title">Apertura dei risultati dalle notifiche</string>
-    <string name="reading_mode_description">Riquadro mostra la trascrizione in una finestra a mezza schermata sopra l\'app che stai usando. Bubble mostra la trascrizione in una bubble di chat sopra la conversazione. App apre l\'elenco delle trascrizioni, come prima. Su alcuni telefoni (ColorOS) la bubble si apre espansa una sola volta e non lascia una bolla flottante dopo.</string>
+    <string name="reading_mode_description">Riquadro mostra la trascrizione in una finestra a mezza schermata sopra l\'app che stai usando. Bolla mostra la trascrizione in una bolla di chat sopra la conversazione. App apre l\'elenco delle trascrizioni, come prima. Su alcuni telefoni (ColorOS) la bolla si apre espansa una sola volta e non lascia una bolla flottante dopo.</string>
     <string name="reading_mode_option_sheet">Riquadro sopra l\'app corrente</string>
     <string name="reading_mode_option_notification">Apri l\'app</string>
-    <string name="reading_mode_option_bubble">Bubble sopra l\'app corrente</string>
+    <string name="reading_mode_option_bubble">Bolla sopra l\'app corrente</string>
     <!-- Settings Tab - Reading Mode bubble guidance (TASK-1221) -->
     <string name="reading_mode_bubble_sheet_note">Toccare la notifica apre comunque il riquadro.</string>
-    <string name="reading_mode_bubble_gate_hint">Le impostazioni bubble di sistema non consentono ai risultati di fluttuare come bolle, quindi continuano ad aprirsi nel riquadro.</string>
-    <string name="reading_mode_bubble_gate_action">Apri le impostazioni bubble di sistema</string>
+    <string name="reading_mode_bubble_gate_hint">Le impostazioni delle bolle di sistema non consentono ai risultati di fluttuare come bolle, quindi continuano ad aprirsi nel riquadro.</string>
+    <string name="reading_mode_bubble_gate_action">Apri le impostazioni delle bolle di sistema</string>
 
     <!-- Settings Tab - VAD -->
     <!-- Settings Tab - Punctuation (TASK-276) -->
