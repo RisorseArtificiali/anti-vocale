@@ -13,6 +13,7 @@ import com.antivocale.app.transcription.TranscriptionLanguagePolicy
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -199,16 +200,34 @@ class BenchmarkCoordinator @Inject constructor(
                 RunTarget(backend, cfg, backendId)
             }
 
-            val result = benchmarkManager.runBenchmark(
-                backend = target.runBackend,
-                config = target.config,
-                onProgress = { progress ->
-                    if (!cancelled()) {
-                        _state.value = BenchmarkState.Running(progress)
-                    }
-                },
-                resultModelId = target.resultModelId,
-            )
+            // TASK-1341: runBenchmark RETHROWS the CancellationException (the
+            // TASK-1313 engine-lane alignment), so this catch is the run's CE
+            // terminal. A CE while the job is already cancelling is the
+            // caller's cancel: rethrow it (cancelBenchmark wrote Idle
+            // synchronously; an Error write here would speak over the user's
+            // cancel). An INNER cancellation with the run job still alive
+            // (engine-born inside the initialize or decode chain) used to die
+            // cancelled with the fold unreached, stranding
+            // BenchmarkState.Running forever (the endless-spinner class the
+            // TASK-1337 twin closed on the transcription side); it lands Error
+            // like any engine failure.
+            val result = try {
+                benchmarkManager.runBenchmark(
+                    backend = target.runBackend,
+                    config = target.config,
+                    onProgress = { progress ->
+                        if (!cancelled()) {
+                            _state.value = BenchmarkState.Running(progress)
+                        }
+                    },
+                    resultModelId = target.resultModelId,
+                )
+            } catch (e: CancellationException) {
+                if (cancelled()) throw e
+                _state.value = BenchmarkState.Error(e.message
+                    ?: appContext.getString(R.string.benchmark_failed))
+                return@launch
+            }
             if (!cancelled()) {
                 _state.value = result.fold(
                     onSuccess = { BenchmarkState.Complete(it) },

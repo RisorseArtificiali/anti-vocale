@@ -365,6 +365,57 @@ class BenchmarkViewModelExecLaneTest : ViewModelTeardownTest() {
 
 
 
+    /**
+     * TASK-1341: the INNER half of the rethrow contract (the twin test above
+     * pins the external half). runBenchmark rethrows the CancellationException
+     * (TASK-1313), and this class is born inside the engine chain while the
+     * run job is still ALIVE: nobody cancels anything, the mock reports
+     * progress through the real onProgress path and then throws. With no CE
+     * terminal in the launch, the coroutine dies cancelled, the fold never
+     * runs, and BenchmarkState.Running becomes terminal (the endless-spinner
+     * class; the state the dialog and the SPI benchmark_state op read
+     * forever). The catch must land Error instead, exactly where the folded
+     * shape landed it before the rethrow.
+     */
+    @Test
+    fun `an inner cancellation with the run job alive lands Error instead of stranding Running`() = kotlinx.coroutines.test.runTest(timeout = 60.seconds) {
+        val dir = tmp.newFolder("cohere-transcribe-nano-inner-ce")
+        File(dir, "cohere.litertlm").writeText("x")
+
+        val runStarted = java.util.concurrent.CountDownLatch(1)
+        coEvery { benchmarkManager.runBenchmark(any(), any(), any(), any()) } coAnswers {
+            // Report progress first through the coordinator's real
+            // onProgress callback, so the stranded state under the bug is
+            // Running (the production shape), not an incidental Idle.
+            thirdArg<(Float) -> Unit>().invoke(0.5f)
+            runStarted.countDown()
+            throw kotlinx.coroutines.CancellationException("engine-born cancellation")
+        }
+
+        val coordinator = coordinator()
+        val laneJob = kotlinx.coroutines.SupervisorJob()
+        val asyncLane = register(kotlinx.coroutines.CoroutineScope(
+            Dispatchers.IO + laneJob))
+        coordinator.startBenchmark("cohere-transcribe", dir.absolutePath, "Cohere nano inner", asyncLane)
+        check(runStarted.await(5, java.util.concurrent.TimeUnit.SECONDS)) { "run never started" }
+        // Join the run job itself before reading state (the twin test's
+        // happens-before rule): the assertion then cannot race the
+        // coroutine's completion, whichever way it completes.
+        laneJob.children.toList().forEach { it.join() }
+
+        val state = coordinator.state.value
+        assertTrue("an inner cancellation must land a terminal Error, was: $state",
+            state is com.antivocale.app.benchmark.BenchmarkState.Error)
+        assertEquals("engine-born cancellation",
+            (state as com.antivocale.app.benchmark.BenchmarkState.Error).message)
+
+        // The inner CE must not take the lane down either: a rerun reaches
+        // the manager again and completes normally.
+        stubSuccessfulRun()
+        coordinator.rerunBenchmark(asyncLane)
+        awaitRunComplete(coordinator)
+    }
+
     @Test
     fun `resolveBundleFile finds the litertlm file under the variant dir`() {
         val dir = tmp.newFolder("cohere-transcribe-nano-en")
