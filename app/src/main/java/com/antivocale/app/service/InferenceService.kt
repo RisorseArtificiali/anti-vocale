@@ -135,6 +135,34 @@ class InferenceService : Service(), TranscriptionListener {
             liveInstance?.requesterByTask?.values?.mapNotNull { it.filePath }?.toSet()
                 ?: emptySet()
 
+        /**
+         * TASK-1335 follow-up: the ONE remember decision for a same-id
+         * arrival, pure so the tests pin both stories without driving the
+         * live service. The discriminator is whether the id is STILL
+         * queued or mid-drain: a same-id arrival the duplicate guard will
+         * reject must keep the live entry (the rejected twin never
+         * consumes anything, and the live entry's path, source and
+         * requester package are what the run consumes and the reply
+         * routes by), while an id whose previous arrival was cancelled
+         * (a cancel removes the id from the in-flight set but never
+         * forgets the entry) must REPLACE the stale entry, whose old
+         * staged path would blind the orphan sweep's exemption (c) to
+         * the new run's file and whose old source and package would
+         * misroute the new run's reply. Residual snapshot window, the same
+         * class the file documents twice: a drain path removes the id from
+         * the in-flight set before its terminal read and forget, so a
+         * same-id arrival inside that window replaces the entry and the
+         * still-draining old run's reply reads the new pin and source.
+         * The ONE-claim has one sanctioned exception: the resume
+         * hydration's direct overwrite (it must carry the HYDRATED source,
+         * the TASK-274(f) shape) replaces even in flight, on purpose.
+         */
+        internal fun rememberedRequest(
+            existing: PendingRequest?,
+            request: PendingRequest,
+            idInFlight: Boolean,
+        ): PendingRequest = if (existing != null && idInFlight) existing else request
+
         /** Defer a backend re-arm unload to the next idle drain (TASK-1010). */
         fun requestRearm() {
             pendingRearm.set(true)
@@ -1936,12 +1964,14 @@ class InferenceService : Service(), TranscriptionListener {
      */
     private val requesterByTask = java.util.concurrent.ConcurrentHashMap<String, PendingRequest>()
     private fun rememberRequester(request: PendingRequest) {
-        // TASK-1335 (code review): putIfAbsent, never overwrite. A same-id
-        // redelivery fires this BEFORE the duplicate guard rejects its own
-        // enqueue, and the LIVE arrival's staged copy is the path the
-        // queued-or-mid-drain run actually consumes; overwriting it would
-        // blind the orphan sweep's exemption (c) to the live file.
-        requesterByTask.putIfAbsent(request.taskId, request)
+        // TASK-1335: the ONE remember decision, extracted pure so the test
+        // pins its stories without driving the live service. This fires
+        // BEFORE the duplicate guard, which is what makes idInFlight the
+        // right discriminator: an id the guard will reject still reads
+        // in-flight here and keeps its live entry.
+        requesterByTask.compute(request.taskId) { _, existing ->
+            rememberedRequest(existing, request, request.taskId in inFlightTaskIds)
+        }
     }
     private fun forgetRequester(taskId: String) {
         requesterByTask.remove(taskId)
