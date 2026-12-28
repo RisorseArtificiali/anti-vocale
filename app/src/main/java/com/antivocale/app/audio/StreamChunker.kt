@@ -16,14 +16,32 @@ package com.antivocale.app.audio
  * itself pass nothing.
  *
  * A non-positive [capSeconds] clamps to 0 because the product genuinely
- * is empty; the chunker goes further and reads a non-positive cap as no
- * cap at all, since zero-length chunks express nothing either.
+ * is empty; consumers go further and read a non-positive cap as no cap
+ * at all ([positiveCapSeconds] below, TASK-1332), since zero-length
+ * chunks express nothing either.
  */
 internal fun clampedCapSamples(sampleRate: Int, capSeconds: Int, headroomSamples: Long = 0L): Long =
     minOf(
         sampleRate.toLong() * capSeconds.toLong(),
         Int.MAX_VALUE.toLong() - headroomSamples,
     ).coerceAtLeast(0L)
+
+/**
+ * TASK-1332: the non-positive-cap READING half of the contract above,
+ * extracted from the chunker so every consumer that WINDOWS audio
+ * answers it the ONE way: a cap that bounds nothing is NO cap (the
+ * whole-file shape), never a zero-length window. The chunker's emission
+ * threshold, the placer's cut grid, and chunkFloatAudio's fixed windows
+ * all normalize here; raw, a degenerate cap left the cut grid appending
+ * forever (an allocation spin) or crashed a fixed window on an empty
+ * range. Deliberate exception: the whole-file VAD merge limit
+ * (AudioPreprocessor.vadMergeLimitSeconds) coerces a degenerate cap to
+ * its own 1s grouping floor instead of no-cap, so it stays off this
+ * rule. Direct-call defense only: every shipped producer guards cap > 0
+ * (the TASK-1326 premise: catalog and family caps are
+ * takeIf { it > 0 }, the RAM policy only tightens under them).
+ */
+internal fun positiveCapSeconds(capSeconds: Int?): Int? = capSeconds?.takeIf { it > 0 }
 
 /**
  * TASK-1041 (chunker-accumulator carry): the streaming chunker factored out
@@ -73,7 +91,7 @@ internal class StreamChunker(
      *  twin of the absurd-cap clamp below. No shipped producer passes one
      *  (catalog and family caps are takeIf { it > 0 }, the RAM policy only
      *  tightens under them); defense for the same class 1321 clamped. */
-    private val cap: Int? = maxChunkDurationSeconds?.takeIf { it > 0 }
+    private val cap: Int? = positiveCapSeconds(maxChunkDurationSeconds)
 
     /** Samples held past the last cut: under cap + lookahead after every
      *  append on CAPPED runs (the TASK-416 bound). With a null cap nothing

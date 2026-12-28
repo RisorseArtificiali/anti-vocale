@@ -469,4 +469,72 @@ class AudioPreprocessorTest {
         assertTrue(result.chunks[0].contentEquals(samples))
         assertEquals(listOf(0L to 3000L), result.chunkRangesMs)
     }
+
+    // ========== TASK-1332: the non-positive cap at chunkFloatAudio's entry ==========
+
+    @Test(timeout = 10_000L)
+    fun `chunkFloatAudio with cap 0 and a cut present reads as no cap instead of failing an empty-range coercion`() {
+        // Direct-call premise (the one production pairing spins inside
+        // cutOffsets first, since it hands the placer the same degenerate
+        // cap): the TASK-1326 clamp reads cap 0 as a zero span, hardMax
+        // collapses to the offset, and the cut coercion fails on the
+        // empty range (offset + 1, offset) with IllegalArgumentException.
+        // The shared rule reads the cap as NO cap: one whole chunk, the
+        // caller's cuts ignored exactly as the streaming chunker ignores
+        // its placer under a null cap.
+        val sr = 16000
+        val samples = FloatArray(sr * 3) // 3s of audio
+        val result = AudioPreprocessor().chunkFloatAudio(
+            samples, sr, 3.0, maxChunkDurationSeconds = 0, originMs = 0L, cutOffsets = longArrayOf(sr.toLong()))
+
+        assertEquals("cap=0: one whole chunk", 1, result.chunks.size)
+        assertTrue(result.chunks[0].contentEquals(samples))
+        assertEquals(listOf(0L to 3000L), result.chunkRangesMs)
+    }
+
+    @Test(timeout = 10_000L)
+    fun `chunkFloatAudio with cap -1 and a cut present reads as no cap instead of failing an empty-range coercion`() {
+        // The cap -1 twin: the clamp coerces the negative product up to
+        // the same zero span, so the identical empty-range coercion fired.
+        val sr = 16000
+        val samples = FloatArray(sr * 3)
+        val result = AudioPreprocessor().chunkFloatAudio(
+            samples, sr, 3.0, maxChunkDurationSeconds = -1, originMs = 0L, cutOffsets = longArrayOf(sr.toLong()))
+
+        assertEquals("cap=-1: one whole chunk", 1, result.chunks.size)
+        assertTrue(result.chunks[0].contentEquals(samples))
+        assertEquals(listOf(0L to 3000L), result.chunkRangesMs)
+    }
+
+    @Test(timeout = 10_000L)
+    fun `chunkFloatAudio with cap 0 and the cuts exhausted reads as no cap instead of spinning empty chunks`() {
+        // Direct-call premise with the cuts exhausted: end falls back to
+        // hardMax = offset, so every iteration appends an empty chunk and
+        // the offset never advances: the empty-chunk spin the TASK-1326
+        // clamp turned the old immediate copyOfRange crash into, the
+        // residue this task closes. The timeout keeps the unfixed run
+        // and any regression a fast failure instead of a hung build.
+        val sr = 16000
+        val samples = FloatArray(sr * 3)
+        val result = AudioPreprocessor().chunkFloatAudio(
+            samples, sr, 3.0, maxChunkDurationSeconds = 0, originMs = 0L, cutOffsets = LongArray(0))
+
+        assertEquals("cap=0, cuts exhausted: one whole chunk", 1, result.chunks.size)
+        assertTrue(result.chunks[0].contentEquals(samples))
+        assertEquals(listOf(0L to 3000L), result.chunkRangesMs)
+    }
+
+    @Test(timeout = 10_000L)
+    fun `chunkFloatAudio with cap -1 and the cuts exhausted reads as no cap instead of spinning empty chunks`() {
+        // The cap -1 twin of the exhausted-cuts spin: the same clamped
+        // zero span, the same empty chunk every iteration.
+        val sr = 16000
+        val samples = FloatArray(sr * 3)
+        val result = AudioPreprocessor().chunkFloatAudio(
+            samples, sr, 3.0, maxChunkDurationSeconds = -1, originMs = 0L, cutOffsets = LongArray(0))
+
+        assertEquals("cap=-1, cuts exhausted: one whole chunk", 1, result.chunks.size)
+        assertTrue(result.chunks[0].contentEquals(samples))
+        assertEquals(listOf(0L to 3000L), result.chunkRangesMs)
+    }
 }

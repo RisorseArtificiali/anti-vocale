@@ -65,10 +65,20 @@ object SilenceAwareCutPlacer {
      * the array length is chunkCount - 1, and the last chunk runs to the
      * end of the array (never returned as an offset). Consecutive
      * boundaries always span at least [MIN_CHUNK_SECONDS]; the final chunk
-     * may be shorter.
+     * may be shorter. A non-positive [capSeconds] reads as no cap
+     * ([positiveCapSeconds], TASK-1332): no cuts, the whole track one
+     * chunk.
      */
     fun cutOffsets(samples: FloatArray, sampleRate: Int, capSeconds: Int): LongArray {
-        val capSamples = capSeconds.toLong() * sampleRate
+        // TASK-1332: a non-positive cap bounds nothing, so the shared rule
+        // reads it as NO cap: no cuts, the whole track one chunk. Raw, a
+        // non-positive capSamples never let ideal advance past total
+        // (cap 0) or walked it backwards (cap < 0), so the cut loop
+        // appended forever: an allocation spin, reached through the one
+        // production pairing FIRST (it hands this function the degenerate
+        // cap before chunkFloatAudio runs).
+        val cap = positiveCapSeconds(capSeconds) ?: return LongArray(0)
+        val capSamples = cap.toLong() * sampleRate
         val total = samples.size.toLong()
         if (total <= capSamples) return LongArray(0)
 

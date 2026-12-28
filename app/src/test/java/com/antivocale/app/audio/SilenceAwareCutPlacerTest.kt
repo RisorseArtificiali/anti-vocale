@@ -134,4 +134,31 @@ class SilenceAwareCutPlacerTest {
         val region = tone(34.0)
         assertEquals(30L * sr, SilenceAwareCutPlacer.placeCut(listOf(region), sr, 30 * sr, region.size).toLong())
     }
+
+    // ---- TASK-1332: the non-positive cap ----
+
+    @Test(timeout = 10_000L)
+    fun `cutOffsets with cap 0 reads as no cap instead of spinning the cut list`() {
+        // Today's cut grid with cap 0: capSamples is 0, the first cut's
+        // search range is empty so it falls back to the stuck ideal, and
+        // ideal = cut + capSamples never advances past total, so the loop
+        // appends the same cut forever: an allocation spin to OOM. Through
+        // the one production pairing (AudioPreprocessor hands THIS
+        // function the degenerate cap before chunkFloatAudio runs) this
+        // loop spins first. The timeout keeps the unfixed run and any
+        // regression a fast failure instead of a hung build.
+        val samples = tone(10.0)
+        assertEquals("cap=0: no cuts, the whole track stays one chunk", 0, SilenceAwareCutPlacer.cutOffsets(samples, sr, 0).size)
+    }
+
+    @Test(timeout = 10_000L)
+    fun `cutOffsets with cap -1 reads as no cap instead of walking the cut grid backwards`() {
+        // Today's cap -1 twin: capSamples is negative, so ideal starts
+        // below total and walks backwards with every fallback cut, and the
+        // loop appends ever-earlier negative cuts forever: the same
+        // allocation spin one cap lower. The timeout bounds it the same
+        // way.
+        val samples = tone(10.0)
+        assertEquals("cap=-1: no cuts, the whole track stays one chunk", 0, SilenceAwareCutPlacer.cutOffsets(samples, sr, -1).size)
+    }
 }

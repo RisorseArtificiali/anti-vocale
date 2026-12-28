@@ -2,6 +2,7 @@ package com.antivocale.app.audio
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -424,5 +425,20 @@ class StreamChunkerTest {
         assertThrows(IllegalArgumentException::class.java) { StreamChunker(0, null) }
         assertThrows(IllegalArgumentException::class.java) { StreamChunker(0, 30) }
         assertThrows(IllegalArgumentException::class.java) { StreamChunker(-16000, 30) }
+    }
+
+    // ---- TASK-1332: the shared non-positive-cap reading ----
+
+    @Test
+    fun `the shared cap reading keeps every shipped cap and reads degenerate ones as no cap`() {
+        // The rule's own contract; its consumers' behavior is pinned in
+        // SilenceAwareCutPlacerTest and AudioPreprocessorTest (identity on
+        // every cap a producer can ship, no cap at or below zero).
+        for (cap in listOf(1, 10, 29, 30, 60, Int.MAX_VALUE / sr)) {
+            assertEquals("cap=$cap", cap, positiveCapSeconds(cap))
+        }
+        assertNull(positiveCapSeconds(0))
+        assertNull(positiveCapSeconds(-1))
+        assertNull(positiveCapSeconds(null))
     }
 }

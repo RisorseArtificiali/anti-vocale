@@ -1560,7 +1560,10 @@ class AudioPreprocessor @Inject constructor() {
      * [originMs] is the original-clip offset of `samples[0]` (nonzero when the
      * buffer is a stripped single VAD span); slice offsets are computed here, in
      * the slicing loop that already knows them, so the emitted chunk ranges are
-     * exact including the shorter final window (GH #92).
+     * exact including the shorter final window (GH #92). A non-positive
+     * [maxChunkDurationSeconds] reads as no cap ([positiveCapSeconds],
+     * TASK-1332): one whole-array chunk, the cuts array ignored exactly
+     * as the streaming chunker ignores its placer under a null cap.
      */
     internal fun chunkFloatAudio(
         samples: FloatArray,
@@ -1572,10 +1575,20 @@ class AudioPreprocessor @Inject constructor() {
     ): PreprocessingResult {
         val chunks = mutableListOf<FloatArray>()
         val rangesMs = mutableListOf<Pair<Long, Long>>()
+        // TASK-1332: a non-positive cap bounds nothing, so the shared rule
+        // reads it as NO cap: one whole-array chunk, the caller's cuts
+        // ignored exactly as the streaming chunker ignores its placer
+        // under a null cap. Raw (the TASK-1326 clamp already zeroed the
+        // span) a present cut failed the coercion on the empty range
+        // (offset + 1, offset) and an exhausted cuts array spun empty
+        // chunks forever; direct-call-only, every shipped producer guards
+        // cap > 0 and the production pairing hands the placer the same
+        // cap first.
+        val cap = positiveCapSeconds(maxChunkDurationSeconds)
         // TASK-1326: the cap span rides the ONE Long-domain cap rule, so an
         // absurd cap degenerates the boundary to the array end (one whole
         // chunk) instead of wrapping hardMax negative; loop-invariant.
-        val capSpan = clampedCapSamples(sampleRate, maxChunkDurationSeconds)
+        val capSpan = if (cap != null) clampedCapSamples(sampleRate, cap) else null
         var offset = 0
         var chunkIndex = 0
         var nextCut = 0
@@ -1585,8 +1598,9 @@ class AudioPreprocessor @Inject constructor() {
             // none remains (the final chunk runs to the array end). The cut
             // is CLAMPED monotonic-in-(offset, offset+cap]: a malformed cuts
             // array must degrade to a fixed cut, never crash the decode.
-            val hardMax = (offset + minOf(capSpan, (samples.size - offset).toLong())).toInt()
-            val end = if (nextCut < cutOffsets.size)
+            val hardMax = if (capSpan == null) samples.size
+                else (offset + minOf(capSpan, (samples.size - offset).toLong())).toInt()
+            val end = if (capSpan != null && nextCut < cutOffsets.size)
                 cutOffsets[nextCut].toInt().coerceIn(offset + 1, hardMax)
                 else hardMax
             chunks.add(samples.copyOfRange(offset, end))
