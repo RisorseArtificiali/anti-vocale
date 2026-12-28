@@ -52,6 +52,9 @@ object AudioRequestIntent {
          *  detection stamp for voice notes). Null when the source has no
          *  honest moment; never the staging copy's time. */
         originTimestampMs: Long? = null,
+        /** TASK-1316: the moment knows the DAY alone (a WhatsApp share
+         *  whose provider offered no time); renders date-only. */
+        originDayOnly: Boolean = false,
         /** TASK-1084: the retranscribe speaker-count hint (0 = auto). */
         speakerCountHint: Int = 0,
     ): Intent = make(
@@ -63,6 +66,7 @@ object AudioRequestIntent {
         backendOverride = backendOverride,
         catchup = catchup,
         originTimestampMs = originTimestampMs,
+        originDayOnly = originDayOnly,
         speakerCountHint = speakerCountHint)
 
     /**
@@ -138,6 +142,7 @@ object AudioRequestIntent {
         backendOverride: String? = null,
         catchup: Boolean = false,
         originTimestampMs: Long? = null,
+        originDayOnly: Boolean = false,
         speakerCountHint: Int = 0,
     ): Intent = Intent(context, InferenceService::class.java).apply {
         putExtra(TaskerRequestReceiver.EXTRA_REQUEST_TYPE, requestType)
@@ -152,6 +157,7 @@ object AudioRequestIntent {
         backendOverride?.let { putExtra(InferenceService.EXTRA_BACKEND_OVERRIDE, it) }
         if (catchup) putExtra(InferenceService.EXTRA_CATCHUP, true)
         originTimestampMs?.let { putExtra(InferenceService.EXTRA_ORIGIN_TIMESTAMP_MS, it) }
+        if (originDayOnly) putExtra(InferenceService.EXTRA_ORIGIN_DAY_ONLY, true)
         if (speakerCountHint > 0) {
             putExtra(InferenceService.EXTRA_SPEAKER_COUNT_HINT, speakerCountHint)
         }

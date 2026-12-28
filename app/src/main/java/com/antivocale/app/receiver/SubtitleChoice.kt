@@ -46,13 +46,14 @@ object SubtitleChoice {
         backendOverride: String?,
         contentHash: String? = null,
         originTimestampMs: Long? = null,
+        originDayOnly: Boolean = false,
     ) {
         // TASK-515: one read feeds both the disclosure text and the worker
         // delay, so the notification can never promise a different timeout
         // than the one scheduled (the old constant could drift from the text).
         val timeout = timeoutMinutes(context)
-        postChoiceNotification(context, taskId, localPath, track, source, sourcePackage, backendOverride, timeout, contentHash, originTimestampMs)
-        enqueueTimeoutWorker(context, taskId, localPath, source, sourcePackage, backendOverride, timeout, contentHash, originTimestampMs)
+        postChoiceNotification(context, taskId, localPath, track, source, sourcePackage, backendOverride, timeout, contentHash, originTimestampMs, originDayOnly)
+        enqueueTimeoutWorker(context, taskId, localPath, source, sourcePackage, backendOverride, timeout, contentHash, originTimestampMs, originDayOnly)
     }
 
     /** The user preference, falling back to the default on any read failure
@@ -99,6 +100,8 @@ object SubtitleChoice {
         contentHash: String? = null,
         /** TASK-1040: the original-message moment, onto both arms' rows. */
         originTimestampMs: Long? = null,
+        /** TASK-1316: the moment knows the day alone. */
+        originDayOnly: Boolean = false,
     ): Boolean {
         if (!com.antivocale.app.util.SharedAudioHandler.isVideoFile(localPath)) return false
         val tracks = try {
@@ -118,6 +121,7 @@ object SubtitleChoice {
             backendOverride,
             contentHash,
             originTimestampMs,
+            originDayOnly,
         )
         return true
     }
@@ -169,6 +173,7 @@ object SubtitleChoice {
         timeoutMinutes: Int,
         contentHash: String? = null,
         originTimestampMs: Long? = null,
+        originDayOnly: Boolean = false,
     ) {
         AppNotificationChannel.TRANSCRIPTION_RESULT.create(context)
 
@@ -185,6 +190,7 @@ object SubtitleChoice {
             backendOverride?.let { putExtra(InferenceService.EXTRA_BACKEND_OVERRIDE, it) }
             contentHash?.let { putExtra(InferenceService.EXTRA_CONTENT_HASH, it) }
             originTimestampMs?.let { putExtra(InferenceService.EXTRA_ORIGIN_TIMESTAMP_MS, it) }
+            if (originDayOnly) putExtra(InferenceService.EXTRA_ORIGIN_DAY_ONLY, true)
         }
 
         fun choiceAction(action: String): PendingIntent {
@@ -274,6 +280,7 @@ object SubtitleChoice {
         timeoutMinutes: Int,
         contentHash: String? = null,
         originTimestampMs: Long? = null,
+        originDayOnly: Boolean = false,
     ) {
         val request = OneTimeWorkRequestBuilder<SubtitleChoiceTimeoutWorker>()
             .setInitialDelay(timeoutMinutes.toLong(), TimeUnit.MINUTES)
@@ -286,6 +293,7 @@ object SubtitleChoice {
                     SubtitleChoiceTimeoutWorker.KEY_SOURCE to source,
                     SubtitleChoiceTimeoutWorker.KEY_CONTENT_HASH to contentHash,
                     SubtitleChoiceTimeoutWorker.KEY_ORIGIN_TIMESTAMP_MS to originTimestampMs,
+                    SubtitleChoiceTimeoutWorker.KEY_ORIGIN_DAY_ONLY to originDayOnly,
                 )
             )
             .build()

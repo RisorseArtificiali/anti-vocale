@@ -117,6 +117,24 @@ enum class VoiceNoteSource(
          *  The watched-folder source has no package and can never match. */
         fun forPackage(packageName: String?): VoiceNoteSource? =
             entries.firstOrNull { it.packageName != null && it.packageName == packageName }
+
+        /**
+         * TASK-1316: the client a SHARE URI's authority belongs to, or
+         * null. Live-proven for WhatsApp (com.whatsapp.provider.media, the
+         * slice-1 phone proof); the Business authority is DERIVED, never
+         * observed: both clients expose their share providers under their
+         * own package prefix, so the prefix rule covers them by
+         * construction without hardcoding an unverified literal. The
+         * prefix stops at "<package>.provider" (com.whatsapp does not
+         * swallow com.whatsapp.w4b), and no non-messenger authority starts
+         * with a WhatsApp package. Null for every other app, and for the
+         * watched-folder source, which owns no share provider.
+         */
+        fun forShareAuthority(authority: String?): VoiceNoteSource? =
+            entries.firstOrNull { source ->
+                source.packageName != null && authority != null &&
+                    authority.startsWith("${source.packageName}.provider")
+            }
     }
 }
 

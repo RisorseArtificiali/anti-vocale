@@ -65,6 +65,12 @@ class SubtitleChoiceTimeoutWorker @AssistedInject constructor(
         // TASK-1040: the original-message moment onto the fallback's row.
         val originTimestampMs = inputData.getLong(KEY_ORIGIN_TIMESTAMP_MS, 0L)
             .takeIf { it > 0L }
+        // TASK-1316: the day-only flag beside it (work data persisted by a
+        // pre-v25 build reads false: its moments were all full). Moment-
+        // gated like InferenceService's raw-extra decode: the flag is
+        // meaningless without its moment and no writer produces the pair.
+        val originDayOnly = originTimestampMs != null &&
+            inputData.getBoolean(KEY_ORIGIN_DAY_ONLY, false)
 
         if (filePath.isNullOrBlank()) {
             Log.e(TAG, "Missing file path input — cannot run ASR fallback")
@@ -114,7 +120,8 @@ class SubtitleChoiceTimeoutWorker @AssistedInject constructor(
             filePath = filePath,
             sourcePackageName = sourcePackage,
             contentHash = contentHash,
-            originTimestampMs = originTimestampMs
+            originTimestampMs = originTimestampMs,
+            originDayOnly = originDayOnly
         )
         return try {
             val cacheDir = applicationContext.cacheDir
@@ -213,6 +220,7 @@ class SubtitleChoiceTimeoutWorker @AssistedInject constructor(
         /** TASK-1040: the original-message moment; 0 = absent (extras
          *  cannot express null), mapped to null at the read. */
         const val KEY_ORIGIN_TIMESTAMP_MS = "origin_timestamp_ms"
+        const val KEY_ORIGIN_DAY_ONLY = "origin_day_only"
         const val KEY_BACKEND_OVERRIDE = "backend_override"
     }
 }

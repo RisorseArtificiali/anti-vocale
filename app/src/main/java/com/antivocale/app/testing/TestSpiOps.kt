@@ -1199,6 +1199,10 @@ internal class TestSpiOps(
             .put("saveFailureReason", capped(row.saveFailureReason))
             .put("contentHash", capped(row.contentHash))
             .put("switchedToSibling", row.switchedToSibling)
+            // TASK-1316: the origin pair (the emulator leg proves the
+            // day-only render end to end through this op).
+            .put("originTimestampMs", row.originTimestampMs ?: JSONObject.NULL)
+            .put("originDayOnly", row.originDayOnly)
             .toString()
     }
 
@@ -1941,6 +1945,9 @@ internal class TestSpiOps(
             entry.originTimestampMs?.let {
                 putExtra(
                     com.antivocale.app.service.InferenceService.EXTRA_ORIGIN_TIMESTAMP_MS, it) }
+            if (entry.originDayOnly) {
+                putExtra(
+                    com.antivocale.app.service.InferenceService.EXTRA_ORIGIN_DAY_ONLY, true) }
         }
         val outcome = com.antivocale.app.service.InferenceEnqueue.start(context, serviceIntent)
         return JSONObject()

@@ -101,6 +101,31 @@ class AudioRequestIntentTest {
         assertEquals(false, live.getBooleanExtra(InferenceService.EXTRA_CATCHUP, false))
     }
 
+    /**
+     * TASK-1316: the day-only flag rides beside the origin moment; absent
+     * input stays false (every full moment: auto-detected notes, provider
+     * timestamps, re-dispatches of full origins).
+     */
+    @Test
+    fun `the origin day-only flag rides only when the source knew the day alone`() {
+        val dayOnly = AudioRequestIntent.make(
+            context, InferenceService.SOURCE_SHARE, "t9", "/local/f.opus",
+            originTimestampMs = 1_765_253_760_000L,
+            originDayOnly = true)
+        assertEquals(1_765_253_760_000L,
+            dayOnly.getLongExtra(InferenceService.EXTRA_ORIGIN_TIMESTAMP_MS, -1L))
+        assertEquals(true, dayOnly.getBooleanExtra(InferenceService.EXTRA_ORIGIN_DAY_ONLY, false))
+
+        val full = AudioRequestIntent.make(
+            context, InferenceService.SOURCE_VOICE_NOTE, "t10", "/local/g.opus",
+            originTimestampMs = 1_789_999_000_000L)
+        assertEquals(false, full.getBooleanExtra(InferenceService.EXTRA_ORIGIN_DAY_ONLY, false))
+
+        val bare = AudioRequestIntent.make(
+            context, InferenceService.SOURCE_SHARE, "t11", "/local/h.opus")
+        assertEquals(false, bare.getBooleanExtra(InferenceService.EXTRA_ORIGIN_DAY_ONLY, false))
+    }
+
     @Test
     fun `the per-task cancel names its task for the service's cancel handler`() {
         val intent = AudioRequestIntent.cancelTask(context, "t8")

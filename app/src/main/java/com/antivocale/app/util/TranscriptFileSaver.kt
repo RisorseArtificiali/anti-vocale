@@ -41,8 +41,10 @@ object TranscriptFileSaver {
         failedChunkCount: Int,
         sourcePackage: String? = null,
         /** TASK-1040: the original message moment; stamps the filename in
-         *  place of the save time when the source carried one. */
+         *  place of the save time when the source carried one. TASK-1316:
+         *  [originDayOnly] stamps the DAY alone (never an invented hour). */
         originTimestampMs: Long? = null,
+        originDayOnly: Boolean = false,
         /** TASK-647: the AI-disclaimer signature for the exported file; blank = off. */
         signature: String = "",
         signaturePosition: String = "append",
@@ -77,7 +79,7 @@ object TranscriptFileSaver {
         // formatted payload opens with timestamps ("WEBVTT", "00:00:01")
         // and names the file after the clock instead of the words.
         return save(context, Uri.parse(treeUriString), decision.format, content, sourcePackage, transcript,
-            originTimestampMs = originTimestampMs, sourceFileName = sourceFileName)
+            originTimestampMs = originTimestampMs, originDayOnly = originDayOnly, sourceFileName = sourceFileName)
     }
 
     /**
@@ -206,6 +208,7 @@ object TranscriptFileSaver {
         sourcePackage: String?,
         namePreview: String,
         originTimestampMs: Long? = null,
+        originDayOnly: Boolean = false,
         sourceFileName: String? = null,
     ): SaveResult {
         return try {
@@ -217,8 +220,7 @@ object TranscriptFileSaver {
                 Log.w(TAG, "Tree uri not writable (permission revoked?): $treeUri")
                 return SaveResult.Failed(SaveResult.FAIL_NOT_WRITABLE)
             }
-            val timestamp = SimpleDateFormat("yyyy-MM-dd_HHmm", Locale.US)
-                .format(Date(originTimestampMs ?: System.currentTimeMillis()))
+            val timestamp = autoSaveTimestampStamp(originTimestampMs, originDayOnly)
             val source = sourcePackage?.substringAfterLast('.')?.replace(".", "_") ?: "transcript"
             // Filename: {source}_{date}_{first words}.{ext}, sortable by source then date.
             val preview = namePreview.take(30).replace(Regex("[^\\w -]"), "").trim()
@@ -382,3 +384,19 @@ object TranscriptFileSaver {
         }
     }
 }
+
+/**
+ * TASK-1316 slice 2: the auto-save filename's timestamp leg, pure so the
+ * day-only law is testable. A full origin keeps the TASK-1040
+ * yyyy-MM-dd_HHmm stamp; a day-only origin stamps the DAY alone (read in
+ * UTC: the stored value is the day's UTC start and the date must not
+ * shift with the device zone), never an invented hour, never midnight
+ * digits; no origin stamps the save clock.
+ */
+internal fun autoSaveTimestampStamp(
+    originTimestampMs: Long?,
+    dayOnly: Boolean,
+    nowMs: Long = System.currentTimeMillis(),
+): String = SimpleDateFormat(if (dayOnly) "yyyy-MM-dd" else "yyyy-MM-dd_HHmm", Locale.US)
+    .apply { if (dayOnly) timeZone = java.util.TimeZone.getTimeZone("UTC") }
+    .format(Date(originTimestampMs ?: nowMs))

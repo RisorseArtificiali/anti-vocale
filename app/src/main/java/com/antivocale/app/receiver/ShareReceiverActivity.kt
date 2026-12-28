@@ -22,6 +22,7 @@ import com.antivocale.app.MainActivity
 import com.antivocale.app.data.ExternalModelRecord
 import com.antivocale.app.data.PreferencesManager
 import com.antivocale.app.data.VoiceNoteDuplicateGuard
+import com.antivocale.app.data.voiceNoteTreeUri
 import com.antivocale.app.receiver.ChooserBroadcastReceiver
 import com.antivocale.app.service.AudioRequestIntent
 import com.antivocale.app.service.InferenceEnqueue
@@ -42,6 +43,7 @@ import com.antivocale.app.util.AppNotificationChannel
 import com.antivocale.app.util.SharedAudioHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -301,6 +303,8 @@ class ShareReceiverActivity : ComponentActivity() {
             val backendOverride: String?,
             val contentHash: String,
             val originTimestampMs: Long? = null,
+            /** TASK-1316: the day-only flag beside the moment. */
+            val originDayOnly: Boolean = false,
         ) : PendingDialog
 
         /** ShareExternal family chooser: pick one imported model. */
@@ -310,6 +314,8 @@ class ShareReceiverActivity : ComponentActivity() {
             val records: List<ExternalModelRecord>,
             val contentHash: String?,
             val originTimestampMs: Long? = null,
+            /** TASK-1316: the day-only flag beside the moment. */
+            val originDayOnly: Boolean = false,
         ) : PendingDialog
     }
 
@@ -606,6 +612,17 @@ class ShareReceiverActivity : ComponentActivity() {
                     Log.i(TAG, "Share target alias detected: $alias -> backend: $backendId")
                 }
             }
+            // TASK-1316 AC#10: the debug shape probe runs BEFORE the staged
+            // copy, on its own IO lane while the grant is alive, so a share
+            // whose copy FAILS still records what the URI offered (the
+            // emulator leg's side finding, fixed here). Gated here too so
+            // release pays no dispatcher hop at all (the probe's own
+            // BuildConfig.DEBUG gate stays as the belt).
+            if (com.antivocale.app.BuildConfig.DEBUG) {
+                withContext(Dispatchers.IO) {
+                    com.antivocale.app.testing.ShareUriShapeProbe.record(applicationContext, uri, mimeType)
+                }
+            }
             val result = batchCopyGate.withPermit {
                 withContext(Dispatchers.IO) {
                     SharedAudioHandler.copyToAppStorage(
@@ -666,34 +683,48 @@ class ShareReceiverActivity : ComponentActivity() {
             // so the row carries it for FUTURE intakes).
             val contentHash = duplicateGuard.hashOnIo(localPath)
 
-            // TASK-1040: the ORIGINAL message moment from the provider,
-            // read while the URI grant is held (before anything could
-            // mistake the staged copy's time for it; null when the
-            // provider exposes no last-modified).
-            val originTimestampMs = withContext(Dispatchers.IO) {
-                // TASK-1316 slice 1: the debug-only shape probe rides the
-                // SAME grant and lane (its BuildConfig.DEBUG gate makes
-                // release execute this block unchanged); shape only, per
-                // its KDoc contract.
-                com.antivocale.app.testing.ShareUriShapeProbe.record(applicationContext, uri, mimeType)
-                com.antivocale.app.util.SourceTimestamps.lastModifiedOrNull(applicationContext, uri)
+            // TASK-1040: the ORIGINAL message moment, read while the URI
+            // grant is held (before anything could mistake the staged
+            // copy's time for it). TASK-1316 slice 2: when the provider
+            // exposes no moment (the WhatsApp shape), the reader falls back
+            // to the display name's day and, for a WhatsApp-client
+            // authority, the same-named file in that client's granted
+            // voice-notes tree (day plus hour; a day mismatch keeps the
+            // name's day and drops the hour). A day-only origin carries
+            // the day's local midnight and renders date-only everywhere.
+            val origin = withContext(Dispatchers.IO) {
+                ShareOriginReader(
+                    providerLastModified = {
+                        com.antivocale.app.util.SourceTimestamps.lastModifiedOrNull(applicationContext, uri)
+                    },
+                    displayNameOf = {
+                        com.antivocale.app.util.SourceTimestamps.displayNameOrNull(applicationContext, uri)
+                    },
+                    sameNameFileMs = { source, displayName ->
+                        val treeUri = preferencesManager.voiceNoteTreeUri(source).firstOrNull()
+                        com.antivocale.app.data.VoiceNoteSameNameClock
+                            .lastModifiedOrNull(applicationContext, treeUri, displayName)
+                    },
+                ).read(uri)
             }
+            val originTimestampMs = origin.timestampMs
+            val originDayOnly = origin is ShareOrigin.DayOnly
 
             // External-family share target: the sentinel must become a concrete external:<id>
             // BEFORE any consumer (subtitle branch, timeout worker, service intent) sees it.
             if (backendOverride == EXTERNAL_FAMILY_BACKEND_ID) {
                 showExternalModelChooser(
-                    taskId, localPath, externalModelStore, contentHash, originTimestampMs)
+                    taskId, localPath, externalModelStore, contentHash, originTimestampMs, originDayOnly)
                 return@launchShareFlow
             }
 
             if (contentHash != null &&
-                offerDuplicateDialogIfNeeded(taskId, localPath, backendOverride, contentHash, originTimestampMs)
+                offerDuplicateDialogIfNeeded(taskId, localPath, backendOverride, contentHash, originTimestampMs, originDayOnly)
             ) {
                 return@launchShareFlow  // the dialog owns the request from here
             }
 
-            dispatch(taskId, localPath, backendOverride, contentHash, originTimestampMs)
+            dispatch(taskId, localPath, backendOverride, contentHash, originTimestampMs, originDayOnly)
         }
     }
 
@@ -711,6 +742,7 @@ class ShareReceiverActivity : ComponentActivity() {
         store: com.antivocale.app.data.ExternalModelStore,
         contentHash: String? = null,
         originTimestampMs: Long? = null,
+        originDayOnly: Boolean = false,
     ) {
         // The copy runs on the app scope and can outlive this Activity: a
         // recreation (or the recreation guard's finish()) between copy and
@@ -740,7 +772,7 @@ class ShareReceiverActivity : ComponentActivity() {
         }
 
         ensureDialogSurface()
-        pendingDialogs.add(PendingDialog.ExternalChooser(taskId, localPath, records, contentHash, originTimestampMs))
+        pendingDialogs.add(PendingDialog.ExternalChooser(taskId, localPath, records, contentHash, originTimestampMs, originDayOnly))
     }
 
     /** The subtitle probe branch plus the default ASR path, shared by every
@@ -752,6 +784,7 @@ class ShareReceiverActivity : ComponentActivity() {
         backendOverride: String?,
         contentHash: String? = null,
         originTimestampMs: Long? = null,
+        originDayOnly: Boolean = false,
     ) {
         // TASK-517: the subtitle probe (MediaExtractor on potentially
         // GB-scale videos) and the preference reads inside offerIfTracks
@@ -765,7 +798,8 @@ class ShareReceiverActivity : ComponentActivity() {
                 sourcePackage = sourcePackage,
                 backendOverride = backendOverride,
                 contentHash = contentHash,
-                originTimestampMs = originTimestampMs)
+                originTimestampMs = originTimestampMs,
+                originDayOnly = originDayOnly)
         }
 
         // GH #18: the decode probe gates only the ASR path; subtitle-only
@@ -814,7 +848,8 @@ class ShareReceiverActivity : ComponentActivity() {
             backendOverride = backendOverride,
             senderName = senderName,
             contentHash = contentHash,
-            originTimestampMs = originTimestampMs)
+            originTimestampMs = originTimestampMs,
+            originDayOnly = originDayOnly)
 
         // F6: unified enqueue (trampoline fallback on the API 31+
         // restriction). The Failed branch is the no-signal case (e.g.
@@ -842,6 +877,7 @@ class ShareReceiverActivity : ComponentActivity() {
         backendOverride: String?,
         contentHash: String,
         originTimestampMs: Long? = null,
+        originDayOnly: Boolean = false,
     ): Boolean {
         if (isFinishing || isDestroyed) return false
         val hit = duplicateGuard
@@ -863,6 +899,7 @@ class ShareReceiverActivity : ComponentActivity() {
                 backendOverride = backendOverride,
                 contentHash = contentHash,
                 originTimestampMs = originTimestampMs,
+                originDayOnly = originDayOnly,
             )
         )
         return true
@@ -899,7 +936,7 @@ class ShareReceiverActivity : ComponentActivity() {
     private fun onDuplicateReprocess(entry: PendingDialog.Duplicate) {
         removePendingDialog(entry)
         launchShareFlow {
-            dispatch(entry.taskId, entry.localPath, entry.backendOverride, entry.contentHash, entry.originTimestampMs)
+            dispatch(entry.taskId, entry.localPath, entry.backendOverride, entry.contentHash, entry.originTimestampMs, entry.originDayOnly)
         }
     }
 
@@ -909,11 +946,11 @@ class ShareReceiverActivity : ComponentActivity() {
         Log.i(TAG, "External model chosen via share chooser: ${chosen.backendId}")
         launchShareFlow {
             if (entry.contentHash != null &&
-                offerDuplicateDialogIfNeeded(entry.taskId, entry.localPath, chosen.backendId, entry.contentHash, entry.originTimestampMs)
+                offerDuplicateDialogIfNeeded(entry.taskId, entry.localPath, chosen.backendId, entry.contentHash, entry.originTimestampMs, entry.originDayOnly)
             ) {
                 return@launchShareFlow  // the dialog owns the request from here
             }
-            dispatch(entry.taskId, entry.localPath, chosen.backendId, entry.contentHash, entry.originTimestampMs)
+            dispatch(entry.taskId, entry.localPath, chosen.backendId, entry.contentHash, entry.originTimestampMs, entry.originDayOnly)
         }
     }
 

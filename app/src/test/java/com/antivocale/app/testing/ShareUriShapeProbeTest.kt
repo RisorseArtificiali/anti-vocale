@@ -320,19 +320,27 @@ class ShareUriShapeProbeTest {
     }
 
     @Test
-    fun `the probe call rides the origin IO block of the share funnel`() {
+    fun `the probe call precedes the staged copy of the share funnel`() {
+        // TASK-1316 AC#10: the probe moved BEFORE copyToAppStorage so a
+        // share whose copy fails still records the shape (the emulator
+        // leg's side finding). The production origin read stays in its own
+        // post-copy IO block; the probe keeps its own IO lane too (no
+        // main-thread provider IO either side of the copy).
         val source = RepoFiles.readText("src/main/java/com/antivocale/app/receiver/ShareReceiverActivity.kt")
         val body = source.substringAfter("private fun processSharedAudio(", "")
             .substringBefore("\n    /**", "")
         assertTrue("processSharedAudio not found in the receiver source", body.isNotEmpty())
         val probe = body.indexOf("ShareUriShapeProbe.record")
+        val copy = body.indexOf("SharedAudioHandler.copyToAppStorage")
         val origin = body.indexOf("SourceTimestamps.lastModifiedOrNull")
         assertTrue("the probe call is missing from the share funnel", probe >= 0)
+        assertTrue("the staged copy is missing from the funnel", copy >= 0)
         assertTrue("the production origin read is missing from the funnel", origin >= 0)
-        assertEquals(
-            "the probe must ride the SAME IO block as the production origin read " +
-                "(no new suspension point, no main-thread provider IO)",
-            body.lastIndexOf("withContext(Dispatchers.IO)", probe),
-            body.lastIndexOf("withContext(Dispatchers.IO)", origin))
+        assertTrue(
+            "the probe must run BEFORE the staged copy (a failed copy still records the shape)",
+            probe < copy)
+        assertTrue(
+            "the probe needs its own IO lane (no main-thread provider IO before the copy)",
+            body.lastIndexOf("withContext(Dispatchers.IO)", probe) >= 0)
     }
 }

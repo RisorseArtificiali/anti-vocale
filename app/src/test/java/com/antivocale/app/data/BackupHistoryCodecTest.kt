@@ -54,6 +54,9 @@ class BackupHistoryCodecTest {
         switchedToSibling = true,
         // TASK-1040: same rule for the original-message moment.
         originTimestampMs = 1_789_999_000_000L,
+        // TASK-1316: same rule for the day-only flag; TRUE is the
+        // non-default that a dropped key would silently lose.
+        originDayOnly = true,
     )
 
     @Test
@@ -61,6 +64,23 @@ class BackupHistoryCodecTest {
         val json = BackupHistoryCodec.rowToJson(fullRow, fullRow.result, fullRow.segments)
         val decoded = BackupHistoryCodec.rowFromJson(json)
         assertEquals(fullRow, decoded)
+    }
+
+    /**
+     * TASK-1316: an archive exported by a PRE-v25 build (no originDayOnly
+     * key) must import without errors, reading the flag false: an old
+     * origin moment was always a full moment. The reverse direction (a new
+     * archive on an old build) degrades the same way every later column
+     * does: the unknown key is ignored.
+     */
+    @Test
+    fun `an old archive line without the day-only key imports as a full origin`() {
+        val legacy = BackupHistoryCodec.rowToJson(
+            fullRow.copy(originDayOnly = false), fullRow.result, fullRow.segments)
+            .apply { remove("originDayOnly") }
+        val decoded = BackupHistoryCodec.rowFromJson(legacy)
+        assertFalse(decoded.originDayOnly)
+        assertEquals(fullRow.copy(originDayOnly = false), decoded)
     }
 
     /**

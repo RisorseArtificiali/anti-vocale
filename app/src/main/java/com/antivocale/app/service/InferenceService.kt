@@ -182,6 +182,8 @@ class InferenceService : Service(), TranscriptionListener {
         const val EXTRA_CONTENT_HASH = "content_hash"
         /** TASK-1040: the original-message moment (see LogEntity's twin). */
         const val EXTRA_ORIGIN_TIMESTAMP_MS = "origin_timestamp_ms"
+        /** TASK-1316: the moment knows the day alone (see LogEntity's twin). */
+        const val EXTRA_ORIGIN_DAY_ONLY = "origin_day_only"
 
         /**
          * TASK-1037 (GH #190) phase 3: the resume marker. With it set the
@@ -500,8 +502,10 @@ class InferenceService : Service(), TranscriptionListener {
         val catchup: Boolean = false,
         /** TASK-1040: the ORIGINAL message moment (null when the source
          *  has none); onto the row at enqueue, into the auto-save filename
-         *  at completion. */
+         *  at completion. TASK-1316: [originDayOnly] true means the day
+         *  alone (the filename and the History detail render date-only). */
         val originTimestampMs: Long? = null,
+        val originDayOnly: Boolean = false,
         /** TASK-1037: a session-resume request. The placeholder fields are
          *  meaningless; the drain hydrates them from the session row
          *  ([TranscriptionOrchestrator.prepareSessionResume]) before the
@@ -717,6 +721,18 @@ class InferenceService : Service(), TranscriptionListener {
         }
 
         val filePath = intent?.getStringExtra(TaskerRequestReceiver.EXTRA_FILE_PATH)
+        // TASK-1040: the extra cannot express null, so 0 is the absent
+        // sentinel (never a legal epoch): the guard is the raw-extra-to-
+        // request decode boundary. (The second ?. is load-bearing: intent's
+        // nullability flows through the safe-call, making the Long nullable
+        // before takeIf.) TASK-1316: the day-only flag is meaningless
+        // without its moment, so the boundary drops a stray flag rather
+        // than admit the (dayOnly=true, moment=null) state no writer
+        // produces.
+        val originTimestampMs = intent?.getLongExtra(EXTRA_ORIGIN_TIMESTAMP_MS, 0L)
+            ?.takeIf { it > 0L }
+        val originDayOnly = originTimestampMs != null &&
+            (intent?.getBooleanExtra(EXTRA_ORIGIN_DAY_ONLY, false) ?: false)
 
         val request = PendingRequest(
             taskId = intent?.getStringExtra(TaskerRequestReceiver.EXTRA_TASK_ID)
@@ -735,13 +751,8 @@ class InferenceService : Service(), TranscriptionListener {
             trackIndex = intent?.getIntExtra(TaskerRequestReceiver.EXTRA_SUBTITLE_TRACK_INDEX, -1) ?: -1,
             contentHash = intent?.getStringExtra(EXTRA_CONTENT_HASH),
             catchup = intent?.getBooleanExtra(EXTRA_CATCHUP, false) ?: false,
-            // TASK-1040: the extra cannot express null, so 0 is the
-            // absent sentinel (never a legal epoch): the guard is the
-            // raw-extra-to-request decode boundary. (The second ?. is
-            // load-bearing: intent's nullability flows through the
-            // safe-call, making the Long nullable before takeIf.)
-            originTimestampMs = intent?.getLongExtra(EXTRA_ORIGIN_TIMESTAMP_MS, 0L)
-                ?.takeIf { it > 0L },
+            originTimestampMs = originTimestampMs,
+            originDayOnly = originDayOnly,
         )
         rememberRequester(request)
 
@@ -769,6 +780,7 @@ class InferenceService : Service(), TranscriptionListener {
                     senderName = request.senderName,
                     contentHash = request.contentHash,
                     originTimestampMs = request.originTimestampMs,
+                    originDayOnly = request.originDayOnly,
                 )
             }.onFailure { Log.w(TAG, "Failed to log queued request ${request.taskId}", it) }
         }
@@ -1874,6 +1886,7 @@ class InferenceService : Service(), TranscriptionListener {
                 if (isShareRequest || !isPartial) {
                     saveTranscriptToFileIfEnabled(taskId, resultText, sourcePackage, segments, failedChunkCount,
                         originTimestampMs = request?.originTimestampMs,
+                        originDayOnly = request?.originDayOnly ?: false,
                         audioFilePath = request?.filePath)
                 } else {
                     TranscriptFileSaver.SaveResult.NotConfigured
@@ -2013,8 +2026,10 @@ class InferenceService : Service(), TranscriptionListener {
         segments: List<TimedSegment>,
         failedChunkCount: Int,
         /** TASK-1040: stamps the auto-save filename with the original
-         *  message moment when the source carried one. */
+         *  message moment when the source carried one. TASK-1316: a
+         *  day-only moment stamps the DAY alone, never an invented hour. */
         originTimestampMs: Long? = null,
+        originDayOnly: Boolean = false,
         /** GH #223 (TASK-1195): the request's audio path; named after its
          *  stem only when the source-name preference is on AND the path
          *  carries a real display name ([ExportFileNamer.realSourceName]
@@ -2043,6 +2058,7 @@ class InferenceService : Service(), TranscriptionListener {
                 preferencesManager.transcriptExportFormat.first(),
                 text, segments, failedChunkCount, sourcePackage,
                 originTimestampMs = originTimestampMs,
+                originDayOnly = originDayOnly,
                 signature = sig.text,
                 signaturePosition = sig.position,
                 markdown = markdown,

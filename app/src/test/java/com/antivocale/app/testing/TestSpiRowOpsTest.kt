@@ -305,7 +305,8 @@ class TestSpiRowOpsTest {
             id = id, timestamp = System.currentTimeMillis(), taskId = "task-$id",
             type = "AUDIO", status = "SUCCESS", result = "prima trascrizione di $id",
             filePath = filePath, prompt = "riassumi la riunione", senderName = "Marco",
-            sourcePackageName = "com.whatsapp", originTimestampMs = 1_700_000_000_000L))
+            sourcePackageName = "com.whatsapp", originTimestampMs = 1_700_000_000_000L,
+            originDayOnly = true))
     }
 
     /** The retranscribe family's shared no-effect assertion: an error
@@ -362,6 +363,9 @@ class TestSpiRowOpsTest {
                 started.getStringExtra(InferenceService.EXTRA_SENDER_NAME))
             assertEquals(1_700_000_000_000L,
                 started.getLongExtra(InferenceService.EXTRA_ORIGIN_TIMESTAMP_MS, -1L))
+            // TASK-1316: the day-only flag survives the SPI re-dispatch
+            // exactly like the moment it qualifies.
+            assertTrue(started.getBooleanExtra(InferenceService.EXTRA_ORIGIN_DAY_ONLY, false))
             // The riders the backend arm never passes must stay absent: a
             // future edit copying the language or identifySpeakers arms in
             // would silently diverge from the RetranscribeDialog pick.

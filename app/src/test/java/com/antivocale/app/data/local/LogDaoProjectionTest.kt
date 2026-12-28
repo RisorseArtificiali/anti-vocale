@@ -96,6 +96,9 @@ class LogDaoProjectionTest {
             contentHash = "abc123",
             // TASK-1040: same rule for the original-message moment.
             originTimestampMs = 1_789_999_000_000L,
+            // TASK-1316: same rule for the day-only flag, set TRUE so a
+            // projection that silently defaults it to false fails here.
+            originDayOnly = true,
             // TASK-1122: same rule for the storage-shape flag, set TRUE so
             // a projection that silently defaults it to false fails here
             // (false would read false-with-or-without the column).

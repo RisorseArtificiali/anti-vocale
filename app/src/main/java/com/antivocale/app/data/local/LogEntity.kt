@@ -103,8 +103,23 @@ data class LogEntity(
      * exposes no honest moment (freshly staged Tasker/API files, legacy
      * rows): never fabricated, never the transcription time, and never
      * the staging copy's mtime (that is the copy time, not the message's).
+     *
+     * TASK-1316: when [originDayOnly] is true this carries the KNOWN DAY's
+     * UTC start (a zone-independent encoding of the calendar day parsed
+     * from a WhatsApp share's file name, whose provider offers no moment
+     * at all); render surfaces read it back in UTC so no device zone can
+     * shift the date. False on every full moment and every pre-v25 row.
      */
     val originTimestampMs: Long? = null,
+    /**
+     * TASK-1316 slice 2: true when [originTimestampMs] knows the DAY
+     * alone (the source offered no time of day; a name/file day mismatch
+     * dropped the hour). LAW: a day-only value renders as a date without
+     * a time on every surface; no surface may show 00:00 or an invented
+     * hour for it, and the stored UTC start is an encoding convention,
+     * never a claimed moment.
+     */
+    val originDayOnly: Boolean = false,
     /**
      * TASK-1122 (GH #190): the storage-shape flag of [result]. 0 (legacy,
      * the migration default): result IS the whole text. 1: result is the
@@ -172,6 +187,7 @@ fun LogEntity.toLogEntry(): LogEntry = LogEntry(
     contentHash = contentHash,
     switchedToSibling = switchedToSibling,
     originTimestampMs = originTimestampMs,
+    originDayOnly = originDayOnly,
     resultInParts = resultInParts,
     segmentsInParts = segmentsInParts,
 )
@@ -209,6 +225,7 @@ fun LogEntry.toEntity(): LogEntity = LogEntity(
     contentHash = contentHash,
     switchedToSibling = switchedToSibling,
     originTimestampMs = originTimestampMs,
+    originDayOnly = originDayOnly,
     resultInParts = resultInParts,
     segmentsInParts = segmentsInParts,
 )

@@ -160,7 +160,7 @@ interface LogDao {
      */
     @Query("SELECT id, timestamp, taskId, type, status, prompt, result, errorMessage, durationMs, " +
         "filePath, audioDurationSeconds, sourcePackageName, isPartial, failedChunkCount, " +
-        "senderName, modelName, summary, summarySkipReason, speakerSkipReason, failureContext, processingContext, detectedLanguage, languagePin, savedFolderName, savedFileName, saveFailureReason, contentHash, switchedToSibling, originTimestampMs, resultInParts, segmentsInParts FROM logs ORDER BY timestamp DESC LIMIT 500")
+        "senderName, modelName, summary, summarySkipReason, speakerSkipReason, failureContext, processingContext, detectedLanguage, languagePin, savedFolderName, savedFileName, saveFailureReason, contentHash, switchedToSibling, originTimestampMs, originDayOnly, resultInParts, segmentsInParts FROM logs ORDER BY timestamp DESC LIMIT 500")
     fun getAll(): Flow<List<LogEntity>>
 
     // TASK-613: RAW query, ESCAPE-clause-aware. Room interfaces cannot give a
@@ -203,7 +203,7 @@ interface LogDao {
     // same argument.
     @Query("SELECT id, timestamp, taskId, type, status, prompt, result, errorMessage, durationMs, " +
         "filePath, audioDurationSeconds, sourcePackageName, isPartial, failedChunkCount, " +
-        "senderName, modelName, summary, summarySkipReason, speakerSkipReason, failureContext, processingContext, detectedLanguage, languagePin, savedFolderName, savedFileName, saveFailureReason, contentHash, switchedToSibling, originTimestampMs, resultInParts, segmentsInParts FROM logs " +
+        "senderName, modelName, summary, summarySkipReason, speakerSkipReason, failureContext, processingContext, detectedLanguage, languagePin, savedFolderName, savedFileName, saveFailureReason, contentHash, switchedToSibling, originTimestampMs, originDayOnly, resultInParts, segmentsInParts FROM logs " +
         "WHERE (result LIKE '%' || :query || '%' ESCAPE '\\' " +
         "OR EXISTS (SELECT 1 FROM transcript_parts WHERE " + PARTS_GUARD_PREFIX +
         "AND transcript_parts.text LIKE '%' || :query || '%' ESCAPE '\\') " +
@@ -357,7 +357,7 @@ interface LogDao {
      *  unchanged (the terminal writes' id subquery mirrors them). */
     @Query("SELECT id, timestamp, taskId, type, status, prompt, result, errorMessage, durationMs, " +
         "filePath, audioDurationSeconds, sourcePackageName, isPartial, failedChunkCount, " +
-        "senderName, modelName, summary, summarySkipReason, speakerSkipReason, failureContext, processingContext, detectedLanguage, languagePin, savedFolderName, savedFileName, saveFailureReason, contentHash, switchedToSibling, originTimestampMs, resultInParts, segmentsInParts FROM logs WHERE taskId = :taskId ORDER BY id LIMIT 1")
+        "senderName, modelName, summary, summarySkipReason, speakerSkipReason, failureContext, processingContext, detectedLanguage, languagePin, savedFolderName, savedFileName, saveFailureReason, contentHash, switchedToSibling, originTimestampMs, originDayOnly, resultInParts, segmentsInParts FROM logs WHERE taskId = :taskId ORDER BY id LIMIT 1")
     suspend fun getByTaskId(taskId: String): LogEntity?
 
     /** TASK-1207: the reading hosts' refresh probe needs only the state
@@ -414,7 +414,7 @@ interface LogDao {
      *  [TranscriptTextStore]'s sliced reads since TASK-1132). */
     @Query("SELECT id, timestamp, taskId, type, status, prompt, result, errorMessage, durationMs, " +
         "filePath, audioDurationSeconds, sourcePackageName, isPartial, failedChunkCount, " +
-        "senderName, modelName, summary, summarySkipReason, speakerSkipReason, failureContext, processingContext, detectedLanguage, languagePin, savedFolderName, savedFileName, saveFailureReason, contentHash, switchedToSibling, originTimestampMs, resultInParts, segmentsInParts FROM logs WHERE id = :id LIMIT 1")
+        "senderName, modelName, summary, summarySkipReason, speakerSkipReason, failureContext, processingContext, detectedLanguage, languagePin, savedFolderName, savedFileName, saveFailureReason, contentHash, switchedToSibling, originTimestampMs, originDayOnly, resultInParts, segmentsInParts FROM logs WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): LogEntity?
 
     /** TASK-912: the SPI log_delete sweep (marker parameterized; the SPI owns the literal). */
@@ -497,7 +497,7 @@ interface LogDao {
      */
     @Query("SELECT id, timestamp, taskId, type, status, prompt, result, errorMessage, durationMs, " +
         "filePath, audioDurationSeconds, sourcePackageName, isPartial, failedChunkCount, " +
-        "senderName, modelName, summary, summarySkipReason, speakerSkipReason, failureContext, processingContext, detectedLanguage, languagePin, savedFolderName, savedFileName, saveFailureReason, contentHash, switchedToSibling, originTimestampMs, resultInParts, segmentsInParts FROM logs WHERE status IN ('QUEUED', 'PROCESSING', 'PENDING')")
+        "senderName, modelName, summary, summarySkipReason, speakerSkipReason, failureContext, processingContext, detectedLanguage, languagePin, savedFolderName, savedFileName, saveFailureReason, contentHash, switchedToSibling, originTimestampMs, originDayOnly, resultInParts, segmentsInParts FROM logs WHERE status IN ('QUEUED', 'PROCESSING', 'PENDING')")
     suspend fun getNonTerminal(): List<LogEntity>
 
     /**
@@ -675,7 +675,7 @@ interface LogDao {
         "filePath, audioDurationSeconds, sourcePackageName, isPartial, failedChunkCount, " +
         "senderName, modelName, summary, summarySkipReason, speakerSkipReason, failureContext, processingContext, " +
         "detectedLanguage, languagePin, savedFolderName, savedFileName, saveFailureReason, " +
-        "contentHash, switchedToSibling, originTimestampMs, resultInParts, segmentsInParts FROM logs " +
+        "contentHash, switchedToSibling, originTimestampMs, originDayOnly, resultInParts, segmentsInParts FROM logs " +
         "WHERE timestamp < :beforeTimestamp ORDER BY timestamp DESC LIMIT :limit")
     suspend fun pageExportLean(beforeTimestamp: Long, limit: Int): List<LogEntity>
 

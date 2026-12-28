@@ -7650,8 +7650,11 @@ class TranscriptionOrchestrator @Inject constructor(
          *  lookup key); null on every legacy/non-interactive producer. */
         contentHash: String? = null,
         /** TASK-1040: the ORIGINAL message moment from the source (null
-         *  when the source has none); onto the row, never fabricated. */
+         *  when the source has none); onto the row, never fabricated.
+         *  TASK-1316: [originDayOnly] rides beside it (see LogEntity's
+         *  twin law). */
         originTimestampMs: Long? = null,
+        originDayOnly: Boolean = false,
     ) {
         // TASK-899: the startup-sweep gate lives HERE, at the single insert
         // point this KDoc names, so no future caller can forget it: a row
@@ -7681,7 +7684,8 @@ class TranscriptionOrchestrator @Inject constructor(
                 sourcePackageName = sourcePackageName,
                 senderName = senderName,
                 contentHash = contentHash,
-                originTimestampMs = originTimestampMs
+                originTimestampMs = originTimestampMs,
+                originDayOnly = originDayOnly
             ).toEntity()
         )
     }

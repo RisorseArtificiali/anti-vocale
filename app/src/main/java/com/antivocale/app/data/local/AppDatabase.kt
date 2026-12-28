@@ -10,7 +10,7 @@ import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 
 @Database(
     entities = [LogEntity::class, TranscriptionSessionEntity::class, SessionChunkEntity::class, TranscriptPartEntity::class],
-    version = 24,
+    version = 25,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -297,6 +297,19 @@ abstract class AppDatabase : RoomDatabase() {
         }
 
         /**
+         * TASK-1316 slice 2: the day-only flag beside the origin moment
+         * (form A, the maintainer's one-way-door acceptance). One additive
+         * column, NOT NULL DEFAULT 0, no table rewrite, no index: a
+         * pre-v25 row never knew the flag, so it reads false and every
+         * existing origin stays a full moment.
+         */
+        internal val MIGRATION_24_25 = object : Migration(24, 25) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE logs ADD COLUMN originDayOnly INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        /**
          * The registration [getDatabase] consumes, in chain order. TASK-1096
          * AC2: registration stays two hand-kept lists on purpose (the test's
          * ALL_MIGRATIONS is the independent check that production registered
@@ -310,7 +323,7 @@ abstract class AppDatabase : RoomDatabase() {
             MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13,
             MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17,
             MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21,
-            MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24,
+            MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25,
         )
 
         fun getDatabase(context: Context): AppDatabase {

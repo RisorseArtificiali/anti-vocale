@@ -54,7 +54,7 @@ private val ALL_MIGRATIONS = arrayOf(
     AppDatabase.MIGRATION_15_16, AppDatabase.MIGRATION_16_17, AppDatabase.MIGRATION_17_18,
     AppDatabase.MIGRATION_18_19, AppDatabase.MIGRATION_19_20,
     AppDatabase.MIGRATION_20_21, AppDatabase.MIGRATION_21_22, AppDatabase.MIGRATION_22_23,
-    AppDatabase.MIGRATION_23_24,
+    AppDatabase.MIGRATION_23_24, AppDatabase.MIGRATION_24_25,
 )
 
 /** NOT NULL sessions columns the exported schemas declare WITHOUT a SQL
@@ -99,6 +99,7 @@ class AppDatabaseMigrationTest {
         File(dbFile.parentFile, "mig-17-23.db").delete()
         File(dbFile.parentFile, "mig-21-23.db").delete()
         File(dbFile.parentFile, "mig-22-23.db").delete()
+        File(dbFile.parentFile, "mig-24-25.db").delete()
     }
 
     @Test
@@ -234,6 +235,58 @@ class AppDatabaseMigrationTest {
         }
         val updated = runBlocking { db!!.logDao().getByTaskId("task-1") }
         assertEquals("no_timeline", updated!!.speakerSkipReason)
+    }
+
+    /**
+     * MIGRATION_24_25 (TASK-1316 slice 2) must run, preserve rows, and
+     * default the day-only flag false. The fixture is a REAL v24 file
+     * built from the exported 24.json with a row whose originTimestampMs
+     * already carries a value (the column exists since 17_18): the 24->25
+     * hop must keep it verbatim while originDayOnly reads its DEFAULT 0
+     * (a v24 row never knew the flag).
+     */
+    @Test
+    fun migrate_24_to_25_preservesRowAndPassesSchemaValidation() {
+        createAtExportedVersion("mig-24-25.db", 24)
+        FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(context.getDatabasePath("mig-24-25.db").absolutePath)
+                .callback(object : SupportSQLiteOpenHelper.Callback(24) {
+                    override fun onCreate(db: SupportSQLiteDatabase) = Unit
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build())
+            .let { helper ->
+                helper.writableDatabase.use { raw ->
+                    // The v24 NOT NULL-without-default columns must be named
+                    // (isPartial, failedChunkCount since v3; switchedToSibling
+                    // since v16; resultInParts since v22; segmentsInParts
+                    // since v23), mirroring seedLegacyRows's rule for this
+                    // version band.
+                    raw.execSQL(
+                        "INSERT INTO logs (id, timestamp, taskId, type, status, prompt, result, " +
+                            "durationMs, audioDurationSeconds, isPartial, failedChunkCount, " +
+                            "switchedToSibling, resultInParts, segmentsInParts, originTimestampMs) VALUES " +
+                            "('origin-1', 1006, 't-origin', 'AUDIO', 'SUCCESS', '', 'testo', 5, 1.0, 0, 0, 0, 0, 0, 1760000000000)")
+                }
+                helper.close()
+            }
+        db = Room.databaseBuilder(context, AppDatabase::class.java, "mig-24-25.db")
+            .addMigrations(*ALL_MIGRATIONS)
+            .allowMainThreadQueries()
+            .build()
+
+        val row = runBlocking { db!!.logDao().getByTaskId("t-origin") }
+        assertNotNull("the v24 row must survive the 24->25 hop", row)
+        assertEquals("the existing origin moment must survive verbatim",
+            1_760_000_000_000L, row!!.originTimestampMs)
+        assertFalse("originDayOnly must default false for pre-v25 rows", row.originDayOnly)
+
+        runBlocking {
+            db!!.logDao().update(row.copy(originDayOnly = true))
+        }
+        val updated = runBlocking { db!!.logDao().getByTaskId("t-origin") }
+        assertTrue("the flag round-trips after the migration", updated!!.originDayOnly)
     }
 
     /** MIGRATION_7_8 (GH #92) must run, preserve rows, and default null. */

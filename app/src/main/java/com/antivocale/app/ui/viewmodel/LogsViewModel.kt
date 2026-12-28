@@ -144,8 +144,10 @@ data class LogEntry(
     val switchedToSibling: Boolean = false,
     /** TASK-1040: when the ORIGINAL voice message was sent/recorded, when
      *  the source exposed an honest moment (see LogEntity's twin); null on
-     *  rows whose source has none. */
+     *  rows whose source has none. TASK-1316: [originDayOnly] true means
+     *  the value knows the day alone (see LogEntity's twin law). */
     val originTimestampMs: Long? = null,
+    val originDayOnly: Boolean = false,
     /** TASK-1122 (GH #190): true when [result] is only the inline prefix of
      *  a spilled transcript (see LogEntity's twin). Display surfaces render
      *  the prefix by design; copy/share arms that need the whole text go
@@ -1641,8 +1643,13 @@ class LogsViewModel @Inject constructor(
             }
             // TASK-1040: the original-message moment is user-visible
             // lineage like the sender label; a re-run must not lose it.
+            // TASK-1316: the day-only flag rides beside it (a re-run of a
+            // day-only origin must not render midnight).
             originalEntry.originTimestampMs?.let {
                 putExtra(InferenceService.EXTRA_ORIGIN_TIMESTAMP_MS, it)
+            }
+            if (originalEntry.originDayOnly) {
+                putExtra(InferenceService.EXTRA_ORIGIN_DAY_ONLY, true)
             }
             // TASK-1084: the declared count reaches the diarization pass as
             // the dendrogram cut; 0 (or absent) keeps the automatic pass.

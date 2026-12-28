@@ -2146,10 +2146,12 @@ fun LogEntryItem(
                 // TASK-1040: the ORIGINAL message moment, when the source
                 // carried one (distinct from the transcription time the
                 // collapsed relative label shows). Hidden when null: the
-                // value is never fabricated.
+                // value is never fabricated. TASK-1316: a day-only origin
+                // renders the date with no time (the flag suppresses the
+                // hour; midnight is a storage convention, never shown).
                 log.originTimestampMs?.let { originMs ->
-                    val originTime = remember(originMs, context) {
-                        formatFullTimestamp(originMs, context)
+                    val originTime = remember(originMs, log.originDayOnly, context) {
+                        formatFullTimestamp(originMs, context, log.originDayOnly)
                     }
                     Text(
                         text = stringResource(R.string.history_origin_timestamp, originTime),
@@ -3040,19 +3042,30 @@ private fun formatRelativeTime(timestamp: Long, context: Context): String {
     }
 }
 
-// Format full timestamp: "Today 14:32" or "Mar 2, 14:32"
-private fun formatFullTimestamp(timestamp: Long, context: Context): String {
+// Format full timestamp: "Today 14:32" or "Mar 2, 14:32"; day-only (TASK-1316):
+// "Today" or "Mar 2", a date with NO time leg (never midnight, never an
+// invented hour). A day-only value is the day's UTC START: its calendar day
+// is read back in UTC (code-review finding: a device-zone read shifts the
+// DATE by one after travel, and the day is the entire payload), while the
+// "today" comparison stays the user's own day.
+internal fun formatFullTimestamp(timestamp: Long, context: Context, dayOnly: Boolean = false): String {
     val date = Date(timestamp)
     val now = Date(System.currentTimeMillis())
-    val cal1 = Calendar.getInstance().apply { time = date }
-    val cal2 = Calendar.getInstance().apply { time = now }
+    val dayCal = Calendar.getInstance().apply {
+        time = date
+        if (dayOnly) timeZone = java.util.TimeZone.getTimeZone("UTC")
+    }
+    val nowCal = Calendar.getInstance().apply { time = now }
     val locale = context.resources.configuration.locales.get(0)
-    val timeFormat = SimpleDateFormat("HH:mm", locale)
-    return if (cal1.get(Calendar.DAY_OF_YEAR) == cal2.get(Calendar.DAY_OF_YEAR) &&
-        cal1.get(Calendar.YEAR) == cal2.get(Calendar.YEAR)) {
-        "${context.getString(R.string.today)} ${timeFormat.format(date)}"
+    return if (dayCal.get(Calendar.DAY_OF_YEAR) == nowCal.get(Calendar.DAY_OF_YEAR) &&
+        dayCal.get(Calendar.YEAR) == nowCal.get(Calendar.YEAR)) {
+        if (dayOnly) context.getString(R.string.today)
+        else "${context.getString(R.string.today)} ${SimpleDateFormat("HH:mm", locale).format(date)}"
     } else {
-        SimpleDateFormat("MMM d, HH:mm", locale).format(date)
+        if (dayOnly) SimpleDateFormat("MMM d", locale)
+            .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
+            .format(date)
+        else SimpleDateFormat("MMM d, HH:mm", locale).format(date)
     }
 }
 

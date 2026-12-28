@@ -206,6 +206,9 @@ object BackupHistoryCodec {
             // TASK-1040's column joins after the format shipped; a missing
             // key on import reads null (backwards compatible, no version bump).
             .put("originTimestampMs", row.originTimestampMs ?: JSONObject.NULL)
+            // TASK-1316's column: same story, false default (a pre-v25
+            // export's moments were all full moments).
+            .put("originDayOnly", row.originDayOnly)
     }
 
     /** The inverse: a missing key reads the entity's own default (never a silent 0-vs-null swap). */
@@ -242,5 +245,6 @@ object BackupHistoryCodec {
         contentHash = if (o.isNull("contentHash")) null else o.optString("contentHash"),
         switchedToSibling = o.optBoolean("switchedToSibling", false),
         originTimestampMs = if (o.isNull("originTimestampMs")) null else o.optLong("originTimestampMs"),
+        originDayOnly = o.optBoolean("originDayOnly", false),
     )
 }

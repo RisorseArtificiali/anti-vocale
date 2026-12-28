@@ -76,7 +76,8 @@ class TranscriptionOrchestratorQueueStatusTest {
     fun `logQueued carries the origin timestamp through to the row`() = runTest {
         // TASK-1040: the original-message moment rides the insert verbatim;
         // absent input stays null (never the enqueue time, never the
-        // staged copy's time).
+        // staged copy's time). TASK-1316: the day-only flag rides beside
+        // it (a day-only moment must not render as midnight on the row).
         val logDao = mockk<LogDao>(relaxed = true)
         val orchestrator = orchestrator(logDao)
 
@@ -86,14 +87,25 @@ class TranscriptionOrchestratorQueueStatusTest {
             filePath = "/tmp/a.wav",
             originTimestampMs = 1_789_999_000_000L,
         )
+        orchestrator.logQueued(
+            taskId = "task-day-only",
+            requestType = "audio",
+            originTimestampMs = 1_765_253_760_000L,
+            originDayOnly = true,
+        )
         orchestrator.logQueued(taskId = "task-no-origin", requestType = "audio")
 
         val inserts = mutableListOf<com.antivocale.app.data.local.LogEntity>()
-        coVerify(exactly = 2) { logDao.insert(capture(inserts)) }
+        coVerify(exactly = 3) { logDao.insert(capture(inserts)) }
         val originRow = inserts.first { it.taskId == "task-origin" }
         assertEquals(1_789_999_000_000L, originRow.originTimestampMs)
+        assertFalse(originRow.originDayOnly)
+        val dayOnlyRow = inserts.first { it.taskId == "task-day-only" }
+        assertEquals(1_765_253_760_000L, dayOnlyRow.originTimestampMs)
+        assertTrue(dayOnlyRow.originDayOnly)
         val noOriginRow = inserts.first { it.taskId == "task-no-origin" }
         assertNull(noOriginRow.originTimestampMs)
+        assertFalse(noOriginRow.originDayOnly)
     }
 
     @Test

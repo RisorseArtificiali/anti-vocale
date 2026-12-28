@@ -7,7 +7,6 @@ import android.provider.OpenableColumns
 import com.antivocale.app.BuildConfig
 import org.json.JSONArray
 import org.json.JSONObject
-import java.time.LocalDate
 
 /**
  * TASK-1316 slice 1: the share-URI shape probe, the debug-build instrument
@@ -154,21 +153,12 @@ object ShareUriShapeProbe {
 
     /** The parsed ISO date when the name embeds a plausible YYYYMMDD run
      *  (the WhatsApp voice-note naming family), null otherwise: an
-     *  8-digit run that is not a real date is not a date. */
-    internal fun dateInNameOrNull(displayName: String): String? {
-        for (match in Regex("\\d{8}").findAll(displayName)) {
-            val digits = match.value
-            val year = digits.substring(0, 4).toInt()
-            if (year !in 2000..2099) continue
-            val date = try {
-                LocalDate.of(year, digits.substring(4, 6).toInt(), digits.substring(6, 8).toInt())
-            } catch (e: java.time.DateTimeException) {
-                continue
-            }
-            return date.toString()
-        }
-        return null
-    }
+     *  8-digit run that is not a real date is not a date. TASK-1316
+     *  slice 2: the parser itself moved to [com.antivocale.app.util.SourceDay]
+     *  (the production origin reads the same names); the probe's recorded
+     *  shape is byte-identical through the delegation. */
+    internal fun dateInNameOrNull(displayName: String): String? =
+        com.antivocale.app.util.SourceDay.yyyymmddDayOrNull(displayName)?.toString()
 
     /** The extension tails the record may carry: a PRIVACY bound, not a
      *  taxonomy. Everything after a name's last dot can be a name word
