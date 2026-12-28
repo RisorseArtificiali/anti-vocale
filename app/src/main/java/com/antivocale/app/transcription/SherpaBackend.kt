@@ -24,6 +24,7 @@ import com.antivocale.app.data.ModelFamily
 import com.antivocale.app.data.PreferencesManager
 import com.antivocale.app.util.CrashReporter
 import com.antivocale.app.util.NativeKeepAlive
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -768,6 +769,12 @@ class SherpaBackend(
                 keepAlive.start()
                 Log.i(TAG, "'${entry.id}' initialized successfully")
                 Result.success(Unit)
+            } catch (e: CancellationException) {
+                // TASK-1313: the interface contract (an inner cancellation at
+                // the dictionary/biasing reads reaches the cancellation arms,
+                // not BACKEND_LOAD_FAILED; an external cancel already escapes
+                // at the withContext exit).
+                throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to initialize '${entry.id}'", e)
                 Result.failure(TranscriptionException.ModelLoadError(e.message ?: "unknown", e))
@@ -970,6 +977,7 @@ class SherpaBackend(
             // so the JNI handle is freed deterministically, not left to GC finalization.
             var stream: OfflineStream? = null
             try {
+                decodeResultCatching(TAG) {
                 Log.d(TAG, "Transcribing audio: ${samples.size} samples at ${sampleRate}Hz")
 
                 stream = rec.createStream()
@@ -1058,9 +1066,7 @@ class SherpaBackend(
                         else TimedTokens.fromRecognizer(result.tokens, result.timestamps, result.durations),
                     ))
                 }
-            } catch (e: Exception) {
-                Log.e(TAG, "Transcription failed", e)
-                Result.failure(TranscriptionException.NativeError(e.message ?: "unknown", e))
+                }
             } finally {
                 stream?.release()
             }
@@ -1088,6 +1094,10 @@ class SherpaBackend(
             withContext(Dispatchers.IO) {
             var stream: OnlineStream? = null
             try {
+                // TASK-1313: the onPartial callback is the orchestrator's own
+                // suspension point inside the fold; a cancellation surfacing
+                // there rethrows (see decodeResultCatching).
+                decodeResultCatching(TAG) {
                 Log.d(TAG, "Transcribing audio: ${samples.size} samples at ${sampleRate}Hz")
 
                 // createStream(String) arg is HOTWORDS/contextual biasing, NOT
@@ -1165,9 +1175,7 @@ class SherpaBackend(
                         tokens = TimedTokens.fromRecognizer(result.tokens, result.timestamps, FloatArray(0)),
                     ))
                 }
-            } catch (e: Exception) {
-                Log.e(TAG, "Transcription failed", e)
-                Result.failure(TranscriptionException.NativeError(e.message ?: "unknown", e))
+                }
             } finally {
                 stream?.release()
             }
