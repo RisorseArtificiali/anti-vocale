@@ -391,126 +391,132 @@ class LogsViewModel @Inject constructor(
         // TASK-1315: the dialog SPI bridge's LogsViewModel-side handles
         // (long-audio advisory, browse intake, browse-arm duplicate,
         // clear-history confirm). Wire here, unwire in onCleared: the
-        // ExternalImportSpiBridge story. Inert in release: nothing but the
-        // debug receiver's TestSpiOps consults the bridge. The replies
-        // carry STRUCTURAL state only, never transcript text.
-        com.antivocale.app.testing.DialogSpiBridge.wireLogs(this)
-        com.antivocale.app.testing.DialogSpiBridge.longAudio = {
-            pendingLongAudioWarning.value?.let { w ->
-                org.json.JSONObject()
-                    .put("open", true)
-                    .put("durationMinutes", w.durationMinutes)
-                    .put("estimateMinutes", w.estimateMinutes)
-                    .put("isRough", w.isRough)
-                    .put("speakerLabelsAtRisk", w.speakerLabelsAtRisk)
-            } ?: org.json.JSONObject().put("open", false)
-        }
-        com.antivocale.app.testing.DialogSpiBridge.confirmLongAudio = {
-            if (pendingLongAudioWarning.value != null) {
-                confirmLongAudioWarning(); true
-            } else false
-        }
-        com.antivocale.app.testing.DialogSpiBridge.cancelLongAudio = {
-            if (pendingLongAudioWarning.value != null) {
-                cancelLongAudioWarning(); true
-            } else false
-        }
-        com.antivocale.app.testing.DialogSpiBridge.browseIntake = { context, path ->
-            // The browse FAB's own intake on a staged file: copy, hash and
-            // the duration/duplicate gates run exactly as on a pick, so the
-            // gated dialogs appear honestly.
-            transcribeLocalFiles(context, listOf(android.net.Uri.fromFile(java.io.File(path))))
-        }
-        com.antivocale.app.testing.DialogSpiBridge.browseDuplicate = {
-            pendingBrowseDuplicate.value?.let { p ->
-                org.json.JSONObject()
-                    .put("open", true)
-                    .put("existingTaskId", p.existingTaskId)
-                    .put("modelName", p.modelName)
-            } ?: org.json.JSONObject().put("open", false)
-        }
-        com.antivocale.app.testing.DialogSpiBridge.openBrowseDuplicate = {
-            val pending = pendingBrowseDuplicate.value
-            if (pending == null) false else { onBrowseDuplicateOpen(pending); true }
-        }
-        com.antivocale.app.testing.DialogSpiBridge.reprocessBrowseDuplicate = {
-            val pending = pendingBrowseDuplicate.value
-            if (pending == null) false else { reprocessPendingBrowseDuplicate(pending); true }
-        }
-        com.antivocale.app.testing.DialogSpiBridge.clearHistory = {
-            org.json.JSONObject().put("open", _clearHistoryDialogOpen.value)
-        }
-        com.antivocale.app.testing.DialogSpiBridge.openClearHistory = {
-            openClearHistoryDialog(); true
-        }
-        com.antivocale.app.testing.DialogSpiBridge.confirmClearHistory = {
-            if (_clearHistoryDialogOpen.value) { confirmClearHistoryDialog(); true } else false
-        }
-        com.antivocale.app.testing.DialogSpiBridge.cancelClearHistory = {
-            val was = _clearHistoryDialogOpen.value
-            cancelClearHistoryDialog(); was
-        }
-        com.antivocale.app.testing.DialogSpiBridge.shareFormat = {
-            _shareFormatTarget.value?.let {
-                org.json.JSONObject().put("open", true).put("taskId", it)
-            } ?: org.json.JSONObject().put("open", false)
-        }
-        com.antivocale.app.testing.DialogSpiBridge.openShareFormat = { taskId ->
-            // TASK-1315 review F1: the ellipsis-share control the picker
-            // hangs off exists only with the setting on, and the row must
-            // be in the list History can render. Row existence is probed
-            // on the DAO (navHistoryError's own window), never on
-            // `logs.value`: that snapshot is WhileSubscribed-conflated and
-            // freezes when the History tab is not collected, so a wiped or
-            // background-staged row would flip the answer. The expansion
-            // rides nav's own highlight channel, so the dialog composes
-            // now instead of arming a target that pops up later. The
-            // blocking reads are the bridge contract: this handle runs
-            // only on the SPI's Dispatchers.IO lane, never the main thread.
-            if (runBlocking {
-                    logDao.existsInRecentHistoryWindow(taskId) &&
-                        preferencesManager.advancedShareFormats.first()
-                }
-            ) {
-                openShareFormatPicker(taskId)
-                highlightLogEntry(taskId)
-                true
-            } else false
-        }
-        com.antivocale.app.testing.DialogSpiBridge.cancelShareFormat = {
-            val was = _shareFormatTarget.value != null
-            cancelShareFormatPicker(); was
-        }
-        com.antivocale.app.testing.DialogSpiBridge.voices = {
-            _voicesTarget.value?.let {
-                org.json.JSONObject().put("open", true).put("taskId", it)
-            } ?: org.json.JSONObject().put("open", false)
-        }
-        com.antivocale.app.testing.DialogSpiBridge.openVoices = { taskId ->
-            // TASK-1315 review F1, the voices twin: the chip gates on the
-            // row's annotated rendering (speaker-labeled cues), the row
-            // must be in the DAO's recent window (not the conflated
-            // `logs.value` snapshot, the share-format twin's reasoning),
-            // and the dialog composes only on the expanded row; the
-            // expansion rides the highlight channel like the format picker
-            // above, and the blocking reads stay on the SPI's IO lane.
-            if (runBlocking {
-                    logDao.existsInRecentHistoryWindow(taskId) && rowSpeakerAnnotated(taskId)
-                }
-            ) {
-                openVoicesPicker(taskId)
-                highlightLogEntry(taskId)
-                true
-            } else false
-        }
-        com.antivocale.app.testing.DialogSpiBridge.cancelVoices = {
-            val was = _voicesTarget.value != null
-            cancelVoicesPicker(); was
+        // ExternalImportSpiBridge story. TASK-1338: the whole wiring sits
+        // in one BuildConfig.DEBUG gate (the ShareReceiverActivity form),
+        // so release carries no bridge reference at all and R8 strips
+        // the object. The replies carry STRUCTURAL state only, never
+        // transcript text.
+        if (com.antivocale.app.BuildConfig.DEBUG) {
+            com.antivocale.app.testing.DialogSpiBridge.wireLogs(this)
+            com.antivocale.app.testing.DialogSpiBridge.longAudio = {
+                pendingLongAudioWarning.value?.let { w ->
+                    org.json.JSONObject()
+                        .put("open", true)
+                        .put("durationMinutes", w.durationMinutes)
+                        .put("estimateMinutes", w.estimateMinutes)
+                        .put("isRough", w.isRough)
+                        .put("speakerLabelsAtRisk", w.speakerLabelsAtRisk)
+                } ?: org.json.JSONObject().put("open", false)
+            }
+            com.antivocale.app.testing.DialogSpiBridge.confirmLongAudio = {
+                if (pendingLongAudioWarning.value != null) {
+                    confirmLongAudioWarning(); true
+                } else false
+            }
+            com.antivocale.app.testing.DialogSpiBridge.cancelLongAudio = {
+                if (pendingLongAudioWarning.value != null) {
+                    cancelLongAudioWarning(); true
+                } else false
+            }
+            com.antivocale.app.testing.DialogSpiBridge.browseIntake = { context, path ->
+                // The browse FAB's own intake on a staged file: copy, hash and
+                // the duration/duplicate gates run exactly as on a pick, so the
+                // gated dialogs appear honestly.
+                transcribeLocalFiles(context, listOf(android.net.Uri.fromFile(java.io.File(path))))
+            }
+            com.antivocale.app.testing.DialogSpiBridge.browseDuplicate = {
+                pendingBrowseDuplicate.value?.let { p ->
+                    org.json.JSONObject()
+                        .put("open", true)
+                        .put("existingTaskId", p.existingTaskId)
+                        .put("modelName", p.modelName)
+                } ?: org.json.JSONObject().put("open", false)
+            }
+            com.antivocale.app.testing.DialogSpiBridge.openBrowseDuplicate = {
+                val pending = pendingBrowseDuplicate.value
+                if (pending == null) false else { onBrowseDuplicateOpen(pending); true }
+            }
+            com.antivocale.app.testing.DialogSpiBridge.reprocessBrowseDuplicate = {
+                val pending = pendingBrowseDuplicate.value
+                if (pending == null) false else { reprocessPendingBrowseDuplicate(pending); true }
+            }
+            com.antivocale.app.testing.DialogSpiBridge.clearHistory = {
+                org.json.JSONObject().put("open", _clearHistoryDialogOpen.value)
+            }
+            com.antivocale.app.testing.DialogSpiBridge.openClearHistory = {
+                openClearHistoryDialog(); true
+            }
+            com.antivocale.app.testing.DialogSpiBridge.confirmClearHistory = {
+                if (_clearHistoryDialogOpen.value) { confirmClearHistoryDialog(); true } else false
+            }
+            com.antivocale.app.testing.DialogSpiBridge.cancelClearHistory = {
+                val was = _clearHistoryDialogOpen.value
+                cancelClearHistoryDialog(); was
+            }
+            com.antivocale.app.testing.DialogSpiBridge.shareFormat = {
+                _shareFormatTarget.value?.let {
+                    org.json.JSONObject().put("open", true).put("taskId", it)
+                } ?: org.json.JSONObject().put("open", false)
+            }
+            com.antivocale.app.testing.DialogSpiBridge.openShareFormat = { taskId ->
+                // TASK-1315 review F1: the ellipsis-share control the picker
+                // hangs off exists only with the setting on, and the row must
+                // be in the list History can render. Row existence is probed
+                // on the DAO (navHistoryError's own window), never on
+                // `logs.value`: that snapshot is WhileSubscribed-conflated and
+                // freezes when the History tab is not collected, so a wiped or
+                // background-staged row would flip the answer. The expansion
+                // rides nav's own highlight channel, so the dialog composes
+                // now instead of arming a target that pops up later. The
+                // blocking reads are the bridge contract: this handle runs
+                // only on the SPI's Dispatchers.IO lane, never the main thread.
+                if (runBlocking {
+                        logDao.existsInRecentHistoryWindow(taskId) &&
+                            preferencesManager.advancedShareFormats.first()
+                    }
+                ) {
+                    openShareFormatPicker(taskId)
+                    highlightLogEntry(taskId)
+                    true
+                } else false
+            }
+            com.antivocale.app.testing.DialogSpiBridge.cancelShareFormat = {
+                val was = _shareFormatTarget.value != null
+                cancelShareFormatPicker(); was
+            }
+            com.antivocale.app.testing.DialogSpiBridge.voices = {
+                _voicesTarget.value?.let {
+                    org.json.JSONObject().put("open", true).put("taskId", it)
+                } ?: org.json.JSONObject().put("open", false)
+            }
+            com.antivocale.app.testing.DialogSpiBridge.openVoices = { taskId ->
+                // TASK-1315 review F1, the voices twin: the chip gates on the
+                // row's annotated rendering (speaker-labeled cues), the row
+                // must be in the DAO's recent window (not the conflated
+                // `logs.value` snapshot, the share-format twin's reasoning),
+                // and the dialog composes only on the expanded row; the
+                // expansion rides the highlight channel like the format picker
+                // above, and the blocking reads stay on the SPI's IO lane.
+                if (runBlocking {
+                        logDao.existsInRecentHistoryWindow(taskId) && rowSpeakerAnnotated(taskId)
+                    }
+                ) {
+                    openVoicesPicker(taskId)
+                    highlightLogEntry(taskId)
+                    true
+                } else false
+            }
+            com.antivocale.app.testing.DialogSpiBridge.cancelVoices = {
+                val was = _voicesTarget.value != null
+                cancelVoicesPicker(); was
+            }
         }
     }
 
     override fun onCleared() {
-        com.antivocale.app.testing.DialogSpiBridge.unwireLogs(this)
+        if (com.antivocale.app.BuildConfig.DEBUG) {
+            com.antivocale.app.testing.DialogSpiBridge.unwireLogs(this)
+        }
         super.onCleared()
     }
 

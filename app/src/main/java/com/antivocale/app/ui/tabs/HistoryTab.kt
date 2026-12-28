@@ -2664,7 +2664,13 @@ fun LogEntryItem(
                                             }
                                         }
                                         onDispose {
-                                            com.antivocale.app.testing.DialogSpiBridge.pickShareFormat = null
+                                            // TASK-1338: gated like the
+                                            // register write above, or the null
+                                            // write alone keeps the bridge
+                                            // reachable in release.
+                                            if (com.antivocale.app.BuildConfig.DEBUG) {
+                                                com.antivocale.app.testing.DialogSpiBridge.pickShareFormat = null
+                                            }
                                         }
                                     }
                                     androidx.compose.material3.AlertDialog(
@@ -3687,7 +3693,13 @@ private fun VoicesChip(
                     true
                 }
             }
-            onDispose { com.antivocale.app.testing.DialogSpiBridge.pickVoices = null }
+            // TASK-1338: gated like the register write above, or the
+            // null write alone keeps the bridge reachable in release.
+            onDispose {
+                if (com.antivocale.app.BuildConfig.DEBUG) {
+                    com.antivocale.app.testing.DialogSpiBridge.pickVoices = null
+                }
+            }
         }
         AlertDialog(
             modifier = TestTags.dialogRootTag(TestTags.DIALOG_VOICES),

@@ -5,10 +5,13 @@ import org.json.JSONObject
 
 /**
  * TASK-1315: the SPI's bridge to the seven dialog surfaces slice C of
- * TASK-1159 tagged but left without ops. A dumb handle bag exactly like
- * [ExternalImportSpiBridge]: the owning ViewModel or composable registers
- * its read and act handles, the debug SPI drives them, and nothing in
- * release ever consults the object (only TestSpiOps does, so R8 strips it).
+ * TASK-1159 tagged but left without ops. A dumb handle bag in the
+ * [ExternalImportSpiBridge] shape (the twin's own wiring still awaits
+ * the same gate, TASK-1340): the owning ViewModel or composable
+ * registers its read and act handles and the debug SPI drives them;
+ * every production write sits behind a BuildConfig.DEBUG gate
+ * (TASK-1338), so release never references the object at all and R8
+ * strips it.
  *
  * Handle semantics per surface:
  * - the read handle answers the dialog's STRUCTURAL state (which dialog,
@@ -22,9 +25,8 @@ import org.json.JSONObject
  * LogsViewModel (wire in init, unwire in onCleared, the ModelViewModel
  * import-bridge story); deleteConfirm belongs to ModelViewModel;
  * shareFormat/voices register from their History row composition and
- * shareDuplicate from ShareReceiverActivity's dialog surface, both
- * debug-gated writes (the ToastCompat recording convention: release never
- * touches the bridge).
+ * shareDuplicate from ShareReceiverActivity's dialog surface (the
+ * ToastCompat recording convention's provenance).
  */
 internal object DialogSpiBridge {
 

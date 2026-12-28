@@ -482,42 +482,46 @@ class ModelViewModel @Inject constructor(
         // TASK-1315: the delete confirm's bridge handles (the same wire in
         // init / unwire in onCleared story). The arm derivation mirrors the
         // ModelTab call site's predicates: blocked = transcribing on the
-        // active model variant, confirm arm otherwise.
-        com.antivocale.app.testing.DialogSpiBridge.wireModels(this)
-        fun pendingDelete() = _catalogStates.value.entries.firstOrNull { it.value.showDeleteDialog }
-        com.antivocale.app.testing.DialogSpiBridge.deleteConfirm = {
-            val pending = pendingDelete()
-            if (pending == null) {
-                org.json.JSONObject().put("open", false)
-            } else {
-                val transcribing = com.antivocale.app.service.InferenceService.isTranscribing.value
-                val variantActive = isDeleteVariantActive(pending.key, pending.value.variantToDelete)
-                org.json.JSONObject()
-                    .put("open", true)
-                    .put("entryId", pending.key)
-                    .put("variantName", pending.value.variantToDelete ?: "")
-                    .put("arm", if (transcribing && variantActive) "blocked" else "confirm")
-                    .put("transcribing", transcribing)
+        // active model variant, confirm arm otherwise. TASK-1338: the
+        // wiring sits in one BuildConfig.DEBUG gate (the LogsViewModel
+        // twin), so release carries no bridge reference.
+        if (BuildConfig.DEBUG) {
+            com.antivocale.app.testing.DialogSpiBridge.wireModels(this)
+            fun pendingDelete() = _catalogStates.value.entries.firstOrNull { it.value.showDeleteDialog }
+            com.antivocale.app.testing.DialogSpiBridge.deleteConfirm = {
+                val pending = pendingDelete()
+                if (pending == null) {
+                    org.json.JSONObject().put("open", false)
+                } else {
+                    val transcribing = com.antivocale.app.service.InferenceService.isTranscribing.value
+                    val variantActive = isDeleteVariantActive(pending.key, pending.value.variantToDelete)
+                    org.json.JSONObject()
+                        .put("open", true)
+                        .put("entryId", pending.key)
+                        .put("variantName", pending.value.variantToDelete ?: "")
+                        .put("arm", if (transcribing && variantActive) "blocked" else "confirm")
+                        .put("transcribing", transcribing)
+                }
             }
-        }
-        com.antivocale.app.testing.DialogSpiBridge.openDeleteConfirm = { entryId, variantName ->
-            // TASK-1315 review F2: the ModelTab call site passes only variants of the
-            // entry's offered list, so the gate is the catalog's own
-            // declaration (built-ins and seeded externals), never the swept
-            // UI-state map: a name the entry does not offer must not open a
-            // dialog no card would ever show.
-            if (BundledCatalog.byId(entryId)
-                    ?.variant(variantName) != null) {
-                showDeleteDialog(entryId, variantName); true
-            } else false
-        }
-        com.antivocale.app.testing.DialogSpiBridge.confirmDelete = {
-            val pending = pendingDelete()
-            if (pending == null) false else { confirmDelete(pending.key); true }
-        }
-        com.antivocale.app.testing.DialogSpiBridge.dismissDelete = {
-            val pending = pendingDelete()
-            if (pending == null) false else { dismissDeleteDialog(pending.key); true }
+            com.antivocale.app.testing.DialogSpiBridge.openDeleteConfirm = { entryId, variantName ->
+                // TASK-1315 review F2: the ModelTab call site passes only variants of the
+                // entry's offered list, so the gate is the catalog's own
+                // declaration (built-ins and seeded externals), never the swept
+                // UI-state map: a name the entry does not offer must not open a
+                // dialog no card would ever show.
+                if (BundledCatalog.byId(entryId)
+                        ?.variant(variantName) != null) {
+                    showDeleteDialog(entryId, variantName); true
+                } else false
+            }
+            com.antivocale.app.testing.DialogSpiBridge.confirmDelete = {
+                val pending = pendingDelete()
+                if (pending == null) false else { confirmDelete(pending.key); true }
+            }
+            com.antivocale.app.testing.DialogSpiBridge.dismissDelete = {
+                val pending = pendingDelete()
+                if (pending == null) false else { dismissDeleteDialog(pending.key); true }
+            }
         }
         // Set up auto-unload callback
         llmManager.setOnAutoUnloadCallback {
@@ -2664,8 +2668,11 @@ class ModelViewModel @Inject constructor(
 
     override fun onCleared() {
         super.onCleared()
+        // TASK-1340: this twin bridge's own gate is still pending.
         ExternalImportSpiBridge.unwire(this)
-        com.antivocale.app.testing.DialogSpiBridge.unwireModels(this)
+        if (BuildConfig.DEBUG) {
+            com.antivocale.app.testing.DialogSpiBridge.unwireModels(this)
+        }
         llmManager.setOnAutoUnloadCallback(null)
         llmManager.setOnExternalLoadCallback(null)
     }
