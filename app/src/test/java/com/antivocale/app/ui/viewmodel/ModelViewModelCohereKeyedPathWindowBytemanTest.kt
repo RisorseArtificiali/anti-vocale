@@ -4,13 +4,9 @@ import android.app.Application
 import android.content.Context
 import com.antivocale.app.byteman.BytemanSandboxRunner
 import com.antivocale.app.data.ActiveModelRepository
-import com.antivocale.app.data.ExternalModelRecord
-import com.antivocale.app.data.ExternalModelSource
 import com.antivocale.app.data.ExternalModelStore
 import com.antivocale.app.data.FakeExternalRecordsProvider
-import com.antivocale.app.data.ModelFamily
 import com.antivocale.app.data.PreferencesManagerImpl
-import com.antivocale.app.testing.RepoFiles
 import com.antivocale.app.testing.TempDataStoreRule
 import com.antivocale.app.testing.attachBundledCatalog
 import com.antivocale.app.testing.await
@@ -24,19 +20,13 @@ import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import kotlinx.coroutines.withContext
 import org.junit.After
-import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -46,51 +36,27 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
 /**
- * TASK-1310 CohereKeyedPathWindow: the deterministic proof of the keyed
- * commit-to-cache window the cohere card kept after TASK-1298 (the six
- * keyed entries) and TASK-1301 (the generic llm path). The REAL
- * [PreferencesManagerImpl.saveSherpaModelPath] commits the KEYED
- * preference in two steps: the DataStore edit and, one resumption later,
- * the in-memory cache update that [ModelViewModel.refreshCatalogEntry]'s
- * keyed fallback serves through the flow's onStart seed. The cohere entry
- * stayed outside the path collector's combine, so no fresh sweep ever
- * followed ANY keyed write for it (the orchestrator's corrupt-sibling
- * heal, deleteModel's keyed arm, ModelActivator's headless
- * activateCatalog, the debug SPI op): a records sweep starting inside
- * that window read the PRE-WRITE cached path and its publication was the
- * last word until the next trigger. The pin's writer is heal-shaped (a
- * keyed save of a validating sibling variant DIR, exactly what
- * TranscriptionOrchestrator's heal persists), and the visible failure is
- * the card regressing from the sibling dir back to the corrupt variant's
- * dir.
+ * TASK-1310 CohereKeyedPathWindow, in the TASK-1322 structural form
+ * (coordinator directive 00:21). History: this pin opened the keyed
+ * cohere write's commit-to-cache window with a Byteman park and proved,
+ * through a records sweep fired inside the held window, that the
+ * sweep-facing lane could never pin the pre-write path (the behavioral
+ * proof; see the TASK-1310 notes and git history). TASK-1322 closed the
+ * window at its cause: the cache refresh now rides inside the edit's
+ * transform, so the parked proof became dead code on the fixed tree and
+ * was REMOVED.
  *
- * The fixtures sit OUTSIDE the entry's storage root on purpose: the
- * saved-path join (savedPathInfo) validates a legacy-layout dir anywhere,
- * while the storage-dir scan cannot see it, so the card's modelPath and
- * downloadedVariants derive from the saved-path join ALONE and the pin
- * observes exactly that lane.
- *
- * The fake cannot show this window (its write is one atomic StateFlow
- * assignment), so the pin runs the real impl over [TempDataStoreRule]'s
- * temp DataStore, a harness mirroring ModelViewModelUseModelPersistenceTest's
- * (the pin family's deliberate near-copy convention), and
- * opens the production window with the rules.btm park at INVOKE of the
- * cache update inside saveSherpaModelPath, KEYED ON THE ENTRYID ARGUMENT
- * (a rule without that guard would park any test's unrelated keyed
- * write): the writer is held strictly after the commit and strictly
- * before the cache write. The pin then waits for the committed value on a
- * real collector of the keyed flow (the emission the fixed tree's
- * collector rides; the unfixed tree has no other observable fresh
- * publication), fires the records mutation inside the still-open window,
- * proves that sweep ran through the linked-presence publication, and
- * asserts that publication landed while the writer was STILL parked (the
- * guard whose absence on the 1298 pin is TASK-1304; a delayed sweep would
- * read the post-release cache and green this pin vacously). Red on the
- * unfixed tree: the records sweep re-pins the old dir. The park bound (8s)
- * outlasts the records sweep's ride to the entry by orders of magnitude;
- * the held marker set before the wait is the rule-health signal (the
- * TASK-387 pattern), and [BytemanSandboxRunner] because the hook classes
- * are Robolectric-sandboxed.
+ * The standing proof is structural, in the canary + window-silent form
+ * whose mechanics and rationale live canonically in
+ * PreferencesManagerWriteTimeCacheWindowBytemanTest's KDoc and in the
+ * rules.btm header: the canary must fire so a dead agent or dead rule
+ * text fails loudly, and the window flag must stay silent. This class
+ * keeps its own property constants, the repo's self-contained-pin
+ * convention. The write's landing is still observed through the cohere
+ * card over the saved-path join (the lane this task originally pinned),
+ * and each run prints a [byteman-branch] marker with the observed
+ * canary/window states for the XML audit. [BytemanSandboxRunner] because
+ * the hook classes are Robolectric-sandboxed.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(BytemanSandboxRunner::class)
@@ -98,11 +64,10 @@ import org.robolectric.annotation.Config
 class ModelViewModelCohereKeyedPathWindowBytemanTest : ViewModelTeardownTest() {
 
     private companion object {
-        /** Mirrors the rule's waitFor bound in rules.btm (one number lives
-         *  there); the writer-release wait and the drift guard below read it. */
-        const val PARK_MS = 8_000L
-        const val ARM_PROPERTY = "byteman.1310.writer"
-        const val HELD_PROPERTY = "byteman.1310.writer.held"
+        const val CANARY_ARM = "byteman.1322.canary"
+        const val CANARY_HIT = "byteman.1322.canary.hit"
+        const val SAVE_WINDOW_ARM = "byteman.1322.window.save"
+        const val SAVE_WINDOW_HIT = "byteman.1322.window.save.hit"
     }
 
     private val testDispatcher = StandardTestDispatcher()
@@ -120,45 +85,27 @@ class ModelViewModelCohereKeyedPathWindowBytemanTest : ViewModelTeardownTest() {
     /** The mocked Context wrapping the Robolectric app's filesDir. */
     private val mockContext: Context by lazy { mockStrContext(ds.context.filesDir) }
 
-    /** The keyed flow's latest emission, mirrored on a real collector so
-     *  the chain state below reads it synchronously (a suspend read here
-     *  would ride the test scheduler's virtual clock; the TASK-1271
-     *  state-render lesson). The commit inside the window is observable on
-     *  this mirror while the cache still serves the old value. */
-    @Volatile
-    private var observedKeyedPath: String? = null
-
     @Before
     fun setup() {
         assumeTrue(System.getProperty("byteman.agent") == "true")
         Dispatchers.setMain(testDispatcher)
         attachBundledCatalog(mockContext)
-        System.clearProperty(HELD_PROPERTY)
-        assertRuleParksMatchParkMs()
+        clearRuleProperties()
     }
 
-    /** The settle and release waits ride on [PARK_MS] matching the rule's
-     *  waitFor bound; a drifted bound would close the window early (or hold
-     *  the writer past every wait) and green or red the pin for the wrong
-     *  reason, so the drift itself fails the test. The read goes through the
-     *  ONE repo-file locator, on the SOURCE file the agent scripts from
-     *  (the processed classpath copy can go stale), riding Dispatchers.IO
-     *  (the @Before runs on the test Main thread). */
-    private fun assertRuleParksMatchParkMs() {
-        val rules = runBlocking {
-            withContext(Dispatchers.IO) { RepoFiles.readText("src/test/resources/byteman/rules.btm") }
-        }
-        val bound = Regex("""waitFor\("byteman\.1310\.writer\.hold",\s*(\d+)\)""").find(rules)
-            ?: throw AssertionError("no waitFor bound for byteman.1310.writer.hold in rules.btm")
-        assertEquals("rules.btm park bound drifted from PARK_MS for the 1310 writer rule",
-            PARK_MS, bound.groupValues[1].toLong())
-    }
-
+    /** A red mid-test exit must not leave the arms or the one-shot hits
+     *  set for the next byteman class in the same JVM. */
     @After
-    fun disarmRule() {
-        System.clearProperty(ARM_PROPERTY)
-        System.clearProperty(HELD_PROPERTY)
+    fun disarmRules() = clearRuleProperties()
+
+    private fun clearRuleProperties() {
+        System.clearProperty(CANARY_ARM)
+        System.clearProperty(CANARY_HIT)
+        System.clearProperty(SAVE_WINDOW_ARM)
+        System.clearProperty(SAVE_WINDOW_HIT)
     }
+
+    private fun fired(hit: String?) = if (hit != null) "engaged" else "silent"
 
     private fun buildViewModel(): ModelViewModel {
         val store = ExternalModelStore(prefs)
@@ -190,20 +137,10 @@ class ModelViewModelCohereKeyedPathWindowBytemanTest : ViewModelTeardownTest() {
     private fun cohereDownloaded(): Set<String> =
         viewModel.catalogStates.value[BuiltInBackendIds.COHERE_TRANSCRIBE]?.downloadedVariants ?: emptySet()
 
-    /** The hops this pin's failure must name, all SYNCHRONOUS reads: the
-     *  window's observable sides (the park marker, the writer job, the flow
-     *  emission mirror) plus the two shared-chain staples (records, the
-     *  catalog state). The paths render relative to the test's filesDir
-     *  sandbox; the content contract for public CI logs. */
+    /** The hops a convergence-await failure must name (the catalog
+     *  states); the paths render as file names only, the content contract
+     *  for public CI logs. */
     private fun chainState(): String = buildString {
-        append("parked=").append(System.getProperty(HELD_PROPERTY) != null)
-        append('\n')
-        append("keyedObserved=").append(observedKeyedPath?.let { path ->
-            File(path).relativeToOrNull(ds.context.filesDir)?.path ?: File(path).name
-        } ?: "null")
-        append('\n')
-        append("provider.records=").append(recordsProvider.records.value.size).append(" records")
-        append('\n')
         append("catalogStates=")
         viewModel.catalogStates.value.entries
             .joinTo(this, separator = ", ") { (id, s) ->
@@ -215,19 +152,6 @@ class ModelViewModelCohereKeyedPathWindowBytemanTest : ViewModelTeardownTest() {
         what: String,
         predicate: suspend () -> Boolean,
     ) = await(what, state = ::chainState, predicate = predicate)
-
-    /** The commit-mirror await must land inside the park: a mirror update
-     *  after the park self-released means this run never held the window
-     *  open while the records sweep read, so the pin discriminated nothing
-     *  and the inversion itself fails the test. The 250ms slack covers the
-     *  awaits' 20ms poll granularity. */
-    private fun assertCommitLandedInsideThePark(parkedAt: Long) {
-        val freshAt = System.currentTimeMillis()
-        assertTrue(
-            "timing inversion: the committed write took ${freshAt - parkedAt}ms to reach the " +
-                "mirror, past the ${PARK_MS}ms park, so this run discriminated nothing",
-            freshAt - parkedAt < PARK_MS + 250)
-    }
 
     /** A validating legacy-layout dir for one cohere variant, OUTSIDE the
      *  entry's storage root: savedPathInfo's join validates it, the
@@ -246,113 +170,38 @@ class ModelViewModelCohereKeyedPathWindowBytemanTest : ViewModelTeardownTest() {
     }
 
     @Test
-    fun `a records sweep inside the keyed commit window cannot pin the pre-write path`() = runTest {
+    fun `the cohere keyed writer carries no edit-then-cache window`() = runTest {
         val oldDir = legacyCohereDir("nano-en")
         val newDir = legacyCohereDir("nano-it")
         // Seed the pre-write state through the REAL write path (DataStore
-        // and cache agree on the old dir before the window opens).
+        // and cache agree on the old dir before anything is armed).
         prefs.saveSherpaModelPath(BuiltInBackendIds.COHERE_TRANSCRIBE, oldDir.absolutePath)
         viewModel = buildViewModel()
         awaitChain("the cohere card shows the seeded dir") {
             cohereModelPath() == oldDir.absolutePath && "nano-en" in cohereDownloaded()
         }
-        // The mirror rides the real keyed flow (onStart cache seed, then
-        // the DataStore emissions): the old dir now, the new one the moment
-        // the pin's write commits, even while the cache still serves the
-        // old value.
-        applicationScope.launch(Dispatchers.IO) {
-            prefs.sherpaModelPath(BuiltInBackendIds.COHERE_TRANSCRIBE).collect { observedKeyedPath = it }
-        }
 
-        // Open the production window. The pin's save is the only keyed
-        // cohere write while armed; the rule parks it after the DataStore
-        // commit (the emission is out) and before the cache update.
-        System.setProperty(ARM_PROPERTY, "true")
-        val writer: Job = applicationScope.launch(Dispatchers.IO) {
-            prefs.saveSherpaModelPath(BuiltInBackendIds.COHERE_TRANSCRIBE, newDir.absolutePath)
-        }
-        awaitChain("the writer parked inside the commit-to-cache window") {
-            System.getProperty(HELD_PROPERTY) != null
-        }
-        val parkedAt = System.currentTimeMillis()
+        System.setProperty(CANARY_ARM, "true")
+        System.setProperty(SAVE_WINDOW_ARM, "true")
+        prefs.saveSherpaModelPath(BuiltInBackendIds.COHERE_TRANSCRIBE, newDir.absolutePath)
 
-        // The committed write is observable while the cache still serves the
-        // old dir. This is the emission the fixed tree's path collector
-        // rides through its cohere member; the unfixed tree has no fresh
-        // publication to await, so the mirror is the one fresh-side signal
-        // that exists on BOTH trees.
-        // Determinism note: the await below observes the KEYED FLOW's
-        // mirror, not the combine, so the records mutation may fire before
-        // the collector has set lastCombinedSavedPaths; the pin stays green
-        // in that interleaving only through the sweep epoch gate (a records
-        // sweep that read the stale map necessarily allocated an older
-        // epoch than the collector's fresh sweep, whose post-commit
-        // publication then wins the in-CAS gate). Copy this await shape
-        // only where that backstop exists.
-        awaitChain("the committed write is out while the cache lags") {
-            observedKeyedPath == newDir.absolutePath && !writer.isCompleted
-        }
-        assertCommitLandedInsideThePark(parkedAt)
-
-        // The records mutation starts inside the STILL-OPEN window: the
-        // sweep carries a start epoch no later publication of this write can
-        // beat and its fallback read is cache-served pre-write. The record
-        // links a PARAKEET variant on purpose: its linked presence can only
-        // come from a sweep that started AFTER this mutation, so awaiting it
-        // below proves the records sweep actually ran and published (the
-        // sweep-ran proof; no disk copy and no saved path exist for it).
-        (recordsProvider.records as MutableStateFlow).value = listOf(linkedParakeetRecord())
-
-        // The sweep-ran proof: parakeet's linked presence is observable
-        // ONLY through the post-mutation records sweep.
-        awaitChain("the records sweep published the linked presence") {
-            viewModel.catalogStates.value[BuiltInBackendIds.PARAKEET]
-                ?.downloadedVariants?.contains(linkedParakeetVariant.name) == true
-        }
-        // Born-here TASK-1304 guard: the linked-presence publication must
-        // have landed while the writer was STILL parked. A records sweep
-        // delayed past the park's self-release reads the post-write cache
-        // and would green this pin vacuously on the fixed and unfixed tree
-        // alike, so the inversion itself fails the test.
+        println("[byteman-branch] 1310-cohere canary=${fired(System.getProperty(CANARY_HIT))}" +
+            " window=${fired(System.getProperty(SAVE_WINDOW_HIT))}")
         assertTrue(
-            "park expired before the records sweep published: the sweep read the " +
-                "post-release cache, so this run discriminated nothing",
-            !writer.isCompleted)
+            "the canary rule did not fire on the writer's edit invoke: the agent or the " +
+                "rule text is dead, so this run proves nothing about the window",
+            System.getProperty(CANARY_HIT) != null)
+        assertNull(
+            "the edit-then-cache window is back in saveSherpaModelPath's frame: the cache " +
+                "update left the edit's transform and the cohere lane's one-shot reads " +
+                "between the commit and the update serve the pre-write path again",
+            System.getProperty(SAVE_WINDOW_HIT))
 
-        // Wait out the park: the writer self-releases at PARK_MS, by which
-        // point the records sweep (fired seconds earlier, milliseconds to
-        // reach the entry) has published whatever it read.
-        awaitChain("the writer released and completed") { writer.isCompleted }
-
-        // Names, not paths, in the asserts: the failure text stays inside
-        // the public-logs content contract (the fixture dir names are
-        // unique in this sandbox, so the name IS the value under test).
-        // A heal-shaped write (the sibling-dir save): the card's modelPath
-        // and the saved-join variant both ride the fresh value.
-        assertEquals("a records sweep inside the commit window must ride post-commit path values",
-            newDir.name, cohereModelPath()?.let { File(it).name })
-        assertEquals("the saved-path join must mark the sibling variant present",
-            true, "nano-it" in cohereDownloaded())
+        // The lane this task originally pinned still lands the heal-shaped
+        // write (names, not paths, in the awaits: the content contract).
+        awaitChain("the sibling dir landed after the arm") {
+            cohereModelPath()?.let { File(it).name } == newDir.name &&
+                "nano-it" in cohereDownloaded()
+        }
     }
-
-    /** The catalog variant the fired record links to: its linked presence
-     *  is the sweep-ran proof, and only a post-mutation records sweep can
-     *  publish it (no disk copy, no saved path). */
-    private val linkedParakeetVariant by lazy {
-        com.antivocale.app.data.catalog.BundledCatalog
-            .byId(BuiltInBackendIds.PARAKEET)!!.variants.first()
-    }
-
-    /** A record linked to that PARAKEET variant: the records emission
-     *  must trigger the sweep without touching any cohere state under
-     *  test. */
-    private fun linkedParakeetRecord(): ExternalModelRecord = ExternalModelRecord(
-        id = "rec-1310", displayName = "1310 cohere window trigger",
-        dir = File(ds.context.filesDir, "external/rec-1310").absolutePath,
-        family = ModelFamily.WHISPER, modelType = "whisper",
-        languages = listOf("tr"), source = ExternalModelSource.LOCAL, sourceUrl = null,
-        files = emptyMap(), sizeBytes = 0L, importedAt = 0L,
-        linkedCatalog = com.antivocale.app.data.LinkedCatalogRef(
-            BuiltInBackendIds.PARAKEET, linkedParakeetVariant.dirName),
-    )
 }

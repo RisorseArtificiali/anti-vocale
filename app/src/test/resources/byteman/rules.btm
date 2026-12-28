@@ -85,32 +85,59 @@ DO java.lang.System.setProperty("byteman.1271.lmlist.held", "1"),
    waitFor("byteman.1271.lmlist.hold", 6000)
 ENDRULE
 
-# TASK-1298 SavedPathWindow: parks the REAL saved-path writer inside the
-# production commit-to-cache window. saveSherpaModelPath commits the
-# DataStore edit first (the emission that fires the ModelViewModel's path
-# collector is already out; the fresh sweep can start and publish) and
-# updates the in-memory cache that refreshCatalogEntry's fallback read
-# serves only afterwards; AT INVOKE updateAndGet is strictly between the
-# two, so a records sweep fired while the writer is parked takes a younger
-# start epoch than the fresh publication and still reads the pre-write
-# cached path. The 8s bound outlasts the records sweep's ride to the
-# gigaam entry (the sweep needs milliseconds; the fresh pin parks for
-# seconds) while every rule-health shape stays the 1271 pattern: the held
-# marker set before the wait is the signal the test awaits, one-shot and
-# property-gated, self-releasing. Bound to saveSherpaModelPath's body so
-# the many other updateAndGet call sites in the impl never consume it.
-RULE park the saved-path writer inside the commit-to-cache window
+# TASK-1322 WriteTimeCacheWindow, structural pin form (coordinator
+# directive 00:21; it replaces the 1298/1310 park rules and the first
+# 1322 park drafts): the window pins no longer park the writer. Each pin
+# arms TWO rules. The CANARY fires at the writer's edit INVOKE, a join
+# point that exists on EVERY tree (edit is a non-inline suspend
+# extension, so its invoke stays in the writer's frame however the fix
+# shapes the body); the test asserts the canary FIRED, so a dead agent or
+# dead rule text is a FAILURE, not a mute pass. The WINDOW flag fires at
+# the edit-then-cache gap's join point (AT INVOKE updateAndGet in the
+# writer's frame); the test asserts it stayed SILENT, and a firing window
+# rule means the two-step edit-then-cache shape is back in the writer's
+# frame (red on the reverted tree). Both are one-shot, property-gated,
+# flag-only: no waitFor, no park, so a reverted tree fails in
+# milliseconds instead of holding the writer. Unkeyed on purpose: a
+# fired flag cannot disturb any caller, and each arming test performs
+# only its own writes.
+RULE canary on the keyed save writer's edit invoke
+CLASS com.antivocale.app.data.PreferencesManagerImpl
+METHOD saveSherpaModelPath
+AT INVOKE edit
+IF java.lang.Boolean.getBoolean("byteman.1322.canary") == true && java.lang.System.getProperty("byteman.1322.canary.hit") == null
+DO java.lang.System.setProperty("byteman.1322.canary.hit", "1")
+ENDRULE
+
+RULE window flag on the keyed save writer's edit-then-cache gap
 CLASS com.antivocale.app.data.PreferencesManagerImpl
 METHOD saveSherpaModelPath
 AT INVOKE updateAndGet
-IF java.lang.Boolean.getBoolean("byteman.1298.writer") == true && java.lang.System.getProperty("byteman.1298.writer.held") == null
-DO java.lang.System.setProperty("byteman.1298.writer.held", "1"),
-   waitFor("byteman.1298.writer.hold", 8000)
+IF java.lang.Boolean.getBoolean("byteman.1322.window.save") == true && java.lang.System.getProperty("byteman.1322.window.save.hit") == null
+DO java.lang.System.setProperty("byteman.1322.window.save.hit", "1")
+ENDRULE
+
+RULE canary on the keyed clear writer's edit invoke
+CLASS com.antivocale.app.data.PreferencesManagerImpl
+METHOD clearSherpaModelPath
+AT INVOKE edit
+IF java.lang.Boolean.getBoolean("byteman.1322.canary") == true && java.lang.System.getProperty("byteman.1322.canary.hit") == null
+DO java.lang.System.setProperty("byteman.1322.canary.hit", "1")
+ENDRULE
+
+RULE window flag on the keyed clear writer's edit-then-cache gap
+CLASS com.antivocale.app.data.PreferencesManagerImpl
+METHOD clearSherpaModelPath
+AT INVOKE updateAndGet
+IF java.lang.Boolean.getBoolean("byteman.1322.window.clear") == true && java.lang.System.getProperty("byteman.1322.window.clear.hit") == null
+DO java.lang.System.setProperty("byteman.1322.window.clear.hit", "1")
 ENDRULE
 
 # TASK-1301 LlmSavedPathWindow: parks the REAL generic-path writer inside
 # the production commit-to-cache window of saveModelPath, the same two-step
-# shape saveSherpaModelPath has above. The DataStore edit commits first (the
+# shape saveSherpaModelPath had before TASK-1322 closed it at the writer
+# (this generic lane keeps the shape: its fix was the consumer-side sweep,
+# not the writer). The DataStore edit commits first (the
 # store emission that fires the ModelViewModel's path collector on the fixed
 # tree is already out) and the in-memory cache that refreshGemmaEntry's
 # fallback read serves updates only afterwards; AT INVOKE updateAndGet is
@@ -132,33 +159,6 @@ AT INVOKE updateAndGet
 IF java.lang.Boolean.getBoolean("byteman.1301.writer") == true && java.lang.System.getProperty("byteman.1301.writer.held") == null
 DO java.lang.System.setProperty("byteman.1301.writer.held", "1"),
    waitFor("byteman.1301.writer.hold", 8000)
-ENDRULE
-
-# TASK-1310 CohereKeyedPathWindow: parks the REAL keyed cohere writer
-# inside the production commit-to-cache window of saveSherpaModelPath, the
-# same two-step shape the 1298 rule opens for the keyed family. The rule is
-# KEYED ON THE ENTRYID ARGUMENT ($1): the cohere lane is the one whose
-# collector-side window this task closes, and an unkeyed park would fire
-# for any test's unrelated keyed write. The DataStore edit commits first
-# (the emission the fixed tree's collector rides through the cohere member
-# is already out) and the in-memory cache that refreshCatalogEntry's keyed
-# fallback read serves updates only afterwards; AT INVOKE updateAndGet is
-# strictly between the two, so a records sweep fired while the writer is
-# parked carries a start epoch no later publication of this write can beat
-# while its fallback read still returns the pre-write cached path (on the
-# unfixed tree no combine member watches this flow at all, so the parked
-# sweep's publication is simply the last word). The 8s bound outlasts the
-# records sweep's ride to the cohere entry by orders of magnitude while
-# every rule-health shape stays the established pattern: the held marker
-# set before the wait is the signal the test awaits, one-shot and
-# property-gated, self-releasing.
-RULE park the cohere keyed writer inside the commit-to-cache window
-CLASS com.antivocale.app.data.PreferencesManagerImpl
-METHOD saveSherpaModelPath
-AT INVOKE updateAndGet
-IF java.lang.Boolean.getBoolean("byteman.1310.writer") == true && java.lang.System.getProperty("byteman.1310.writer.held") == null && $1.equals("cohere-transcribe")
-DO java.lang.System.setProperty("byteman.1310.writer.held", "1"),
-   waitFor("byteman.1310.writer.hold", 8000)
 ENDRULE
 
 # TASK-1301 reopen (completion sweep order): a four-rule rendezvous that

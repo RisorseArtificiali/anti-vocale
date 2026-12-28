@@ -4,13 +4,9 @@ import android.app.Application
 import android.content.Context
 import com.antivocale.app.byteman.BytemanSandboxRunner
 import com.antivocale.app.data.ActiveModelRepository
-import com.antivocale.app.data.ExternalModelRecord
-import com.antivocale.app.data.ExternalModelSource
 import com.antivocale.app.data.ExternalModelStore
 import com.antivocale.app.data.FakeExternalRecordsProvider
-import com.antivocale.app.data.ModelFamily
 import com.antivocale.app.data.PreferencesManagerImpl
-import com.antivocale.app.testing.RepoFiles
 import com.antivocale.app.testing.TempDataStoreRule
 import com.antivocale.app.testing.attachBundledCatalog
 import com.antivocale.app.testing.await
@@ -25,19 +21,13 @@ import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import kotlinx.coroutines.withContext
 import org.junit.After
-import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -47,34 +37,27 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
 /**
- * TASK-1298 SavedPathWindow: the deterministic proof of the commit-to-cache
- * residual the TASK-1271 sweep-epoch KDoc named. The REAL
- * PreferencesManagerImpl commits a saved-path write in two steps: the
- * DataStore edit (whose emission fires the path collector's fresh sweep
- * immediately) and, one resumption later, the in-memory cache update that
- * [ModelViewModel.refreshCatalogEntry]'s fallback read serves through the
- * flow's onStart seed. A records-triggered sweep that starts inside that
- * window carries the YOUNGER start epoch (it started after the fresh
- * publication) while its per-entry fallback read still returns the
- * PRE-WRITE cached path, so its publication passes the in-CAS epoch gate
- * and pins pre-write presence terminally (the write never re-fires: one
- * emission per write, distinctUntilChanged on both ends).
+ * TASK-1298 SavedPathWindow, in the TASK-1322 structural form (coordinator
+ * directive 00:21). History: this pin opened the REAL
+ * PreferencesManagerImpl save-path write's commit-to-cache window with a
+ * Byteman park and proved, through a records sweep fired inside the held
+ * window, that the sweep-epoch gate made every in-window publication ride
+ * post-commit values (the behavioral proof; see the TASK-1298 notes and
+ * git history). TASK-1322 closed the window at its cause: the cache
+ * refresh now rides inside the edit's transform, so the parked proof
+ * became dead code on the fixed tree and was REMOVED.
  *
- * The fake cannot show this window (its write is one atomic StateFlow
- * assignment: DataStore and cache are the same storage), so the pin runs
- * the real impl over [TempDataStoreRule]'s temp DataStore, the
- * ModelViewModelUseModelPersistenceTest harness, and opens the production
- * window with the rules.btm park at INVOKE of the cache update inside
- * saveSherpaModelPath: the writer is held strictly after the commit and
- * strictly before the cache write. The pin then waits for the fresh
- * publication (proving the fresh sweep's epoch is already the watermark),
- * fires the records mutation inside the still-open window, waits out the
- * park, and asserts the fresh presence survived. Red on the unfixed tree:
- * the records sweep reads the pre-write cache through the fallback and
- * re-pins the legacy variant. The park bound (8s) outlasts the records
- * sweep's ride to the entry by orders of magnitude; the held marker set
- * before the wait is the rule-health signal (the TASK-387 pattern), and
- * [BytemanSandboxRunner] because the hook classes are Robolectric-sandboxed.
+ * The standing proof is structural, in the canary + window-silent form
+ * whose mechanics and rationale live canonically in
+ * PreferencesManagerWriteTimeCacheWindowBytemanTest's KDoc and in the
+ * rules.btm header: the canary must fire so a dead agent or dead rule
+ * text fails loudly, and the window flag must stay silent. This class
+ * keeps its own property constants, the repo's self-contained-pin
+ * convention. The write's landing is still observed through the gigaam
+ * card (the lane this task originally pinned), and each run prints a
+ * [byteman-branch] marker with the observed canary/window states for the
+ * XML audit. [BytemanSandboxRunner] because the hook classes are
+ * Robolectric-sandboxed.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(BytemanSandboxRunner::class)
@@ -82,11 +65,10 @@ import org.robolectric.annotation.Config
 class ModelViewModelSavedPathWindowBytemanTest : ViewModelTeardownTest() {
 
     private companion object {
-        /** Mirrors the rule's waitFor bound in rules.btm (one number lives
-         *  there); the writer-release wait and the drift guard below read it. */
-        const val PARK_MS = 8_000L
-        const val ARM_PROPERTY = "byteman.1298.writer"
-        const val HELD_PROPERTY = "byteman.1298.writer.held"
+        const val CANARY_ARM = "byteman.1322.canary"
+        const val CANARY_HIT = "byteman.1322.canary.hit"
+        const val SAVE_WINDOW_ARM = "byteman.1322.window.save"
+        const val SAVE_WINDOW_HIT = "byteman.1322.window.save.hit"
     }
 
     private val testDispatcher = StandardTestDispatcher()
@@ -104,44 +86,27 @@ class ModelViewModelSavedPathWindowBytemanTest : ViewModelTeardownTest() {
     /** The mocked Context wrapping the Robolectric app's filesDir. */
     private val mockContext: Context by lazy { mockStrContext(ds.context.filesDir) }
 
-    /** The saved-path flow's latest emission, mirrored on a real collector
-     *  so the chain state below reads it synchronously (a suspend read here
-     *  would ride the test scheduler's virtual clock and expire the await
-     *  state render instantly; the TASK-1271 state-render lesson). */
-    @Volatile
-    private var observedSavedPath: String? = null
-
     @Before
     fun setup() {
         assumeTrue(System.getProperty("byteman.agent") == "true")
         Dispatchers.setMain(testDispatcher)
         attachBundledCatalog(mockContext)
-        System.clearProperty(HELD_PROPERTY)
-        assertRuleParksMatchParkMs()
+        clearRuleProperties()
     }
 
-    /** The settle and release waits ride on [PARK_MS] matching the rule's
-     *  waitFor bound; a drifted bound would close the window early (or hold
-     *  the writer past every wait) and green or red the pin for the wrong
-     *  reason, so the drift itself fails the test. The read goes through
-     *  the ONE repo-file locator, on the SOURCE file the agent scripts from
-     *  (the processed classpath copy can go stale), riding Dispatchers.IO
-     *  (the @Before runs on the test Main thread). */
-    private fun assertRuleParksMatchParkMs() {
-        val rules = runBlocking {
-            withContext(Dispatchers.IO) { RepoFiles.readText("src/test/resources/byteman/rules.btm") }
-        }
-        val bound = Regex("""waitFor\("byteman\.1298\.writer\.hold",\s*(\d+)\)""").find(rules)
-            ?: throw AssertionError("no waitFor bound for byteman.1298.writer.hold in rules.btm")
-        assertEquals("rules.btm park bound drifted from PARK_MS for the 1298 writer rule",
-            PARK_MS, bound.groupValues[1].toLong())
-    }
-
+    /** A red mid-test exit must not leave the arms or the one-shot hits
+     *  set for the next byteman class in the same JVM. */
     @After
-    fun disarmRule() {
-        System.clearProperty(ARM_PROPERTY)
-        System.clearProperty(HELD_PROPERTY)
+    fun disarmRules() = clearRuleProperties()
+
+    private fun clearRuleProperties() {
+        System.clearProperty(CANARY_ARM)
+        System.clearProperty(CANARY_HIT)
+        System.clearProperty(SAVE_WINDOW_ARM)
+        System.clearProperty(SAVE_WINDOW_HIT)
     }
+
+    private fun fired(hit: String?) = if (hit != null) "engaged" else "silent"
 
     private fun buildViewModel(): ModelViewModel {
         val store = ExternalModelStore(prefs)
@@ -188,20 +153,10 @@ class ModelViewModelSavedPathWindowBytemanTest : ViewModelTeardownTest() {
     private fun gigaamVariants(): Set<String>? =
         viewModel.catalogStates.value[BuiltInBackendIds.GIGAAM]?.downloadedVariants
 
-    /** The hops this pin's failure must name, all SYNCHRONOUS reads: the
-     *  window's observable sides (the park marker, the writer job, the flow
-     *  emission mirror) plus the two shared-chain staples (records, the
-     *  catalog state). The saved path renders relative to the test's
-     *  filesDir sandbox; the content contract for public CI logs. */
+    /** The hops a convergence-await failure must name (the catalog
+     *  states); the content contract for public CI logs keeps the paths
+     *  out. */
     private fun chainState(): String = buildString {
-        append("parked=").append(System.getProperty(HELD_PROPERTY) != null)
-        append('\n')
-        append("savedPathObserved=").append(observedSavedPath?.let { path ->
-            File(path).relativeToOrNull(ds.context.filesDir)?.path ?: File(path).name
-        } ?: "null")
-        append('\n')
-        append("provider.records=").append(recordsProvider.records.value.size).append(" records")
-        append('\n')
         append("catalogStates=")
         viewModel.catalogStates.value.entries
             .joinTo(this, separator = ", ") { (id, s) -> "$id=${s.downloadedVariants}" }
@@ -212,107 +167,40 @@ class ModelViewModelSavedPathWindowBytemanTest : ViewModelTeardownTest() {
         predicate: suspend () -> Boolean,
     ) = await(what, state = ::chainState, predicate = predicate)
 
-    /** The pin only discriminates while the writer is parked: if the fresh
-     *  join landed after the park self-released (a loaded host stretched
-     *  it), the records mutation would fire outside the window and the pin
-     *  would pass vacuously, so the inversion itself fails the test. The
-     *  250ms slack covers the awaits' 20ms poll granularity. */
-    private fun assertFreshJoinLandedInsideThePark(parkedAt: Long) {
-        val freshAt = System.currentTimeMillis()
-        assertTrue(
-            "timing inversion: the fresh join took ${freshAt - parkedAt}ms, " +
-                "past the ${PARK_MS}ms park, so this run discriminated nothing",
-            freshAt - parkedAt < PARK_MS + 250)
-    }
-
     @Test
-    fun `a records sweep inside the writer commit window cannot pin pre-write presence`() = runTest {
+    fun `the saved-path writer carries no edit-then-cache window`() = runTest {
         val legacy = legacyV3Dir()
         val v4 = v4StorageDir()
         // Seed the pre-write state through the REAL write path (DataStore
-        // and cache agree on v3 before the window opens). A direct suspend
-        // call: the DataStore edit runs on the store's own IO scope and
-        // resumes this body, like every real-IO read in these suites.
+        // and cache agree on v3 before anything is armed). A direct
+        // suspend call: the DataStore edit runs on the store's own IO
+        // scope and resumes this body, like every real-IO read in these
+        // suites.
         prefs.saveSherpaModelPath(BuiltInBackendIds.GIGAAM, legacy.absolutePath)
         viewModel = buildViewModel()
         awaitChain("both variants present before the switch") {
             gigaamVariants() == setOf("v3", "v4")
         }
-        // The mirror rides the real flow (onStart cache seed, then the
-        // DataStore emissions): v3 now, v4 the moment the pin's write
-        // commits, even while the cache still serves v3.
-        applicationScope.launch(Dispatchers.IO) {
-            prefs.sherpaModelPath(BuiltInBackendIds.GIGAAM).collect { observedSavedPath = it }
-        }
 
-        // Open the production window. The pin's save is the only gigaam
-        // path write while armed; the rule parks it after the DataStore
-        // commit (the emission is out) and before the cache update.
-        System.setProperty(ARM_PROPERTY, "true")
-        val writer: Job = applicationScope.launch(Dispatchers.IO) {
-            prefs.saveSherpaModelPath(BuiltInBackendIds.GIGAAM, v4.absolutePath)
-        }
-        awaitChain("the writer parked inside the commit-to-cache window") {
-            System.getProperty(HELD_PROPERTY) != null
-        }
-        val parkedAt = System.currentTimeMillis()
+        System.setProperty(CANARY_ARM, "true")
+        System.setProperty(SAVE_WINDOW_ARM, "true")
+        prefs.saveSherpaModelPath(BuiltInBackendIds.GIGAAM, v4.absolutePath)
 
-        // The committed write fires the path collector's fresh sweep while
-        // the cache still serves v3; its publication makes the fresh epoch
-        // the watermark every later sweep must carry fresh input past.
-        awaitChain("the fresh join reverted v3 after the switch") {
+        println("[byteman-branch] 1298-window canary=${fired(System.getProperty(CANARY_HIT))}" +
+            " window=${fired(System.getProperty(SAVE_WINDOW_HIT))}")
+        assertTrue(
+            "the canary rule did not fire on the writer's edit invoke: the agent or the " +
+                "rule text is dead, so this run proves nothing about the window",
+            System.getProperty(CANARY_HIT) != null)
+        assertNull(
+            "the edit-then-cache window is back in saveSherpaModelPath's frame: the cache " +
+                "update left the edit's transform and the saved-path lane's one-shot reads " +
+                "between the commit and the update serve the pre-write path again",
+            System.getProperty(SAVE_WINDOW_HIT))
+
+        // The lane this task originally pinned still lands the write.
+        awaitChain("the switch landed after the arm") {
             gigaamVariants() == setOf("v4")
         }
-        assertFreshJoinLandedInsideThePark(parkedAt)
-
-        // The records mutation starts inside the STILL-OPEN window: the
-        // sweep takes a younger start epoch than the fresh publication
-        // (it starts after it) and its fallback read is cache-served
-        // pre-write v3. The record links a PARAKEET variant on purpose:
-        // its linked presence can only come from a sweep that started
-        // AFTER this mutation (the fresh sweep snapshotted the records
-        // before it), so awaiting it below proves the records sweep
-        // actually ran and published, keeping the pin from going green
-        // vacuously if that trigger ever stops firing sweeps.
-        (recordsProvider.records as MutableStateFlow).value = listOf(linkedParakeetRecord())
-
-        // The sweep-ran proof: parakeet's linked presence is observable
-        // ONLY through the post-mutation records sweep (no disk copy, no
-        // saved path, and the fresh sweep's records snapshot predates the
-        // mutation).
-        awaitChain("the records sweep published the linked presence") {
-            viewModel.catalogStates.value[BuiltInBackendIds.PARAKEET]
-                ?.downloadedVariants?.contains(linkedParakeetVariant.name) == true
-        }
-
-        // Wait out the park: the writer self-releases at PARK_MS, by which
-        // point the records sweep (fired seconds earlier, milliseconds to
-        // reach the entry) has published whatever it read.
-        awaitChain("the writer released and completed") { writer.isCompleted }
-
-        assertEquals("a records sweep inside the commit window must ride post-commit path values",
-            setOf("v4"), gigaamVariants())
     }
-
-    /** The catalog variant the fired record links to: its linked presence
-     *  is the sweep-ran proof, and only a post-mutation records sweep can
-     *  publish it (no disk copy, no saved path, and the fresh sweep's
-     *  records snapshot predates the mutation). */
-    private val linkedParakeetVariant by lazy {
-        com.antivocale.app.data.catalog.BundledCatalog
-            .byId(BuiltInBackendIds.PARAKEET)!!.variants.first()
-    }
-
-    /** A record linked to that PARAKEET variant: the records emission
-     *  must trigger the sweep without touching any gigaam state under
-     *  test. */
-    private fun linkedParakeetRecord(): ExternalModelRecord = ExternalModelRecord(
-        id = "rec-1298", displayName = "1298 window trigger",
-        dir = File(ds.context.filesDir, "external/rec-1298").absolutePath,
-        family = ModelFamily.WHISPER, modelType = "whisper",
-        languages = listOf("tr"), source = ExternalModelSource.LOCAL, sourceUrl = null,
-        files = emptyMap(), sizeBytes = 0L, importedAt = 0L,
-        linkedCatalog = com.antivocale.app.data.LinkedCatalogRef(
-            BuiltInBackendIds.PARAKEET, linkedParakeetVariant.dirName),
-    )
 }

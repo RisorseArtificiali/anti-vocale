@@ -14,12 +14,15 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.antivocale.app.transcription.BuiltInBackendIds
 import com.antivocale.app.transcription.SummaryPreset
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(
     name = "localai_preferences",
@@ -111,6 +114,12 @@ class PreferencesManagerImpl(
         private val WIPED_REPAIR_DEAD_SOURCES =
             stringSetPreferencesKey("wiped_repair_dead_sources")
         private val SHERPA_MODEL_PATH_PREFIX = "sherpa_model_path_"
+        /** TASK-1322: bound on the failed-write reconcile's store read,
+         *  which queues behind the DataStore actor; an actor wedged on
+         *  unrelated IO must not hold a cancelled writer past its own
+         *  teardown (the timeout lands in the reconcile's best-effort
+         *  catch). */
+        private const val RESEED_READ_TIMEOUT_MS = 5_000L
         /**
          * Data-store keys of the pre-consolidation per-model path preferences, mapped to
          * their catalog entry id. Read as a legacy fallback so previously downloaded model
@@ -666,19 +675,78 @@ class PreferencesManagerImpl(
     }
 
     override suspend fun saveSherpaModelPath(entryId: String, path: String) {
-        dataStore.edit { preferences ->
-            preferences[sherpaModelPathKey(entryId)] = path
-            LEGACY_MODEL_PATH_KEYS[entryId]?.let { preferences.remove(it) }
+        try {
+            dataStore.edit { preferences ->
+                preferences[sherpaModelPathKey(entryId)] = path
+                LEGACY_MODEL_PATH_KEYS[entryId]?.let { preferences.remove(it) }
+                // TASK-1322: the cache refresh rides inside the edit's
+                // transform, so it lands before the actor publishes the
+                // new snapshot. A .first() reader of sherpaModelPath
+                // answers the onStart cache seed alone and never reaches
+                // the store emission; with the refresh one resumption
+                // AFTER the edit, a reader scheduled between the two
+                // served the PRE-write path while the store already held
+                // the fresh one. Inside the transform the refresh also
+                // serializes with the commit, which the old shape could
+                // not promise: racing saves could land their cache
+                // applies in the opposite order of their commits.
+                cache.updateAndGet { it.copy(sherpaModelPaths = it.sherpaModelPaths + (entryId to path)) }
+            }
+        } catch (failure: Throwable) {
+            reseedKeyedCacheEntryAfterFailedWrite(entryId)
+            throw failure
         }
-        cache.updateAndGet { it.copy(sherpaModelPaths = it.sherpaModelPaths + (entryId to path)) }
     }
 
     override suspend fun clearSherpaModelPath(entryId: String) {
-        dataStore.edit { preferences ->
-            preferences.remove(sherpaModelPathKey(entryId))
-            LEGACY_MODEL_PATH_KEYS[entryId]?.let { preferences.remove(it) }
+        try {
+            dataStore.edit { preferences ->
+                preferences.remove(sherpaModelPathKey(entryId))
+                LEGACY_MODEL_PATH_KEYS[entryId]?.let { preferences.remove(it) }
+                // TASK-1322: the save's rule; the clear's window served
+                // the removed path to a .first() reader between the
+                // commit and the cache update.
+                cache.updateAndGet { it.copy(sherpaModelPaths = it.sherpaModelPaths - entryId) }
+            }
+        } catch (failure: Throwable) {
+            reseedKeyedCacheEntryAfterFailedWrite(entryId)
+            throw failure
         }
-        cache.updateAndGet { it.copy(sherpaModelPaths = it.sherpaModelPaths - entryId) }
+    }
+
+    /** TASK-1322: a failed or cancelled edit can leave the cache on the
+     *  value the transform already applied while the store keeps the last
+     *  committed one (DataStore's write path is straight-line: on an IO
+     *  failure or a mid-write cancellation the in-memory state never
+     *  moves). The reconcile restores ONLY this id's entry from the
+     *  store's in-memory snapshot: a whole-cache reseed would also
+     *  overwrite fields whose writers sit in their own post-commit cache
+     *  step and double-apply their non-idempotent updates. Bounded and
+     *  best-effort: the read rides the store's actor behind a timeout,
+     *  a reconcile that itself fails must never mask the original
+     *  failure, and NonCancellable so it also runs when the failure IS
+     *  the caller's cancellation; the original failure is rethrown
+     *  untouched either way. */
+    private suspend fun reseedKeyedCacheEntryAfterFailedWrite(entryId: String) {
+        withContext(NonCancellable) {
+            try {
+                withTimeout(RESEED_READ_TIMEOUT_MS) {
+                    val snapshot = dataStore.data.first()
+                    val persisted = snapshot[sherpaModelPathKey(entryId)]
+                        ?: LEGACY_MODEL_PATH_KEYS[entryId]?.let { snapshot[it] }
+                    cache.updateAndGet {
+                        it.copy(sherpaModelPaths = it.sherpaModelPaths + (entryId to persisted))
+                    }
+                }
+            } catch (reseedFailure: Throwable) {
+                // Best-effort by contract: a reconcile that itself fails
+                // (the timeout, the cold-store edge, a corruption re-read)
+                // must never mask the original write failure the caller
+                // rethrows. Catching Throwable is safe from cancellation
+                // here: this block runs under NonCancellable, and the
+                // only cancellation it can see is withTimeout's own.
+            }
+        }
     }
 
     override val customTransducerModelPath: Flow<String?> = prefFlowNullable(CUSTOM_TRANSDUCER_MODEL_PATH,
