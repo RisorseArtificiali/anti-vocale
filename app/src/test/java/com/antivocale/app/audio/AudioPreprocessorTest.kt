@@ -426,4 +426,47 @@ class AudioPreprocessorTest {
         // single chunk: the one case the legacy notification path renders
         assertEquals("/1", AudioPreprocessor.chunkTotalSuffix(1, 0))
     }
+
+    // ========== TASK-1326: cap arithmetic outside the chunker ==========
+
+    @Test
+    fun `an absurd cap merges every VAD group instead of crashing the split branch`() {
+        // The whole-file VAD arm computed sampleRate * vadMergeLimitSeconds(cap)
+        // in Int (TASK-1326 edge 1): 16000 * 199998 wraps to -1094999296,
+        // every segment then "exceeded" the negative merge limit and the
+        // split branch's copyOfRange died, the 27/12 device crash class one
+        // arm over (decodePathFor routes only !vadEnabled && cap != null to
+        // the clamped streaming chunker). The limit now rides the ONE shared
+        // Long-domain rule, so an absurd cap reads as effectively uncapped
+        // here exactly as on the streaming arm: every group merges.
+        val sr = 16000
+        val segments = listOf(FloatArray(sr / 2), FloatArray(sr / 2), FloatArray(sr / 2))
+        val rangesMs = listOf(0L to 500L, 1000L to 1500L, 2000L to 2500L)
+        val maxMergeSamples =
+            clampedCapSamples(sr, AudioPreprocessor.vadMergeLimitSeconds(200000)).toInt()
+        val grouping = AudioPreprocessor().mergeVadSegmentGroups(
+            segments, maxMergeSamples, rangesMs = rangesMs, sampleRate = sr)
+
+        assertEquals("an absurd cap is one uncapped group", 1, grouping.merged.size)
+        assertEquals(3 * sr / 2, grouping.merged[0].size)
+        assertEquals(listOf(0L to 2500L), grouping.rangesMs)
+    }
+
+    @Test
+    fun `chunkFloatAudio with an absurd cap returns one whole chunk`() {
+        // The hardMax twin of the same expression family (offset +
+        // sampleRate * cap in Int): the product wrapped negative and the
+        // cut coercion failed on max < min. Unreached by today's producers
+        // (the whole-file arm short-circuits duration <= cap to a single
+        // chunk first), but it rides the shared rule like the rest.
+        val sr = 16000
+        val samples = FloatArray(sr * 3) // 3s of audio
+        val cuts = SilenceAwareCutPlacer.cutOffsets(samples, sr, 200000)
+        val result = AudioPreprocessor().chunkFloatAudio(
+            samples, sr, 3.0, maxChunkDurationSeconds = 200000, originMs = 0L, cutOffsets = cuts)
+
+        assertEquals(1, result.chunks.size)
+        assertTrue(result.chunks[0].contentEquals(samples))
+        assertEquals(listOf(0L to 3000L), result.chunkRangesMs)
+    }
 }

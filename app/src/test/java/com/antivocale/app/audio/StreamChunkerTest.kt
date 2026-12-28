@@ -2,6 +2,7 @@ package com.antivocale.app.audio
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.sin
@@ -356,5 +357,72 @@ class StreamChunkerTest {
             assertEquals("cap=$cap: never cuts mid-stream", 0, midStream)
             assertEquals("cap=$cap: the whole tail rides one chunk", 1, chunker.flushTail().size)
         }
+    }
+
+    // ---- TASK-1326: the low end and the constructor contract ----
+
+    @Test
+    fun `the shared cap rule is identity on shipped caps and clamps past the wrap band`() {
+        // Every cap a producer can ship (catalog 29/30/60, external family
+        // caps <= 60, the RAM policy only tightening under them) computes
+        // to the plain product; past the Int-expressible sample counts the
+        // rule clamps to the largest safe value instead of wrapping, with
+        // the caller's headroom subtracted when its consumer ADDS to the
+        // product before comparing (the chunker's 2s lookahead).
+        for (cap in listOf(1, 10, 29, 30, 60, Int.MAX_VALUE / sr)) {
+            assertEquals("cap=$cap", sr.toLong() * cap, clampedCapSamples(sr, cap))
+        }
+        assertEquals(Int.MAX_VALUE.toLong(), clampedCapSamples(sr, 200000))
+        assertEquals(
+            Int.MAX_VALUE.toLong() - 2L * sr,
+            clampedCapSamples(sr, 200000, 2L * sr),
+        )
+        assertEquals(0L, clampedCapSamples(sr, 0))
+        assertEquals(0L, clampedCapSamples(sr, -5))
+    }
+
+    @Test(timeout = 10_000L)
+    fun `a zero cap reads as no cap instead of spinning empty chunks`() {
+        // The unfixed append loop tripped its threshold with a zero chunk
+        // size at every append past the lookahead, emitted one empty chunk
+        // per iteration and never consumed the accumulator: an allocation
+        // spin to OOM. The timeout keeps a regression a fast failure
+        // instead of a hung build.
+        val content = speechLike(2)
+        val chunker = StreamChunker(sr, 0)
+        var midStream = 0
+        for (b in packets(content)) midStream += chunker.append(b).size
+        assertEquals("cap=0 never cuts mid-stream", 0, midStream)
+        val tail = chunker.flushTail()
+        assertEquals("the whole stream rides one tail chunk", 1, tail.size)
+        assertTrue(tail[0].contentEquals(content))
+    }
+
+    @Test(timeout = 10_000L)
+    fun `a negative cap reads as no cap instead of crashing the first append`() {
+        // The unfixed first append crashed NegativeArraySizeException in
+        // mergeAccumulated: the wrapped negative cap sized the FloatArray.
+        // The timeout bounds the narrower regression too: with only the
+        // null-normalization lost (clamp kept), the negative cap coerces
+        // to a zero chunk size and spins exactly like the zero-cap twin.
+        val content = speechLike(2)
+        val chunker = StreamChunker(sr, -5)
+        var midStream = 0
+        for (b in packets(content)) midStream += chunker.append(b).size
+        assertEquals("a negative cap never cuts mid-stream", 0, midStream)
+        val tail = chunker.flushTail()
+        assertEquals("the whole stream rides one tail chunk", 1, tail.size)
+        assertTrue(tail[0].contentEquals(content))
+    }
+
+    @Test
+    fun `a non-positive sample rate fails fast at construction`() {
+        // A zero rate used to surface as ArithmeticException from the
+        // null-cap elvis (Int.MAX_VALUE / 0), a negative one as silently
+        // negative thresholds; the constructor now owns the contract with
+        // the standard require shape before any audio arrives.
+        assertThrows(IllegalArgumentException::class.java) { StreamChunker(0, null) }
+        assertThrows(IllegalArgumentException::class.java) { StreamChunker(0, 30) }
+        assertThrows(IllegalArgumentException::class.java) { StreamChunker(-16000, 30) }
     }
 }

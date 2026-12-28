@@ -1,6 +1,31 @@
 package com.antivocale.app.audio
 
 /**
+ * TASK-1321/1326: the ONE cap-to-samples rule every chunking consumer
+ * shares (the streaming chunker's emission threshold, the whole-file VAD
+ * merge limit, and chunkFloatAudio's fixed-window boundary). The product
+ * is computed and clamped in Long, so a cap no Int sample count can
+ * express reads as effectively uncapped instead of wrapping Int negative
+ * and crashing its consumer (the 27/12 device crash class TASK-1321
+ * closed in the chunker; 1326 closed the sibling edges).
+ *
+ * [headroomSamples] is what the consumer ADDS to the product before
+ * comparing: the chunker's append threshold sums the placer's search
+ * window, so it passes that window or the clamped value would wrap again
+ * at exactly that addition. Consumers that only compare the product
+ * itself pass nothing.
+ *
+ * A non-positive [capSeconds] clamps to 0 because the product genuinely
+ * is empty; the chunker goes further and reads a non-positive cap as no
+ * cap at all, since zero-length chunks express nothing either.
+ */
+internal fun clampedCapSamples(sampleRate: Int, capSeconds: Int, headroomSamples: Long = 0L): Long =
+    minOf(
+        sampleRate.toLong() * capSeconds.toLong(),
+        Int.MAX_VALUE.toLong() - headroomSamples,
+    ).coerceAtLeast(0L)
+
+/**
  * TASK-1041 (chunker-accumulator carry): the streaming chunker factored out
  * of AudioPreprocessor.prepareAudioStream's decode loop. Owns the
  * accumulate/placeCut/emit rule and the EOS tail flush as plain state over
@@ -27,10 +52,28 @@ package com.antivocale.app.audio
  */
 internal class StreamChunker(
     private val outputSampleRate: Int,
-    private val maxChunkDurationSeconds: Int?,
+    maxChunkDurationSeconds: Int?,
 ) {
+    init {
+        // TASK-1326: a zero rate used to surface as an ArithmeticException
+        // from the null-cap elvis below (and a negative one as silently
+        // negative thresholds); every production site passes
+        // TARGET_SAMPLE_RATE, this pins the contract at the boundary.
+        require(outputSampleRate > 0) {
+            "outputSampleRate must be positive, was $outputSampleRate"
+        }
+    }
+
     private val accumulator = mutableListOf<FloatArray>()
     private var accumulatedSamples = 0
+
+    /** TASK-1326: a non-positive cap bounds nothing, so it reads as NO cap
+     *  (the whole-file shape) instead of spinning empty chunks at 0 or
+     *  crashing NegativeArraySizeException on the first append: the low-end
+     *  twin of the absurd-cap clamp below. No shipped producer passes one
+     *  (catalog and family caps are takeIf { it > 0 }, the RAM policy only
+     *  tightens under them); defense for the same class 1321 clamped. */
+    private val cap: Int? = maxChunkDurationSeconds?.takeIf { it > 0 }
 
     /** Samples held past the last cut: under cap + lookahead after every
      *  append on CAPPED runs (the TASK-416 bound). With a null cap nothing
@@ -41,22 +84,19 @@ internal class StreamChunker(
     /** Chunk size in OUTPUT samples; loop-invariant (both inputs are).
      * Unreachable-large when the backend chunks nothing (null cap).
      *
-     * TASK-1321: clamped in Long so the append loop's cap + lookahead
-     * sum can never wrap Int (the subtracted lookahead is the SAME
-     * SEARCH_WINDOW_SECONDS the loop adds: if one moves, the other
-     * must move with it). A non-null cap past that bound (~134216s at
-     * 16 kHz and up; no shipped producer passes one since the llm
-     * lane's whole-file sentinel answers null, TASK-1164) once
-     * wrapped the threshold negative and crashed mergeAccumulated
-     * with NegativeArraySizeException, or spun emitting empty chunks
-     * at the exact boundary; an absurd cap is therefore read as
-     * effectively uncapped: no mid-stream cut and the whole tail at
-     * EOS, the closest Int-expressible meaning of "chunk nothing". */
+     * TASK-1321/1326: [clampedCapSamples] owns the Long-domain clamp; the
+     * headroom here is the SAME SEARCH_WINDOW_SECONDS the append loop
+     * adds, so if one moves the other must move with it. A non-null cap
+     * past the clamp bound (~134216s at 16 kHz and up; no shipped producer
+     * passes one since the llm lane's whole-file sentinel answers null,
+     * TASK-1164) is read as effectively uncapped: no mid-stream cut and
+     * the whole tail at EOS, the closest Int-expressible meaning of
+     * "chunk nothing". */
     private val resampledChunkSamples: Int =
-        minOf(
-            outputSampleRate.toLong() * (maxChunkDurationSeconds ?: Int.MAX_VALUE / outputSampleRate),
-            Int.MAX_VALUE.toLong() -
-                (SilenceAwareCutPlacer.SEARCH_WINDOW_SECONDS * outputSampleRate.toLong()),
+        clampedCapSamples(
+            outputSampleRate,
+            cap ?: Int.MAX_VALUE / outputSampleRate,
+            SilenceAwareCutPlacer.SEARCH_WINDOW_SECONDS * outputSampleRate.toLong(),
         ).toInt()
 
     /**
@@ -74,8 +114,8 @@ internal class StreamChunker(
         // The null guard is the whole-file early-out, not an overflow
         // shield anymore: since the TASK-1321 clamp the threshold sum
         // always fits Int, so this only skips the loop's arithmetic
-        // on uncapped runs.
-        if (maxChunkDurationSeconds == null) return emptyList()
+        // on uncapped runs (including a non-positive cap, TASK-1326).
+        if (cap == null) return emptyList()
         val lookaheadSamples = SilenceAwareCutPlacer.SEARCH_WINDOW_SECONDS * outputSampleRate
         var ready: MutableList<FloatArray>? = null
         while (accumulatedSamples >= resampledChunkSamples + lookaheadSamples) {
@@ -104,7 +144,7 @@ internal class StreamChunker(
         var remaining = mergeAccumulated(accumulator, Int.MAX_VALUE)
         val pieces = mutableListOf<FloatArray>()
         while (remaining.isNotEmpty()) {
-            if (maxChunkDurationSeconds == null || remaining.size <= resampledChunkSamples) {
+            if (cap == null || remaining.size <= resampledChunkSamples) {
                 pieces.add(remaining)
                 break
             }

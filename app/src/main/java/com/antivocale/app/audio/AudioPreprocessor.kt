@@ -348,7 +348,13 @@ class AudioPreprocessor @Inject constructor() {
                 // Whisper's 30s window). No overlap = no repetition. Boundaries are on
                 // VAD silence gaps.
                 if (segments.size > 1) {
-                    val maxMergeSamples = audioData.sampleRate * vadMergeLimitSeconds(maxChunkDurationSeconds)
+                    // TASK-1326: the merge limit rides the ONE Long-domain cap
+                    // rule (clampedCapSamples, the TASK-1321 clamp's shared
+                    // home), so an absurd cap reads as effectively uncapped
+                    // here too, instead of wrapping the Int product negative
+                    // and crashing mergeVadSegmentGroups's split branch.
+                    val maxMergeSamples =
+                        clampedCapSamples(audioData.sampleRate, vadMergeLimitSeconds(maxChunkDurationSeconds)).toInt()
 
                     val grouping =
                         mergeVadSegmentGroups(
@@ -1566,6 +1572,10 @@ class AudioPreprocessor @Inject constructor() {
     ): PreprocessingResult {
         val chunks = mutableListOf<FloatArray>()
         val rangesMs = mutableListOf<Pair<Long, Long>>()
+        // TASK-1326: the cap span rides the ONE Long-domain cap rule, so an
+        // absurd cap degenerates the boundary to the array end (one whole
+        // chunk) instead of wrapping hardMax negative; loop-invariant.
+        val capSpan = clampedCapSamples(sampleRate, maxChunkDurationSeconds)
         var offset = 0
         var chunkIndex = 0
         var nextCut = 0
@@ -1575,7 +1585,7 @@ class AudioPreprocessor @Inject constructor() {
             // none remains (the final chunk runs to the array end). The cut
             // is CLAMPED monotonic-in-(offset, offset+cap]: a malformed cuts
             // array must degrade to a fixed cut, never crash the decode.
-            val hardMax = minOf(offset + sampleRate * maxChunkDurationSeconds, samples.size)
+            val hardMax = (offset + minOf(capSpan, (samples.size - offset).toLong())).toInt()
             val end = if (nextCut < cutOffsets.size)
                 cutOffsets[nextCut].toInt().coerceIn(offset + 1, hardMax)
                 else hardMax
