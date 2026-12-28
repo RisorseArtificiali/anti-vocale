@@ -580,6 +580,12 @@ open class LlmManager @Inject constructor(
             Result.success(Unit)
 
         } catch (e: Exception) {
+            // TASK-1313 surveyed site: this fold (and initializeLiteRT's)
+            // cannot receive a caller CancellationException (both functions
+            // are non-suspend with synchronous bodies), and the llm lane's
+            // suspend seams already rethrow (the pin gate's withContext runs
+            // outside any fold; the generation paths discriminate caller-vs-
+            // native CE before rethrowing). Deliberately no CE arm here.
             Log.e(TAG, "MediaPipe initialization also failed", e)
             Result.failure(TranscriptionException.ModelLoadError(e.message ?: "unknown", e))
         }

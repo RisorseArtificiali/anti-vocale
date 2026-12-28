@@ -124,11 +124,20 @@ interface TranscriptionBackend {
 
     /**
      * Initializes the backend with the given configuration.
+     *
+     * TASK-1313: a CancellationException must propagate, never fold into the
+     * returned failure (see decodeResultCatching / onFailureRethrowingCancel):
+     * the orchestrator's cancellation arms own a cancelled caller, not its
+     * failure writeback.
      */
     suspend fun initialize(context: Context, config: BackendConfig): Result<Unit>
 
     /**
      * Transcribes audio data to text.
+     *
+     * TASK-1313: a CancellationException must propagate, never fold into the
+     * returned failure (see decodeResultCatching): the orchestrator's
+     * cancellation arms own a cancelled caller, not its failure writeback.
      *
      * @param samples PCM float samples normalized to [-1.0, 1.0], mono channel
      * @param sampleRate Sample rate of the audio data
