@@ -5,11 +5,8 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.antivocale.app.data.ExternalModelImportOperations
-import com.antivocale.app.data.ExternalModelRecord
 import com.antivocale.app.data.ExternalModelStore
 import com.antivocale.app.data.FakePreferencesManager
-import com.antivocale.app.data.ModelFamily
 import com.antivocale.app.data.local.AppDatabase
 import com.antivocale.app.data.local.LogDao
 import com.antivocale.app.data.local.LogEntity
@@ -69,12 +66,6 @@ class TestSpiRowOpsTest {
      *  deferred pass's own laws live in StagedAudioOrphanSweeperTest. */
     private lateinit var spiOrphanSweeper: com.antivocale.app.data.StagedAudioOrphanSweeper
 
-    private val stubImporter = object : ExternalModelImportOperations {
-        override suspend fun importFromDirectory(src: File, modelType: String?, family: ModelFamily, options: Map<String, String>, languages: List<String>, streaming: Boolean, displayName: String?, linkedCatalog: com.antivocale.app.data.LinkedCatalogRef?, licence: String?): ExternalModelRecord = throw UnsupportedOperationException()
-        override suspend fun importFromTreeUri(context: android.content.Context, treeUri: android.net.Uri, modelType: String?, family: ModelFamily, options: Map<String, String>, languages: List<String>, streaming: Boolean): ExternalModelRecord = throw UnsupportedOperationException()
-        override suspend fun importFromUrl(url: String, modelType: String?, family: ModelFamily, options: Map<String, String>, languages: List<String>, streaming: Boolean, onProgress: com.antivocale.app.data.ExternalImportProgress): ExternalModelRecord = throw UnsupportedOperationException()
-    }
-
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
@@ -96,7 +87,7 @@ class TestSpiRowOpsTest {
         com.antivocale.app.transcription.seedCatalogForTest()
         spiOrphanSweeper = io.mockk.mockk(relaxed = true)
         ops = TestSpiOps(
-            fake, ExternalModelStore(fake), stubImporter,
+            fake, ExternalModelStore(fake), FailLoudExternalImporter,
             appContext = context, logDao = logDao, transcriptTextStore = store,
             backendRegistry = com.antivocale.app.transcription.BackendRegistry(
                 ExternalModelStore(fake),
@@ -457,7 +448,7 @@ class TestSpiRowOpsTest {
         // The shared null-under-fakes story: a construction without the
         // registry fails closed into the error envelope, never half-acts.
         val registryLess = TestSpiOps(
-            fake, ExternalModelStore(fake), stubImporter,
+            fake, ExternalModelStore(fake), FailLoudExternalImporter,
             appContext = context, logDao = logDao, transcriptTextStore = store)
 
         val json = JSONObject(registryLess.handle(
@@ -541,7 +532,7 @@ class TestSpiRowOpsTest {
     fun `ask_probe answers the dao-required error under a dao-less construction`() = runBlocking {
         fake.saveModelPath("/data/models/gemma.litertlm")
         val daoLess = TestSpiOps(
-            fake, ExternalModelStore(fake), stubImporter, appContext = context)
+            fake, ExternalModelStore(fake), FailLoudExternalImporter, appContext = context)
 
         val json = JSONObject(daoLess.handle(TestSpiOps.OP_ASK_PROBE, value = "una domanda qualsiasi"))
 

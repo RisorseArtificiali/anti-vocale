@@ -2,11 +2,9 @@ package com.antivocale.app.testing
 
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
-import com.antivocale.app.data.ExternalModelImportOperations
 import com.antivocale.app.data.ExternalModelStore
 import com.antivocale.app.data.FakePreferencesManager
 import com.antivocale.app.service.InferenceService
-import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -27,7 +25,7 @@ class TestSpiControlOpsTest {
     private val app: Application = ApplicationProvider.getApplicationContext()
     private val fake = FakePreferencesManager()
     private val ops = TestSpiOps(
-        fake, ExternalModelStore(fake), mockk<ExternalModelImportOperations>(relaxed = true), appContext = app)
+        fake, ExternalModelStore(fake), FailLoudExternalImporter, appContext = app)
 
     @Test
     fun `session_cancel sends the per-task cancel for its task`() = runTest {

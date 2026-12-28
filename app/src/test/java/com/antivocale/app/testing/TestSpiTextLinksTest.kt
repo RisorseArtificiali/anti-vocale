@@ -3,7 +3,6 @@ package com.antivocale.app.testing
 import android.app.Application
 import android.os.Build
 import androidx.test.core.app.ApplicationProvider
-import com.antivocale.app.data.ExternalModelImportOperations
 import com.antivocale.app.data.ExternalModelStore
 import com.antivocale.app.data.FakePreferencesManager
 import io.mockk.every
@@ -36,7 +35,7 @@ class TestSpiTextLinksTest {
     private val fake = FakePreferencesManager()
     private val classifier = mockk<android.view.textclassifier.TextClassifier>()
     private val ops = TestSpiOps(
-        fake, ExternalModelStore(fake), mockk<ExternalModelImportOperations>(relaxed = true),
+        fake, ExternalModelStore(fake), FailLoudExternalImporter,
         appContext = app, textClassifier = classifier)
 
     private fun linksFor(

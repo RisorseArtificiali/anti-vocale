@@ -7,7 +7,6 @@ import com.antivocale.app.benchmark.BenchmarkCoordinator
 import com.antivocale.app.benchmark.BenchmarkResult
 import com.antivocale.app.benchmark.BenchmarkState
 import com.antivocale.app.data.ExternalModelListJson
-import com.antivocale.app.data.ExternalModelImportOperations
 import com.antivocale.app.data.ExternalModelRecord
 import com.antivocale.app.data.ExternalModelSource
 import com.antivocale.app.data.ExternalModelStore
@@ -46,12 +45,6 @@ class TestSpiBenchmarkOpsTest {
     private lateinit var scope: CoroutineScope
     private lateinit var ops: TestSpiOps
 
-    private val stubImporter = object : ExternalModelImportOperations {
-        override suspend fun importFromDirectory(src: File, modelType: String?, family: ModelFamily, options: Map<String, String>, languages: List<String>, streaming: Boolean, displayName: String?, linkedCatalog: com.antivocale.app.data.LinkedCatalogRef?, licence: String?): ExternalModelRecord = throw UnsupportedOperationException()
-        override suspend fun importFromTreeUri(context: android.content.Context, treeUri: android.net.Uri, modelType: String?, family: ModelFamily, options: Map<String, String>, languages: List<String>, streaming: Boolean): ExternalModelRecord = throw UnsupportedOperationException()
-        override suspend fun importFromUrl(url: String, modelType: String?, family: ModelFamily, options: Map<String, String>, languages: List<String>, streaming: Boolean, onProgress: com.antivocale.app.data.ExternalImportProgress): ExternalModelRecord = throw UnsupportedOperationException()
-    }
-
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
@@ -61,7 +54,7 @@ class TestSpiBenchmarkOpsTest {
         every { coordinator.targetName } returns MutableStateFlow("")
         scope = CoroutineScope(Dispatchers.Unconfined)
         ops = TestSpiOps(
-            fake, ExternalModelStore(fake), stubImporter,
+            fake, ExternalModelStore(fake), FailLoudExternalImporter,
             appContext = context, benchmarkCoordinator = coordinator,
             asyncImportScope = scope)
     }

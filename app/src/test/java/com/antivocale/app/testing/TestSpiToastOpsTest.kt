@@ -4,13 +4,9 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.antivocale.app.R
-import com.antivocale.app.data.ExternalModelImportOperations
-import com.antivocale.app.data.ExternalModelRecord
 import com.antivocale.app.data.ExternalModelStore
 import com.antivocale.app.data.FakePreferencesManager
-import com.antivocale.app.data.ModelFamily
 import com.antivocale.app.util.ToastCompat
-import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.After
@@ -38,17 +34,11 @@ class TestSpiToastOpsTest {
     private lateinit var ops: TestSpiOps
     private lateinit var context: Context
 
-    private val stubImporter = object : ExternalModelImportOperations {
-        override suspend fun importFromDirectory(src: File, modelType: String?, family: ModelFamily, options: Map<String, String>, languages: List<String>, streaming: Boolean, displayName: String?, linkedCatalog: com.antivocale.app.data.LinkedCatalogRef?, licence: String?): ExternalModelRecord = throw UnsupportedOperationException()
-        override suspend fun importFromTreeUri(context: Context, treeUri: android.net.Uri, modelType: String?, family: ModelFamily, options: Map<String, String>, languages: List<String>, streaming: Boolean): ExternalModelRecord = throw UnsupportedOperationException()
-        override suspend fun importFromUrl(url: String, modelType: String?, family: ModelFamily, options: Map<String, String>, languages: List<String>, streaming: Boolean, onProgress: com.antivocale.app.data.ExternalImportProgress): ExternalModelRecord = throw UnsupportedOperationException()
-    }
-
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
         fake = FakePreferencesManager()
-        ops = TestSpiOps(fake, ExternalModelStore(fake), stubImporter)
+        ops = TestSpiOps(fake, ExternalModelStore(fake), FailLoudExternalImporter)
         // The recording is process-global state: every test starts from the
         // nothing-recorded arm it must be able to prove in isolation.
         ToastCompat.clearLastShownMessageForTest()
