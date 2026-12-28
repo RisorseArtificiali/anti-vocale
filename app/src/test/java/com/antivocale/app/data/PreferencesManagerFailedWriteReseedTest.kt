@@ -100,11 +100,17 @@ class PreferencesManagerFailedWriteReseedTest {
         }
     }
 
-    /** The failing-edit wrapper plus reads that fail once armed: the
-     *  reconcile's own-failure door (the manager's initialize() must still
-     *  read, so the read failure is switched on only after it is built). */
+    /** The failing-edit wrapper plus reads that fail once armed with the
+     *  injected read failure: the reconcile's own-failure doors (the
+     *  manager's initialize() must still read, so the read failure is
+     *  switched on only after it is built). [readFailure] chooses the
+     *  door: an IOException for the best-effort miss arm, an
+     *  OutOfMemoryError for the not-swallowed-Error arm (TASK-1328). */
     private class FailingEditAndReadDataStore(
         private val delegate: DataStore<Preferences>,
+        private val readFailure: () -> Throwable = {
+            IOException("injected reconcile read failure (TASK-1322)")
+        },
     ) : DataStore<Preferences> {
         @Volatile
         private var failReads = false
@@ -115,7 +121,7 @@ class PreferencesManagerFailedWriteReseedTest {
 
         override val data: Flow<Preferences>
             get() = if (failReads) {
-                flow { throw IOException("injected reconcile read failure (TASK-1322)") }
+                flow { throw readFailure() }
             } else {
                 delegate.data
             }
@@ -220,5 +226,61 @@ class PreferencesManagerFailedWriteReseedTest {
         // The documented best-effort miss: the lane keeps the in-flight
         // value when the reconcile itself cannot read the store.
         assertEquals(NEW_PATH, failing.sherpaModelPath(ID).first())
+    }
+
+    /** TASK-1328: the reconcile's own failure leaves exactly ONE trace
+     *  line through the project's logger (android.util.Log, the data
+     *  layer's convention), and the line carries no lane content: no path
+     *  token, no '/' (a DataStore IO message embeds the store's file
+     *  path). Red on the unreconciled tree: the catch is silent. */
+    @Test
+    fun `a failing reconcile leaves one log line without the lane's content`() = runBlocking {
+        seedPersistedOld()
+        val wrapper = FailingEditAndReadDataStore(store.dataStore)
+        val failing = PreferencesManagerImpl(store.context, wrapper).apply { initialize() }
+        wrapper.startFailingReads()
+
+        val thrown = runCatching { failing.saveSherpaModelPath(ID, NEW_PATH) }
+            .exceptionOrNull()
+        assertTrue("the injected failure must surface to the caller (got $thrown)",
+            thrown is IOException)
+
+        val reseedLogs = org.robolectric.shadows.ShadowLog.getLogsForTag("KeyedPathReseed")
+        assertEquals("exactly one trace line for the reconcile's own failure",
+            1, reseedLogs.size)
+        val line = reseedLogs.single().msg
+        assertTrue("the trace names the failure's class (got: $line)",
+            line.contains("IOException"))
+        assertTrue("the trace must carry no lane content (got: $line)",
+            !line.contains(OLD_PATH) && !line.contains(NEW_PATH))
+        assertTrue("the trace must carry no path characters (got: $line)",
+            !line.contains("/"))
+    }
+
+    /** TASK-1328: an Error (OOM) escaping the reconcile's own read is NOT
+     *  swallowed: it surfaces to the caller, alongside the same one-line
+     *  trace. Red on the unreconciled tree: the Throwable catch eats the
+     *  Error and the caller sees the IOException instead. The original
+     *  write failure is deliberately NOT asserted as a suppressed
+     *  exception: the withTimeout machinery re-raises its own recovered
+     *  instance of an Error on the way out, so suppression added on the
+     *  caught copy never reaches the caller (TASK-1328 notes). */
+    @Test
+    fun `an Error from the reconcile's own read is not swallowed`() = runBlocking {
+        seedPersistedOld()
+        val wrapper = FailingEditAndReadDataStore(store.dataStore) {
+            OutOfMemoryError("injected reconcile read error (TASK-1328)")
+        }
+        val failing = PreferencesManagerImpl(store.context, wrapper).apply { initialize() }
+        wrapper.startFailingReads()
+
+        val thrown = runCatching { failing.saveSherpaModelPath(ID, NEW_PATH) }
+            .exceptionOrNull()
+        assertTrue(
+            "an Error from the reconcile's own read must surface to the caller, " +
+                "never be swallowed (got $thrown)",
+            thrown is OutOfMemoryError)
+        assertEquals("exactly one trace line for the reconcile's own failure",
+            1, org.robolectric.shadows.ShadowLog.getLogsForTag("KeyedPathReseed").size)
     }
 }

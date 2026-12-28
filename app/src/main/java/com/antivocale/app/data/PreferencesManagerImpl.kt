@@ -1,6 +1,7 @@
 package com.antivocale.app.data
 
 import android.content.Context
+import android.util.Log
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -14,6 +15,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.antivocale.app.transcription.BuiltInBackendIds
 import com.antivocale.app.transcription.SummaryPreset
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -120,6 +122,10 @@ class PreferencesManagerImpl(
          *  teardown (the timeout lands in the reconcile's best-effort
          *  catch). */
         private const val RESEED_READ_TIMEOUT_MS = 5_000L
+        /** TASK-1328: the failed-write reconcile's own-failure trace tag
+         *  (PreferencesManagerFailedWriteReseedTest pins the line's shape
+         *  against it). */
+        private const val RESEED_LOG_TAG = "KeyedPathReseed"
         /**
          * Data-store keys of the pre-consolidation per-model path preferences, mapped to
          * their catalog entry id. Read as a legacy fallback so previously downloaded model
@@ -720,7 +726,7 @@ class PreferencesManagerImpl(
                 cache.updateAndGet { it.copy(sherpaModelPaths = it.sherpaModelPaths + (entryId to path)) }
             }
         } catch (failure: Throwable) {
-            reseedKeyedCacheEntryAfterFailedWrite(entryId)
+            reseedKeyedCacheEntryAfterFailedWrite(entryId, applied = path)
             throw failure
         }
     }
@@ -736,7 +742,7 @@ class PreferencesManagerImpl(
                 cache.updateAndGet { it.copy(sherpaModelPaths = it.sherpaModelPaths - entryId) }
             }
         } catch (failure: Throwable) {
-            reseedKeyedCacheEntryAfterFailedWrite(entryId)
+            reseedKeyedCacheEntryAfterFailedWrite(entryId, applied = null)
             throw failure
         }
     }
@@ -750,31 +756,72 @@ class PreferencesManagerImpl(
      *  overwrite fields whose writers sit in their own post-commit cache
      *  step and double-apply their non-idempotent updates. Bounded and
      *  best-effort: the read rides the store's actor behind a timeout,
-     *  a reconcile that itself fails must never mask the original
+     *  a reconcile's own failure must never mask the original
      *  failure, and NonCancellable so it also runs when the failure IS
      *  the caller's cancellation; the original failure is rethrown
-     *  untouched either way. */
-    private suspend fun reseedKeyedCacheEntryAfterFailedWrite(entryId: String) {
+     *  untouched either way.
+     *
+     *  TASK-1328: [applied] is the value the failed transform had put in
+     *  the cache (the save's path, null for the clear's removal). The
+     *  snapshot is applied only when the cache entry STILL equals it: a
+     *  concurrent successful write of the same id whose commit and cache
+     *  apply (serialized inside its own transform) land between the
+     *  snapshot read and this apply would otherwise be overwritten by the
+     *  stale snapshot (the lane serving the old value while the store
+     *  holds the concurrent one, pinned red by
+     *  PreferencesManagerReseedRaceBytemanTest). Residual, declared: a
+     *  concurrent write of the IDENTICAL value in that same window can
+     *  still be covered by the stale snapshot; DataStore exposes no
+     *  ordering token, so the guard narrows the race to that one
+     *  value-equal corner instead of eliminating it. A reconcile failure
+     *  leaves one log line carrying no lane content (no path, no
+     *  preference value; the data layer's android.util.Log convention).
+     *  A CancellationException stays silent: under NonCancellable the
+     *  only one visible is withTimeout's own, the bounded best-effort
+     *  shape. An Error is NOT swallowed: it is logged and rethrown to the
+     *  caller (it replaces the original write failure at the caller on
+     *  purpose: both are fatal, the Error's own trace survives, and the
+     *  log line carries the reconcile's). Declared: the original write
+     *  failure is NOT attached to the rethrown Error, because the
+     *  withTimeout machinery re-raises its own recovered instance of an
+     *  Error on the way out, so anything added to the caught copy never
+     *  reaches the caller (verified empirically on the JVM, TASK-1328
+     *  notes). */
+    private suspend fun reseedKeyedCacheEntryAfterFailedWrite(
+        entryId: String,
+        applied: String?,
+    ) {
         withContext(NonCancellable) {
             try {
                 withTimeout(RESEED_READ_TIMEOUT_MS) {
                     val snapshot = dataStore.data.first()
                     val persisted = snapshot[sherpaModelPathKey(entryId)]
                         ?: LEGACY_MODEL_PATH_KEYS[entryId]?.let { snapshot[it] }
-                    cache.updateAndGet {
-                        it.copy(sherpaModelPaths = it.sherpaModelPaths + (entryId to persisted))
+                    cache.updateAndGet { current ->
+                        if (current.sherpaModelPaths[entryId] != applied) current
+                        else current.copy(sherpaModelPaths = current.sherpaModelPaths + (entryId to persisted))
                     }
                 }
-            } catch (reseedFailure: Throwable) {
-                // Best-effort by contract: a reconcile that itself fails
-                // (the timeout, the cold-store edge, a corruption re-read)
-                // must never mask the original write failure the caller
-                // rethrows. Catching Throwable is safe from cancellation
-                // here: this block runs under NonCancellable, and the
-                // only cancellation it can see is withTimeout's own.
+            } catch (reseedFailure: CancellationException) {
+                // withTimeout's own under NonCancellable; the bounded
+                // best-effort miss, silent by contract (unchanged).
+            } catch (reseedFailure: Error) {
+                Log.w(RESEED_LOG_TAG, reseedTraceLine(reseedFailure))
+                throw reseedFailure
+            } catch (reseedFailure: Exception) {
+                Log.w(RESEED_LOG_TAG, reseedTraceLine(reseedFailure))
             }
         }
     }
+
+    /** One trace line for the reconcile's own failure: the failure's
+     *  class only. No exception object, no message, no lane content: a
+     *  DataStore IO message embeds the store's file path. simpleName is
+     *  blank for anonymous/lambda classes, so the name falls back (still
+     *  dots-and-dollars, no path characters). */
+    private fun reseedTraceLine(failure: Throwable): String =
+        "keyed path cache reseed after a failed write did not complete: " +
+            failure.javaClass.simpleName.ifBlank { failure.javaClass.name }
 
     /** TASK-1329: the scrub's failed-write reconcile, the 1322 rule scoped
      * to the pin's single cache field. The clearing transform already

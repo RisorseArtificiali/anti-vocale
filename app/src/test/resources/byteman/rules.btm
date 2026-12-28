@@ -281,3 +281,46 @@ AT INVOKE first
 IF java.lang.Boolean.getBoolean("byteman.1329.window.member") == true && java.lang.System.getProperty("byteman.1329.window.member.hit") == null
 DO java.lang.System.setProperty("byteman.1329.window.member.hit", "1")
 ENDRULE
+
+# TASK-1328 ReseedRace: the reseed-versus-concurrent-write race. On a failed
+# keyed write the reconcile reads the store snapshot and applies it to the
+# cache; the only open race is a concurrent SUCCESSFUL writer of the same id
+# whose commit and cache apply (serialized inside its edit transform since
+# TASK-1322) land BETWEEN the reseed's snapshot read and its cache apply.
+# There is no suspension point between those two steps, so the park must sit
+# exactly at the reseed's cache apply. BYTECODE FACT (javap on the compiled
+# production class, 2026-12-28): the updateAndGet invokevirtual does NOT live
+# in reseedKeyedCacheEntryAfterFailedWrite's own frame; it lives in the
+# nested suspend-lambda class named below (withContext -> withTimeout -> the
+# updateAndGet lambda), so a plain METHOD match would bind to nothing and the
+# rule silently dies. The CLASS spec is the exact binary name of that lambda
+# class (the agent's CLASS regex form did not bind on 4.0.27, first red run:
+# the rule never even reached a possible-trigger search while the sibling
+# exact-name release rule installed fine). The rule-health marker (set before
+# the wait, the TASK-387 pattern) turns a silent or renamed rule into a test
+# failure, never a mute pass; the ordinal suffix is stable across the task's
+# fix (the guard changes only the lambda BODY) and a renumbering shows up as
+# a health failure.
+RULE park the keyed reseed between its snapshot read and its cache apply
+CLASS com.antivocale.app.data.PreferencesManagerImpl$reseedKeyedCacheEntryAfterFailedWrite$2$1
+METHOD invokeSuspend
+AT INVOKE updateAndGet
+IF java.lang.Boolean.getBoolean("byteman.1328.reseed") == true && java.lang.System.getProperty("byteman.1328.reseed.held") == null
+DO java.lang.System.setProperty("byteman.1328.reseed.held", "1"),
+   waitFor("byteman.1328.reseed.hold", 8000)
+ENDRULE
+
+# The release: only a saveSherpaModelPath that returned NORMALLY may wake the
+# parked reseed, and AT EXIT fires on normal return only, so the failing
+# writer's own throw can never release the park. A save that returned
+# normally on the armed tree has committed AND applied its cache (both inside
+# its edit transform since TASK-1322), which is exactly the interleaving the
+# pin discriminates. One-shot, property-gated.
+RULE release the reseed park once the concurrent writer's save returned
+CLASS com.antivocale.app.data.PreferencesManagerImpl
+METHOD saveSherpaModelPath
+AT EXIT
+IF java.lang.Boolean.getBoolean("byteman.1328.reseed") == true && java.lang.System.getProperty("byteman.1328.reseed.held") != null && java.lang.System.getProperty("byteman.1328.reseed.released") == null
+DO java.lang.System.setProperty("byteman.1328.reseed.released", "1"),
+   signalWake("byteman.1328.reseed.hold")
+ENDRULE
