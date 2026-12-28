@@ -501,7 +501,13 @@ class ModelViewModel @Inject constructor(
             }
         }
         com.antivocale.app.testing.DialogSpiBridge.openDeleteConfirm = { entryId, variantName ->
-            if (_catalogStates.value.containsKey(entryId)) {
+            // TASK-1315 review F2: the ModelTab call site passes only variants of the
+            // entry's offered list, so the gate is the catalog's own
+            // declaration (built-ins and seeded externals), never the swept
+            // UI-state map: a name the entry does not offer must not open a
+            // dialog no card would ever show.
+            if (BundledCatalog.byId(entryId)
+                    ?.variant(variantName) != null) {
                 showDeleteDialog(entryId, variantName); true
             } else false
         }

@@ -248,6 +248,30 @@ class TestSpiDialogOpsTest {
         assertTrue(json.getString("error").contains("variant"))
     }
 
+    /**
+     * REVIEW F2: an open whose handle found nothing (unknown entry id, or
+     * an entry without that variant) must answer the error envelope like
+     * every other action arm, never a hollow ok that names a dialog no
+     * card would ever show.
+     */
+    @Test
+    fun `delete_confirm open on a handle that found nothing answers the error envelope`() = runBlocking {
+        DialogSpiBridge.openDeleteConfirm = { _, _ -> false }
+        val json = dialog("delete_confirm", entry = "open:nonesiste/x")
+        assertTrue("a miss must be a loud error", json.has("error"))
+        assertFalse(json.has("action"))
+    }
+
+    @Test
+    fun `delete_confirm open names the entry and variant in the miss error`() = runBlocking {
+        DialogSpiBridge.openDeleteConfirm = { _, _ -> false }
+        val json = dialog("delete_confirm", entry = "open:whisper/nope")
+        assertTrue(json.has("error"))
+        assertTrue("the error must name what was not found",
+            json.getString("error").contains("whisper"))
+        assertTrue(json.getString("error").contains("nope"))
+    }
+
     @Test
     fun `delete_confirm confirm and cancel run the wired arms`() = runBlocking {
         var confirmed = 0
@@ -299,6 +323,28 @@ class TestSpiDialogOpsTest {
         assertEquals("r-1", addressedRow)
         val json = dialog("share_format")
         assertEquals("r-1", json.getJSONObject("state").getString("taskId"))
+    }
+
+    /** REVIEW F1's honest miss: the error names the surface's own gate
+     *  (the setting), not a phantom unknown-row claim. */
+    @Test
+    fun `share_format open on a refused gate names the precondition in the error`() = runBlocking {
+        DialogSpiBridge.shareFormat = { JSONObject().put("open", false) }
+        DialogSpiBridge.openShareFormat = { _ -> false }
+        val json = dialog("share_format", entry = "open:r-9")
+        assertTrue(json.has("error"))
+        assertTrue("the miss must name the setting remedy",
+            json.getString("error").contains("advanced_share_formats"))
+    }
+
+    /** REVIEW F1's voices twin: the error names the speaker-label gate. */
+    @Test
+    fun `voices open on a refused gate names the speaker-label precondition`() = runBlocking {
+        DialogSpiBridge.voices = { JSONObject().put("open", false) }
+        DialogSpiBridge.openVoices = { _ -> false }
+        val json = dialog("voices", entry = "open:r-9")
+        assertTrue(json.has("error"))
+        assertTrue(json.getString("error").contains("speaker labels"))
     }
 
     @Test

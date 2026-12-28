@@ -46,6 +46,7 @@ import com.antivocale.app.transcription.variantAwareDisplayName
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.Flow
@@ -455,8 +456,25 @@ class LogsViewModel @Inject constructor(
             } ?: org.json.JSONObject().put("open", false)
         }
         com.antivocale.app.testing.DialogSpiBridge.openShareFormat = { taskId ->
-            if (logs.value.any { it.taskId == taskId }) {
-                openShareFormatPicker(taskId); true
+            // TASK-1315 review F1: the ellipsis-share control the picker
+            // hangs off exists only with the setting on, and the row must
+            // be in the list History can render. Row existence is probed
+            // on the DAO (navHistoryError's own window), never on
+            // `logs.value`: that snapshot is WhileSubscribed-conflated and
+            // freezes when the History tab is not collected, so a wiped or
+            // background-staged row would flip the answer. The expansion
+            // rides nav's own highlight channel, so the dialog composes
+            // now instead of arming a target that pops up later. The
+            // blocking reads are the bridge contract: this handle runs
+            // only on the SPI's Dispatchers.IO lane, never the main thread.
+            if (runBlocking {
+                    logDao.existsInRecentHistoryWindow(taskId) &&
+                        preferencesManager.advancedShareFormats.first()
+                }
+            ) {
+                openShareFormatPicker(taskId)
+                highlightLogEntry(taskId)
+                true
             } else false
         }
         com.antivocale.app.testing.DialogSpiBridge.cancelShareFormat = {
@@ -469,8 +487,20 @@ class LogsViewModel @Inject constructor(
             } ?: org.json.JSONObject().put("open", false)
         }
         com.antivocale.app.testing.DialogSpiBridge.openVoices = { taskId ->
-            if (logs.value.any { it.taskId == taskId }) {
-                openVoicesPicker(taskId); true
+            // TASK-1315 review F1, the voices twin: the chip gates on the
+            // row's annotated rendering (speaker-labeled cues), the row
+            // must be in the DAO's recent window (not the conflated
+            // `logs.value` snapshot, the share-format twin's reasoning),
+            // and the dialog composes only on the expanded row; the
+            // expansion rides the highlight channel like the format picker
+            // above, and the blocking reads stay on the SPI's IO lane.
+            if (runBlocking {
+                    logDao.existsInRecentHistoryWindow(taskId) && rowSpeakerAnnotated(taskId)
+                }
+            ) {
+                openVoicesPicker(taskId)
+                highlightLogEntry(taskId)
+                true
             } else false
         }
         com.antivocale.app.testing.DialogSpiBridge.cancelVoices = {
@@ -1079,6 +1109,18 @@ class LogsViewModel @Inject constructor(
         _voicesTarget.value = null
     }
 
+    /**
+     * TASK-1315 review F1: the VoicesChip's own gate signal, read through
+     * the shared [annotatedRendering] derivation; a row without labels
+     * cannot host the dialog, so the open refuses instead of arming a
+     * dead target. Suspend because the parts-seam reads are: the caller
+     * wraps it on the SPI's Dispatchers.IO lane, never the main thread.
+     */
+    private suspend fun rowSpeakerAnnotated(taskId: String): Boolean =
+        annotatedRendering(
+            transcriptTextStore.fullCuesOf(taskId),
+            transcriptTextStore.fullTextOf(taskId)) != null
+
     fun clearLogs() {
         // TASK-662 review: the query must not survive the history it searched;
         // a forgotten active query on an empty list would hand the next
@@ -1320,6 +1362,16 @@ class LogsViewModel @Inject constructor(
             .stateIn(viewModelScope, rowSharingStarted, null)
     }
 
+    /**
+     * TASK-1315 review F1: the ONE speaker-annotated derivation, shared by
+     * [speakerAnnotatedFlow] (what the VoicesChip gates on) and the debug
+     * SPI's synchronous open gate so the two cannot drift (the
+     * TranscriptFuzzySearch single-owner precedent). Null when the cues
+     * JSON is absent or no cue carries a speaker label.
+     */
+    private fun annotatedRendering(cuesJson: String?, text: String?): String? =
+        cuesJson?.let { SubtitleFormatter.nullableAnnotated(text, TimedSegmentsConverter.fromJson(it)) }
+
     fun speakerAnnotatedFlow(id: String): StateFlow<String?> = rowFlow(annotatedByRow, id) {
         // TASK-598 F2: the derivation needs the stored transcript too (the
         // punctuation pass rewrote it while the cues keep the pre-polish
@@ -1332,11 +1384,7 @@ class LogsViewModel @Inject constructor(
         combine(transcriptTextStore.fullCuesFlow(id), transcriptTextStore.fullTextFlow(id)) { json, text -> json to text }
             .distinctUntilChanged()
             .map { (json, text) ->
-                withContext(Dispatchers.Default) {
-                    json?.let {
-                        SubtitleFormatter.nullableAnnotated(text, TimedSegmentsConverter.fromJson(it))
-                    }
-                }
+                withContext(Dispatchers.Default) { annotatedRendering(json, text) }
             }
             .stateIn(viewModelScope, rowSharingStarted, null)
     }

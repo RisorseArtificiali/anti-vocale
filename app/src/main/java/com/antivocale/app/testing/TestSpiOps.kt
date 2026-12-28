@@ -2099,7 +2099,12 @@ internal class TestSpiOps(
                     val entryId = arg.substring(0, sep)
                     val variantName = arg.substring(sep + 1)
                     val open = DialogSpiBridge.openDeleteConfirm ?: notWiredKnownTarget()
-                    open(entryId, variantName)
+                    // TASK-1315 review F2: the handle says whether the pair exists
+                    // (entry AND a variant it offers); a miss answers the
+                    // error envelope, never a hollow ok (the same contract
+                    // every action arm carries).
+                    if (!open(entryId, variantName)) throw IllegalArgumentException(
+                        "no catalog entry '$entryId' offers variant '$variantName'")
                     ack.put("action", "open").put("entryId", entryId).put("variantName", variantName)
                 }
                 "confirm" -> ack.act("confirm", DialogSpiBridge.confirmDelete, DialogSpiBridge.deleteConfirm)
@@ -2115,7 +2120,11 @@ internal class TestSpiOps(
             }
             "share_format" -> when (action) {
                 "read" -> ack.readArm(DialogSpiBridge.shareFormat)
-                "open" -> ack.actArg("open", arg, DialogSpiBridge.openShareFormat, "row taskId")
+                "open" -> ack.actArg("open", arg, DialogSpiBridge.openShareFormat, "row taskId",
+                    miss = { taskId ->
+                        "row '$taskId' cannot host the share-format picker (unknown task id in " +
+                            "History's recent window, or the advanced_share_formats setting is " +
+                            "off; set it first: op=set key=advanced_share_formats value=true)" })
                 "pick" -> {
                     val format = arg
                         ?: throw IllegalArgumentException(
@@ -2137,7 +2146,10 @@ internal class TestSpiOps(
             }
             else -> when (action) { // voices
                 "read" -> ack.readArm(DialogSpiBridge.voices)
-                "open" -> ack.actArg("open", arg, DialogSpiBridge.openVoices, "row taskId")
+                "open" -> ack.actArg("open", arg, DialogSpiBridge.openVoices, "row taskId",
+                    miss = { taskId ->
+                        "row '$taskId' cannot host the voices picker (unknown task id in " +
+                            "History's recent window, or the row's cues carry no speaker labels)" })
                 "pick" -> {
                     val count = arg?.toIntOrNull()
                         ?: throw IllegalArgumentException("voices pick needs a count 1..6 (entry=pick:<count>); got '$arg'")
@@ -2202,6 +2214,7 @@ internal class TestSpiOps(
     private fun JSONObject.actArg(
         name: String, arg: String?, act: ((String) -> Boolean)?, argName: String,
         notWired: (() -> Nothing)? = null,
+        miss: ((arg: String) -> String)? = null,
     ): JSONObject {
         // Argument validation BEFORE the wiring check: a malformed request
         // is malformed whatever the surface state, and the error must name
@@ -2210,8 +2223,11 @@ internal class TestSpiOps(
             throw IllegalArgumentException("$name needs $argName (entry=$name:<$argName>)")
         }
         if (act == null) throw (notWired?.invoke() ?: notWiredKnownTarget())
+        // TASK-1315 review: a miss whose real cause is the surface's own
+        // gate (not the argument) names that cause; the default wording
+        // stays for the arms whose only miss is an unmatched id.
         if (!act(arg)) throw IllegalArgumentException(
-            "nothing to act on (no matching entry for '$arg')")
+            miss?.invoke(arg) ?: "nothing to act on (no matching entry for '$arg')")
         put("action", name).put(argName, arg)
         return this
     }
