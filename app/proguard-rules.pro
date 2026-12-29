@@ -47,6 +47,16 @@
 # Keep transcription backend classes (registered dynamically via map)
 -keep class com.antivocale.app.transcription.** { *; }
 
+# TASK-1364: the silent-death telemetry carriers must stay DISTINCT classes.
+# Crashlytics groups non-fatals by exception type, so the working/cached/unknown
+# split only works if R8 full mode's horizontal class merging cannot fold these
+# lookalike RuntimeException subclasses into one. The OOM-side carriers
+# (OomBreadcrumbReport, MemoryProtectionRefusal) are already covered by the
+# transcription keep above. Named classes only, never the package (TASK-883).
+-keep class com.antivocale.app.util.NativeCrashDetector$SilentDeathWorkingProcess
+-keep class com.antivocale.app.util.NativeCrashDetector$SilentDeathCachedIdleProcess
+-keep class com.antivocale.app.util.NativeCrashDetector$SilentDeathUnknownLiveness
+
 # sherpa's diarization JNI resolves the progress listener by
 # GetMethodID("invoke", "(IIJ)Ljava/lang/Integer;"); only native code calls it,
 # so it must survive any narrowing of the rule above (TASK-1060.5 device crash).

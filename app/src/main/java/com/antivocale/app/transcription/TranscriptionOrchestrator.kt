@@ -1064,7 +1064,10 @@ class TranscriptionOrchestrator @Inject constructor(
                     // TASK-679: a memory-class load refusal (the opt-in pre-flight)
                     // leaves the breadcrumb naming who was resident and which load
                     // was refused; harmless no-op for every other load error.
-                    if (isMemoryClassFailure(error)) {
+                    // TASK-1364: the gate-less wrap of a real OOM is excluded
+                    // here (isMemoryBreadcrumbFailure): its own catch already
+                    // recorded the real OOM.
+                    if (isMemoryBreadcrumbFailure(error)) {
                         recordMemoryBreadcrumb(
                             context, error, filePath,
                             requestBackendId = backendOverride
@@ -1542,7 +1545,9 @@ class TranscriptionOrchestrator @Inject constructor(
                         }
                         // TASK-679: the decode-side memory refusal rides the result
                         // (not a throw); it reaches this fold as InsufficientMemory.
-                        if (isMemoryClassFailure(error)) {
+                        // TASK-1364: isMemoryBreadcrumbFailure, so the gate-less
+                        // post-OOM wrap does not double-record over its own catch.
+                        if (isMemoryBreadcrumbFailure(error)) {
                             recordMemoryBreadcrumb(
                                 context, error, filePath,
                                 requestBackendId = backendOverride
@@ -3958,7 +3963,11 @@ class TranscriptionOrchestrator @Inject constructor(
                 if (shouldRefuseForMemory(memoryProtectionOn, availBytes, requiredBytes)) {
                     Log.w(TAG, "Blocking $label load: avail=${availBytes / MB}MB < required=${requiredBytes / MB}MB (basis=${if (measured != null) "measured" else "size+headroom"}, headroom=${MEMORY_HEADROOM_BYTES / MB}MB)")
                     return Result.failure(TranscriptionException.InsufficientMemory(
-                        context.getString(R.string.model_load_low_memory, formatMb(availBytes), formatMb(requiredBytes))
+                        context.getString(R.string.model_load_low_memory, formatMb(availBytes), formatMb(requiredBytes)),
+                        // TASK-1364: name the refusing gate and the compared
+                        // figure so the telemetry breadcrumb can say both.
+                        refusalGate = MemoryRefusalGate.LOAD_PREFLIGHT,
+                        requiredBytes = requiredBytes,
                     ))
                 }
             }
@@ -4439,7 +4448,11 @@ class TranscriptionOrchestrator @Inject constructor(
                 )
                 return Result.failure(TranscriptionException.InsufficientMemory(
                     context.getString(
-                        R.string.transcribe_low_memory, formatMb(availBytes), formatMb(requiredBytes))
+                        R.string.transcribe_low_memory, formatMb(availBytes), formatMb(requiredBytes)),
+                    // TASK-1364: the decode-side bar refused; requiredBytes is
+                    // exactly the compared bar (it already carries headroom).
+                    refusalGate = MemoryRefusalGate.DECODE_BAR,
+                    requiredBytes = requiredBytes,
                 ))
             }
             val effective = TranscriptionMemoryPolicy.effectiveChunkSeconds(

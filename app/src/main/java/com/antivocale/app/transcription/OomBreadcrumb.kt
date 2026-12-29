@@ -59,6 +59,17 @@ object OomBreadcrumb {
         val audioDurationSeconds: Double?,
         /** Effective-VAD approximation at failure time; null when unresolved. */
         val vadEnabled: Boolean?,
+        /**
+         * TASK-1364: which memory gate refused, when this breadcrumb is a
+         * memory-protection REFUSAL rather than a real OOM (null for real
+         * OOMs and for the post-OOM wrap, which is not a refusal).
+         */
+        val refusalGate: MemoryRefusalGate? = null,
+        /**
+         * TASK-1364: the required figure the refusing gate compared the
+         * available memory against, bytes; null when not a refusal.
+         */
+        val requiredBytes: Long? = null,
     )
 
     /** Pure builder: scrubbed inputs in, one capped key=value line out. */
@@ -81,7 +92,19 @@ object OomBreadcrumb {
         snapshot.requestBackendId?.let { append(" req=").append(scrubToken(it)) }
         snapshot.audioDurationSeconds?.let { append(" dur=").append("%.0fs".format(java.util.Locale.US, it)) }
         snapshot.vadEnabled?.let { append(" vad=").append(if (it) "on" else "off") }
+        // TASK-1364: refusal identity, closed tokens only. The gate comes
+        // from the enum (never free text) and the required figure is the
+        // number the refusing gate actually compared; "required" keeps its
+        // distance from "req" (the request backend).
+        snapshot.refusalGate?.let { append(" gate=").append(gateToken(it)) }
+        snapshot.requiredBytes?.let { append(" required=").append(MemoryDiagnosticsState.mb(it)) }
     }.take(MAX_LENGTH)
+
+    /** The closed line token per refusing gate; the enum never serializes itself. */
+    private fun gateToken(gate: MemoryRefusalGate): String = when (gate) {
+        MemoryRefusalGate.LOAD_PREFLIGHT -> "load-preflight"
+        MemoryRefusalGate.DECODE_BAR -> "decode-bar"
+    }
 
     /**
      * The scrub applied to every free-text token: path separators keep only
@@ -116,6 +139,20 @@ class OomBreadcrumbRecorder @Inject constructor(
         private const val PREFS_NAME = "oom_breadcrumb"
         private const val KEY_LINE = "last_breadcrumb"
         private const val KEY_AT = "last_breadcrumb_at"
+
+        /**
+         * TASK-1364: pure carrier choice shared by the minimal and enriched
+         * paths. A gated [TranscriptionException.InsufficientMemory] is a
+         * refusal ([isMemoryRefusal]); everything else (a real
+         * OutOfMemoryError, the gate-less post-OOM wrap, any other throwable
+         * that reached this recorder) is an OOM-class report.
+         */
+        internal fun telemetryCarrier(error: Throwable, line: String): RuntimeException =
+            if (isMemoryRefusal(error)) {
+                MemoryProtectionRefusal(line)
+            } else {
+                OomBreadcrumbReport(line)
+            }
     }
 
     /**
@@ -167,35 +204,44 @@ class OomBreadcrumbRecorder @Inject constructor(
         // IO and no flow reads, so it survives the tightest heap; the
         // enrichment then REPLACES it only if the fuller snapshot survives.
         val errorClass = error::class.simpleName ?: "unknown"
-        val minimal = OomBreadcrumb.build(
-            OomBreadcrumb.Snapshot(
-                errorClass = errorClass,
-                residentEngines = emptyList(),
-                freeRamBytes = null,
-                totalRamBytes = null,
-                requestBackendId = requestBackendId,
-                audioDurationSeconds = audioDurationSeconds,
-                vadEnabled = vadEnabled,
-            ))
+        // TASK-1364: the refusal identity rides the exception itself; a
+        // gate-less InsufficientMemory is the post-OOM wrap, not a refusal.
+        val refusal = error as? TranscriptionException.InsufficientMemory
+        // TASK-1364 (review F3): the crash_context label follows the same
+        // discrimination as the carrier, so a refusal event never reads as
+        // OOM aftermath in the issue details.
+        val reportContext =
+            if (isMemoryRefusal(error)) "Memory protection refusal breadcrumb" else "Post-OOM breadcrumb"
+        val minimalSnapshot = OomBreadcrumb.Snapshot(
+            errorClass = errorClass,
+            residentEngines = emptyList(),
+            freeRamBytes = null,
+            totalRamBytes = null,
+            requestBackendId = requestBackendId,
+            audioDurationSeconds = audioDurationSeconds,
+            vadEnabled = vadEnabled,
+            refusalGate = refusal?.refusalGate,
+            requiredBytes = refusal?.requiredBytes,
+        )
+        val minimal = OomBreadcrumb.build(minimalSnapshot)
         persist(context, minimal)
         val line = runCatching {
+            // The enriched shape is the minimal one plus the reads that can
+            // themselves die on the exhausted heap; the refusal fields
+            // travel once, in the snapshot above.
             OomBreadcrumb.build(
-                OomBreadcrumb.Snapshot(
-                    errorClass = errorClass,
+                minimalSnapshot.copy(
                     residentEngines = residentEngines(context),
                     freeRamBytes = MemoryReadings.availableRamBytes(context),
                     totalRamBytes = MemoryReadings.totalRamBytes(context),
-                    requestBackendId = requestBackendId,
-                    audioDurationSeconds = audioDurationSeconds,
-                    vadEnabled = vadEnabled,
                 ))
         }.getOrElse {
             Log.w(TAG, "Breadcrumb enrichment failed; the minimal line is already persisted", it)
-            CrashReporter.report(OomBreadcrumbReport(minimal), "Post-OOM breadcrumb (minimal)")
+            CrashReporter.report(telemetryCarrier(error, minimal), "$reportContext (minimal)")
             return
         }
         persist(context, line)
-        CrashReporter.report(OomBreadcrumbReport(line), "Post-OOM breadcrumb")
+        CrashReporter.report(telemetryCarrier(error, line), reportContext)
     }
 
     /**
@@ -233,9 +279,20 @@ class OomBreadcrumbRecorder @Inject constructor(
         )
     }
 
-    /** Telemetry carrier rendered as a Crashlytics non-fatal record. */
+    /** Telemetry carrier for a real OOM-class failure. */
     class OomBreadcrumbReport(line: String) :
         RuntimeException("OOM breadcrumb: $line")
+
+    /**
+     * TASK-1364: telemetry carrier for an opt-in memory-protection REFUSAL
+     * (the user got a clear error, nothing died). A DISTINCT class from
+     * [OomBreadcrumbReport] because Crashlytics groups non-fatals by
+     * exception type: refusals and real OOMs must land in separate issues or
+     * the refusal count is unreadable. Both carriers live in this kept
+     * package, so R8 cannot fold them together.
+     */
+    class MemoryProtectionRefusal(line: String) :
+        RuntimeException("Memory protection refusal: $line")
 }
 
 /**

@@ -518,7 +518,13 @@ class BridgeApplication : Application(), Configuration.Provider {
         // dispatcher; the shared scope carries none.
         // TASK-472b: silent-death telemetry OUTSIDE the launched sync, so an
         // OEM/LMK kill ending the process mid-sync still left its record.
-        com.antivocale.app.util.NativeCrashDetector.reportUnreportedDeaths(this)
+        // TASK-1364: the RunHeartbeat evidence rides in read-only (this is
+        // Application.onCreate, before any consumer could clear it), so each
+        // death lands in the Crashlytics issue its liveness verdict owns.
+        com.antivocale.app.util.NativeCrashDetector.reportUnreportedDeaths(
+            this,
+            heartbeatMs = com.antivocale.app.service.RunHeartbeat.read(this)?.timestampMs,
+        )
         applicationScope.launch(Dispatchers.Default) {
             // TASK-899: the legacy migration (armed above) is the chain's
             // first step: the id must resolve to an external record before

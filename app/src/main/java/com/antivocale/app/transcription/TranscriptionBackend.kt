@@ -387,8 +387,19 @@ sealed class TranscriptionException(message: String, cause: Throwable? = null) :
         val noSpeech: Boolean = false,
     ) : TranscriptionException("No transcription produced")
 
-    /** The device had too little free memory to load the model (pre-flight block). */
-    class InsufficientMemory(detail: String) :
+    /**
+     * The device had too little free memory for the request: either a
+     * memory-protection REFUSAL (TASK-631, opt-in) or the wrap of a real
+     * OutOfMemoryError that already happened. TASK-1364 separates the two
+     * for telemetry: a refusal carries WHICH gate refused
+     * ([refusalGate]) and the required figure that gate compared
+     * ([requiredBytes]); the post-OOM wrap carries neither (defaults).
+     */
+    class InsufficientMemory(
+        detail: String,
+        val refusalGate: MemoryRefusalGate? = null,
+        val requiredBytes: Long? = null,
+    ) :
         TranscriptionException("Insufficient memory: $detail")
 
     /**
@@ -433,6 +444,16 @@ sealed class TranscriptionException(message: String, cause: Throwable? = null) :
 
 
 /**
+ * TASK-1364: which memory gate refused an opt-in memory-protection request.
+ * LOAD_PREFLIGHT is the configureBackend load pre-flight (model footprint
+ * plus headroom against available RAM, before anything loads); DECODE_BAR is
+ * the post-load minimum-chunk baseline (the decode-side bar the resident
+ * engine must still fit). A closed enum so the breadcrumb line can carry it
+ * as a token without widening the scrub surface.
+ */
+enum class MemoryRefusalGate { LOAD_PREFLIGHT, DECODE_BAR }
+
+/**
  * TASK-625: whether this failure belongs to the memory class (the pre-flight
  * refusals plus the OOM catch). The error notification offers the
  * jump-to-Memory-protection action for exactly these; detection is typed, never the
@@ -440,6 +461,27 @@ sealed class TranscriptionException(message: String, cause: Throwable? = null) :
  */
 fun isMemoryClassFailure(error: Throwable): Boolean =
     error is TranscriptionException.InsufficientMemory || error is OutOfMemoryError
+
+/**
+ * TASK-1364: whether this throwable is a memory-protection REFUSAL, the one
+ * spelling every refusal consumer uses (the breadcrumb-worthiness predicate
+ * and the telemetry carrier choice), so a future gate-bearing shape cannot
+ * make them diverge.
+ */
+fun isMemoryRefusal(error: Throwable): Boolean =
+    error is TranscriptionException.InsufficientMemory && error.refusalGate != null
+
+/**
+ * TASK-1364: whether this failure is worth a BREADCRUMB record. Real OOMs
+ * always are; an InsufficientMemory only when a gate actually refused it
+ * ([isMemoryRefusal]). The gate-less InsufficientMemory is the post-OOM
+ * wrap, whose real OOM was already recorded at its own catch site:
+ * recording the wrap again put a second event for the same death into the
+ * OOM issue and mixed refusals into it. User-facing semantics stay on
+ * [isMemoryClassFailure].
+ */
+fun isMemoryBreadcrumbFailure(error: Throwable): Boolean =
+    error is OutOfMemoryError || isMemoryRefusal(error)
 
 /**
  * TASK-785: the failure class the Open Transcribe bridge maps to

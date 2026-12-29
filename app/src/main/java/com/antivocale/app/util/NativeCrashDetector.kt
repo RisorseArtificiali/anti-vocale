@@ -1,10 +1,10 @@
 package com.antivocale.app.util
 
 import android.app.ActivityManager
+import android.app.ActivityManager.RunningAppProcessInfo
 import android.app.ApplicationExitInfo
 import android.content.Context
 import android.util.Log
-import androidx.core.content.edit
 
 /**
  * Detects whether the app's previous process died from a native crash (exit 255,
@@ -84,7 +84,7 @@ object NativeCrashDetector {
             // read instead of two per onCreate.
             val records = exits ?: context.getSystemService(ActivityManager::class.java)
                 ?.getHistoricalProcessExitReasons(context.packageName, 0, 5)
-                ?.map { ExitRecord(it.reason, it.timestamp, it.description) }
+                ?.map { toExitRecord(it) }
                 ?: return CrashCheckResult.None
 
             val mostRecent = records.firstOrNull() ?: return CrashCheckResult.None
@@ -125,8 +125,37 @@ object NativeCrashDetector {
      * One silent death as the exit-info API saw it. Our own type (not the
      * final [ApplicationExitInfo]) so the reporting logic is testable
      * without shelling the platform.
+     *
+     * TASK-1364: the record also carries the liveness evidence the platform
+     * recorded at death: the process importance and the last-sampled PSS/RSS
+     * figures (kB; zero when the process died before the system sampled it,
+     * per the ApplicationExitInfo docs). The defaults keep the three
+     * existing readers and their tests building untouched; production always
+     * fills them through [toExitRecord].
      */
-    data class ExitRecord(val reason: Int, val timestamp: Long, val description: String?)
+    data class ExitRecord(
+        val reason: Int,
+        val timestamp: Long,
+        val description: String?,
+        val importance: Int = 0,
+        val pssKb: Long = 0L,
+        val rssKb: Long = 0L,
+    )
+
+    /**
+     * TASK-1364: the ONE place a platform [ApplicationExitInfo] becomes an
+     * [ExitRecord]. The four read paths below shared this mapping inline
+     * before; the day the record grows another field is the day a fifth
+     * inline copy would silently miss it.
+     */
+    private fun toExitRecord(info: ApplicationExitInfo): ExitRecord = ExitRecord(
+        info.reason,
+        info.timestamp,
+        info.description,
+        info.importance,
+        info.pss,
+        info.rss,
+    )
 
     /**
      * TASK-684: the raw most-recent process death, read WITHOUT touching this
@@ -143,7 +172,7 @@ object NativeCrashDetector {
             val am = context.getSystemService(ActivityManager::class.java) ?: return null
             am.getHistoricalProcessExitReasons(context.packageName, 0, 1)
                 .firstOrNull()
-                ?.let { ExitRecord(it.reason, it.timestamp, it.description) }
+                ?.let { toExitRecord(it) }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to read most recent exit", e)
             null
@@ -161,7 +190,7 @@ object NativeCrashDetector {
         return try {
             val am = context.getSystemService(ActivityManager::class.java) ?: return emptyList()
             am.getHistoricalProcessExitReasons(context.packageName, 0, 5)
-                .map { ExitRecord(it.reason, it.timestamp, it.description) }
+                .map { toExitRecord(it) }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to read exit history", e)
             emptyList()
@@ -183,11 +212,105 @@ object NativeCrashDetector {
         return try {
             val am = context.getSystemService(ActivityManager::class.java) ?: return null
             am.getHistoricalProcessExitReasons(context.packageName, 0, 5)
-                .map { ExitRecord(it.reason, it.timestamp, it.description) }
+                .map { toExitRecord(it) }
                 .lastOrNull { it.timestamp >= afterMs }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to read exit history", e)
             null
+        }
+    }
+
+    /**
+     * TASK-1364: the tri-state verdict on one silent death. Crashlytics
+     * groups non-fatals by exception type, so each verdict has its own
+     * carrier class and lands in its own issue: the dashboard can count the
+     * harmful class (a transcription was lost) without opening events.
+     */
+    enum class DeathLiveness { WORKING, CACHED_IDLE, UNKNOWN }
+
+    /**
+     * TASK-1364: pure run-in-flight evidence from the TASK-684 heartbeat:
+     * the timestamp of the death that OWNS a present heartbeat, or null.
+     * The evidence is tri-state by construction and NEVER false: an absent
+     * heartbeat is also "a later run ended normally and cleared it" or "the
+     * tick write itself failed", so absence can only mean unknown. The owner
+     * is the first death at or after the tick across the full window (the
+     * earliestExitAtOrAfter semantics the freezer classifier already uses):
+     * records arrive newest-first, so the scan keeps the last match. One
+     * known sliver: [RunHeartbeat.clear] applies asynchronously, so a kill
+     * inside that flush window can leave a stale tick that a later death
+     * inherits as in-flight.
+     */
+    internal fun runInFlightOwnerTimestamp(records: List<ExitRecord>, heartbeatMs: Long?): Long? {
+        if (heartbeatMs == null || heartbeatMs <= 0L) return null
+        return records.lastOrNull { it.timestamp >= heartbeatMs }?.timestamp
+    }
+
+    /**
+     * TASK-1364: pure verdict for one death. WORKING when the platform
+     * recorded foreground or foreground-service importance (a transcription
+     * rides the InferenceService foreground service, so mid-run deaths carry
+     * FGS importance) or the heartbeat positively owns the death. CACHED_IDLE
+     * when importance sits in the cached band (>= [RunningAppProcessInfo.IMPORTANCE_CACHED],
+     * GONE excluded: "process does not exist" is not cached evidence) and no
+     * positive run evidence contradicts it. Everything else (the middle
+     * bands: visible, perceptible, service, top-sleeping, cant-save-state;
+     * or a missing/out-of-scale importance) is UNKNOWN: TOP_SLEEPING is
+     * documented as "a kind of cached process" yet is foreground UI asleep,
+     * and an honest dashboard prefers unknown over a guess.
+     */
+    @android.annotation.SuppressLint("InlinedApi") // compile-time-int constants, same class of use as REPORTED_DEATH_REASONS
+    internal fun livenessOf(importance: Int, runInFlight: Boolean?): DeathLiveness = when {
+        importance == RunningAppProcessInfo.IMPORTANCE_FOREGROUND ||
+            importance == RunningAppProcessInfo.IMPORTANCE_FOREGROUND_SERVICE ||
+            runInFlight == true -> DeathLiveness.WORKING
+        importance >= RunningAppProcessInfo.IMPORTANCE_CACHED &&
+            importance != RunningAppProcessInfo.IMPORTANCE_GONE -> DeathLiveness.CACHED_IDLE
+        else -> DeathLiveness.UNKNOWN
+    }
+
+    /** The message label per verdict: one spelling for message and carrier. */
+    private val DeathLiveness.label: String
+        get() = when (this) {
+            DeathLiveness.WORKING -> "working"
+            DeathLiveness.CACHED_IDLE -> "cached idle"
+            DeathLiveness.UNKNOWN -> "liveness unknown"
+        }
+
+    /**
+     * TASK-1364: pure report builder, the unit-test target. One carrier per
+     * death in [toReport] (the caller's [unreported] list, oldest first;
+     * [records] stays the FULL window because the run-evidence owner can be
+     * a death too old to report), message carrying only closed tokens and
+     * numbers (reason, timestamp, importance, PSS/RSS in kB, run state): the
+     * platform's free-text description never reaches the message, it only
+     * feeds the closed MEMORY_LIMITER heuristic. A reported record is in
+     * flight exactly when its timestamp equals the owner's.
+     */
+    internal fun deathReports(
+        records: List<ExitRecord>,
+        toReport: List<ExitRecord>,
+        heartbeatMs: Long?,
+    ): List<Throwable> {
+        val ownerTimestamp = runInFlightOwnerTimestamp(records, heartbeatMs)
+        return toReport.map { record ->
+            val runInFlight: Boolean? =
+                if (ownerTimestamp != null && record.timestamp == ownerTimestamp) true else null
+            silentDeathReport(record, runInFlight)
+        }
+    }
+
+    /** Pure: the carrier and message for one death, metadata only. */
+    internal fun silentDeathReport(record: ExitRecord, runInFlight: Boolean?): Throwable {
+        val liveness = livenessOf(record.importance, runInFlight)
+        val message = "Silent process death (${liveness.label}): ${reasonName(record.reason, record.description)}" +
+            " at ${record.timestamp} importance=${record.importance}" +
+            " pss=${record.pssKb}kB rss=${record.rssKb}kB" +
+            " run=${if (runInFlight == true) "in-flight" else "unknown"}"
+        return when (liveness) {
+            DeathLiveness.WORKING -> SilentDeathWorkingProcess(message)
+            DeathLiveness.CACHED_IDLE -> SilentDeathCachedIdleProcess(message)
+            DeathLiveness.UNKNOWN -> SilentDeathUnknownLiveness(message)
         }
     }
 
@@ -199,13 +322,23 @@ object NativeCrashDetector {
      * never reopened the app for is exactly the one we must hear about.
      * Metadata-only; never throws.
      *
+     * TASK-1364: [heartbeatMs] is the RunHeartbeat evidence the caller read
+     * (read-only; consuming it stays the freezer classifier's job), and each
+     * death lands in the Crashlytics issue its liveness verdict owns. This
+     * runs in Application.onCreate, before any consumer could clear the
+     * heartbeat.
+     *
      * Known limits: the dedup mark is a wall-clock timestamp, so a clock set
      * backwards past a death hides it forever; the platform keeps at most the
      * last five exit records, so a burst of deaths with no launch in between
-     * drops the oldest; and REASON_SIGNALED also covers `adb shell am kill`,
-     * so device-automation sessions contribute dev kills to the reports.
+     * drops the oldest (and a heartbeat whose owning death fell out of the
+     * window assigns its run evidence to the first in-window death after the
+     * tick, a rare WORKING overclassification); PSS/RSS are the last sample,
+     * zero when the system never sampled the dying process; and
+     * REASON_SIGNALED also covers `adb shell am kill`, so device-automation
+     * sessions contribute dev kills to the reports.
      */
-    fun reportUnreportedDeaths(context: Context) {
+    fun reportUnreportedDeaths(context: Context, heartbeatMs: Long? = null) {
         if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R) return
         try {
             val records = recentExits(context)
@@ -213,15 +346,18 @@ object NativeCrashDetector {
             val prefs = context.getSharedPreferences(DEDUPE_PREFS_NAME, Context.MODE_PRIVATE)
             val lastTs = prefs.getLong(KEY_LAST_REPORTED_DEATH_TS, 0L)
             val toReport = unreported(records, lastTs)
-            toReport.forEach { record ->
-                CrashReporter.report(
-                    SilentProcessDeath(record),
-                    "Silent process exit: ${reasonName(record.reason, record.description)} at ${record.timestamp}",
-                )
+            deathReports(records, toReport, heartbeatMs).forEach { report ->
+                CrashReporter.report(report, "Unreported silent process death")
             }
             val newMax = toReport.maxOfOrNull { it.timestamp } ?: lastTs
             if (newMax > lastTs) {
-                prefs.edit { putLong(KEY_LAST_REPORTED_DEATH_TS, newMax) }
+                // Synchronous on purpose (review F1, same choice as the
+                // recorder's persist): an async apply() can lose the mark to
+                // a kill landing right after this batch, and the same deaths
+                // would be re-reported, now into the liveness-specific
+                // issues, doubling the counts this task exists to make
+                // readable.
+                prefs.edit().putLong(KEY_LAST_REPORTED_DEATH_TS, newMax).commit()
             }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to report unreported deaths", e)
@@ -242,7 +378,18 @@ object NativeCrashDetector {
         else -> "reason=$reason"
     }
 
-    /** Telemetry carrier rendered as a Crashlytics non-fatal record. */
-    class SilentProcessDeath(record: ExitRecord) :
-        RuntimeException("Silent process death: ${reasonName(record.reason, record.description)}")
+    /**
+     * TASK-1364 telemetry carriers, one per liveness verdict. Three DISTINCT
+     * classes because Crashlytics groups non-fatals by exception type (the
+     * 215-event SIGNALED issue with per-event timestamps proved the message
+     * does not split groups); kept distinct under R8 by the targeted keep on
+     * the three named classes in proguard-rules.pro (full-mode horizontal
+     * class merging could otherwise fold lookalike RuntimeException
+     * subclasses into one issue). The WORKING issue counts deaths of an
+     * AT-WORK process (work-band importance OR a run in flight), not only
+     * lost transcriptions: the per-event run= token separates the two.
+     */
+    class SilentDeathWorkingProcess(message: String) : RuntimeException(message)
+    class SilentDeathCachedIdleProcess(message: String) : RuntimeException(message)
+    class SilentDeathUnknownLiveness(message: String) : RuntimeException(message)
 }
