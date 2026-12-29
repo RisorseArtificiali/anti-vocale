@@ -100,7 +100,7 @@ class ResultNotificationSpecNavTest {
     }
 
     @Test
-    fun `the eighteen private key values are frozen (cross-version repost compat)`() {
+    fun `the nineteen private key values are frozen (cross-version repost compat)`() {
         // A retyped key keeps writeTo/readFrom symmetric and every other
         // test green, but strands every notification the currently shipped
         // version posted (they repost with the field at its default). The
@@ -124,6 +124,9 @@ class ResultNotificationSpecNavTest {
             "EXTRA_SAVED_FOLDER" to "saved_folder",
             "EXTRA_SAVED_FILE" to "saved_file",
             "EXTRA_FROM_VOICE_NOTE" to "from_voice_note",
+            // TASK-1339 AC#3c: the sibling stamp rides the repost round-trip
+            // (readFrom defaults it false, so pre-1339 intents keep posting).
+            "EXTRA_SWITCHED_TO_SIBLING" to "switched_to_sibling",
         )
         val declared = ResultNotificationSpecNav::class.java.declaredFields
             .filter { it.type == String::class.java } // skip Kotlin's INSTANCE artifact

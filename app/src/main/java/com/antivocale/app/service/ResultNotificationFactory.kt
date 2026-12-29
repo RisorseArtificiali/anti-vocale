@@ -51,6 +51,11 @@ data class ResultNotificationSpec(
     /** TASK-450: the request was streamed without silence stripping after the
      *  VAD path would have refused it (device memory ceiling); said in subText. */
     val streamedWithoutVad: Boolean = false,
+    /** TASK-1339 AC#3c: the chosen model was damaged and a sibling served
+     *  instead (the switchedToSibling class); said in subText with the same
+     *  localized line the History card renders, so the two surfaces cannot
+     *  name different outcomes. */
+    val switchedToSibling: Boolean = false,
     /** GH #43: the fast backend a two-pass run refined (display name), or
      *  the sentinel NOT_REFINED when the first pass shipped unrefined. */
     val refinedFrom: String? = null,
@@ -426,6 +431,7 @@ class ResultNotificationFactory(private val context: Context) {
         failedChunkCount: Int,
         copiedToClipboard: Boolean,
         streamedWithoutVad: Boolean,
+        switchedToSibling: Boolean = false,
         refinedFrom: String?,
         notRefined: Boolean,
         repetitionSuspected: Boolean,
@@ -467,6 +473,7 @@ class ResultNotificationFactory(private val context: Context) {
             notificationId = id,
             copiedToClipboard = copiedToClipboard,
             streamedWithoutVad = streamedWithoutVad,
+            switchedToSibling = switchedToSibling,
             refinedFrom = refinedFrom,
             notRefined = notRefined,
             repetitionSuspected = repetitionSuspected,
@@ -740,6 +747,11 @@ class ResultNotificationFactory(private val context: Context) {
         }
         if (spec.streamedWithoutVad) {
             subTextParts.add(context.getString(R.string.transcription_streamed_without_vad))
+        }
+        // TASK-1339 AC#3c: the provenance fact rides the same status cluster
+        // as streamedWithoutVad; the string is the History card's own line.
+        if (spec.switchedToSibling) {
+            subTextParts.add(context.getString(R.string.history_variant_switched))
         }
         when {
             spec.notRefined -> subTextParts.add(context.getString(R.string.transcription_not_refined))

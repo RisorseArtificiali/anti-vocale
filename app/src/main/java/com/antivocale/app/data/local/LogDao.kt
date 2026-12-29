@@ -370,6 +370,15 @@ interface LogDao {
     @Query("SELECT status, length(result) AS resultLength FROM logs WHERE taskId = :taskId ORDER BY id LIMIT 1")
     suspend fun probeRefreshStateByTaskId(taskId: String): RefreshProbe?
 
+    /**
+     * TASK-1339 AC#3: the sibling-switch stamp, ONE column, no payload
+     * (getByTaskId drags a marathon row's ~900KB result for one flag).
+     * First-match LIMIT 1 semantics as [getByTaskId]; null when no row
+     * carries the id (the reader maps null to off, not to an error).
+     */
+    @Query("SELECT switchedToSibling FROM logs WHERE taskId = :taskId ORDER BY id LIMIT 1")
+    suspend fun switchedToSiblingByTaskId(taskId: String): Boolean?
+
     /** TASK-1207: the refresh probe's two columns, no payload. */
     data class RefreshProbe(val status: String, val resultLength: Long)
 
@@ -726,3 +735,14 @@ interface LogDao {
         "OR failureContext LIKE '%\"errorClass\":\"SystemSuspended\"%') AND timestamp > :since")
     suspend fun countInterruptedSince(since: Long): Int
 }
+
+/**
+ * TASK-1339 AC#3: the ONE fail-open read of the sibling-switch stamp, the
+ * fact both result-notification surfaces deliver (InferenceService and
+ * TranscriptionNotificationListener). Fail-open keeps a diagnostics read
+ * from taking the result post down; centralizing it here means the read
+ * policy cannot drift between the callers the same way the render cannot
+ * (both surfaces read [LogDao.switchedToSiblingByTaskId]'s single column).
+ */
+suspend fun LogDao.readSiblingStamp(taskId: String): Boolean =
+    runCatching { switchedToSiblingByTaskId(taskId) == true }.getOrDefault(false)

@@ -29,6 +29,7 @@ object ResultNotificationSpecNav {
     private const val EXTRA_REPETITION_SUSPECTED = "repetition_suspected"
     private const val EXTRA_COPIED_TO_CLIPBOARD = "copied_to_clipboard"
     private const val EXTRA_STREAMED_WITHOUT_VAD = "streamed_without_vad"
+    private const val EXTRA_SWITCHED_TO_SIBLING = "switched_to_sibling"
     private const val EXTRA_REFINED_FROM = "refined_from"
     private const val EXTRA_NOT_REFINED = "not_refined"
     private const val EXTRA_IS_PARTIAL = "is_partial"
@@ -61,6 +62,7 @@ object ResultNotificationSpecNav {
             putExtra(EXTRA_REPETITION_SUSPECTED, spec.repetitionSuspected)
             putExtra(EXTRA_COPIED_TO_CLIPBOARD, spec.copiedToClipboard)
             putExtra(EXTRA_STREAMED_WITHOUT_VAD, spec.streamedWithoutVad)
+            putExtra(EXTRA_SWITCHED_TO_SIBLING, spec.switchedToSibling)
             spec.refinedFrom?.let { putExtra(EXTRA_REFINED_FROM, it) }
             putExtra(EXTRA_NOT_REFINED, spec.notRefined)
             spec.taskId?.let { putExtra(NotificationActionReceiver.EXTRA_TASK_ID, it) }
@@ -101,6 +103,7 @@ object ResultNotificationSpecNav {
             repetitionSuspected = intent.getBooleanExtra(EXTRA_REPETITION_SUSPECTED, false),
             copiedToClipboard = intent.getBooleanExtra(EXTRA_COPIED_TO_CLIPBOARD, false),
             streamedWithoutVad = intent.getBooleanExtra(EXTRA_STREAMED_WITHOUT_VAD, false),
+            switchedToSibling = intent.getBooleanExtra(EXTRA_SWITCHED_TO_SIBLING, false),
             refinedFrom = intent.getStringExtra(EXTRA_REFINED_FROM),
             notRefined = intent.getBooleanExtra(EXTRA_NOT_REFINED, false),
             pageIndex = intent.getIntExtra(EXTRA_PAGE_INDEX, 0),

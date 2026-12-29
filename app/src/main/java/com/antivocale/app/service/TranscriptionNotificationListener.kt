@@ -1,6 +1,7 @@
 package com.antivocale.app.service
 
 import com.antivocale.app.data.local.LogDao
+import com.antivocale.app.data.local.readSiblingStamp
 import android.app.NotificationManager
 import android.content.Context
 import android.util.Log
@@ -154,6 +155,9 @@ class TranscriptionNotificationListener(
                     isPartial, failedChunkCount,
                     copiedToClipboard = copied,
                     streamedWithoutVad = streamedWithoutVad,
+                    // TASK-1339 AC#3c: the worker twin reads the same persisted
+                    // stamp the service route reads (the shared fail-open read).
+                    switchedToSibling = logDao.readSiblingStamp(taskId),
                     refinedFrom = refinementOutcome?.takeIf { it != DualRefinementPolicy.NOT_REFINED },
                     notRefined = refinementOutcome == DualRefinementPolicy.NOT_REFINED,
                     repetitionSuspected = repetitionSuspected,

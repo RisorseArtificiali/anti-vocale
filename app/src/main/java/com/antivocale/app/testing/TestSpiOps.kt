@@ -2725,6 +2725,9 @@ internal class TestSpiOps(
             savedFolderName = row.savedFolderName,
             savedFileName = row.savedFileName,
             saveFailureReason = row.saveFailureReason,
+            // TASK-1339 AC#3c: the sibling stamp is a row-carried fact like
+            // isPartial; the trial must render what postResult renders.
+            switchedToSibling = row.switchedToSibling,
         )
         factory.postIfPermitted(notificationId, factory.build(
             spec, prefs, com.antivocale.app.ui.ReadingMode.fromName(preferences.readingMode.first())))

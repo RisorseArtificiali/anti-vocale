@@ -4,6 +4,7 @@ import com.antivocale.app.service.ResultNotificationFactory
 import com.antivocale.app.util.launchDocumentPick
 import com.antivocale.app.ui.TestTags
 import com.antivocale.app.ui.components.TranscriptWordTaps
+import com.antivocale.app.ui.components.VariantSwitchedNote
 import com.antivocale.app.util.SubtitleFormatter
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
@@ -2255,6 +2256,16 @@ fun LogEntryItem(
                             )
                         }
 
+                        // TASK-1339 AC#3c: the variant-switch mark sits beside
+                        // the transcript it qualifies (relocated from the
+                        // metadata tail so the result block says up front that
+                        // a sibling model produced this text; one render per
+                        // card, the shared component with the notification).
+                        if (log.switchedToSibling) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            VariantSwitchedNote()
+                        }
+
                         // TASK-121.4: the AI summary of a long transcript, when the
                         // pass produced one. Metadata only: the result box above stays
                         // the delivered transcript. Shown above the original block
@@ -2428,17 +2439,9 @@ fun LogEntryItem(
                             // notification, so the ROW is the durable surface).
                             // The derivation is the factory's shared
                             // saveOutcomeLine: the two surfaces cannot drift.
-                            // TASK-909/904: the variant switch note (the
-                            // chosen variant was damaged; the load moved to
-                            // another installed copy). Rendered like the save
-                            // outcome: the row is the durable surface.
-                            if (log.switchedToSibling) {
-                                Text(
-                                    text = stringResource(R.string.history_variant_switched),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                            // TASK-909/904: the variant switch note moved to
+                            // the result block (TASK-1339 AC#3c) so the mark
+                            // sits beside the transcript it qualifies.
                             val outcomeMessage = ResultNotificationFactory.saveOutcomeMessage(
                                 log.savedFolderName, log.savedFileName, log.saveFailureReason)
                             ResultNotificationFactory.saveOutcomeLineSpec(outcomeMessage)?.let { (res, args) ->

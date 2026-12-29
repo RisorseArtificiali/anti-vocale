@@ -18,6 +18,7 @@ import com.antivocale.app.data.PreferencesManager
 import com.antivocale.app.data.ShareShortcutManager
 import com.antivocale.app.data.TranscriptionCalibrator
 import com.antivocale.app.data.local.LogDao
+import com.antivocale.app.data.local.readSiblingStamp
 import com.antivocale.app.receiver.TaskerRequestReceiver
 import com.antivocale.app.ui.ReadingMode
 import com.antivocale.app.transcription.DualRefinementPolicy
@@ -1922,6 +1923,10 @@ class InferenceService : Service(), TranscriptionListener {
                     isPartial, failedChunkCount,
                     copiedToClipboard = copied,
                     streamedWithoutVad = streamedWithoutVad,
+                    // TASK-1339 AC#3c: the notification reads the same persisted
+                    // stamp the History card renders from, so the surfaces cannot
+                    // diverge (the loaders wrote it during the load).
+                    switchedToSibling = logDao.readSiblingStamp(taskId),
                     refinedFrom = refinedFrom,
                     notRefined = refinementOutcome == DualRefinementPolicy.NOT_REFINED,
                     repetitionSuspected = repetitionSuspected,

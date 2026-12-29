@@ -38,6 +38,11 @@ class TranscriptionOrchestratorCorruptModelTest : TranscriptionOrchestratorTestB
 
     @After
     fun tearDown() {
+        // A patched seed (the cohere sibling fixture) must not leak into
+        // later classes sharing this worker JVM (the catalog singleton
+        // caches per process; the ModelViewModelBundleLinkTest convention).
+        com.antivocale.app.data.catalog.BundledCatalog.seed(
+            bundledCatalogEntriesForTest())
         tempDirs.forEach { it.deleteRecursively() }
         tempDirs.clear()
     }
@@ -397,5 +402,79 @@ class TranscriptionOrchestratorCorruptModelTest : TranscriptionOrchestratorTestB
             preferencesManager.saveModelPath(
                 File(siblingDir, siblingVariant.files.first().name).absolutePath)
         }
+        // TASK-1339 AC#3b: the takeover produced the text, so the row must
+        // say the chosen variant was not the one used (the sherpa arm has
+        // stamped through onSiblingSwitch since TASK-909).
+        coVerify(exactly = 1) { logDao.setSwitchedToSibling("corrupt-model-test") }
+    }
+
+    /**
+     * TASK-1339 AC#3a: the COHERE sibling arm stamps the History row too.
+     * The arm is the named gap of TASK-1164 slice 2 (the KDoc said so
+     * verbatim): the takeover fires, the saved path moves, and the row
+     * still stayed silent.
+     *
+     * The guard runs FOR REAL: today every Cohere variant declares exactly
+     * one language and the sets are pairwise disjoint (the dormant branch
+     * CohereVariantLanguages keeps on record), so the fixture seeds a
+     * patched catalog where nano-en shares "it" with nano-it and restores
+     * the real entries in the teardown (the ModelViewModelBundleLinkTest
+     * convention; the catalog singleton caches per process). Everything
+     * else in the arm is production.
+     */
+    @Test
+    fun `cohere validating sibling stamps the History row note`() = runTest {
+        val context = createMockContext()
+        val entry = BundledCatalog.byId(BuiltInBackendIds.COHERE_TRANSCRIBE)!!
+        val corruptVariant = entry.variants.first { it.dirName.endsWith("nano-it") }
+        val siblingVariant = entry.variants.first { it.dirName.endsWith("nano-en") }
+        val patchedSibling = siblingVariant.copy(languages = listOf("en", "it"))
+        com.antivocale.app.data.catalog.BundledCatalog.seed(
+            bundledCatalogEntriesForTest().map { seeded ->
+                if (seeded.id != BuiltInBackendIds.COHERE_TRANSCRIBE) seeded
+                else seeded.copy(variants = seeded.variants.map { v ->
+                    if (v.dirName != patchedSibling.dirName) v else patchedSibling
+                })
+            })
+        val storageRoot = File(context.filesDir, entry.storageDir!!).apply { mkdirs() }
+        tempDirs.add(storageRoot)
+        val corruptDir = File(storageRoot, corruptVariant.dirName).apply { mkdirs() }
+        File(corruptDir, corruptVariant.files.first().name).writeBytes("corrupt bytes".toByteArray())
+        val siblingDir = File(storageRoot, siblingVariant.dirName).apply { mkdirs() }
+        File(siblingDir, siblingVariant.files.first().name).writeBytes("sibling bytes".toByteArray())
+
+        every { preferencesManager.transcriptionBackend } returns
+            flowOf(BuiltInBackendIds.COHERE_TRANSCRIBE)
+        every { preferencesManager.sherpaModelPath(BuiltInBackendIds.COHERE_TRANSCRIBE) } returns
+            flowOf(corruptDir.absolutePath)
+        every { preferencesManager.modelPath } returns
+            flowOf(File(corruptDir, corruptVariant.files.first().name).absolutePath)
+        // The successful sibling retry reads the residency follow-ups the
+        // failure arm never reaches (the gemma sibling test's stub set).
+        every { preferencesManager.threadCount } returns flowOf(4)
+        every { preferencesManager.keepAliveTimeout } returns flowOf(5)
+        every { backendManager.hasActiveBackend() } returns false
+        val calls = java.util.concurrent.atomic.AtomicInteger(0)
+        coEvery { backendManager.setActiveBackend(any(), any(), any()) } answers {
+            if (calls.getAndIncrement() == 0) {
+                Result.failure(TranscriptionException.CorruptModelFiles("corrupt bundle (test)"))
+            } else {
+                Result.success(Unit)
+            }
+        }
+
+        val result = runTextRequest(context, this)
+
+        assertTrue("got ${result.exceptionOrNull()}", result.isFailure) // downstream mock text-capability failure, out of scope
+        assertEquals("exactly the corrupt attempt plus one sibling retry", 2, calls.get())
+        assertFalse("the corrupt variant dir must be deleted", corruptDir.exists())
+        assertTrue("the sibling dir survives", siblingDir.exists())
+        coVerify(exactly = 1) {
+            preferencesManager.saveSherpaModelPath(
+                BuiltInBackendIds.COHERE_TRANSCRIBE, siblingDir.absolutePath)
+        }
+        // The takeover produced the text: the row must say the chosen
+        // variant was not the one used.
+        coVerify(exactly = 1) { logDao.setSwitchedToSibling("corrupt-model-test") }
     }
 }

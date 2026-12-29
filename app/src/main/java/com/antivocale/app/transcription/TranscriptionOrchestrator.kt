@@ -2466,7 +2466,11 @@ class TranscriptionOrchestrator @Inject constructor(
         languageOverride: String? = null,
         /** TASK-909/904: invoked when the load healed onto a sibling
          *  variant and the retry SUCCEEDED (the switch is then stamped on
-         *  the request's row). */
+         *  the request's row). The refinement lanes (summary, punctuation,
+         *  the two-pass fast load) omit it DELIBERATELY: their switch swaps
+         *  a text-pass engine, not the model that produced the transcript,
+         *  so the row's provenance stays untouched (the saved-path drift a
+         *  text-pass switch leaves behind is tracked on its own task). */
         onSiblingSwitch: (suspend () -> Unit)? = null,
     ): Result<Unit> {
         val hasBackend = backendManager.hasActiveBackend()
@@ -2562,7 +2566,7 @@ class TranscriptionOrchestrator @Inject constructor(
                 // single .cact FILE.
                 BuiltInBackendIds.WHISTLE -> loadWhistleBackend(context, languageOverride)
                 // The LLM backend ("llm") stores its model in the generic preference.
-                LlmTranscriptionBackend.BACKEND_ID -> loadLlmBackend(context)
+                LlmTranscriptionBackend.BACKEND_ID -> loadLlmBackend(context, onSiblingSwitch)
                 // TASK-1164 slice 2, the NAMED load arm (kept deliberately:
                 // the "one identity, shared engine" scope): no
                 // TranscriptionBackend INSTANCE carries the cohere id, so
@@ -2573,14 +2577,14 @@ class TranscriptionOrchestrator @Inject constructor(
                 // (the keyed lane through every door); the ENGINE stays
                 // the llm one, and a separate instance remains its own
                 // deferred task, recorded in the task notes.
-                BuiltInBackendIds.COHERE_TRANSCRIBE -> loadCohereBackend(context)
+                BuiltInBackendIds.COHERE_TRANSCRIBE -> loadCohereBackend(context, onSiblingSwitch)
                 // TASK-681: the LAN-offload backend; its loader owns the
                 // not-enabled verdict so a disabled service can never fall
                 // through to the LLM loader below.
                 RemoteOmnivoiceBackend.BACKEND_ID -> loadRemoteBackend(context)
                 else -> backendRegistry.byBackendId(preferredBackendId)?.let { descriptor ->
                     loadCatalogBackend(context, descriptor, languageOverride, onSiblingSwitch)
-                } ?: loadLlmBackend(context)
+                } ?: loadLlmBackend(context, onSiblingSwitch)
             }
 
             loadResult.fold(
@@ -2802,16 +2806,23 @@ class TranscriptionOrchestrator @Inject constructor(
      * TASK-1177: the load rides the TASK-661 heal contract (the second
      * copy of the heal skeleton beside [healModelDir], kept inline because
      * no TranscriptionBackend instance carries the cohere id: the
-     * deliberate slice-2 seam, its own deferred task. One gap vs the
-     * sherpa arm: the sibling switch does not stamp the History row's
-     * switchedToSibling note). The backend's pin gate types a corrupt
+     * deliberate slice-2 seam, its own deferred task). The backend's pin gate types a corrupt
      * bundle [TranscriptionException.CorruptModelFiles]; only that verdict
      * deletes anything (the dir goes, the Models tab re-offers the
      * download) and a validating sibling variant takes over with ONE
      * transparent retry. No nested heal: a corrupt sibling gets its own
      * heal chain on the next request (the sherpa arm's bound).
+     *
+     * TASK-1339 AC#3a (closes the TASK-1164 slice 2 gap this KDoc used
+     * to name): the successful sibling takeover fires [onSiblingSwitch],
+     * the same stamp the sherpa arm passes so the History row says the
+     * chosen variant was not the one used. The no-sibling arm stamps
+     * nothing (nothing served).
      */
-    private suspend fun loadCohereBackend(context: Context): Result<Unit> {
+    private suspend fun loadCohereBackend(
+        context: Context,
+        onSiblingSwitch: (suspend () -> Unit)? = null,
+    ): Result<Unit> {
         val modelPath = cohereKeyedBundlePath()
             ?: return Result.failure(TranscriptionException.NotInitialized())
         val load = backendManager.setActiveBackend(
@@ -2868,6 +2879,8 @@ class TranscriptionOrchestrator @Inject constructor(
                 context = context,
                 config = BackendConfig.LiteRTConfig(modelPath = sibling.second.absolutePath)
             )
+                // TASK-1339 AC#3a: only a takeover that actually loads stamps.
+                .onSuccess { onSiblingSwitch?.invoke() }
         } else {
             preferencesManager.clearSherpaModelPath(BuiltInBackendIds.COHERE_TRANSCRIBE)
             // TASK-1164 slice 2: the generic slot is the GEMMA lane's and
@@ -2886,7 +2899,10 @@ class TranscriptionOrchestrator @Inject constructor(
         }
     }
 
-    private suspend fun loadLlmBackend(context: Context): Result<Unit> {
+    private suspend fun loadLlmBackend(
+        context: Context,
+        onSiblingSwitch: (suspend () -> Unit)? = null,
+    ): Result<Unit> {
         val modelPath = llmLaneModelPath()
         if (modelPath.isNullOrBlank()) {
             return Result.failure(TranscriptionException.NotInitialized())
@@ -2932,6 +2948,9 @@ class TranscriptionOrchestrator @Inject constructor(
                 context = context,
                 config = BackendConfig.LiteRTConfig(modelPath = siblingBundle.absolutePath)
             )
+                // TASK-1339 AC#3b: the Gemma takeover stamped nothing before
+                // this fix; only a takeover that actually loads stamps.
+                .onSuccess { onSiblingSwitch?.invoke() }
         } else {
             preferencesManager.clearModelPath()
             shareTargetManager.onModelDeletedNow(LlmTranscriptionBackend.BACKEND_ID)

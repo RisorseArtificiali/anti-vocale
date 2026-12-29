@@ -218,6 +218,21 @@ class ResultNotificationFactoryTest {
         assertTrue(sub.indexOf("Repetition") < sub.indexOf("Auto-save failed"))
     }
 
+    /**
+     * TASK-1339 AC#3c: the variant-switch provenance rides the result
+     * notification's subText, the same localized line the History card
+     * renders, so the two surfaces cannot name different outcomes.
+     */
+    @Test
+    fun `switchedToSibling rides the subText with the History line (TASK-1339)`() {
+        val siblingLine = context.getString(com.antivocale.app.R.string.history_variant_switched)
+        val n = factory.build(spec("ciao come stai").copy(switchedToSibling = true), prefs, ReadingMode.NOTIFICATION)
+        assertEquals(siblingLine, n.subTextCompat())
+        // The flag off keeps the line out entirely (the default spec).
+        val off = factory.build(spec("ciao come stai"), prefs, ReadingMode.NOTIFICATION)
+        assertNull(off.subTextCompat())
+    }
+
     @Test
     fun `a successful auto-save names the destination folder (GH #128)`() {
         val n = factory.build(
@@ -246,6 +261,7 @@ class ResultNotificationFactoryTest {
                 refinedFrom = "whisper",
                 notRefined = true,
                 detectedLanguage = "it",
+                switchedToSibling = true,
             ), prefs, ReadingMode.NOTIFICATION)
         val next = n.actions!!.first { it.title == "Next" }.actionIntent
         val saved = Shadows.shadowOf(next).savedIntent
@@ -258,6 +274,9 @@ class ResultNotificationFactoryTest {
         assertEquals(true, roundTripped.notRefined)
         assertEquals("whisper", roundTripped.refinedFrom)
         assertEquals("it", roundTripped.detectedLanguage)
+        // TASK-1339 AC#3c: a page repost keeps the provenance line (a
+        // dropped flag would let the user page past the very fact).
+        assertEquals(true, roundTripped.switchedToSibling)
     }
 
     @Test
