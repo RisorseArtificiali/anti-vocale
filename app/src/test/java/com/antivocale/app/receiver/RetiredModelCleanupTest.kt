@@ -2,6 +2,8 @@ package com.antivocale.app.receiver
 
 import com.antivocale.app.data.FakePreferencesManager
 import com.antivocale.app.data.catalog.RetiredModelDirs
+import com.antivocale.app.transcription.BuiltInBackendIds
+import com.antivocale.app.transcription.LlmTranscriptionBackend
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.firstOrNull
@@ -170,6 +172,37 @@ class RetiredModelCleanupTest {
         assertEquals(64L, freed)
         assertFalse(File(models, "gemma-3n-e2b").exists())
         assertTrue(File(models, "gemma-4-e2b").exists())
+    }
+
+    @Test
+    fun `free scrubs a refinement pin naming llm when it clears the dangling path`() = runTest {
+        // TASK-1333: the Free arm retires the llm lane outright when the
+        // active generic modelPath dangles, so a pin naming llm would
+        // dead-end every two-pass accurate-side load; the arm mirrors the
+        // delete arms and scrubs it beside the clearModelPath.
+        val models = stagedModelsDir()
+        preferences._modelPath.value =
+            File(models, "gemma-3n-e2b/gemma-3n-E2B-it-int4.litertlm").absolutePath
+        preferences._refinementModelBackendId.value = LlmTranscriptionBackend.BACKEND_ID
+
+        RetiredModelCleanup.freeUp(context, preferences, listOf("gemma-3n-e2b"))
+
+        assertNull(preferences._modelPath.value)
+        assertEquals("", preferences._refinementModelBackendId.value)
+    }
+
+    @Test
+    fun `free keeps a refinement pin naming another entry`() = runTest {
+        // The scrub keys on the id: a pin naming a live entry survives the
+        // dangling-path clear untouched.
+        val models = stagedModelsDir()
+        preferences._modelPath.value =
+            File(models, "gemma-3n-e2b/gemma-3n-E2B-it-int4.litertlm").absolutePath
+        preferences._refinementModelBackendId.value = BuiltInBackendIds.COHERE_TRANSCRIBE
+
+        RetiredModelCleanup.freeUp(context, preferences, listOf("gemma-3n-e2b"))
+
+        assertEquals(BuiltInBackendIds.COHERE_TRANSCRIBE, preferences._refinementModelBackendId.value)
     }
 
     @Test

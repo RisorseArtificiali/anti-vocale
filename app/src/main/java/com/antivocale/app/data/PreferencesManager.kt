@@ -92,10 +92,11 @@ interface PreferencesManager {
     suspend fun saveRefinementModelBackendId(backendId: String)
     /**
      * TASK-1329: the ONE dangling-pin scrub, shared by the arms that retire
-     * an entry and carry it (the Models-tab delete arms and the
-     * orchestrator's no-sibling heal arms for built-in entries, plus
-     * [ExternalModelDeleter]'s external-record delete; the llm lane's heal
-     * arm is the known gap, TASK-1323). A pin naming an entry that just
+     * an entry and carry it (the Models-tab delete arms, the orchestrator's
+     * no-sibling heal arms and the retired-model Free arm for built-in
+     * entries, plus [ExternalModelDeleter]'s external-record delete; the
+     * llm lane's heal arm is the known gap, TASK-1323). A pin naming an
+     * entry that just
      * became not-installed keeps resolving the two-pass accurate side to a
      * load nothing can satisfy ([DanglingBackendCleaner] nets EXTERNAL
      * pins only), so it resets when, and only when, it names THAT entry.

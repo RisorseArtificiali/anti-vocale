@@ -13,6 +13,7 @@ import com.antivocale.app.data.PreferencesManager
 import com.antivocale.app.data.catalog.RetiredModelDirs
 import com.antivocale.app.di.ApplicationScope
 import com.antivocale.app.service.ResultNotificationFactory
+import com.antivocale.app.transcription.LlmTranscriptionBackend
 import com.antivocale.app.util.AppNotificationChannel
 import com.antivocale.app.util.formatFileSize
 import com.antivocale.app.util.postBestEffort
@@ -179,7 +180,8 @@ object RetiredModelCleanup {
      * extra can never widen the delete), then clear the generic llm
      * modelPath preference when it pointed at or inside a deleted
      * artifact (no dangling active path may survive its own files, partial
-     * pass included), and, only when the pass cleared every requested
+     * pass included; the matching refinement pin naming llm is scrubbed
+     * beside it, TASK-1333), and, only when the pass cleared every requested
      * artifact (a partial failure leaves the offer alive so the survivor
      * keeps its notice and retry surface), record the decision and retire
      * the notice. Returns the freed byte total: the bytes that actually
@@ -275,6 +277,10 @@ object RetiredModelCleanup {
         }
         if (dangles) {
             preferences.clearModelPath()
+            // TASK-1333: clearing the generic path retires the llm lane
+            // outright, so a refinement pin naming llm would dead-end every
+            // two-pass accurate-side load; mirror the delete arms' scrub.
+            preferences.clearRefinementPinIfNaming(LlmTranscriptionBackend.BACKEND_ID)
             Log.i(TAG, "Cleared the active model path: it pointed inside a freed artifact")
         }
     }
