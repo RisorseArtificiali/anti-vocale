@@ -52,6 +52,7 @@ import com.antivocale.app.R
 import com.antivocale.app.ui.components.RevisionNoticeUi
 import com.antivocale.app.data.catalog.BundledCatalog
 import com.antivocale.app.data.catalog.CatalogEntry
+import com.antivocale.app.data.catalog.CatalogVariant
 import com.antivocale.app.data.download.CatalogModelValidator
 import com.antivocale.app.data.download.DownloadConfig
 import com.antivocale.app.data.download.DownloadState
@@ -439,14 +440,70 @@ class ModelViewModel @Inject constructor(
     }
 
     /**
-     * TASK-1345: a deleted variant leaves no acceptance rows behind (a
-     * stale row would sit in the load gate's accepted set and hide a
-     * re-offer from the probe baseline after a re-download). Both delete
-     * arms spell the invariant through this one helper.
+     * TASK-1345, narrowed by TASK-1356: a deleted variant leaves no
+     * acceptance rows BEHIND ITS BYTES (a stale row would sit in the load
+     * gate's accepted set and hide a re-offer from the probe baseline
+     * after a re-download). Every delete arm spells the invariant through
+     * this one discriminator: the rows clear only when the live disk no
+     * longer holds bytes they describe, read at the arm's END OF WRITE
+     * ORDERING (after the reclaim, after the twin sweep), never before
+     * it. A surviving byte keeps its rows: the locked file a delete could
+     * not remove, or a saved-path copy the reclaim failed on, still
+     * answers the load gate's accepted set, and clearing rows whose bytes
+     * ARE live is the NON ROMPERE class (a completed update keeps
+     * loading, TASK-1226 slice 3). The check reads the live layouts and
+     * the validating saved path only, never the linked records: a record
+     * vouching presence over externally wiped bytes is exactly the shape
+     * this guard exists to answer.
      */
-    private fun clearRevisionAcceptanceRows(dirName: String) {
-        RevisionAcceptanceStore.init(ctx.filesDir)
-        RevisionAcceptanceStore.removeAllFor(dirName)
+    private suspend fun clearRevisionAcceptanceRowsWhenBytesGone(
+        context: Context,
+        entryId: String,
+        variantName: String,
+        savedPath: String? = null,
+    ) {
+        RevisionAcceptanceStore.init(context.filesDir)
+        val entry = BundledCatalog.byId(entryId) ?: return
+        val variant = entry.variant(variantName) ?: return
+        if (variantBytesLive(context, entry, variant, savedPath)) return
+        RevisionAcceptanceStore.removeAllFor(variant.dirName)
+    }
+
+    /**
+     * Whether any byte this class's delete arms reach is still on disk:
+     * the variant's files in the dir layout or the legacy flat layout
+     * under the storage dir, or a saved path still validating as the
+     * variant ([savedPathInfo]'s complete-file-set rule on a live dir).
+     * One keep vote is enough; rows are all-or-nothing and the safe side
+     * of a partial wipe is keep. [savedPath] is the caller's already-read
+     * preference value (the shape-3 arm holds it); null self-reads.
+     */
+    private suspend fun variantBytesLive(
+        context: Context,
+        entry: CatalogEntry,
+        variant: CatalogVariant,
+        savedPath: String?,
+    ): Boolean {
+        // BOTH storage roots the lanes write: the manager's null fallback
+        // is the entry id (SherpaModelManager.getModelStorageDir, the root
+        // the sherpa delete arm empties), the ViewModel's sweep/gemma
+        // convention is "models" (the root the gemma arm empties). An
+        // entry without a declared storageDir gets judged on whichever
+        // root actually holds its bytes, never on the wrong one's absence
+        // (code-review 1356: the two fallbacks already diverge in this
+        // file; judging one where the arm emptied the other is exactly
+        // the false-absence clear this guard exists to refuse).
+        val roots = LinkedHashSet<File>()
+        roots.add(File(context.filesDir, entry.storageDir ?: entry.id))
+        roots.add(File(context.filesDir, "models"))
+        for (root in roots) {
+            for (file in variant.files) {
+                if (File(root, variant.dirName + File.separator + file.name).isFile) return true
+                if (File(root, file.name).isFile) return true
+            }
+        }
+        val path = savedPath ?: preferencesManager.sherpaModelPath(entry.id).firstOrNull()
+        return savedPathInfo(entry.id, path)?.variantName == variant.name
     }
 
     /**
@@ -2248,6 +2305,10 @@ class ModelViewModel @Inject constructor(
                     // run it on this arm too before returning.
                     reclaimSavedPathVariant(context, entryId, variantName,
                         preferencesManager.sherpaModelPath(entryId).firstOrNull())
+                    // TASK-1356 shape 1: the linked record vouched presence over
+                    // externally wiped bytes; the discriminator judges the disk,
+                    // not the record.
+                    clearRevisionAcceptanceRowsWhenBytesGone(context, entryId, variantName)
                     return@launch
                 }
             }
@@ -2271,7 +2332,9 @@ class ModelViewModel @Inject constructor(
                 val savedPath = preferencesManager.sherpaModelPath(entryId).firstOrNull()
                 reclaimSavedPathVariant(context, entryId, variantName, savedPath)
                 val variant = BundledCatalog.byId(entryId)?.variant(variantName)
-                variant?.let { clearRevisionAcceptanceRows(it.dirName) }
+                // TASK-1356 shape 3: AFTER the reclaim, so a failed reclaim
+                // (the live copy the delete could not remove) keeps its rows.
+                clearRevisionAcceptanceRowsWhenBytesGone(context, entryId, variantName, savedPath)
                 updateEntry(entryId) { it.copy(
                     downloadedVariants = it.downloadedVariants - variantName,
                     variantsNeedingExtraction = it.variantsNeedingExtraction - variantName,
@@ -2492,8 +2555,10 @@ class ModelViewModel @Inject constructor(
         // and only the twins remain (code-review F7).
         com.antivocale.app.data.download.UpdateDirNames.deleteTwinsOf(
             File(modelsDir, variant.dirName))
+        // TASK-1356 shape 2: AFTER the twin sweep, so consumed twins count
+        // as bytes gone.
+        clearRevisionAcceptanceRowsWhenBytesGone(context, entryId, variantName)
         if (deletedAny) {
-            clearRevisionAcceptanceRows(variant.dirName)
             // TASK-1225: the standalone delete snackbar rides the shared
             // resolver (a cohere variant title alone is a bare language name).
             val displayName = context.standaloneVariantTitle(entryId, variantName)

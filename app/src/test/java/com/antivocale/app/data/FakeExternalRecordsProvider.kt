@@ -7,5 +7,11 @@ import kotlinx.coroutines.flow.StateFlow
 class FakeExternalRecordsProvider(
     initial: List<ExternalModelRecord> = emptyList(),
 ) : ExternalModelRecordsProvider {
-    override val records: StateFlow<List<ExternalModelRecord>> = MutableStateFlow(initial)
+    private val flow = MutableStateFlow(initial)
+    override val records: StateFlow<List<ExternalModelRecord>> = flow
+
+    /** TASK-1356: replaces the whole snapshot (a mid-test link seed). */
+    fun setRecords(records: List<ExternalModelRecord>) {
+        flow.value = records
+    }
 }

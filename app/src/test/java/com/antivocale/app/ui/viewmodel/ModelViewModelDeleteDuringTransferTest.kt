@@ -3,9 +3,13 @@ package com.antivocale.app.ui.viewmodel
 import android.content.Context
 import com.antivocale.app.R
 import com.antivocale.app.data.ActiveModelRepository
+import com.antivocale.app.data.ExternalModelRecord
+import com.antivocale.app.data.ExternalModelSource
 import com.antivocale.app.data.ExternalModelStore
 import com.antivocale.app.data.FakeExternalRecordsProvider
 import com.antivocale.app.data.FakePreferencesManager
+import com.antivocale.app.data.LinkedCatalogRef
+import com.antivocale.app.data.ModelFamily
 import com.antivocale.app.data.catalog.BundledCatalog
 import com.antivocale.app.data.download.DownloadState
 import com.antivocale.app.data.download.RevisionAcceptanceStore
@@ -18,6 +22,7 @@ import com.antivocale.app.testing.FailLoudExternalImporter
 import com.antivocale.app.testing.attachBundledCatalog
 import com.antivocale.app.testing.await
 import com.antivocale.app.testing.mockStrContext
+import com.antivocale.app.transcription.ModelDirIntegrity
 import com.antivocale.app.transcription.ModelActivator
 import com.antivocale.app.transcription.SilentModelDemoter
 import com.antivocale.app.transcription.staticRegistry
@@ -607,4 +612,140 @@ class ModelViewModelDeleteDuringTransferTest : ViewModelTeardownTest() {
         }
 
     private fun clearRefusalText(): String = "str:${R.string.model_clear_transfer_active}"
+
+    // ==================== TASK-1356: acceptance rows vs their bytes ====================
+
+    /**
+     * The three delete-arm shapes the TASK-1345 review left behind: rows
+     * whose bytes are NOT on the disk the rows describe survive the
+     * delete. Each test reproduces its shape and pins the discriminator's
+     * verdict (clear when the last byte is gone, keep when a byte the
+     * rows describe is still live). The fixture is this class's own: the
+     * real catalog, the real store, hand-built files.
+     */
+
+    private val llmEntryId = "llm"
+    private val gemmaVariantName = "gemma-4-e2b"
+
+    private fun gemmaVariant() = BundledCatalog.byId(llmEntryId)!!.variant(gemmaVariantName)!!
+
+    private fun gemmaFileName() = gemmaVariant().files.first().name
+
+    /** A linked record vouching the smoothquant card's presence from an
+     *  external copy (the TASK-801 link, the shape-1 trigger). */
+    private fun linkedSmoothquantRecord(externalDir: File) = ExternalModelRecord(
+        id = "linked-1356", displayName = "Linked copy", dir = externalDir.absolutePath,
+        family = ModelFamily.TRANSDUCER, modelType = "nemo_transducer",
+        languages = listOf("en"), source = ExternalModelSource.LOCAL, sourceUrl = null,
+        files = emptyMap(), sizeBytes = 0L, importedAt = 0L,
+        linkedCatalog = LinkedCatalogRef(entryId, dirName),
+    )
+
+    @Test
+    fun `the linked-record delete clears rows whose bytes are externally wiped`() = runVmTest {
+        installVariant()
+        val externalDir = File(filesRoot, "external/linked-copy").apply { mkdirs() }
+        recordsProvider.setRecords(
+            recordsProvider.records.value + linkedSmoothquantRecord(externalDir))
+        // The bytes are gone BEFORE the delete: the linked record is the
+        // only thing still vouching presence.
+        assertTrue(
+            File(File(filesRoot, "parakeet-tdt"), dirName).deleteRecursively())
+        RevisionAcceptanceStore.record(dirName, "encoder.int8.onnx", newSha)
+        buildWithCollector()
+
+        viewModel.showDeleteDialog(entryId, variantName)
+        viewModel.confirmDelete(entryId)
+
+        await("the linked delete to answer", state = { "snackbars=$snackbars" }) {
+            snackbars.any { it.text.startsWith("str:${R.string.external_deleted}:") }
+        }
+        assertTrue("wiped bytes must take their rows, got " +
+                RevisionAcceptanceStore.acceptedFor(dirName),
+            RevisionAcceptanceStore.acceptedFor(dirName).isEmpty())
+    }
+
+    @Test
+    fun `the gemma not-deleted arm clears rows once the twin sweep consumed the last bytes`() = runVmTest {
+        val variant = gemmaVariant()
+        val modelsDir = File(filesRoot, "models")
+        RevisionAcceptanceStore.record(variant.dirName, gemmaFileName(), newSha)
+        // Only the twins hold bytes: both candidate layouts are absent,
+        // the twin sweep consumes them, deletedAny stays false.
+        val staging = File(modelsDir, UpdateDirNames.stagingName(variant.dirName))
+            .apply { mkdirs(); File(this, gemmaFileName()).writeText("staging") }
+        val old = File(modelsDir, UpdateDirNames.oldName(variant.dirName))
+            .apply { mkdirs(); File(this, gemmaFileName()).writeText("old") }
+        buildWithCollector()
+
+        viewModel.showDeleteDialog(llmEntryId, gemmaVariantName)
+        viewModel.confirmDelete(llmEntryId)
+
+        await("the twin sweep to consume the last bytes and the rows to clear") {
+            !staging.exists() && !old.exists() &&
+                RevisionAcceptanceStore.acceptedFor(variant.dirName).isEmpty()
+        }
+        assertTrue("the last bytes' rows must go with them, got " +
+                RevisionAcceptanceStore.acceptedFor(variant.dirName),
+            RevisionAcceptanceStore.acceptedFor(variant.dirName).isEmpty())
+    }
+
+    @Test
+    fun `a failed reclaim keeps the rows of its still-live saved-path copy`() = runVmTest {
+        val dir = installVariant()
+        // A validating saved-path copy the reclaim cannot remove: the
+        // read-only dir defeats the file unlink, deleteRecursively
+        // answers false and the copy's bytes stay.
+        val savedDir = File(filesRoot, "saved-copy/$dirName")
+            .apply { mkdirs() }
+        BundledCatalog.byId(entryId)!!.variant(variantName)!!.files
+            .forEach { File(savedDir, it.name).writeText("saved copy") }
+        assertTrue(savedDir.setWritable(false))
+        fakePrefs._sherpaModelPath(entryId).value = savedDir.absolutePath
+        RevisionAcceptanceStore.record(dirName, "encoder.int8.onnx", newSha)
+        buildWithCollector()
+        awaitPresence()
+
+        viewModel.showDeleteDialog(entryId, variantName)
+        viewModel.confirmDelete(entryId)
+
+        awaitDeleteVerdict("the deleted snackbar")
+        assertTrue("the storage copy must be gone", !dir.exists())
+        assertTrue("the reclaim must have failed on the read-only copy",
+            savedDir.isDirectory && File(savedDir, "encoder.int8.onnx").isFile)
+        assertTrue("live copy bytes keep their rows, got " +
+                RevisionAcceptanceStore.acceptedFor(dirName),
+            RevisionAcceptanceStore.acceptedFor(dirName)["encoder.int8.onnx"] == listOf(newSha))
+        savedDir.setWritable(true)
+    }
+
+    @Test
+    fun `a live byte keeps its rows and the load gate keeps accepting them`() = runVmTest {
+        val variant = gemmaVariant()
+        val modelsDir = File(filesRoot, "models")
+        val dirFormDir = File(modelsDir, variant.dirName)
+        val file = File(dirFormDir, gemmaFileName())
+        dirFormDir.mkdirs()
+        file.writeText("live bytes")
+        // The dir-form byte is undeletable (read-only parent); the legacy
+        // flat copy is present and deletable, so the arm answers its
+        // deleted snackbar while the dir-form byte stays live.
+        File(modelsDir, gemmaFileName()).writeText("legacy bytes")
+        assertTrue(dirFormDir.setWritable(false))
+        RevisionAcceptanceStore.record(variant.dirName, gemmaFileName(), newSha)
+        buildWithCollector()
+
+        viewModel.showDeleteDialog(llmEntryId, gemmaVariantName)
+        viewModel.confirmDelete(llmEntryId)
+
+        awaitDeleteVerdict("the deleted snackbar")
+        assertTrue("the live byte must survive the failed delete", file.isFile)
+        assertTrue("rows whose bytes ARE the live dir's must keep, got " +
+                RevisionAcceptanceStore.acceptedFor(variant.dirName),
+            RevisionAcceptanceStore.acceptedFor(variant.dirName)[gemmaFileName()] == listOf(newSha))
+        assertTrue("the load gate must keep accepting the live byte's sha",
+            ModelDirIntegrity.healedAcceptablePinSets(variant)[gemmaFileName()]
+                ?.contains(newSha) == true)
+        dirFormDir.setWritable(true)
+    }
 }
