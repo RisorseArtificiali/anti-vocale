@@ -33,6 +33,11 @@ import org.junit.rules.TemporaryFolder
  * - Residual: S + L absent, no O (another lane removed the partial live
  *   before the sweep): the sweep closes the state WITHOUT resurrecting
  *   anything - staging deleted, every row of the dir pruned.
+ * - PUNTO 2's manifest arms: a manifest-listed drifted file with no live
+ *   homonym is NEVER restored (the live stays the pure old revision); a
+ *   staging WITHOUT a manifest restores nothing (no moved file can exist);
+ *   a TRUNCATED manifest fails closed leaving the twins; a STRAY manifest
+ *   in the new live is removed with the S4 old twin.
  *
  * Byte legend: [oldEncoder]/[stableBytes] are the OLD revision,
  * [newEncoder] is the revision the update was landing. The drifted file is
@@ -78,6 +83,12 @@ class RevisionUpdateRecoveryTest {
         decoder to stableBytes,
     )
 
+    /** Every post-download staging carries its manifest (the runner's own writer). */
+    private fun withManifest(staging: File, vararg drifted: String): File {
+        RevisionUpdateManifest.write(staging, drifted.toSet())
+        return staging
+    }
+
     private fun rows(): Map<String, List<String>> = RevisionAcceptanceStore.acceptedFor("model-v1")
 
     @Test
@@ -86,7 +97,7 @@ class RevisionUpdateRecoveryTest {
         File(storage, "model-v1/$supplement").writeText("vocab")
         // The staging holds ONLY the downloaded drifted file: the kill
         // landed in the build phase, before any move.
-        dir("model-v1-update", encoder to newEncoder)
+        withManifest(dir("model-v1-update", encoder to newEncoder), encoder)
         // The tap wrote the new sha; an older acceptance describes the old bytes.
         RevisionAcceptanceStore.record("model-v1", encoder, sha256ForTest(newEncoder))
         RevisionAcceptanceStore.record("model-v1", encoder, sha256ForTest(oldEncoder))
@@ -107,9 +118,9 @@ class RevisionUpdateRecoveryTest {
         // MOVED into the staging, the encoder (drifted) and its sidecar
         // stayed in the live dir, the supplement moved with the rest.
         dir("model-v1", encoder to oldEncoder)
-        dir("model-v1-update",
+        withManifest(dir("model-v1-update",
             encoder to newEncoder,
-            decoder to stableBytes)
+            decoder to stableBytes), encoder)
         File(storage, "model-v1-update/$supplement").writeText("vocab")
         RevisionAcceptanceStore.record("model-v1", encoder, sha256ForTest(newEncoder))
 
@@ -135,9 +146,9 @@ class RevisionUpdateRecoveryTest {
         // drifted bytes, the staging is the COMPLETE new revision (the c1
         // moves finished before the kill).
         dir("model-v1-old", encoder to oldEncoder)
-        dir("model-v1-update",
+        withManifest(dir("model-v1-update",
             encoder to newEncoder,
-            decoder to stableBytes)
+            decoder to stableBytes), encoder)
         File(storage, "model-v1-update/$supplement").writeText("vocab")
         RevisionAcceptanceStore.record("model-v1", encoder, sha256ForTest(newEncoder))
         RevisionAcceptanceStore.record("model-v1", encoder, sha256ForTest(oldEncoder))
@@ -182,9 +193,9 @@ class RevisionUpdateRecoveryTest {
 
     @Test
     fun `residual - staging with no live and no old closes without resurrecting anything`() {
-        dir("model-v1-update",
+        withManifest(dir("model-v1-update",
             encoder to newEncoder,
-            decoder to stableBytes)
+            decoder to stableBytes), encoder)
         RevisionAcceptanceStore.record("model-v1", encoder, sha256ForTest(newEncoder))
 
         RevisionUpdateRecovery.sweep(storage, setOf("model-v1"))
@@ -201,7 +212,7 @@ class RevisionUpdateRecoveryTest {
         // past the download phase (kill during build), found in the S3
         // shape because the live had already been renamed away.
         dir("model-v1-old", encoder to oldEncoder, decoder to stableBytes)
-        dir("model-v1-update", encoder to newEncoder)
+        withManifest(dir("model-v1-update", encoder to newEncoder), encoder)
         RevisionAcceptanceStore.record("model-v1", encoder, sha256ForTest(newEncoder))
 
         RevisionUpdateRecovery.sweep(storage, setOf("model-v1"))
@@ -219,9 +230,9 @@ class RevisionUpdateRecoveryTest {
         // healthy tree and change nothing (every recovery step is
         // conditional on what the disk shows).
         dir("model-v1", encoder to oldEncoder)
-        dir("model-v1-update",
+        withManifest(dir("model-v1-update",
             encoder to newEncoder,
-            decoder to stableBytes)
+            decoder to stableBytes), encoder)
         RevisionAcceptanceStore.record("model-v1", encoder, sha256ForTest(newEncoder))
 
         RevisionUpdateRecovery.sweep(storage, setOf("model-v1"))
@@ -231,6 +242,123 @@ class RevisionUpdateRecoveryTest {
         assertEquals(afterFirst, HashVerifier.sha256(File(storage, "model-v1/$encoder")))
         assertFalse(File(storage, "model-v1-update").exists())
         assertFalse(File(storage, "model-v1-old").exists())
+    }
+
+    /**
+     * Coordinator round 2, PUNTO 2: a drifted file with NO live homonym
+     * (added upstream) is listed in the staging's manifest, so the sweep's
+     * restore NEVER moves it back: the live dir converges to the complete
+     * OLD revision WITHOUT the new-revision file (never complete-mixed),
+     * and the file itself dies with the staging (re-downloaded at the next
+     * tap).
+     */
+    @Test
+    fun `a manifest-listed added file is never restored - the live stays pure old`() {
+        val added = "new-upstream.onnx"
+        // Partial live: the encoder (drifted, old bytes) stayed; the decoder
+        // was already moved into the staging.
+        dir("model-v1", encoder to oldEncoder)
+        withManifest(dir("model-v1-update",
+            encoder to newEncoder,
+            decoder to stableBytes,
+            added to newEncoder), encoder, added)
+        RevisionAcceptanceStore.record("model-v1", encoder, sha256ForTest(newEncoder))
+
+        RevisionUpdateRecovery.sweep(storage, setOf("model-v1"))
+
+        assertEquals(sha256ForTest(oldEncoder), HashVerifier.sha256(File(storage, "model-v1/$encoder")))
+        assertEquals(sha256ForTest(stableBytes), HashVerifier.sha256(File(storage, "model-v1/$decoder")))
+        assertFalse("the added file must not leak into the live dir",
+            File(storage, "model-v1/$added").exists())
+        assertFalse(File(storage, "model-v1-update").exists())
+        assertFalse(File(storage, "model-v1-old").exists())
+        assertTrue("the stale row must be pruned", rows().isEmpty())
+    }
+
+    /**
+     * PUNTO 2's invariant: a staging WITHOUT a manifest cannot contain a
+     * moved file (the manifest is born before the first downloaded byte,
+     * long before c1), so the sweep deletes it and restores NOTHING - the
+     * live dir is left exactly as found.
+     */
+    @Test
+    fun `an empty staging without a manifest is deleted and restores nothing`() {
+        dir("model-v1", encoder to oldEncoder)
+        // The dispatch-time shape: the tap mkdirs the staging before the
+        // runner ever writes its manifest. No file, nothing to restore.
+        File(storage, "model-v1-update").mkdirs()
+
+        RevisionUpdateRecovery.sweep(storage, setOf("model-v1"))
+
+        assertEquals(sha256ForTest(oldEncoder), HashVerifier.sha256(File(storage, "model-v1/$encoder")))
+        assertFalse(File(storage, "model-v1-update").exists())
+        assertFalse(File(storage, "model-v1-old").exists())
+    }
+
+    /**
+     * Code-review round 2, finding 3: interim build 9e398541 moved files
+     * with NO manifest, so a manifest-less staging holding files the live
+     * dir lacks is the SUSPECT shape. The sweep fails closed on it: the
+     * twins stay on disk (they may be the only copies of moved files) and
+     * nothing is restored - the state re-presents to the next sweep or
+     * heals through a re-download.
+     */
+    @Test
+    fun `a manifest-less staging holding files the live lacks fails closed`() {
+        dir("model-v1", encoder to oldEncoder)
+        val staging = dir("model-v1-update", decoder to stableBytes)
+
+        RevisionUpdateRecovery.sweep(storage, setOf("model-v1"))
+
+        assertEquals(sha256ForTest(oldEncoder), HashVerifier.sha256(File(storage, "model-v1/$encoder")))
+        assertFalse("nothing may be restored without a manifest",
+            File(storage, "model-v1/$decoder").exists())
+        assertTrue("the suspect staging must survive the fail-closed sweep",
+            staging.isDirectory)
+    }
+
+    /**
+     * PUNTO 2's fail-closed arm: an UNREADABLE or truncated manifest means
+     * the sweep cannot know which staging files are downloads: it leaves
+     * BOTH twins on disk and moves nothing (no guessing).
+     */
+    @Test
+    fun `a truncated manifest fails closed - the twins stay and nothing moves`() {
+        dir("model-v1", encoder to oldEncoder)
+        val staging = dir("model-v1-update",
+            encoder to newEncoder,
+            decoder to stableBytes)
+        // A manifest missing its END sentinel: truncated.
+        File(staging, RevisionUpdateManifest.FILE_NAME).writeText("v1 2\nencoder.int8.onnx\nencoder.int8.onn")
+
+        RevisionUpdateRecovery.sweep(storage, setOf("model-v1"))
+
+        assertEquals(sha256ForTest(oldEncoder), HashVerifier.sha256(File(storage, "model-v1/$encoder")))
+        assertFalse("nothing may be restored off a truncated manifest",
+            File(storage, "model-v1/$decoder").exists())
+        assertTrue("the staging twin must survive the fail-closed sweep", staging.isDirectory)
+    }
+
+    /**
+     * PUNTO 2's stray rule: a kill between c3 and the manifest's removal
+     * leaves the reserved file inside the NEW live (an S4 state): the sweep
+     * deletes the old twin AND removes the stray, so no reserved file
+     * outlives its update.
+     */
+    @Test
+    fun `a stray manifest in the new live is removed with the old twin`() {
+        val live = dir("model-v1", encoder to newEncoder, decoder to stableBytes)
+        RevisionUpdateManifest.write(live, emptySet())
+        dir("model-v1-old", encoder to oldEncoder)
+        RevisionAcceptanceStore.record("model-v1", encoder, sha256ForTest(newEncoder))
+
+        RevisionUpdateRecovery.sweep(storage, setOf("model-v1"))
+
+        assertEquals(sha256ForTest(newEncoder), HashVerifier.sha256(File(storage, "model-v1/$encoder")))
+        assertFalse(File(storage, "model-v1-old").exists())
+        assertFalse("the stray manifest must not outlive its update",
+            File(live, RevisionUpdateManifest.FILE_NAME).exists())
+        assertEquals(mapOf(encoder to listOf(sha256ForTest(newEncoder))), rows())
     }
 
     @Test

@@ -293,6 +293,76 @@ class RevisionUpdateRunnerTest {
         assertFalse(File(storage, "model-v1-old").exists())
     }
 
+    /**
+     * Coordinator round 2, PUNTO 1: a leftover S2 state (a previous attempt
+     * died mid-c1, so the staging holds the MOVED unchanged files beside
+     * the downloaded drifted ones, and the live dir is partial) must be
+     * CLOSED through the recovery core at the runner's entry, never
+     * deleted. The twins are the only copies of the moved files: sweeping
+     * them would leave the variant unrecoverable short of a full
+     * re-download. After the closure the retry proceeds and lands.
+     */
+    @Test
+    fun `a retry over an S2 leftover closes it through recovery and lands without loss`() = runTest {
+        stubLanding { newBytes() }
+        // The S2 leftover: live = drifted-old only; staging = manifest,
+        // drifted-new, and the MOVED stable file + sidecar + supplement.
+        live.deleteRecursively()
+        live.mkdirs()
+        File(live, driftedName).writeBytes(oldBytes())
+        File(live, "$driftedName.size").writeText(oldBytes().size.toString())
+        val staging = File(storage, "model-v1-update").apply { mkdirs() }
+        File(staging, driftedName).writeBytes(newBytes())
+        File(staging, "$driftedName.size").writeText(newBytes().size.toString())
+        File(staging, stableName).writeBytes(onnx(0x33))
+        File(staging, "$stableName.size").writeText(onnx(0x33).size.toString())
+        File(staging, "supplement.vocab").writeText("vocab")
+        RevisionUpdateManifest.write(staging, setOf(driftedName))
+
+        val result = runner().run()
+
+        assertTrue("expected the retry to land, got: ${result.exceptionOrNull()}", result.isSuccess)
+        // The OLD revision was whole again before the new attempt touched
+        // anything, then the swap landed the new one COMPLETE.
+        assertEquals(sha256ForTest(newBytes()), HashVerifier.sha256(File(live, driftedName)))
+        assertEquals(sha256ForTest(onnx(0x33)), HashVerifier.sha256(File(live, stableName)))
+        assertEquals("vocab", File(live, "supplement.vocab").readText())
+        assertFalse(File(storage, "model-v1-update").exists())
+        assertFalse(File(storage, "model-v1-old").exists())
+    }
+
+    /**
+     * Coordinator round 2, PUNTO 1's refused arm: when the leftover's
+     * rollback cannot complete (here: a FILE squats the live dir's name, so
+     * the old twin's restore rename refuses), the retry FAILS CLOSED and
+     * leaves BOTH twins on disk: deleting them would destroy the only
+     * copies of the moved files (the F1 lesson).
+     */
+    @Test
+    fun `a retry over an uncloseable leftover fails closed preserving both twins`() = runTest {
+        stubLanding { newBytes() }
+        // The uncloseable shape: the live path is a FILE, so R1's
+        // old -> live rename refuses.
+        live.deleteRecursively()
+        live.writeText("not a dir")
+        val old = File(storage, "model-v1-old").apply { mkdirs() }
+        File(old, driftedName).writeBytes(oldBytes())
+        val staging = File(storage, "model-v1-update").apply { mkdirs() }
+        File(staging, stableName).writeBytes(onnx(0x33))
+        RevisionUpdateManifest.write(staging, setOf(driftedName))
+
+        val result = runner().run()
+
+        assertTrue("expected the fail-closed refusal, got: ${result.getOrNull()}", result.isFailure)
+        assertTrue("the refusal must say what happened: ${result.exceptionOrNull()?.message}",
+            result.exceptionOrNull()?.message!!.contains("could not recover"))
+        // Nothing deleted, nothing rebuilt: both twins and the squatting
+        // file are exactly as the state left them.
+        assertTrue("the old twin must survive", old.isDirectory)
+        assertTrue("the staging twin must survive", staging.isDirectory)
+        assertEquals("not a dir", live.readText())
+    }
+
     @Test
     fun `a live dir missing files fails without touching anything`() = runTest {
         File(live, stableName).delete()
@@ -317,7 +387,7 @@ class RevisionUpdateRunnerTest {
     /**
      * TASK-1351 (coordinator condition c): at EVERY kill point between two
      * renames of c1, the live dir either FAILS the completeness check or
-     * is the pure OLD revision - never a complete dir with mixed
+     * is the pure OLD revision, never a complete dir with mixed
      * revisions. The tap's acceptance rows are planted first, because they
      * are what would let the load gate wave a mixed dir through (the
      * per-file shape the design rejected); with the move-then-swap shape

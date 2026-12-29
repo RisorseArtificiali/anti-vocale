@@ -31,6 +31,15 @@ import kotlinx.coroutines.withContext
  * pre-flight counts exactly what the device writes: the drifted bytes
  * (plus the usual headroom).
  *
+ * PUNTO 2 (the coordinator's round-2 decision): before the first
+ * downloaded byte, the runner writes an fsynced MANIFEST into the staging
+ * ([RevisionUpdateManifest]) listing the drifted names and their sidecars
+ * - the names the recovery must NEVER restore into the live dir, because
+ * they carry new-revision bytes. The manifest makes the restore rule
+ * disk-derived for the runner's rollback arms AND the startup sweep alike
+ * (a drifted file with no live homonym can never complete the live dir as
+ * a mixed revision), and a staging without one cannot hold a moved file.
+ *
  * The swap (all of it AFTER the new revision is fully verified, so the
  * old bytes are intact and loadable until the last moment):
  * c1 every live file that is not drifted (nor a drifted file's .size
@@ -89,13 +98,23 @@ class RevisionUpdateRunner(
     private var swapUnderway = false
 
     /**
+     * PUNTO 1: true once the staging dir belongs to THIS attempt (the
+     * leftover closure consumed any previous state, or none existed).
+     * While false, a failure arm must NOT delete the staging: it is a
+     * previous attempt's leftover, possibly the only copy of moved files.
+     */
+    private var ownsStaging = false
+
+    /**
      * Runs the update. [onStateChange]/[isCancelled] mirror the downloader's
      * reporting (aggregated drifted bytes, first emission with the first
      * downloaded byte); [isCancelled] is the same cooperative flag the
      * service's cancel path raises, honoured between every rename of the
      * swap. Returns the LIVE dir on success; every failure arm leaves the
      * live dir as the complete OLD revision (rolling the moves back once
-     * the swap started) and deletes ONLY the staging.
+     * the swap started) and deletes ONLY the staging, except the two
+     * ENTRY refusals (an uncloseable leftover, a recovered dir still
+     * missing files), which delete NOTHING and fail closed.
      */
     suspend fun run(
         onStateChange: (DownloadState) -> Unit = {},
@@ -138,12 +157,41 @@ class RevisionUpdateRunner(
         isCancelled: () -> Boolean,
     ): File {
         checkCancelled(isCancelled, onStateChange)
-        if (!liveDir.isDirectory) throw UpdateFailure("no installed model dir to update: ${liveDir.name}")
         if (drifted.isEmpty()) throw UpdateFailure("update without drifted files")
-        // Leftovers from a previous attempt or a crashed swap: the twins
-        // always go before the attempt rebuilds them (the recovery's
-        // in-process twin; one spelling with the delete lanes).
-        UpdateDirNames.deleteTwinsOf(liveDir)
+        // Coordinator round 2, PUNTO 1: leftovers from a previous attempt
+        // or a crashed swap are CLOSED through the recovery's own core,
+        // never deleted: after F1 the twins may be the ONLY copies of the
+        // files a previous c1 moved out of the live dir. A retry (Riprova
+        // in the same process, or Aggiorna before the startup sweep) that
+        // swept them would leave a partial variant with no recovery. The
+        // closure runs BEFORE the live-dir shape check so an UNCLOSEABLE
+        // leftover fails with its own honest message instead of the
+        // generic no-dir one.
+        if (UpdateDirNames.hasTwin(liveDir)) {
+            if (!RevisionUpdateRecovery.closeLeftoverTwins(liveDir, old, staging)) {
+                throw UpdateFailure(
+                    "could not recover the interrupted update state for ${liveDir.name}; " +
+                        "nothing was deleted - retry after the next app start")
+            }
+            // The recovered dir is judged as the OLD revision it is: a
+            // file this attempt's drift set ADDS upstream (no live homonym)
+            // is this update's business, not a hole in the recovery (a
+            // fresh attempt over the same state succeeds; only the retry
+            // path would diverge). Code-review round 2, finding 1.
+            val incomplete = requiredFiles.filterNot {
+                it in drifted.keys || File(liveDir, it).isFile
+            }
+            if (incomplete.isNotEmpty()) {
+                throw UpdateFailure(
+                    "the interrupted update state for ${liveDir.name} was recovered and its " +
+                        "staging downloads discarded, but the dir is still missing files " +
+                        "(${incomplete.joinToString()}): re-download the variant")
+            }
+        }
+        if (!liveDir.isDirectory) throw UpdateFailure("no installed model dir to update: ${liveDir.name}")
+        // The twins (if any) are closed and the live dir stands on its own:
+        // from here the staging dir is this attempt's.
+        ownsStaging = true
 
         // The pre-flight covers ONLY the drifted bytes: those are the only
         // bytes the update writes (TASK-1351's honest budget - the
@@ -158,6 +206,15 @@ class RevisionUpdateRunner(
         }
 
         staging.mkdirs()
+        // PUNTO 2 (coordinator decision): the manifest lands on disk,
+        // fsynced, BEFORE the first downloaded byte, so every state the
+        // update can later crash into carries the list of names the
+        // recovery must NEVER restore into the live dir (the drifted
+        // downloads and their sidecars). One rule, derived from disk, for
+        // the runner's rollback arms and the startup sweep alike.
+        if (!RevisionUpdateManifest.write(staging, drifted.keys)) {
+            throw UpdateFailure("could not write the update manifest for ${liveDir.name}")
+        }
         downloadDrifted(onStateChange, isCancelled)
         verifyDrifted()
         val plan = movePlan()
@@ -175,12 +232,7 @@ class RevisionUpdateRunner(
      * toRelativeString per file.
      */
     internal fun movePlan(): List<Pair<File, String>> {
-        val skip = buildSet {
-            drifted.keys.forEach { name ->
-                add(name)
-                add(name + ResumeDownloadHelper.SIZE_SIDECAR_SUFFIX)
-            }
-        }
+        val skip = RevisionUpdateManifest.plusSidecars(drifted.keys)
         return liveDir.walkTopDown()
             .filter { it.isFile }
             .map { it to it.toRelativeString(liveDir) }
@@ -266,6 +318,10 @@ class RevisionUpdateRunner(
         // (moved with the unchanged files, rewritten fresh by the drifted
         // files' own download), and a sidecar-less file still reads complete
         // to CatalogModelValidator's rules.
+        // The reserved manifest name needs no exclusion here: the catalog
+        // never lists it and the set is only ever SUBTRACTED from, so its
+        // presence cannot change the verdict (by construction, the same
+        // story the manifest object's KDoc tells).
         fun contentFiles(root: File): Set<String> = root.walkTopDown().filter {
             it.isFile && !it.name.endsWith(ResumeDownloadHelper.SIZE_SIDECAR_SUFFIX)
         }.map { it.toRelativeString(root) }.toSortedSet()
@@ -312,6 +368,10 @@ class RevisionUpdateRunner(
             // that fails, the startup recovery owns the state.
             throw UpdateFailure("could not swap the updated dir in")
         }
+        // The manifest rode the c3 rename into the live: remove it BEFORE
+        // the old twin's cleanup, so a kill in between always leaves the
+        // old twin for the sweep's stray-removal arm to pair with.
+        RevisionUpdateManifest.removeStray(liveDir)
         old.deleteRecursively()
         Log.i(TAG, "revision update landed for ${liveDir.name} (${drifted.size} file(s))")
         return liveDir
@@ -319,38 +379,20 @@ class RevisionUpdateRunner(
 
     /**
      * Every failure arm's one cleanup: roll the swap back, then drop the
-     * staging. When the rollback cannot complete (a rename refused), the
-     * staging may hold the ONLY copies of the files c1 already moved out
-     * of the live dir, so BOTH twins stay on disk for the startup sweep
-     * (code-review F1: deleting them here would make the variant
-     * unrecoverable short of a full re-download).
+     * staging. When the rollback cannot complete (a rename refused, or the
+     * staging's manifest is unreadable), the staging may hold the ONLY
+     * copies of the files c1 already moved out of the live dir, so BOTH
+     * twins stay on disk for the startup sweep (code-review F1: deleting
+     * them here would make the variant unrecoverable short of a full
+     * re-download).
      */
     private fun abortAttempt() {
-        if (swapUnderway &&
-            !RevisionUpdateRecovery.rollbackTowardLive(
-                liveDir, old, staging, skip = driftedSkipSet())) {
+        if (swapUnderway && !RevisionUpdateRecovery.rollbackTowardLive(liveDir, old, staging)) {
             Log.e(TAG, "update rollback incomplete for ${liveDir.name}; " +
                 "leaving BOTH twins to startup recovery")
             return
         }
-        discardStaging()
-    }
-
-    /**
-     * The in-process rollback must never drag a DOWNLOADED drifted file
-     * back into the live dir (code-review F2): a drifted file with no
-     * live homonym (added upstream, or a vanished file the probe re-offers)
-     * sits in the staging as NEW-revision bytes, and restoring it would
-     * complete the live dir with MIXED revisions. The sweep's crash
-     * windows carry the same exposure and CANNOT derive this set from
-     * disk (the no-markers design); the gap and its fix options are
-     * recorded in the TASK-1351 notes for the coordinator.
-     */
-    private fun driftedSkipSet(): Set<String> = buildSet {
-        drifted.keys.forEach { name ->
-            add(name)
-            add(name + ResumeDownloadHelper.SIZE_SIDECAR_SUFFIX)
-        }
+        if (ownsStaging) discardStaging()
     }
 
     private fun checkCancelled(isCancelled: () -> Boolean, onStateChange: (DownloadState) -> Unit) {
@@ -380,6 +422,101 @@ class RevisionUpdateRunner(
          * settling a twin a live runner still owns.
          */
         fun isActiveFor(dirName: String): Boolean = dirName in activeDirs
+    }
+}
+
+/**
+ * TASK-1351 round 2 (the coordinator's PUNTO 2 decision): the staging's
+ * reserved MANIFEST. The runner writes it - fsynced - before the first
+ * downloaded byte, listing the drifted names and their .size sidecars: the
+ * names the recovery must NEVER restore into the live dir, because they
+ * carry NEW-revision bytes (a drifted file with no live homonym - added
+ * upstream, or a vanished file the probe re-offers - would otherwise be
+ * moved back as though c1 had moved it, completing the live dir with MIXED
+ * revisions). One disk-derived rule serves the runner's rollback arms and
+ * the startup sweep alike.
+ *
+ * THE INVARIANT the whole design rests on: a staging dir WITHOUT a
+ * manifest cannot contain a moved file (the manifest is born before the
+ * first download, long before c1), so its contents are downloads only and
+ * the restore step moves NOTHING; no code path may ever move a file into
+ * the staging before the manifest exists. An UNREADABLE or malformed
+ * manifest is never guessed at: the reader answers [Read.Unreadable] and
+ * every caller fails closed, leaving the twins on disk.
+ *
+ * The reserved name is dot-prefixed and matches no catalog file name, so
+ * the completeness layer (catalog-name driven) and the structural
+ * validator (extension driven; unknown extensions are existence-checked
+ * only) both ignore it by construction.
+ */
+internal object RevisionUpdateManifest {
+
+    const val FILE_NAME = ".revision-update-manifest"
+    private const val END_SENTINEL = "END"
+    private const val HEADER_PREFIX = "v1 "
+
+    /**
+     * The ONE expansion of "the drifted names plus their .size sidecars"
+     * (the set this update OWNS on the staging side): the manifest lists
+     * it and c1's move plan skips it - one spelling, so the never-restore
+     * rule and the move rule can never drift apart.
+     */
+    fun plusSidecars(names: Set<String>): Set<String> =
+        names + names.map { it + ResumeDownloadHelper.SIZE_SIDECAR_SUFFIX }
+
+    /** Writes and fsyncs the manifest; false when the write failed. */
+    fun write(staging: File, driftedNames: Set<String>): Boolean = try {
+        val names = plusSidecars(driftedNames).filter { it.isNotBlank() }.sorted()
+        val body = buildString {
+            append(HEADER_PREFIX).append(names.size).append('\n')
+            names.forEach { append(it).append('\n') }
+            append(END_SENTINEL).append('\n')
+        }
+        java.io.FileOutputStream(File(staging, FILE_NAME)).use { out ->
+            out.write(body.toByteArray(Charsets.UTF_8))
+            out.fd.sync()
+        }
+        true
+    } catch (e: Exception) {
+        Log.w("RevisionUpdateManifest", "manifest write failed", e)
+        false
+    }
+
+    /**
+     * The manifest's full three-state read, owned HERE so no caller can
+     * misread it: [Read.Absent] means the no-moved-files invariant (the
+     * restore step must move NOTHING and succeed); [Read.Unreadable]
+     * (malformed, truncated, IO error) means fail closed leaving the
+     * twins, never guess; [Read.Names] carries the never-restore set
+     * (the listed names plus the manifest's own name).
+     */
+    sealed interface Read {
+        data object Absent : Read
+        data object Unreadable : Read
+        data class Names(val neverRestore: Set<String>) : Read
+    }
+
+    fun read(staging: File): Read {
+        val f = File(staging, FILE_NAME)
+        if (!f.isFile) return Read.Absent
+        return try {
+            val lines = f.readText(Charsets.UTF_8).trim().split('\n').map { it.trim() }
+            val header = lines.firstOrNull() ?: return Read.Unreadable
+            if (!header.startsWith(HEADER_PREFIX)) return Read.Unreadable
+            val count = header.removePrefix(HEADER_PREFIX).toIntOrNull() ?: return Read.Unreadable
+            if (lines.size != count + 2) return Read.Unreadable
+            if (lines.last() != END_SENTINEL) return Read.Unreadable
+            val names = lines.subList(1, count + 1)
+            if (names.any { it.isEmpty() || it == END_SENTINEL }) return Read.Unreadable
+            Read.Names(names.toSet() + FILE_NAME)
+        } catch (e: Exception) {
+            Read.Unreadable
+        }
+    }
+
+    /** Removes a stray manifest from a live dir (post-c3 kill window). */
+    fun removeStray(live: File) {
+        runCatching { File(live, FILE_NAME).delete() }
     }
 }
 
@@ -428,9 +565,11 @@ object UpdateDirNames {
  * - live missing and old present: the kill landed BETWEEN the two renames;
  *   the old bytes are the last good live revision, rename them back (R1);
  * - a staging dir present: an update that never landed; every staging
- *   file ABSENT in the live dir moves back into it (R2 - the c1 moves
- *   undone; the downloaded drifted files all have homonyms in the live
- *   dir and stay put), then the staging is deleted and the acceptance
+ *   file ABSENT in the live dir moves back into it (R2, the c1 moves
+ *   undone) EXCEPT the names the staging's manifest lists (PUNTO 2: the
+ *   downloaded drifted files and their sidecars carry new-revision bytes
+ *   and must never complete the live dir as a mixed revision), then the
+ *   staging is deleted and the acceptance
  *   rows whose sha matches no live byte are pruned (P3). When NO live dir
  *   and no old twin exist, nothing is resurrected: every row of the dir
  *   goes (the residual state another lane's delete left behind);
@@ -475,61 +614,129 @@ object RevisionUpdateRecovery {
     /**
      * The R1+R2 core the sweep and the runner's rollback arms share:
      * restore old -> live when the live dir is absent, then move every
-     * staging file that is absent in the live dir back into it. False when
-     * a rename refused (the caller logs and leaves the state to the next
-     * sweep; every step is conditional, so a retry converges). The
-     * staging's deletion and the row pruning stay with the callers (the
-     * runner's arms must NOT prune rows: the service removes the exact
-     * rows the tap wrote).
+     * staging file that is absent in the live dir back into it, EXCEPT
+     * the names the staging's manifest lists (the drifted downloads and
+     * their sidecars: NEW-revision bytes that must never complete the live
+     * dir as a mixed revision, PUNTO 2). A staging with NO manifest moves
+     * nothing at all (the manifest is born before the first download, so
+     * no moved file can exist without one). An UNREADABLE manifest moves
+     * nothing and answers false: fail closed, leave the twins, no guessing.
+     * False also when a rename refused (the caller logs and leaves the
+     * state to the next sweep; every step is conditional, so a retry
+     * converges). The staging's deletion and the row pruning stay with the
+     * callers (the runner's arms must NOT prune rows: the service removes
+     * the exact rows the tap wrote).
      */
-    internal fun rollbackTowardLive(
-        live: File,
-        old: File,
-        staging: File,
-        /** Rels never restored into the live dir (the runner passes its drifted set). */
-        skip: Set<String> = emptySet(),
-    ): Boolean {
+    internal fun rollbackTowardLive(live: File, old: File, staging: File): Boolean {
         if (!live.isDirectory && old.isDirectory) {
             if (!old.renameTo(live)) return false
             Log.i(TAG, "restored ${live.name} from an interrupted swap")
         }
-        if (staging.isDirectory && live.isDirectory) {
-            staging.walkTopDown()
-                .filter { it.isFile }
-                .map { it to it.toRelativeString(staging) }
-                .sortedBy { it.second }
-                .forEach { (moved, rel) ->
-                    if (rel in skip) return@forEach
-                    val target = File(live, rel)
-                    if (!target.exists()) {
-                        target.parentFile?.mkdirs()
-                        if (!moved.renameTo(target)) return false
-                    }
+        if (!staging.isDirectory || !live.isDirectory) return true
+        when (val manifest = RevisionUpdateManifest.read(staging)) {
+            // THE INVARIANT (PUNTO 2): a staging with NO manifest cannot
+            // hold a moved file (the manifest is fsynced before the first
+            // downloaded byte, c1 comes much later), so there is nothing
+            // to restore. Interim build 9e398541 violated the invariant
+            // (c1 moves with no manifest), so a manifest-less staging that
+            // holds files the live dir LACKS is treated as SUSPECT: fail
+            // closed leaving the twins, never delete what may be the only
+            // copies (code-review round 2, finding 3).
+            RevisionUpdateManifest.Read.Absent -> {
+                val suspect = staging.walkTopDown()
+                    .filter { it.isFile }
+                    .any { !File(live, it.toRelativeString(staging)).exists() }
+                if (suspect) {
+                    Log.e(TAG, "manifest-less staging for ${live.name} holds files the live " +
+                        "dir lacks; failing closed")
+                    return false
                 }
+                return true
+            }
+            RevisionUpdateManifest.Read.Unreadable -> {
+                Log.e(TAG, "unreadable update manifest in ${staging.name}; failing closed")
+                return false
+            }
+            is RevisionUpdateManifest.Read.Names -> {
+                val neverRestore = manifest.neverRestore
+                staging.walkTopDown()
+                    .filter { it.isFile }
+                    .map { it to it.toRelativeString(staging) }
+                    .sortedBy { it.second }
+                    .forEach { (moved, rel) ->
+                        if (rel in neverRestore) return@forEach
+                        val target = File(live, rel)
+                        if (!target.exists()) {
+                            target.parentFile?.mkdirs()
+                            if (!moved.renameTo(target)) return false
+                        }
+                    }
+            }
         }
         return true
+    }
+
+    /**
+     * PUNTO 1: the runner's ENTRY closure of leftover twins - the same
+     * restore core and cleanup order [recoverOne] runs, minus the
+     * acceptance-row prune: a retry's tap rows describe the very revision
+     * this attempt is about to land, and pruning them here would break the
+     * post-update load gate whenever the branch runs ahead of the catalog
+     * pin. True when the twins are gone and the live dir stands on its
+     * own; false = fail closed, the caller must delete nothing.
+     */
+    internal fun closeLeftoverTwins(live: File, old: File, staging: File): Boolean {
+        if (live.isDirectory && old.isDirectory) {
+            // A completed swap whose cleanup died; the stray manifest that
+            // rode c3 into this live goes with it (PUNTO 2 - unconditional
+            // here: every shape reaching this point has no manifest in the
+            // live, so this is the S4 arm's twin and stray in one step).
+            old.deleteRecursively()
+            RevisionUpdateManifest.removeStray(live)
+            Log.i(TAG, "removed the leftover old twin of ${live.name}")
+        }
+        if (!rollbackTowardLive(live, old, staging)) return false
+        if (staging.isDirectory) staging.deleteRecursively()
+        RevisionUpdateManifest.removeStray(live)
+        return !old.isDirectory && !staging.isDirectory
     }
 
     private fun recoverOne(storageDir: File, name: String) {
         val live = File(storageDir, name)
         val old = File(storageDir, UpdateDirNames.oldName(name))
         val staging = File(storageDir, UpdateDirNames.stagingName(name))
-        if (!old.isDirectory && !staging.isDirectory) return
-
-        if (live.isDirectory && old.isDirectory) {
-            // Completed swap whose cleanup died.
-            old.deleteRecursively()
-            Log.i(TAG, "removed the leftover old twin of $name")
+        if (!old.isDirectory && !staging.isDirectory) {
+            // PUNTO 2: a stray manifest in an otherwise healthy live (a
+            // kill between c3 and the removal) has no twin to key on; take
+            // it when no runner in THIS process owns the dir (a restarted
+            // update's manifest is not stray).
+            if (!RevisionUpdateRunner.isActiveFor(name)) {
+                RevisionUpdateManifest.removeStray(live)
+            }
+            return
         }
-        if (!rollbackTowardLive(live, old, staging)) {
+
+        // Code-review round 2, finding 2: an update RUNNING in this
+        // process owns its twins (the sweep can race a tap that started
+        // mid-iteration); leave them to the runner, exactly as settle
+        // does. The runner's own entry closure bypasses recoverOne, so
+        // the retry path is unaffected.
+        if (RevisionUpdateRunner.isActiveFor(name)) {
+            Log.i(TAG, "an update of $name is running in this process; leaving its twins alone")
+            return
+        }
+        // ONE closure choreography (the same steps the runner's entry
+        // rides); recoverOne adds only the row policy on top. The staging
+        // snapshot survives the closure's own deletion of it.
+        val hadStaging = staging.isDirectory
+        if (!closeLeftoverTwins(live, old, staging)) {
             Log.e(TAG, "could not settle the update twins of $name; leaving them to the next sweep")
             return
         }
-        if (staging.isDirectory) {
+        if (hadStaging) {
             // An update that never landed: its rows are stale by
             // construction EXCEPT any older acceptance the live bytes
             // still match (retainMatching discriminates by content).
-            staging.deleteRecursively()
             if (live.isDirectory) {
                 RevisionAcceptanceStore.retainMatching(name, live)
             } else {
