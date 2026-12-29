@@ -26,6 +26,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
@@ -34,6 +35,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import com.antivocale.app.testing.TempDataStoreRule
+import com.antivocale.app.testing.await
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
@@ -136,39 +138,35 @@ class ModelViewModelDemotionTest : ViewModelTeardownTest() {
     }
 
     /**
-     * Polls until the expected backend lands. TASK-766 root cause (measured
-     * 2026-10-06): the RAW-store read goes through a TestDispatcher-to-IO
-     * roundtrip that can serve stale snapshots for the whole deadline even
-     * while the store already holds the value (the failure dump read null in
-     * the assert and the SAME value milliseconds later in the catch). The
-     * CACHE flow is updated synchronously right after the edit in the same
-     * coroutine, so it is the reliable progress signal; the raw store is
-     * still asserted at the end.
+     * Polls the RAW store this test ultimately asserts on, until it holds
+     * the expected backend (the shared [await]: fail-on-timeout with a
+     * thread dump, never a silent burn).
+     *
+     * TASK-1354: the old private loop polled the CACHE flow while asserting
+     * the raw store. The cache is primed at rule setup (TempDataStoreRule
+     * calls initialize) but raw edits made by the test itself never touch
+     * it, so in the skip test (no manager write ever runs) the cache kept
+     * the default for the whole 30s deadline while the raw store already
+     * held the seed: a deterministic burn (measured 30.113s solo). Under
+     * load the inverse raced: the loop exited on the cache while the final
+     * raw read still served a stale snapshot. The TASK-766 lesson (the
+     * cache flow is updated synchronously by manager writes) stays pinned
+     * explicitly by the manager-write test below. The loops also sat on the
+     * last private re-paste the TASK-1166 consolidation had left in the
+     * ModelViewModel* family.
      */
-    private fun awaitBackend(expected: String?) = runTest {
-        val deadline = System.currentTimeMillis() + 30_000
-        while (prefs.transcriptionBackend.first() != expected &&
-            System.currentTimeMillis() < deadline) {
-            Thread.sleep(20)
-            runCurrent()
-        }
-        assertEquals(expected, dataStore.data.first()[backendKey])
-    }
+    private suspend fun TestScope.awaitBackend(expected: String?) = await(
+        "the backend write to land in the raw store",
+    ) { dataStore.data.first()[backendKey] == expected }
 
     /**
      * Polls until the demoted set matches: useModel writes the backend FIRST
      * and clears the demotion after it, so the clear can still be in flight
      * when the backend write has landed.
      */
-    private fun awaitDemotedContains(expected: Boolean) = runTest {
-        val deadline = System.currentTimeMillis() + 30_000
-        while (prefs.demotedBackends.first().contains("whisper") != expected &&
-            System.currentTimeMillis() < deadline) {
-            Thread.sleep(20)
-            runCurrent()
-        }
-        assertEquals(expected, prefs.demotedBackends.first().contains("whisper"))
-    }
+    private suspend fun TestScope.awaitDemotedContains(expected: Boolean) = await(
+        "the demotion clear to land in the raw store",
+    ) { prefs.demotedBackends.first().contains("whisper") == expected }
 
     @Test
     fun `auto-selection skips a demoted model`() = runTest {
@@ -214,5 +212,23 @@ class ModelViewModelDemotionTest : ViewModelTeardownTest() {
         awaitDemotedContains(expected = false)
         assertEquals(null, dataStore.data.first()[demotedKey])
         collector.cancel()
+    }
+
+    /**
+     * TASK-766 regression pin, explicit since TASK-1354: a manager write
+     * surfaces on the CACHE flow in the same coroutine that wrote the raw
+     * store (saveTranscriptionBackend updates the AtomicReference cache right
+     * after the edit), so once the raw store holds the value the cache flow's
+     * first() reads the SAME value with no further waiting. This is the class
+     * the old awaitBackend relied on implicitly; the poll helper no longer
+     * covers it, so it lives here as its own assertion.
+     */
+    @Test
+    fun `manager backend write is immediately visible on the cache flow`() = runTest {
+        whisperSmallDir()
+        viewModel.useModel("whisper", "small")
+
+        awaitBackend("whisper")
+        assertEquals("whisper", prefs.transcriptionBackend.first())
     }
 }
