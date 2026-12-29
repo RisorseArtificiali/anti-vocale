@@ -98,6 +98,22 @@ object RevisionAcceptanceStore {
     }
 
     /**
+     * TASK-1345: removes EVERY row of a dir. The delete lane's arm: a
+     * deleted variant must leave no acceptance rows behind, or a stale
+     * row would sit in the load gate's accepted set and hide a re-offer
+     * from the probe baseline after a re-download. Idempotent; the
+     * uninitialized no-op contract matches [remove].
+     */
+    fun removeAllFor(dir: String) {
+        synchronized(lock) {
+            val store = storeFile ?: return
+            val map = accepted ?: return
+            if (map.remove(dir) == null) return
+            persist(store, map)
+        }
+    }
+
+    /**
      * The recovery prune: keeps only the rows whose sha matches the live
      * bytes in [liveDir]. Runs only in the crash windows (a leftover
      * staging or old dir), so the hashing cost is paid exactly when the

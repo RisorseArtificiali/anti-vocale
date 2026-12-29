@@ -412,6 +412,17 @@ class ModelViewModel @Inject constructor(
     }
 
     /**
+     * TASK-1345: a deleted variant leaves no acceptance rows behind (a
+     * stale row would sit in the load gate's accepted set and hide a
+     * re-offer from the probe baseline after a re-download). Both delete
+     * arms spell the invariant through this one helper.
+     */
+    private fun clearRevisionAcceptanceRows(dirName: String) {
+        RevisionAcceptanceStore.init(ctx.filesDir)
+        RevisionAcceptanceStore.removeAllFor(dirName)
+    }
+
+    /**
      * TASK-1159: the device-fit suggestion chip's selection, the tab's one
      * read of [ModelsSurfaceState.fitFilterOn] (see the holder's KDoc for
      * why the state moved there and the process-death delta it accepts).
@@ -2125,6 +2136,22 @@ class ModelViewModel @Inject constructor(
     fun deleteModel(entryId: String, variantName: String) {
         viewModelScope.launch(Dispatchers.IO) {
             val context = ctx
+            // TASK-1345: a delete confirmed while THIS variant is
+            // downloading or its revision update is running corrupts the
+            // transfer. On a fresh download it kills the install
+            // mid-write; in the update's swap window (live renamed to
+            // its -old twin, staging not yet renamed in) the
+            // downloader's dir-gone postcondition answers TRUE, the
+            // success arm below strips the card and clears the saved
+            // path, and the staging rename plus the completion arm
+            // resurrect the variant with its acceptance rows. Refused
+            // BEFORE any file or record is touched; cancel stays the
+            // way to stop the transfer.
+            if (variantTransferInFlight(entryId, variantName)) {
+                _snackbarEvent.tryEmit(SnackbarEvent.Message(
+                    context.getString(R.string.model_delete_transfer_active)))
+                return@launch
+            }
             // TASK-801 review (slice 2b): the linked-record arm precedes the
             // llm arm so a bundle import linked to the gemma dirName deletes
             // (or quarantines) the RECORD, not the file below it.
@@ -2164,6 +2191,7 @@ class ModelViewModel @Inject constructor(
                 val savedPath = preferencesManager.sherpaModelPath(entryId).firstOrNull()
                 reclaimSavedPathVariant(context, entryId, variantName, savedPath)
                 val variant = BundledCatalog.byId(entryId)?.variant(variantName)
+                variant?.let { clearRevisionAcceptanceRows(it.dirName) }
                 updateEntry(entryId) { it.copy(
                     downloadedVariants = it.downloadedVariants - variantName,
                     variantsNeedingExtraction = it.variantsNeedingExtraction - variantName,
@@ -2229,6 +2257,49 @@ class ModelViewModel @Inject constructor(
                 _snackbarEvent.tryEmit(SnackbarEvent.Message(context.getString(R.string.catalog_model_deleted, displayName)))
             }
         }
+    }
+
+    /**
+     * TASK-1345: the ONE delete-lane transfer guard. Every confirm path
+     * funnels through [deleteModel] (the card dialog, a dialog lingering
+     * from before the transfer started, and the debug SPI's dialog
+     * confirm through [com.antivocale.app.testing.DialogSpiBridge]), so
+     * this predicate is the single refusal seam. Three signals, no
+     * per-call-site copies:
+     * - the variant slot's isDownloading, set SYNCHRONOUSLY by both
+     *   [startDownload] and [startRevisionUpdate] (one flag covers the
+     *   fresh-download and the update lane within one ViewModel);
+     * - the update latch: [startRevisionUpdate] writes the latch, the
+     *   notice and the slot as three separate cross-thread-visible
+     *   stores, in that program order; a delete coroutine on IO can
+     *   observe the earliest-written latch while the later-written
+     *   notice and slot stores are not yet visible to it, so the latch
+     *   leg wins that observation race;
+     * - the shared holder's InProgress notice, which survives ViewModel
+     *   recreation (TASK-1346's lift) and keeps the update lane guarded
+     *   for a ViewModel rebuilt mid-update - though only until the
+     *   rebuilt ViewModel's FIRST gesture sweep: the probe answers
+     *   Unchanged through the tap's own acceptance rows and the fresh
+     *   map drops the InProgress, while the replayed service progress
+     *   re-derives the slot with isDownloading=false, so that window's
+     *   delete guard rides nothing until the terminal emission (a known
+     *   residual of the TASK-1346 per-instance-latch design, recorded
+     *   in the task notes). A stale InProgress (service died without a
+     *   terminal emission) fails CLOSED: within one ViewModel the latch
+     *   blocks the gesture sweep too, so the wedge heals only at
+     *   process death (a fresh ViewModel starts with an empty latch,
+     *   the sweep rebuilds the notice map, and the stale entry drops).
+     * The slot's downloadState is deliberately NOT a signal: the
+     * terminal cancel/error arms clear isDownloading but leave the last
+     * active state in the slot, so a state-based leg would refuse every
+     * legitimate post-cancel delete (the cancel-path test pins this).
+     */
+    private fun variantTransferInFlight(entryId: String, variantName: String): Boolean {
+        val slot = _catalogStates.value[entryId]?.variantDownloadStates?.get(variantName)
+        val key = RevisionNoticeUi.key(entryId, variantName)
+        return slot?.isDownloading == true ||
+            revisionUpdatesInFlight.contains(key) ||
+            revisionNoticesState.notices.value[key] is RevisionNoticeUi.InProgress
     }
 
     /**
@@ -2317,6 +2388,7 @@ class ModelViewModel @Inject constructor(
             }
         }
         if (deletedAny) {
+            clearRevisionAcceptanceRows(variant.dirName)
             // TASK-1225: the standalone delete snackbar rides the shared
             // resolver (a cohere variant title alone is a bare language name).
             val displayName = context.standaloneVariantTitle(entryId, variantName)

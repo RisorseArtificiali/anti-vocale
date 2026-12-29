@@ -1307,6 +1307,7 @@
     <string name="voice_note_incoming_only_skipped_count">Ohitetut lähetetyt ääniviestit: %1$d</string>
     <string name="bundle_restore_download_active">Tämän mallin lataus on vielä käynnissä. Odota sen valmistumista tai peruuta se ja tuo paketti sitten uudelleen.</string>
     <string name="model_download_restore_active">Tämän mallin palautus on käynnissä. Odota sen valmistumista ja lataa se sitten uudelleen.</string>
+    <string name="model_delete_transfer_active">Tämän mallin lataus tai päivitys on vielä käynnissä. Odota sen valmistumista tai peruuta se ja poista malli sitten uudelleen.</string>
     <string name="model_download_deprecated">Tämä malli on poistettu käytöstä eikä sitä voi enää ladata.</string>
 
     <!-- TASK-929: the What's-New dialog (the update auto-popup and its About hub card) -->

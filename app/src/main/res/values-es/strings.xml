@@ -1334,6 +1334,7 @@
     <string name="history_db_recovered_unpreserved">La base de datos del historial estaba dañada y se ha restablecido. No se han podido conservar los archivos dañados.</string>
     <string name="bundle_restore_download_active">Una descarga de este modelo sigue en curso. Espera a que termine o cancélala y vuelve a importar el paquete.</string>
     <string name="model_download_restore_active">Una restauración de este modelo está en curso. Espera a que termine y descárgalo de nuevo.</string>
+    <string name="model_delete_transfer_active">Una descarga o actualización de este modelo sigue en curso. Espera a que termine o cancélala y vuelve a eliminar el modelo.</string>
     <string name="model_download_deprecated">Este modelo se ha retirado y ya no está disponible para su descarga.</string>
 
     <!-- TASK-929: the What's-New dialog (the update auto-popup and its About hub card) -->

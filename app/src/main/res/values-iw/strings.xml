@@ -1482,6 +1482,7 @@
     <string name="history_db_recovered_unpreserved">מסד הנתונים של ההיסטוריה נפגם ואופס. לא ניתן היה לשמר את הקבצים הפגומים.</string>
     <string name="bundle_restore_download_active">הורדת הדגם הזה עדיין בעיצומה. המתן שתסתיים או בטל אותה ולאחר מכן ייבא את החבילה שוב.</string>
     <string name="model_download_restore_active">שחזור הדגם הזה מתבצע כרגע. המתן לסיומו ולאחר מכן הורד אותו שוב.</string>
+    <string name="model_delete_transfer_active">הורדה או עדכון של הדגם הזה עדיין בעיצומה. המתן שתסתיים או בטל אותה ולאחר מכן מחק את הדגם שוב.</string>
     <string name="model_download_deprecated">הדגם הזה הוצא משימוש ואינו זמין עוד להורדה.</string>
 
     <!-- TASK-929: the What's-New dialog (the update auto-popup and its About hub card) -->
