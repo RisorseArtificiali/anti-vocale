@@ -296,6 +296,26 @@ class OmniRunnerExecutor @Inject constructor() {
             if (current != null && current.name == key) return current
             current?.deleteRecursively()
             val dir = File(File(context.cacheDir, CACHE_ROOT), key)
+            // TASK-1363 round 2: a lease never inherits content it did not
+            // write. A process death mid-chunk can leave a keyed dir at the
+            // SAME path this request's first chunk resolves (same bundle,
+            // same identity), and adopting it would hand the runner a
+            // half-written artifact, the exact case the failed-call wipe
+            // (TASK-1339 review F3) exists to prevent. The removal here plus
+            // execute()'s mkdirs recreate the child, which refreshes the
+            // root's mtime and keeps the startup sweep's grace premise true;
+            // chunks 2..N return through the reuse branch above and delete
+            // nothing.
+            dir.deleteRecursively()
+            // Code review round 2: a PARTIALLY unremovable orphan (a
+            // read-only entry, a full disk) must not be adopted either, and
+            // its survival would leave the root's mtime stale, reopening
+            // the sweep race: fall back to the per-call temp and let the
+            // next chunk retry the materialization (a cache concern never
+            // fails the request).
+            if (dir.exists()) {
+                return perCallCacheDir(context)
+            }
             lease.dir = dir
             lease.rootDir = dir.parentFile
             return dir
@@ -396,12 +416,18 @@ class OmniRunnerExecutor @Inject constructor() {
          * sanitized path can PREFIX another's, the reason the old per-birth
          * sweep needed its digit guard. Called from
          * BridgeApplication.onCreate, which precedes every component that
-         * could start a transcription. Code-review guard (TASK-1363): the
-         * IO launch can still run seconds after a service auto-start, and
-         * deleting a root a request began writing would fail its chunk
-         * mid-compile, so the sweep SKIPS a root touched within
-         * [ORPHAN_SWEEP_GRACE_MS] (a live request's lease creation updates
-         * the root's mtime) and leaves it to the next start.
+         * could start a transcription. Code-review guard (TASK-1363): a
+         * root whose mtime sits inside [ORPHAN_SWEEP_GRACE_MS] may belong
+         * to a request this process just started, so the sweep skips it
+         * and leaves it to the next start. The premise is kept real by
+         * resolveCacheDir's round-2 rule (a lease never inherits content
+         * it did not write): the first materialization removes any
+         * pre-existing dir at the key and execute()'s mkdirs recreates it,
+         * both refreshing the root's mtime; mkdirs alone on an existing
+         * child would not. The window that REMAINS, declared not closed:
+         * a sweep already past the grace check when a request creates its
+         * dir can still race it, bounded by the per-spawn mkdirs to a
+         * recompile.
          *
          * No internal runCatching: the caller (BridgeApplication) owns the
          * containment, and a swallowed failure there would turn its Log.w

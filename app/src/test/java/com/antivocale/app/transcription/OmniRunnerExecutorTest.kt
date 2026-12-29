@@ -504,8 +504,118 @@ class OmniRunnerExecutorTest {
         assertTrue("the root stays for the next start", File(cacheDir, "omni_runner_cache").exists())
     }
 
+    /**
+     * A planted orphan dir at the exact key the executor derives for
+     * [modelFile], holding the half-written artifact a process death
+     * mid-chunk would leave. The derivation mirrors the private
+     * cacheKeyFor on purpose: the pin must plant at the very path the
+     * executor resolves, so a key-format drift breaks the pin instead of
+     * hiding behind a test seam.
+     */
+    private fun plantedDeadProcessOrphan(): File {
+        val parent = requireNotNull(modelFile.parentFile) { "fixture model file lost its parent dir" }
+        val pathKey = parent.absolutePath
+            .replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val orphan = File(File(cacheDir, "omni_runner_cache"),
+            pathKey + "__" + modelFile.length() + "x" + modelFile.lastModified())
+        orphan.mkdirs()
+        File(orphan, "compiled.artifact").writeText("half-written by the dead process")
+        return orphan
+    }
+
+    /**
+     * Round 2: a lease never inherits content it did not write. A process
+     * death mid-chunk-1 leaves a keyed dir at the SAME key this request's
+     * first chunk resolves; adopting it would hand the runner a
+     * half-written artifact (the case the failed-call wipe exists to
+     * prevent) and mkdirs on the existing child would leave the root's
+     * mtime stale, breaking the sweep grace's premise. The first
+     * materialization removes the pre-existing dir; chunks 2..N reuse.
+     */
     @Test
-    fun `when the persistent cache cannot be created the fallback temp dies with the call`() = runBlocking {
+    fun `a lease never inherits an orphan dir planted at its own key`() = runBlocking {
+        val orphan = plantedDeadProcessOrphan()
+        val (executor, harness) = stubbedExecutor(
+            CallStub(successProcess(), outputText = "primo"),
+            CallStub(successProcess(), outputText = "secondo"))
+        val lease = executor.beginRequestCache()
+        try {
+            assertTrue(executor.execute(context, modelFile.absolutePath, audioFile.absolutePath).isSuccess)
+
+            assertFalse("the dead process's half-written artifact must not reach the runner",
+                File(orphan, "compiled.artifact").exists())
+            assertTrue("chunk 1 still gets a usable cache dir",
+                File(cacheDirFlagAt(harness.commands, 0)).isDirectory)
+
+            assertTrue(executor.execute(context, modelFile.absolutePath, audioFile.absolutePath).isSuccess)
+            assertEquals("chunks 2..N reuse the dir the lease wrote",
+                cacheDirFlagAt(harness.commands, 0), cacheDirFlagAt(harness.commands, 1))
+        } finally {
+            lease.close()
+        }
+    }
+
+    /**
+     * Round 2, the sweep-grace premise made testable: the first chunk's
+     * removal-and-recreation refreshes the root's mtime, so a request that
+     * starts on top of an AGED orphan (beyond the grace) is not swept
+     * mid-compile when the startup sweep runs right after it.
+     */
+    @Test
+    fun `a chunk starting on an aged orphan refreshes the root past the sweep's grace`() = runBlocking {
+        val orphan = plantedDeadProcessOrphan()
+        val root = File(cacheDir, "omni_runner_cache")
+        root.setLastModified(System.currentTimeMillis() - 61_000L)
+        val (executor, _) = stubbedExecutor(CallStub(successProcess(), outputText = "primo"))
+        val lease = executor.beginRequestCache()
+        try {
+            assertTrue(executor.execute(context, modelFile.absolutePath, audioFile.absolutePath).isSuccess)
+
+            OmniRunnerExecutor.sweepOrphanedCaches(cacheDir)
+
+            assertTrue("the refreshed root must not be swept mid-request", root.exists())
+        } finally {
+            lease.close()
+        }
+    }
+
+    /**
+     * Round 2, the code-review corner: a PARTIALLY unremovable orphan (the
+     * keyed dir made non-writable, so its artifact cannot be unlinked) is
+     * never adopted either, and since no entry left the root its mtime did
+     * not refresh, so the lease cannot pretend otherwise: the call falls
+     * back to the per-call temp and the next chunk retries the
+     * materialization (a cache concern never fails the request).
+     */
+    @Test
+    fun `an unremovable orphan at the key falls back to the per-call temp`() = runBlocking {
+        val orphan = plantedDeadProcessOrphan()
+        assertTrue(orphan.setWritable(false))
+        try {
+            val (executor, harness) = stubbedExecutor(CallStub(successProcess(), outputText = "primo"))
+            val lease = executor.beginRequestCache()
+
+            assertTrue(executor.execute(context, modelFile.absolutePath, audioFile.absolutePath).isSuccess)
+            val used = cacheDirFlagAt(harness.commands, 0)
+            assertTrue("the unremovable orphan must not be adopted, got: $used",
+                File(used).name.startsWith("omni_cache_"))
+            assertFalse("the per-call temp still dies with the call", File(used).exists())
+            assertTrue("the orphan stays for the next chunk's retry", orphan.exists())
+            lease.close()
+        } finally {
+            orphan.setWritable(true)
+            orphan.deleteRecursively()
+        }
+    }
+
+    /**
+     * Round 2: a bundle path that answers no identity key (no parent dir)
+     * routes the call to the per-call temp, which must still die with the
+     * call (the ownership rule the simplify review asked as a value, not a
+     * naming convention).
+     */
+    @Test
+    fun `a bundle path with no identity key gets the per-call temp dir, which dies with the call`() = runBlocking {
         // A modelPath with no parent (persistentCacheDir's null arm) routes
         // the call to the historical per-call temp; that temp must still be
         // deleted here (the ownership rule the simplify review asked as a

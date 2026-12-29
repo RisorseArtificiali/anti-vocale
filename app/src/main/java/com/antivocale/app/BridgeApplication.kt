@@ -150,12 +150,15 @@ class BridgeApplication : Application(), Configuration.Provider {
         }
         // TASK-1363: the omni_runner compile cache is request-scoped; a
         // process death mid-request can leave cacheDir/omni_runner_cache
-        // behind (the request scope's close never ran). Application.onCreate
-        // precedes every component that could start a transcription, and
-        // the sweep's own mtime grace (OmniRunnerExecutor) skips a root a
-        // racing auto-started request just began writing, so this sweep
-        // only ever removes orphans. Contained: a cache concern never
-        // crashes startup.
+        // behind (the request scope's close never ran). The sweep removes
+        // the whole root, skipping a root touched within its mtime grace:
+        // a request this process just started refreshes the root's mtime
+        // at its first materialization (the old dir at the key is removed
+        // and recreated, never adopted). A sweep that has already passed
+        // the grace check when a request creates its dir can still race
+        // it; that window stays open by design, bounded by the executor's
+        // per-spawn mkdirs to a recompile. Contained: a cache concern
+        // never crashes startup.
         applicationScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             runCatching {
                 com.antivocale.app.transcription.OmniRunnerExecutor
