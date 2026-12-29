@@ -5816,10 +5816,26 @@ class TranscriptionOrchestrator @Inject constructor(
             measuredSessionRun = measuredSessionRun,
         )
         preparePipelinedRun(state)
-        return when (val outcome = runPipelinedDecode(state)) {
-            is PipelineDecodeOutcome.Cancelled -> throw outcome.exception
-            is PipelineDecodeOutcome.Terminal -> outcome.result
-            is PipelineDecodeOutcome.Completed -> assemblePipelinedResult(state)
+        // TASK-1363: the ONE owner of the runner compile cache's lifetime:
+        // this request scope already brackets every runner chunk
+        // (runPipelinedDecode invokes the backend per chunk), so the lease
+        // armed here lets chunks 2..N reuse the cache chunk 1 wrote, and
+        // the finally below removes it on every arm of the request
+        // (success, failure, cancellation, timeout). runMutex in
+        // processRequest serializes requests, so a queued second request
+        // can never hold the lease this finally closes. The bracket is a
+        // no-op on every other lane (the lease opens null); the whole-file
+        // arm serves the runner as ONE invocation and keeps the per-call
+        // temp dir instead.
+        val runnerRequestCache = (backend as? LlmTranscriptionBackend)?.openRunnerRequestCache()
+        try {
+            return when (val outcome = runPipelinedDecode(state)) {
+                is PipelineDecodeOutcome.Cancelled -> throw outcome.exception
+                is PipelineDecodeOutcome.Terminal -> outcome.result
+                is PipelineDecodeOutcome.Completed -> assemblePipelinedResult(state)
+            }
+        } finally {
+            runnerRequestCache?.close()
         }
     }
 

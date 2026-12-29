@@ -148,6 +148,22 @@ class BridgeApplication : Application(), Configuration.Provider {
                 }
             }
         }
+        // TASK-1363: the omni_runner compile cache is request-scoped; a
+        // process death mid-request can leave cacheDir/omni_runner_cache
+        // behind (the request scope's close never ran). Application.onCreate
+        // precedes every component that could start a transcription, and
+        // the sweep's own mtime grace (OmniRunnerExecutor) skips a root a
+        // racing auto-started request just began writing, so this sweep
+        // only ever removes orphans. Contained: a cache concern never
+        // crashes startup.
+        applicationScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                com.antivocale.app.transcription.OmniRunnerExecutor
+                    .sweepOrphanedCaches(this@BridgeApplication.cacheDir)
+            }.onFailure { e ->
+                android.util.Log.w("BridgeApplication", "omni_runner cache sweep failed", e)
+            }
+        }
         // TASK-741: reconcile the folder-watch schedules with the records at
         // every process start (off the main thread; the DataStore read is
         // disk IO). WorkManager persists periodic work itself, but a crash

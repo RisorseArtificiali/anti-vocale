@@ -962,6 +962,32 @@ open class LlmManager @Inject constructor(
     }
 
     /**
+     * TASK-1363: arms the omni_runner lane's request-scoped compile-cache
+     * lease. The request scope that brackets the chunks (the orchestrator's
+     * pipeline, through LlmTranscriptionBackend.openRunnerRequestCache)
+     * opens it and closes it when the request ends: chunks 2..N reuse the
+     * compile cache chunk 1 wrote, and nothing rests on disk between
+     * requests.
+     */
+    fun beginRunnerRequestCache(): OmniRunnerExecutor.RunnerRequestCache =
+        runnerExecutor().beginRequestCache()
+
+    /**
+     * The ONE lazy accessor for the exec-lane subprocess runner (the
+     * simplify round folded the duplicated `?: also` constructions here;
+     * [cancelRunner]'s null-safe read stays separate: it must not
+     * instantiate the runner just to cancel nothing). @Synchronized: the
+     * request bracket arms its lease on THIS instance before the chunks
+     * run, so a split-brain double-create (begin outside audioMutex racing
+     * a chunk's create under it) would silently strand the lease on the
+     * instance that never executes, recompiling every chunk (code review,
+     * TASK-1363).
+     */
+    @Synchronized
+    private fun runnerExecutor(): OmniRunnerExecutor =
+        omniRunnerExecutor ?: OmniRunnerExecutor().also { omniRunnerExecutor = it }
+
+    /**
      * TASK-1161: transcribes an audio FILE through the omni_runner exec
      * lane. [initialize] routes a Speech2Text bundle (.litertlm without
      * LlmMetadata) to [Backend.OMNI_RUNNER] when the runner binary ships
@@ -993,9 +1019,7 @@ open class LlmManager @Inject constructor(
         // keepAlive.withWork keeps the idle timer seeing the lane as busy.
         return audioMutex.withLock {
             keepAlive.withWork {
-                val executor = omniRunnerExecutor
-                    ?: OmniRunnerExecutor().also { omniRunnerExecutor = it }
-                executor.execute(context, model, audioPath, audioDurationMs)
+                runnerExecutor().execute(context, model, audioPath, audioDurationMs)
             }
         }
     }

@@ -16,6 +16,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -71,38 +72,16 @@ class OmniRunnerExecutorTest {
      * into the (internal) output file at start() time, [stderrText] into
      * the stderr redirect target.
      */
+    /**
+     * The single-call form of [stubbedExecutor] (the simplify round folded
+     * the two builders into one; every spawn stubbing now lives there).
+     */
     private fun executorWith(
         process: Process,
         outputText: String? = null,
         stderrText: String? = null,
-    ): Pair<OmniRunnerExecutor, Harness> {
-        val harness = Harness()
-        val builder = mockk<ProcessBuilder>()
-        every { builder.environment() } returns harness.env
-        every { builder.redirectOutput(any<File>()) } answers {
-            harness.redirectedFiles.add(firstArg())
-            builder
-        }
-        every { builder.redirectError(any<File>()) } answers {
-            stderrText?.let { firstArg<File>().writeText(it) }
-            harness.redirectedFiles.add(firstArg())
-            builder
-        }
-        every { builder.start() } answers {
-            outputText?.let { text ->
-                val outFlag = harness.commands.last().first { it.startsWith("--output_path=") }
-                File(outFlag.removePrefix("--output_path=")).writeText(text)
-            }
-            process
-        }
-        val executor = OmniRunnerExecutor().apply {
-            builderFactory = { command ->
-                harness.commands.add(command)
-                builder
-            }
-        }
-        return executor to harness
-    }
+    ): Pair<OmniRunnerExecutor, Harness> =
+        stubbedExecutor(CallStub(process, outputText, stderrText))
 
     @Test
     fun `missing runner binary fails without spawning a process`() = runBlocking {
@@ -290,7 +269,7 @@ class OmniRunnerExecutorTest {
     }
 
 
-    // ---- TASK-1339 AC#2: the persistent compile cache ----
+    // ---- TASK-1363: the request-scoped compile cache ----
 
     /** A success process (exit 0, artifact written). */
     private fun successProcess(): Process = mockk<Process>(relaxed = true).also {
@@ -299,82 +278,230 @@ class OmniRunnerExecutorTest {
     }
 
     private fun cacheDirFlag(commands: List<List<String>>): String =
-        commands.single().first { it.startsWith("--cache_dir=") }.removePrefix("--cache_dir=")
+        cacheDirFlagAt(commands, 0)
 
+    private fun cacheDirFlagAt(commands: List<List<String>>, index: Int): String =
+        commands[index].first { it.startsWith("--cache_dir=") }.removePrefix("--cache_dir=")
+
+    /** One stubbed runner invocation: its process and its artifacts. */
+    private class CallStub(
+        val process: Process,
+        val outputText: String? = null,
+        val stderrText: String? = null,
+    )
+
+    /**
+     * An executor whose builder serves the stubbed invocations IN ORDER,
+     * one per spawn: the multi-call pins (chunks 2..N, failure then
+     * retry) need per-call processes and artifacts on ONE executor.
+     */
+    private fun stubbedExecutor(vararg calls: CallStub): Pair<OmniRunnerExecutor, Harness> {
+        val harness = Harness()
+        val pending = calls.toMutableList()
+        val executor = OmniRunnerExecutor().apply {
+            builderFactory = { command ->
+                harness.commands.add(command)
+                val stub = pending.removeAt(0)
+                val builder = mockk<ProcessBuilder>()
+                every { builder.environment() } returns harness.env
+                every { builder.redirectOutput(any<File>()) } answers {
+                    harness.redirectedFiles.add(firstArg())
+                    builder
+                }
+                every { builder.redirectError(any<File>()) } answers {
+                    stub.stderrText?.let { firstArg<File>().writeText(it) }
+                    harness.redirectedFiles.add(firstArg())
+                    builder
+                }
+                every { builder.start() } answers {
+                    stub.outputText?.let { text ->
+                        val outFlag = command.first { it.startsWith("--output_path=") }
+                        File(outFlag.removePrefix("--output_path=")).writeText(text)
+                    }
+                    stub.process
+                }
+                builder
+            }
+        }
+        return executor to harness
+    }
+
+    /**
+     * AC#1: the compile cache lives for ONE transcription request. Chunks
+     * 2..N reuse the dir chunk 1 wrote (the cross-chunk amortization is
+     * the whole point), and the request's close removes the dir AND the
+     * root, so nothing rests under omni_runner_cache between requests.
+     */
     @Test
-    fun `the compile cache is persistent per model dir and survives a successful call`() = runBlocking {
-        val process = successProcess()
-        val (executor, harness) = executorWith(process, outputText = "trascrizione")
+    fun `chunks past the first reuse the cache chunk 1 wrote, and the request close removes it`() = runBlocking {
+        val (executor, harness) = stubbedExecutor(
+            CallStub(successProcess(), outputText = "primo"),
+            CallStub(successProcess(), outputText = "secondo"))
+        val lease = executor.beginRequestCache()
+
+        assertTrue(executor.execute(context, modelFile.absolutePath, audioFile.absolutePath).isSuccess)
+        assertTrue(executor.execute(context, modelFile.absolutePath, audioFile.absolutePath).isSuccess)
+
+        val chunk1 = cacheDirFlagAt(harness.commands, 0)
+        val chunk2 = cacheDirFlagAt(harness.commands, 1)
+        assertTrue("expected the omni_runner_cache root, got: $chunk1",
+            chunk1.contains("omni_runner_cache"))
+        assertEquals("every chunk of the request shares ONE dir", chunk1, chunk2)
+        assertTrue("the compiled artifact stays for the next chunk",
+            File(chunk1).isDirectory)
+
+        lease.close()
+        assertFalse("the request's end removes the compile cache", File(chunk1).exists())
+        assertFalse("at rest the root holds no footprint at all",
+            File(cacheDir, "omni_runner_cache").exists())
+    }
+
+    /**
+     * The failed-call wipe (TASK-1339 review F3) survives the new
+     * lifetime: a chunk the watchdog or the cancellation guard destroyed
+     * can die mid-cache-write, so the failed call clears the leased dir
+     * and the next chunk re-materializes the SAME key (one recompile, no
+     * half-written artifact consumed).
+     */
+    @Test
+    fun `a failed chunk wipes the lease dir and the next chunk re-materializes the same key`() = runBlocking {
+        val failing = mockk<Process>(relaxed = true)
+        every { failing.waitFor(any(), any<TimeUnit>()) } returns true
+        every { failing.exitValue() } returns 1
+        val (executor, harness) = stubbedExecutor(
+            CallStub(failing),
+            CallStub(successProcess(), outputText = "secondo"))
+        val lease = executor.beginRequestCache()
+
+        assertTrue(executor.execute(context, modelFile.absolutePath, audioFile.absolutePath).isFailure)
+        val wiped = cacheDirFlagAt(harness.commands, 0)
+        assertFalse("the half-written cache must not survive a failed call", File(wiped).exists())
+
+        assertTrue(executor.execute(context, modelFile.absolutePath, audioFile.absolutePath).isSuccess)
+        assertEquals("the lease re-materializes the SAME key for the next chunk",
+            wiped, cacheDirFlagAt(harness.commands, 1))
+        lease.close()
+        // Code review (TASK-1363): a request that ENDS on the failure arm
+        // leaves no empty root behind either (close() remembers the root).
+        assertFalse("no empty root residue after a failed request",
+            File(cacheDir, "omni_runner_cache").exists())
+    }
+
+    /**
+     * The TASK-1339 review PUNTO 1 lesson rides the new lifetime: a
+     * bundle rewritten WITHIN a request (same path, different bytes) is
+     * never served the old identity's dir; the lease re-keys, removing
+     * the old dir so stale identities never accumulate.
+     */
+    @Test
+    fun `a bundle rewritten within the request is never served the old identity's cache`() = runBlocking {
+        val (executor, harness) = stubbedExecutor(
+            CallStub(successProcess(), outputText = "prima"),
+            CallStub(successProcess(), outputText = "dopo"))
+        val lease = executor.beginRequestCache()
+
+        assertTrue(executor.execute(context, modelFile.absolutePath, audioFile.absolutePath).isSuccess)
+        val firstDir = cacheDirFlagAt(harness.commands, 0)
+
+        // Same path, DIFFERENT bytes (a mid-request rewrite's shape).
+        modelFile.writeText("modello-aggiornato-con-rivisione")
+        assertTrue(executor.execute(context, modelFile.absolutePath, audioFile.absolutePath).isSuccess)
+        val secondDir = cacheDirFlagAt(harness.commands, 1)
+
+        assertNotEquals("the old identity's cache must not be reused", firstDir, secondDir)
+        assertFalse("the old identity's dir is removed", File(firstDir).exists())
+        assertTrue("the new identity's dir serves the request", File(secondDir).isDirectory)
+        assertEquals("both identities live under the SAME path root",
+            File(firstDir).parent, File(secondDir).parent)
+        lease.close()
+        assertFalse("the request's close removes the new identity's dir too",
+            File(secondDir).exists())
+    }
+
+    /**
+     * AC#2's timeout arm at the executor level: the per-call watchdog
+     * destroys the hung process AND the leased cache is wiped, so a timed
+     * out chunk never leaves the artifact behind.
+     */
+    @Test
+    fun `the timeout arm destroys the process and wipes the leased cache`() = runBlocking {
+        val hung = mockk<Process>(relaxed = true)
+        every { hung.waitFor(any(), any<TimeUnit>()) } returns false
+        val (executor, harness) = stubbedExecutor(CallStub(hung))
+        val lease = executor.beginRequestCache()
+
+        val result = executor.execute(context, modelFile.absolutePath, audioFile.absolutePath)
+
+        assertTrue(result.isFailure)
+        assertTrue("expected the timeout cause, got: ${result.exceptionOrNull()?.message}",
+            result.exceptionOrNull()?.message?.contains("did not finish") == true)
+        verify(atLeast = 1) { hung.destroyForcibly() }
+        assertFalse("the request's timeout arm leaves no cache",
+            File(cacheDirFlagAt(harness.commands, 0)).exists())
+        lease.close()
+    }
+
+    /**
+     * AC#3: without an armed lease NO call persists anything under the
+     * cache root. The benchmark lane and the whole-file arm (one
+     * invocation, no cross-chunk amortization to protect) get the
+     * historical per-call temp dir, which dies with the call.
+     */
+    @Test
+    fun `a call without a lease keeps nothing at rest under the cache root`() = runBlocking {
+        val (executor, harness) = executorWith(successProcess(), outputText = "trascrizione")
 
         val result = executor.execute(context, modelFile.absolutePath, audioFile.absolutePath)
 
         assertTrue(result.isSuccess)
         val used = cacheDirFlag(harness.commands)
-        assertTrue("expected the omni_runner_cache root, got: $used",
-            used.contains("omni_runner_cache"))
-        assertTrue("a successful call keeps the compiled artifact",
-            File(used).isDirectory)
+        assertTrue("expected the per-call fallback, got: $used",
+            File(used).name.startsWith("omni_cache_"))
+        assertFalse("the fallback temp must die with the call", File(used).exists())
+        val root = File(cacheDir, "omni_runner_cache")
+        assertFalse("no compile cache rests between requests",
+            root.exists() && root.listFiles()?.isNotEmpty() == true)
     }
-
-    @Test
-    fun `a failed call wipes the persistent compile cache`() = runBlocking {
-        // A destroyed process can die mid-cache-write (review F3): the
-        // per-call temp carried no state by construction, the persistent
-        // dir does, so the failure arm must clear it.
-        val process = mockk<Process>(relaxed = true)
-        every { process.waitFor(any(), any<TimeUnit>()) } returns true
-        every { process.exitValue() } returns 1
-        val (executor, harness) = executorWith(process)
-        // Plant a would-be cache artifact inside the dir the call will use
-        // (the SAME identity key production derives: path + length + mtime).
-        val pathKey = modelFile.parentFile!!.absolutePath
-            .replace(Regex("[^A-Za-z0-9._-]"), "_")
-        val expected = File(File(cacheDir, "omni_runner_cache"),
-            pathKey + "__" + modelFile.length() + "x" + modelFile.lastModified())
-        expected.mkdirs()
-        File(expected, "compiled.artifact").writeText("half-written")
-
-        val result = executor.execute(context, modelFile.absolutePath, audioFile.absolutePath)
-
-        assertTrue(result.isFailure)
-        assertEquals(expected.absolutePath, cacheDirFlag(harness.commands))
-        assertFalse("the half-written artifact must not survive a failed call",
-            File(expected, "compiled.artifact").exists())
-    }
-
 
     /**
-     * TASK-1339 review round (coordinator PUNTO 1): a revision update or a
-     * delete-and-re-download rewrites the bundle bytes under the SAME path;
-     * the compile cache keyed on the path alone would serve a foreign
-     * binary's artifact (silent wrong text or a crash, invisible to the
-     * wipe-on-failure when the runner exits 0). Same path, rewritten file:
-     * the OLD cache dir must NOT be reused, and must be removed so stale
-     * identities never accumulate.
+     * AC#2: a leftover from a killed process (the request scope's close
+     * never ran) is swept at app start. The sweep removes the WHOLE root,
+     * which holds nothing but request-scoped caches; no key matching, so
+     * the old prefix-collision hazard cannot arise here either.
      */
     @Test
-    fun `a rewritten bundle under the same path is never served the old cache`() = runBlocking {
-        val first = successProcess()
-        val (executor1, harness1) = executorWith(first, outputText = "prima")
-        val r1 = executor1.execute(context, modelFile.absolutePath, audioFile.absolutePath)
-        assertTrue(r1.isSuccess)
-        val firstCache = cacheDirFlag(harness1.commands)
+    fun `the startup sweep removes a leftover cache root from a killed process`() {
+        val leftover = File(File(cacheDir, "omni_runner_cache"), "stale__123x456")
+            .apply { mkdirs() }
+        File(leftover, "compiled.artifact").writeText("orphaned")
+        // Older than the grace: the write is from the DEAD process, not a
+        // request this process just started.
+        File(cacheDir, "omni_runner_cache").setLastModified(
+            System.currentTimeMillis() - 61_000L)
 
-        // Same path, DIFFERENT bytes (a revision update's shape).
-        modelFile.writeText("modello-aggiornato-con-rivisione")
-        val second = successProcess()
-        val (executor2, harness2) = executorWith(second, outputText = "dopo")
-        val r2 = executor2.execute(context, modelFile.absolutePath, audioFile.absolutePath)
-        assertTrue(r2.isSuccess)
-        val secondCache = cacheDirFlag(harness2.commands)
+        OmniRunnerExecutor.sweepOrphanedCaches(cacheDir)
 
-        assertFalse("the old identity's cache must not be reused",
-            secondCache == firstCache)
-        assertFalse("the stale identity's dir must be removed",
-            File(firstCache).exists())
-        assertTrue("the new identity's dir must survive", File(secondCache).isDirectory)
-        assertEquals("both identities live under the SAME path root",
-            File(firstCache).parent, File(secondCache).parent)
+        assertFalse("the orphaned compile cache must not survive a process death",
+            leftover.exists())
+        assertFalse("the whole cache root goes", File(cacheDir, "omni_runner_cache").exists())
+    }
+
+    /**
+     * The code-review grace: a root touched within the grace window may
+     * belong to a request this process just started (share/Tasker
+     * auto-start racing the IO launch); the sweep skips it this start and
+     * the next one takes it.
+     */
+    @Test
+    fun `the startup sweep skips a root written inside the grace window`() {
+        val live = File(File(cacheDir, "omni_runner_cache"), "fresh__9x9")
+            .apply { mkdirs() }
+        File(live, "compiled.artifact").writeText("in use")
+
+        OmniRunnerExecutor.sweepOrphanedCaches(cacheDir)
+
+        assertTrue("a live request's cache must not be swept mid-compile", live.exists())
+        assertTrue("the root stays for the next start", File(cacheDir, "omni_runner_cache").exists())
     }
 
     @Test

@@ -135,6 +135,19 @@ class LlmTranscriptionBackend @Inject constructor(
      */
     val runsDecodeInSubprocess: Boolean
         get() = llmManager.getCurrentBackend() == LlmManager.Backend.OMNI_RUNNER
+
+    /**
+     * TASK-1363: opens the omni_runner lane's request-scoped compile-cache
+     * lease, or null when this backend is not serving the runner lane (the
+     * caller's bracket then closes nothing). The ONE caller is the request
+     * scope that already brackets the runner chunks; the lease is the
+     * compile cache's lifetime owner within the request, and the caller's
+     * finally removes it on every arm (success, failure, cancellation,
+     * timeout).
+     */
+    fun openRunnerRequestCache(): AutoCloseable? =
+        if (runsDecodeInSubprocess) llmManager.beginRunnerRequestCache() else null
+
     override val requiresVadAlignedChunking: Boolean
         get() = if (llmManager.getCurrentBackend() == LlmManager.Backend.OMNI_RUNNER) {
             false

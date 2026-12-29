@@ -46,29 +46,9 @@ class TranscriptionOrchestratorChunkRetryTest : TranscriptionOrchestratorTestBas
 
     // ---- Helpers ----
 
-    private fun stubPipelineStream(
-        chunkCount: Int,
-        durationSeconds: Double = 120.0
-    ): List<FloatArray> {
-        val chunks = (1..chunkCount).map { FloatArray(1000) { 0.5f } }
-        val streamEvents = buildList {
-            add(AudioPreprocessor.StreamEvent.Header(
-                AudioPreprocessor.StreamHeader(16000, durationSeconds, chunkCount)
-            ))
-            chunks.forEachIndexed { index, samples ->
-                add(AudioPreprocessor.StreamEvent.Chunk(
-                    AudioPreprocessor.StreamChunk(samples, 16000, index, index == chunks.lastIndex)
-                ))
-            }
-        }
-        every {
-            audioPreprocessor.prepareAudioStream(
-                inputPath = any(), maxChunkDurationSeconds = any(), context = any(), enableVad = any(),
-                availableRamBytes = any(),
-                maxHeapBytes = any())
-        } returns flow { streamEvents.forEach { emit(it) } }
-        return chunks
-    }
+    // stubPipelineStream migrated to TranscriptionOrchestratorTestBase
+    // (protected) by the TASK-1363 simplify round: this file's private
+    // copy was byte-identical.
 
     private fun stubParallelPreprocessing(chunkCount: Int, durationSeconds: Double = 120.0): List<FloatArray> {
         val chunks = (1..chunkCount).map { FloatArray(1000) { 0.5f } }

@@ -96,27 +96,30 @@ class OmniRunnerExecutor @Inject constructor() {
         val outputFile = File.createTempFile("omni_out_", ".txt", appContext.cacheDir)
         val stderrFile = File.createTempFile("omni_stderr_", ".log", appContext.cacheDir)
         val stdoutFile = File.createTempFile("omni_stdout_", ".log", appContext.cacheDir)
-        // TASK-1339 AC#2: the compile cache is now PERSISTENT per model dir
-        // (the pre-chunking lane was whole-file, one invocation per run, so
-        // a per-call temp cache never amortized; chunked lane = N
-        // invocations per run, and recompiling the bundle per chunk would
-        // dominate the chunk time). Lives under the app cache dir, so the
-        // system's cache pressure can reclaim it; creation failure falls
-        // back to the historical per-call temp dir.
-        val persistentCache = persistentCacheDir(appContext, modelPath)
-        // Ownership as a VALUE, not a naming convention (simplify review):
-        // only the fallback temp dir is per-call and dies with this call.
-        val cacheIsPerCall = persistentCache == null
-        val effectiveCacheDir = persistentCache ?: perCallCacheDir(appContext)
+        // TASK-1363: the compile cache lives for ONE transcription request.
+        // The request scope that brackets the chunks arms a lease
+        // ([beginRequestCache] through LlmManager); this call resolves its
+        // dir from that lease, so chunk 1 materializes the keyed dir and
+        // chunks 2..N reuse it. Without a lease (the benchmark lane, the
+        // whole-file arm) the call takes the historical per-call temp dir
+        // and nothing rests on disk after it.
+        val lease = activeRequestCache
         // TASK-1339 AC#2 review F3: a call the watchdog or the cancellation
-        // guard destroyed may have died MID-CACHE-WRITE; the per-call temp
-        // carried no state by construction, the persistent dir now does, so
-        // a failed call wipes it (the next chunk recompiles once instead of
+        // guard destroyed may have died MID-CACHE-WRITE, so a failed call
+        // wipes the dir it used (the next chunk recompiles once instead of
         // consuming a half-written artifact).
         var runnerSucceeded = false
+        var cacheDirInUse: File? = null
 
         try {
             Log.i(tag, "executing omni_runner for $audioPath (model $modelPath)")
+            val effectiveCacheDir = resolveCacheDir(appContext, modelPath, lease)
+                .also { cacheDirInUse = it }
+            // Idempotent (TASK-1363): the dir lives under cacheDir, which the
+            // system (or the startup sweep's residual scheduler window) can
+            // reclaim at any moment; every spawn guarantees the dir exists,
+            // so a vanished dir costs one recompile, never a failed spawn.
+            effectiveCacheDir.mkdirs()
             val command = listOf(
                 runner.absolutePath,
                 // One source of truth for the lane's provider: the persisted
@@ -201,65 +204,128 @@ class OmniRunnerExecutor @Inject constructor() {
             outputFile.delete()
             stderrFile.delete()
             stdoutFile.delete()
-            // The persistent cache dir SURVIVES a SUCCESSFUL call (the
-            // cross-chunk, cross-run compile cache); the fallback temp dir
-            // dies with every call, and a FAILED call wipes the persistent
-            // one (review F3: the destroyed-process mid-write case).
+            // TASK-1363 ownership: the LEASED dir survives a successful call
+            // (chunks 2..N of the same request reuse it; the lease's
+            // [RunnerRequestCache.close] removes it when the request ends)
+            // and a failed call wipes it, re-materialized on the next chunk.
+            // Every other dir is a per-call temp that dies with the call.
+            val usedDir = cacheDirInUse
             when {
-                cacheIsPerCall -> effectiveCacheDir.deleteRecursively()
-                !runnerSucceeded -> effectiveCacheDir.deleteRecursively()
+                usedDir == null -> {}
+                lease != null && lease.dir === usedDir && runnerSucceeded -> {}
+                lease != null && lease.dir === usedDir -> {
+                    usedDir.deleteRecursively()
+                    lease.dir = null
+                }
+                else -> usedDir.deleteRecursively()
             }
         }
     }
 
     /**
-     * TASK-1339 AC#2: the runner's compile cache, one dir per model bundle,
-     * so chunked invocations and later runs reuse the compiled artifact
-     * instead of recompiling per process. The key is the bundle parent's
-     * ABSOLUTE PATH (sanitized: a bare dir NAME is not an identity across
-     * entries, LlmTranscriptionBackend's own gate-warning says so) PLUS the
-     * bundle FILE's identity, length and lastModified: a revision update or
-     * a delete-and-re-download rewrites the bytes under the SAME path
-     * (TASK-1226/1351), and serving a foreign binary's compile cache is the
-     * worst case, silent wrong text or a crash, invisible to the
-     * wipe-on-failure when the runner still exits 0. Path+length+mtime cost
-     * nothing and change on every rewrite; cache dirs of STALE identities
-     * under the same path are removed when the new one is born, so they
-     * never accumulate. Null when the dir cannot be created: the caller
-     * falls back to the historical per-call temp dir, never fails the
-     * request on a cache concern.
+     * TASK-1363: the armed request lease (see [RunnerRequestCache]); set by
+     * [beginRequestCache] from the request scope, cleared by the lease's
+     * [RunnerRequestCache.close]. Requests serialize on the orchestrator's
+     * runMutex and calls on LlmManager's audioMutex, so at most one lease
+     * is armed at any time.
      */
-    private fun persistentCacheDir(context: Context, modelPath: String): File? {
+    @Volatile
+    private var activeRequestCache: RunnerRequestCache? = null
+
+    /**
+     * TASK-1363: arms the request-scoped compile-cache lease. The ONE
+     * caller is the request scope that brackets the runner chunks (the
+     * orchestrator's pipeline, through LlmTranscriptionBackend and
+     * LlmManager): [execute] resolves its cache dir from the armed lease
+     * so chunks 2..N reuse what chunk 1 wrote, and the lease's
+     * [RunnerRequestCache.close] removes the dir when the request ends.
+     */
+    fun beginRequestCache(): RunnerRequestCache =
+        RunnerRequestCache().also { activeRequestCache = it }
+
+    /**
+     * TASK-1363: the request-scoped compile-cache lease. The request scope
+     * that brackets the runner chunks arms it via [beginRequestCache] and
+     * MUST close it on every arm of the request (success, failure,
+     * cancellation, timeout): close() removes the dir the request wrote
+     * (and the cache root when it empties), so nothing rests under
+     * [CACHE_ROOT] between requests. A FAILED call wipes the dir inside
+     * [execute] (the TASK-1339 mid-cache-write concern) and the lease
+     * re-materializes it on the next chunk; a bundle rewritten
+     * mid-request re-keys the lease (the old dir is removed, never served
+     * to the new bytes).
+     */
+    inner class RunnerRequestCache : AutoCloseable {
+        /**
+         * The dir this lease owns; null until the first chunk arms it, and
+         * re-null after a failed chunk's wipe (the next chunk re-materializes
+         * the same key).
+         */
+        internal var dir: File? = null
+
+        /**
+         * The cache root, remembered at the first materialization so a
+         * request that ENDS on a failed chunk (dir already wiped) still
+         * leaves no empty root behind (code review, TASK-1363).
+         */
+        internal var rootDir: File? = null
+
+        /** The request ended: remove the dir and disarm the lease. */
+        override fun close() {
+            dir?.deleteRecursively()
+            // The root goes when it empties: an empty root is not a
+            // compile cache, and at-rest means no footprint at all.
+            (dir?.parentFile ?: rootDir)?.delete()
+            dir = null
+            if (activeRequestCache === this) activeRequestCache = null
+        }
+    }
+
+    /**
+     * TASK-1363: the dir THIS call uses. An armed lease answers first: the
+     * keyed dir it owns, materialized when this is the request's first
+     * chunk, re-keyed (the old dir removed, never served) when the
+     * bundle's identity changed under the same lease. Without a lease, or
+     * when the bundle answers no identity key, the historical per-call
+     * temp dir.
+     */
+    private fun resolveCacheDir(context: Context, modelPath: String, lease: RunnerRequestCache?): File {
+        if (lease != null) {
+            val key = cacheKeyFor(modelPath) ?: return perCallCacheDir(context)
+            val current = lease.dir
+            if (current != null && current.name == key) return current
+            current?.deleteRecursively()
+            val dir = File(File(context.cacheDir, CACHE_ROOT), key)
+            lease.dir = dir
+            lease.rootDir = dir.parentFile
+            return dir
+        }
+        return perCallCacheDir(context)
+    }
+
+    /**
+     * TASK-1339 round 2: the compile-cache identity key, the bundle
+     * parent's ABSOLUTE PATH (sanitized: a bare dir NAME is not an
+     * identity across entries) plus the bundle FILE's length and
+     * lastModified. A revision update or a delete-and-re-download rewrites
+     * the bytes under the SAME path, and serving a foreign binary's
+     * compile cache is the worst case, silent wrong text or a crash,
+     * invisible to the wipe-on-failure when the runner still exits 0.
+     * TASK-1363: the key no longer selects among persistent dirs (none
+     * survive a request); it names the ONE dir the request's lease owns,
+     * and a mid-request rewrite still re-keys it. Null when the model
+     * path answers no parent or is not a regular file: length() and
+     * lastModified() answer 0 for a missing file, and a 0x0 identity
+     * would collide across bundles.
+     */
+    private fun cacheKeyFor(modelPath: String): String? {
         val parentPath = File(modelPath).parentFile?.absolutePath
             ?.takeIf { it.isNotBlank() }
             ?: return null
         val bundle = File(modelPath)
-        // length()/lastModified() answer 0 (never throw) for a missing
-        // file: gate on isFile so the honest fallback is the per-call
-        // temp dir, not a colliding 0x0 identity.
         if (!bundle.isFile) return null
-        val identity = bundle.length().toString() + "x" + bundle.lastModified()
-        val pathKey = parentPath.replace(Regex("[^A-Za-z0-9._-]"), "_")
-        val key = pathKey + "__" + identity
-        return runCatching {
-            val root = File(context.cacheDir, CACHE_ROOT)
-            val dir = File(root, key).apply { mkdirs() }
-            // Stale identities under the same path go when the new one is
-            // born; other paths' dirs are never touched.
-            root.listFiles()?.forEach { stale ->
-                // The identity token opens with the (numeric) file length:
-                // requiring a digit after the prefix keeps a path whose
-                // sanitized form PREFIXES another's (x/a vs x/a__b) from
-                // sweeping a foreign dir as stale.
-                val suffix = stale.name.removePrefix(pathKey + "__")
-                if (stale.name.startsWith(pathKey + "__") &&
-                    stale.name != key && suffix.isNotEmpty() && suffix.first().isDigit()
-                ) {
-                    stale.deleteRecursively()
-                }
-            }
-            dir
-        }.getOrNull()?.takeIf { it.isDirectory }
+        return parentPath.replace(PATH_KEY_SANITIZE, "_") +
+            "__" + bundle.length() + "x" + bundle.lastModified()
     }
 
     /** The historical per-call cache dir: isolated, dies with the call. */
@@ -308,8 +374,44 @@ class OmniRunnerExecutor @Inject constructor() {
         private const val RUNNER_LIBRARY_NAME = "libomni_runner.so"
         private const val ENV_LD_LIBRARY_PATH = "LD_LIBRARY_PATH"
 
-        /** TASK-1339 AC#2: the persistent compile-cache root under cacheDir. */
+        /** TASK-1339 AC#2: the compile-cache root under cacheDir. */
         private const val CACHE_ROOT = "omni_runner_cache"
+
+        /**
+         * TASK-1363: the startup sweep's grace. A root written inside this
+         * window may belong to a request that started seconds after process
+         * birth (share/Tasker auto-start); sweeping it mid-compile would
+         * fail the chunk. The leftover then waits for the next start.
+         */
+        private const val ORPHAN_SWEEP_GRACE_MS = 60_000L
+
+        /** TASK-1339 round 2: the path sanitization for the identity key (hoisted: recomputed per chunk). */
+        private val PATH_KEY_SANITIZE = Regex("[^A-Za-z0-9._-]")
+
+        /**
+         * TASK-1363 AC#2: the startup sweep for compile caches orphaned by
+         * a process death (the request scope's close never ran). Removes
+         * the WHOLE [CACHE_ROOT]: the root holds nothing but request-scoped
+         * caches, so no key matching happens here, and none is wanted: a
+         * sanitized path can PREFIX another's, the reason the old per-birth
+         * sweep needed its digit guard. Called from
+         * BridgeApplication.onCreate, which precedes every component that
+         * could start a transcription. Code-review guard (TASK-1363): the
+         * IO launch can still run seconds after a service auto-start, and
+         * deleting a root a request began writing would fail its chunk
+         * mid-compile, so the sweep SKIPS a root touched within
+         * [ORPHAN_SWEEP_GRACE_MS] (a live request's lease creation updates
+         * the root's mtime) and leaves it to the next start.
+         *
+         * No internal runCatching: the caller (BridgeApplication) owns the
+         * containment, and a swallowed failure there would turn its Log.w
+         * into a dead branch.
+         */
+        fun sweepOrphanedCaches(cacheDir: File, nowMs: Long = System.currentTimeMillis()) {
+            val root = File(cacheDir, CACHE_ROOT)
+            if (root.lastModified() + ORPHAN_SWEEP_GRACE_MS > nowMs) return
+            root.deleteRecursively()
+        }
 
 
         /** Deadline floor: generous against first-load model compilation. */

@@ -17,6 +17,7 @@ import android.app.ActivityManager
 import android.content.Context
 import com.antivocale.app.data.catalog.BundledCatalog
 import io.mockk.*
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import org.junit.After
 import org.junit.Before
@@ -186,6 +187,37 @@ abstract class TranscriptionOrchestratorTestBase {
                 baseTempDirs.add(this)
             }
         }
+
+    /**
+     * The streaming-pipeline fixture (the simplify round hoisted the
+     * per-file private copies): a header claiming [durationSeconds] plus
+     * [chunkCount] identical 0.5f chunks on
+     * [AudioPreprocessor.prepareAudioStream]. Returns the chunks so a
+     * test can assert on the decoded input.
+     */
+    protected fun stubPipelineStream(
+        chunkCount: Int,
+        durationSeconds: Double = 120.0
+    ): List<FloatArray> {
+        val chunks = (1..chunkCount).map { FloatArray(1000) { 0.5f } }
+        val streamEvents = buildList {
+            add(AudioPreprocessor.StreamEvent.Header(
+                AudioPreprocessor.StreamHeader(16000, durationSeconds, chunkCount)
+            ))
+            chunks.forEachIndexed { index, samples ->
+                add(AudioPreprocessor.StreamEvent.Chunk(
+                    AudioPreprocessor.StreamChunk(samples, 16000, index, index == chunks.lastIndex)
+                ))
+            }
+        }
+        every {
+            audioPreprocessor.prepareAudioStream(
+                inputPath = any(), maxChunkDurationSeconds = any(), context = any(), enableVad = any(),
+                availableRamBytes = any(),
+                maxHeapBytes = any())
+        } returns flow { streamEvents.forEach { emit(it) } }
+        return chunks
+    }
 
     /**
      * A real whisper turbo variant dir (the 1.13.1 Play-crash variant) whose
