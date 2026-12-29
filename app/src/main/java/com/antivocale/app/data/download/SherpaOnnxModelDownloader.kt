@@ -72,6 +72,7 @@ class SherpaOnnxModelDownloader<V>(
     fun clearPartialDownload(context: Context, variant: V): Boolean {
         val modelDirName = config.modelDirNames[variant] ?: return false
         val modelDir = File(config.modelStorageDir(context), modelDirName)
+        deleteUpdateTwinsOf(context, modelDir)
         if (!modelDir.exists()) return true
         val deleted = modelDir.deleteRecursively()
         if (!deleted || modelDir.exists()) {
@@ -79,6 +80,28 @@ class SherpaOnnxModelDownloader<V>(
             modelDir.walkBottomUp().forEach { it.delete() }
         }
         return !modelDir.exists()
+    }
+
+    /**
+     * TASK-1351 (condition a): every dir-deleting lane's twin consumption,
+     * folded HERE so UI, SPI and future callers inherit it structurally: a
+     * deleted variant takes its update twins with it, or the startup
+     * recovery would RESTORE the -old twin onto a dir the user just
+     * deleted. Runs even when the live dir was already absent (a crash
+     * window can leave ONLY the twins), and when twins WERE consumed the
+     * dir's acceptance rows go with them (code-review F4: a row whose
+     * bytes just left the disk would hide the update re-offer from the
+     * probe baseline after a re-download).
+     */
+    private fun deleteUpdateTwinsOf(context: Context, modelDir: File) {
+        // An update RUNNING in this process owns its twins (they are the
+        // rollback's bytes): leave them to it even when a lane without the
+        // UI's transfer refusal (the debug SPI) reaches this arm.
+        if (RevisionUpdateRunner.isActiveFor(modelDir.name)) return
+        if (!UpdateDirNames.hasTwin(modelDir)) return
+        UpdateDirNames.deleteTwinsOf(modelDir)
+        RevisionAcceptanceStore.init(context.filesDir)
+        RevisionAcceptanceStore.removeAllFor(modelDir.name)
     }
 
     suspend fun downloadModel(
@@ -102,6 +125,20 @@ class SherpaOnnxModelDownloader<V>(
             IllegalArgumentException("Unknown variant: $variant")
         )
         val modelDir = File(targetDir, modelDirName)
+
+        // TASK-1351 (condition a): a live dir may never be REBUILT while an
+        // update twin sits beside it. Crash leftovers settle here through
+        // the recovery's own arm (the startup sweep's semantics, run
+        // inline); an update RUNNING in this process fails closed - the
+        // re-download retries after it finishes.
+        RevisionAcceptanceStore.init(context.filesDir)
+        if (!RevisionUpdateRecovery.settle(modelDir)) {
+            val errorMsg = "A revision update of this model is in flight. " +
+                "Retry the download after it finishes."
+            Log.e(config.tag, errorMsg)
+            onStateChange(DownloadState.Error(errorMsg))
+            return@withContext Result.failure(Exception(errorMsg))
+        }
 
         if (isModelDownloaded(context, variant)) {
             Log.i(config.tag, "Model already downloaded: ${modelDir.absolutePath}")
@@ -360,6 +397,7 @@ class SherpaOnnxModelDownloader<V>(
     fun deleteModel(context: Context, variant: V): Boolean {
         val modelDirName = config.modelDirNames[variant] ?: return false
         val modelDir = File(config.modelStorageDir(context), modelDirName)
+        deleteUpdateTwinsOf(context, modelDir)
         if (!modelDir.exists()) return true
 
         return try {

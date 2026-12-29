@@ -2826,6 +2826,10 @@ class TranscriptionOrchestrator @Inject constructor(
         // The heal: delete the corrupt VARIANT DIR (the bundle's parent).
         val manager = SherpaModelManager.of(BuiltInBackendIds.COHERE_TRANSCRIBE)
         val corruptDir = java.io.File(modelPath).parentFile
+        // TASK-1351 (condition a): an update twin owns the dir - defer.
+        if (corruptDir != null && updateTwinOwns(corruptDir)) {
+            return Result.failure(updateTwinDeferralError(corruptDir))
+        }
         val deleted = corruptDir?.let { manager.deleteModel(it.absolutePath) } == true
         if (!deleted) {
             Log.e(TAG, "Cohere heal deletion FAILED at $corruptDir; " +
@@ -2905,6 +2909,10 @@ class TranscriptionOrchestrator @Inject constructor(
         // no variant dir, so the gate never fires for them.
         val manager = SherpaModelManager.of(LlmTranscriptionBackend.BACKEND_ID)
         val corruptDir = java.io.File(modelPath).parentFile
+        // TASK-1351 (condition a): an update twin owns the dir - defer.
+        if (corruptDir != null && updateTwinOwns(corruptDir)) {
+            return Result.failure(updateTwinDeferralError(corruptDir))
+        }
         val deleted = corruptDir?.let { manager.deleteModel(it.absolutePath) } == true
         if (!deleted) {
             Log.e(TAG, "LLM heal deletion FAILED at $corruptDir; " +
@@ -3027,6 +3035,13 @@ class TranscriptionOrchestrator @Inject constructor(
                 HealOutcome.DeletionFailed -> return Result.failure(
                     TranscriptionException.ModelLoadError(
                         "model dir could not be removed: $resolvedPath"))
+                // TASK-1351 (condition a): the dir belongs to an update
+                // (in flight in this process, or a crash leftover the
+                // startup recovery will settle). The heal defers and fails
+                // closed: no deletion, no rebuild, no re-download offer
+                // until the twins are gone.
+                HealOutcome.DeferredToRecovery -> return Result.failure(
+                    updateTwinDeferralError(File(resolvedPath)))
                 // TASK-904: a sibling JUST took over the saved path, so the
                 // triggering request retries the load ONCE on it instead of
                 // failing: the user asked for a transcription, and a usable
@@ -3071,9 +3086,33 @@ class TranscriptionOrchestrator @Inject constructor(
      * that). TASK-904: SIBLING carries the freshly saved path so the
      * load can be retried ONCE on it instead of failing the request.
      */
+    /**
+     * TASK-1351 (condition a): true when an update twin (-update/-old)
+     * sits beside [dir], which means the update lane owns it - an
+     * in-flight swap window, or a crash leftover the startup recovery
+     * will settle.
+     */
+    private fun updateTwinOwns(dir: File?): Boolean =
+        dir != null && com.antivocale.app.data.download.UpdateDirNames.hasTwin(dir)
+
+    /** The heal lanes' shared deferral: the one honest failure copy. */
+    private fun updateTwinDeferralError(dir: File): TranscriptionException.ModelLoadError {
+        Log.w(TAG, "Model dir heal deferred: an update twin owns $dir")
+        return TranscriptionException.ModelLoadError(
+            "model dir is owned by an interrupted revision update " +
+                "(recovered at the next app start): $dir")
+    }
+
     private sealed interface HealOutcome {
         /** The directory could not be deleted; nothing was claimed. */
         data object DeletionFailed : HealOutcome
+
+        /**
+         * TASK-1351 (condition a): an update twin (-update/-old) sits
+         * beside the dir, so the update lane owns it: nothing was deleted
+         * or rebuilt; the startup recovery settles the twins.
+         */
+        data object DeferredToRecovery : HealOutcome
 
         /** Deleted, and this sibling variant took over the saved path. */
         data class Sibling(val path: String) : HealOutcome
@@ -3109,6 +3148,12 @@ class TranscriptionOrchestrator @Inject constructor(
         descriptor: BackendDescriptor,
         resolvedPath: String,
     ): HealOutcome {
+        // TASK-1351 (condition a): deleting here would destroy the
+        // rollback's bytes; rebuilding (the re-download the heal offers)
+        // would race the recovery's restore. Defer, fail closed.
+        if (updateTwinOwns(File(resolvedPath))) {
+            return HealOutcome.DeferredToRecovery
+        }
         val manager = SherpaModelManager.of(descriptor.backendId)
         val deleted = manager.deleteModel(resolvedPath)
         if (!deleted) {

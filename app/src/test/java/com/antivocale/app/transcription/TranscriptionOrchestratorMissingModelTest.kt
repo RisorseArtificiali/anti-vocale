@@ -256,4 +256,42 @@ class TranscriptionOrchestratorMissingModelTest : TranscriptionOrchestratorTestB
         coVerify(exactly = 0) { preferencesManager.clearSherpaModelPath(any()) }
     }
 
+    /**
+     * TASK-1351 (coordinator condition a): while an update twin sits beside
+     * the dir, the update lane owns it - the exact disk shape a kill during
+     * the c1 moves leaves (a PARTIAL live dir: the moved files are gone
+     * with no sidecar, so the load answers the typed missing verdict) or an
+     * in-flight swap. The heal must DEFER: no deletion, no rebuild, no
+     * re-download offer; the failure is the generic error and the twins
+     * survive for the startup recovery to settle.
+     */
+    @Test
+    fun `a missing-files heal defers while an update twin owns the dir`() = runTest {
+        val dir = createTurboDirMissingDecoder()
+        // The staging twin (an update in flight or a crash leftover): its
+        // mere existence beside the live dir is the guard's whole input.
+        val staging = File(dir.parentFile,
+            com.antivocale.app.data.download.UpdateDirNames.stagingName(dir.name))
+        staging.mkdirs()
+        File(staging, "turbo-decoder-attn.int8.onnx").writeBytes(
+            ByteArray(2048).also { it[0] = 0x08 })
+        stubWhisperLoad(dir)
+        delegateSetActiveBackendToRealBackend()
+
+        val result = runTextRequest(createMockContext(), this)
+
+        val error = result.exceptionOrNull()
+        assertTrue("expected the deferral's generic error, got $error",
+            error is TranscriptionException.ModelLoadError &&
+                error !is TranscriptionException.MissingModelFiles)
+        assertTrue("the message must say who owns the dir",
+            error!!.message!!.contains("interrupted revision update"))
+        // Nothing was deleted, nothing rebuilt: the partial live dir and
+        // BOTH twins are exactly as the update left them.
+        assertTrue("the live dir must survive the deferred heal", dir.exists())
+        assertTrue("the staging twin must survive the deferred heal", staging.isDirectory)
+        coVerify(exactly = 0) { preferencesManager.clearSherpaModelPath(any()) }
+        coVerify(exactly = 0) { preferencesManager.saveSherpaModelPath(any(), any()) }
+    }
+
 }

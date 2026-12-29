@@ -1,8 +1,8 @@
 package com.antivocale.app.transcription
 
 /**
- * TASK-1313 (/simplify, review F5): the ONE hex SHA-256 helper for this
- * package's tests (the pin-gate fixtures hash the bytes they write); the
+ * TASK-1313 (/simplify, review F5): the ONE hex SHA-256 helper for tests
+ * (any package; the download suites joined with TASK-1351); the
  * private per-suite pastes it replaced were copy 8 of the same three lines.
  * Own file, deliberately: CatalogTestSupport's top-level catalog parse is
  * eager on first access of anything in that file, and hash-only importers

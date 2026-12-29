@@ -1978,11 +1978,13 @@ class ModelViewModel @Inject constructor(
     }
 
     /**
-     * Clears a partial catalog download (e.g. the .tar file for Whisper; the model
-     * directory is preserved — use [clearOrphanedFiles] to remove it).
+     * Clears a partial catalog download: the variant's dir (and any update
+     * twins beside it, TASK-1351) goes, so the Models tab re-offers a clean
+     * download.
      */
     fun clearPartialDownload(entryId: String, variantName: String) {
         viewModelScope.launch(Dispatchers.IO) {
+            if (refuseIfTransferActive(entryId, variantName)) return@launch
             SherpaModelDownloader.of(entryId).clearPartialDownload(ctx, variantName)
             updateEntry(entryId) { it.copy(
                 variantDownloadStates = it.variantDownloadStates - variantName,
@@ -1998,10 +2000,24 @@ class ModelViewModel @Inject constructor(
      */
     fun clearOrphanedFiles(entryId: String, variantName: String) {
         viewModelScope.launch(Dispatchers.IO) {
+            if (refuseIfTransferActive(entryId, variantName)) return@launch
             SherpaModelDownloader.of(entryId).deleteModel(ctx, variantName)
             updateEntry(entryId) { it.copy(orphanedVariants = it.orphanedVariants - variantName) }
             detectPartialDownloads()
         }
+    }
+
+    /**
+     * TASK-1351 (condition a): the clear lanes' transfer refusal - the
+     * same predicate and snackbar the delete lane refuses with (a dir an
+     * update or fresh download is actively writing is the transfer's, and
+     * the twins beside it are the rollback's bytes). True = refused.
+     */
+    private fun refuseIfTransferActive(entryId: String, variantName: String): Boolean {
+        if (!variantTransferInFlight(entryId, variantName)) return false
+        _snackbarEvent.tryEmit(SnackbarEvent.Message(
+            ctx.getString(R.string.model_delete_transfer_active)))
+        return true
     }
 
     /**
@@ -2387,6 +2403,12 @@ class ModelViewModel @Inject constructor(
                 preferencesManager.clearRefinementPinIfNaming(entryId)
             }
         }
+        // TASK-1351 (condition a): the dir-form delete consumes its update
+        // twins (the downloader's deleteModel arms do this themselves; this
+        // lane deletes files by hand), even when the file was already gone
+        // and only the twins remain (code-review F7).
+        com.antivocale.app.data.download.UpdateDirNames.deleteTwinsOf(
+            File(modelsDir, variant.dirName))
         if (deletedAny) {
             clearRevisionAcceptanceRows(variant.dirName)
             // TASK-1225: the standalone delete snackbar rides the shared

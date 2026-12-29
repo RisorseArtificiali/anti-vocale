@@ -118,14 +118,18 @@ class BridgeApplication : Application(), Configuration.Provider {
             // net either way.
             stagedAudioOrphanSweeper.scheduleAtStartup()
         }
-        // TASK-1226 slice 3 (P2): the revision-update crash-window recovery.
-        // A kill between the swap's two renames leaves an installed variant
-        // without its live dir; a leftover staging dir is an update that
-        // never completed. The sweep restores/ deletes and prunes the stale
-        // acceptance rows; the built-in orphan cleaner's valid set carries
-        // the twin names too (ModelViewModel's sweep), so the two IO passes
-        // cannot race each other into deleting the old bytes. Contained:
-        // one unreadable dir must not abort the rest of the startup.
+        // TASK-1226 slice 3 (P2), redesigned by TASK-1351: the
+        // revision-update crash-window recovery. A kill between the swap's
+        // two directory renames leaves an installed variant without its
+        // live dir; a kill during the c1 moves leaves a PARTIAL live dir
+        // beside a staging that already holds the moved files. The sweep
+        // restores (old -> live, then the moved files back into the live)
+        // so every state converges to the complete OLD revision, deletes
+        // the staging twins and prunes the stale acceptance rows; the
+        // built-in orphan cleaner's valid set carries the twin names too
+        // (ModelViewModel's sweep), so the two IO passes cannot race each
+        // other into deleting the old bytes. Contained: one unreadable dir
+        // must not abort the rest of the startup.
         applicationScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             runCatching {
                 com.antivocale.app.data.download.RevisionAcceptanceStore

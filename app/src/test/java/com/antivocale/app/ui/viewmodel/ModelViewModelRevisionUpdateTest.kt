@@ -190,7 +190,7 @@ class ModelViewModelRevisionUpdateTest : ViewModelTeardownTest() {
         assertEquals(mapOf("encoder.int8.onnx" to newSha), available.drifted.mapValues { it.value.sha256 })
         // The offer's size is what the UPDATE will download: the drifted
         // files' remote sizes (the encoder's 900MB here); the untouched
-        // files cost nothing (hard-linked by the runner).
+        // files cost nothing (they move by rename, TASK-1351).
         assertEquals(900_000_000L, available.sizeBytes)
         // Nothing was recorded and nothing dispatched by the gesture itself.
         assertTrue(RevisionAcceptanceStore.acceptedFor(dirName).isEmpty())

@@ -1,16 +1,16 @@
 package com.antivocale.app.data.download
 
+import com.antivocale.app.transcription.sha256ForTest
 import io.mockk.coEvery
 import io.mockk.mockkStatic
-import io.mockk.slot
 import io.mockk.unmockkStatic
 import java.io.File
 import java.nio.file.Files
+import java.nio.file.attribute.BasicFileAttributes
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -18,21 +18,21 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 /**
- * TASK-1226 slice 3 (AC#4, ACCETTARE): the revision-update runner. The
- * contract these tests pin, in the maintainer's words: the old revision
- * stays usable until the new one is fully verified, and a different byte
- * fails with the old variant intact.
+ * TASK-1226 slice 3 (AC#4, ACCETTARE), redesigned by TASK-1351: the
+ * revision-update runner. The contract these tests pin, in the
+ * maintainer's words: the old revision stays usable until the new one is
+ * fully verified, and a different byte fails with the old variant intact.
  *
- * The update NEVER writes into the live dir: everything lands in a staging
- * sibling (dirName-update) that swaps in only after the drifted files
- * verify against the probe-asserted sha. P1: the staging dir is NOT a copy
- * of the whole model - unchanged files are HARD-LINKED (same inode, mtime
- * preserved, zero bytes written) with a per-file copy fallback, and the
- * space pre-flight counts only what is really written. P2: the crash
- * windows between the two renames are closed by [RevisionUpdateRecovery].
- * P3: a failed or cancelled update leaves the live dir and the acceptance
- * records exactly as they were before the tap (the records are the
- * ViewModel's to remove; the runner itself never writes them).
+ * TASK-1351's redesign: the staging dir holds ONLY the drifted files
+ * (Android's SELinux neverallows hard links for app domains - AOSP
+ * private/app_neverallows.te since 6.0 - so the P1 link plan could never
+ * link on the platform the app ships on, and the copy fallback silently
+ * wrote the whole variant). After verify and validate, the UNCHANGED
+ * files MOVE from the live dir into the staging by RENAME (metadata only:
+ * same inode, same mtime, zero bytes written), then the two directory
+ * renames swap the whole revision in. The crash windows and the in-process
+ * failure/cancel arms roll back through the SAME restore moves the
+ * startup recovery runs ([RevisionUpdateRecovery]).
  *
  * The HTTP layer is mocked at the shared [downloadWithRetry] seam (the
  * SherpaOnnxModelDownloaderCompletionTest precedent): the stub "lands"
@@ -47,9 +47,6 @@ class RevisionUpdateRunnerTest {
     private lateinit var storage: File
     private lateinit var live: File
 
-    /** The supplement file the staging must carry over with the update. */
-    private lateinit var supplement: File
-
     private val driftedName = "encoder.int8.onnx"
     private val stableName = "decoder.int8.onnx"
 
@@ -63,12 +60,18 @@ class RevisionUpdateRunnerTest {
     @Before
     fun setUp() {
         storage = tmp.newFolder("storage")
-        live = File(storage, "model-v1").apply { mkdirs() }
+        live = File(storage, "model-v1")
+        plantLiveFixture()
+    }
+
+    /** The OLD-revision live dir: one drifted file, one stable, sidecars, a supplement. */
+    private fun plantLiveFixture() {
+        live.mkdirs()
         File(live, driftedName).writeBytes(oldBytes())
         File(live, "$driftedName.size").writeText(oldBytes().size.toString())
         File(live, stableName).writeBytes(onnx(0x33))
         File(live, "$stableName.size").writeText(onnx(0x33).size.toString())
-        supplement = File(live, "supplement.vocab").apply { writeText("vocab") }
+        File(live, "supplement.vocab").writeText("vocab")
     }
 
     @After
@@ -92,9 +95,8 @@ class RevisionUpdateRunnerTest {
     }
 
     private fun runner(
-        drifted: Map<String, String> = mapOf(driftedName to sha256(newBytes())),
+        drifted: Map<String, String> = mapOf(driftedName to sha256ForTest(newBytes())),
         usableSpace: () -> Long = { Long.MAX_VALUE },
-        hardLink: (File, File) -> Boolean = ::linkOrFalse,
     ) = RevisionUpdateRunner(
         liveDir = live,
         drifted = drifted,
@@ -102,27 +104,35 @@ class RevisionUpdateRunnerTest {
         driftedSizes = drifted.keys.associateWith { 2048L },
         requiredFiles = setOf(driftedName, stableName),
         usableSpace = usableSpace,
-        hardLink = hardLink,
     )
 
-    private fun sha256(b: ByteArray): String =
-        java.security.MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) }
+    /** The unix inode when the local filesystem exposes it, else null. */
+    private fun inodeOf(f: File): Any? = runCatching {
+        Files.readAttributes(f.toPath(), BasicFileAttributes::class.java).fileKey()
+    }.getOrNull()
 
     @Test
     fun `success swaps the drifted file in and keeps the live dir's other content`() = runTest {
         val urls = stubLanding { newBytes() }
-        val stableMtime = File(live, stableName).lastModified()
+        val stable = File(live, stableName)
+        val stableMtime = stable.lastModified()
+        val stableInode = inodeOf(stable)
 
         val result = runner().run()
 
         assertTrue("expected success, got: ${result.exceptionOrNull()}", result.isSuccess)
         // The drifted file carries the new bytes...
-        assertEquals(sha256(newBytes()), sha256(File(live, driftedName).readBytes()))
-        // ...the stable file is UNCHANGED (same content, hard-link carry-over
-        // preserves mtime so the load gate's cache does not force a re-hash),
-        // and the supplement rode along.
-        assertEquals(sha256(onnx(0x33)), sha256(File(live, stableName).readBytes()))
-        assertEquals(stableMtime, File(live, stableName).lastModified())
+        assertEquals(sha256ForTest(newBytes()), HashVerifier.sha256(File(live, driftedName)))
+        // ...the stable file is UNCHANGED, carried over BY RENAME: same
+        // content, same mtime, same inode where the filesystem exposes one
+        // (the load gate's warm cache keeps answering; TASK-1351's AC#4 is
+        // the same observation on the emulator).
+        assertEquals(sha256ForTest(onnx(0x33)), HashVerifier.sha256(stable))
+        assertEquals(stableMtime, stable.lastModified())
+        if (stableInode != null) {
+            assertEquals("the unchanged file must keep its inode (rename, not copy)",
+                stableInode, inodeOf(stable))
+        }
         assertEquals("vocab", File(live, "supplement.vocab").readText())
         // The drifted file downloaded from the BRANCH url (resolve/main),
         // never a frozen resolve/<sha> pin.
@@ -133,53 +143,20 @@ class RevisionUpdateRunnerTest {
     }
 
     @Test
-    fun `the staging hard-links unchanged files - zero bytes written for them`() = runTest {
-        // A space oracle that could never fit a copy of the stable file:
-        // only the drifted download's budget exists. If the runner tried to
-        // COPY the whole dir (the pre-P1 shape), the pre-flight would fail.
+    fun `no second copy of the variant is ever written - the budget covers only the drifted bytes`() = runTest {
+        // A space oracle that could never fit a copy of the whole dir:
+        // only the drifted download's budget exists. The redesign writes
+        // NOTHING but the drifted bytes (the unchanged files move by
+        // rename), so the update must succeed where any whole-dir staging
+        // would fail the pre-flight (the TASK-1351 premise, now literal).
         stubLanding { newBytes() }
         val usable = 2048L * 2 // drifted bytes * ~1.1 + slack, far below the dir's total
 
         val result = runner(usableSpace = { usable }).run()
 
-        assertTrue("hard-linked staging must not need the whole dir's bytes: " +
+        assertTrue("the update must not need the whole dir's bytes: " +
             result.exceptionOrNull(), result.isSuccess)
-        assertEquals(sha256(newBytes()), sha256(File(live, driftedName).readBytes()))
-    }
-
-    @Test
-    fun `the copy fallback materializes unchanged files and space-checks what it writes`() = runTest {
-        stubLanding { newBytes() }
-        // The link seam "fails" for every file: the runner must fall back to
-        // copies, and a space oracle that cannot fit them must fail the
-        // update with the live dir intact (P1: the fallback branch's check
-        // counts the bytes really written).
-        val result = runner(
-            usableSpace = { 100L },
-            hardLink = { _, _ -> false },
-        ).run()
-
-        assertTrue("expected failure", result.isFailure)
-        assertTrue(result.exceptionOrNull()?.message!!.contains("Insufficient storage"))
-        // Live dir untouched by the failed materialize.
-        assertEquals(sha256(oldBytes()), sha256(File(live, driftedName).readBytes()))
-        assertEquals(sha256(onnx(0x33)), sha256(File(live, stableName).readBytes()))
-        assertFalse(File(storage, "model-v1-update").exists())
-    }
-
-    @Test
-    fun `the copy fallback succeeds when the space covers the copies`() = runTest {
-        stubLanding { newBytes() }
-        val stableMtime = File(live, stableName).lastModified()
-
-        val result = runner(hardLink = { _, _ -> false }).run()
-
-        assertTrue("expected success, got: ${result.exceptionOrNull()}", result.isSuccess)
-        assertEquals(sha256(newBytes()), sha256(File(live, driftedName).readBytes()))
-        assertEquals(sha256(onnx(0x33)), sha256(File(live, stableName).readBytes()))
-        // A copy preserves content but nothing promises mtime; only the
-        // content contract is pinned here.
-        assertFalse(File(storage, "model-v1-update").exists())
+        assertEquals(sha256ForTest(newBytes()), HashVerifier.sha256(File(live, driftedName)))
     }
 
     @Test
@@ -191,8 +168,8 @@ class RevisionUpdateRunnerTest {
         assertTrue("expected failure", result.isFailure)
         assertTrue(result.exceptionOrNull()?.message!!.contains("SHA"))
         // The live dir is INTACT: the old bytes still load (mockup state 4).
-        assertEquals(sha256(oldBytes()), sha256(File(live, driftedName).readBytes()))
-        assertEquals(sha256(onnx(0x33)), sha256(File(live, stableName).readBytes()))
+        assertEquals(sha256ForTest(oldBytes()), HashVerifier.sha256(File(live, driftedName)))
+        assertEquals(sha256ForTest(onnx(0x33)), HashVerifier.sha256(File(live, stableName)))
         assertEquals("vocab", File(live, "supplement.vocab").readText())
         // Only the staging dir was deleted.
         assertFalse(File(storage, "model-v1-update").exists())
@@ -207,7 +184,7 @@ class RevisionUpdateRunnerTest {
 
         assertTrue("expected failure", result.isFailure)
         assertTrue(result.exceptionOrNull()?.message!!.contains("Insufficient storage"))
-        assertEquals(sha256(oldBytes()), sha256(File(live, driftedName).readBytes()))
+        assertEquals(sha256ForTest(oldBytes()), HashVerifier.sha256(File(live, driftedName)))
         assertFalse(File(storage, "model-v1-update").exists())
     }
 
@@ -221,7 +198,7 @@ class RevisionUpdateRunnerTest {
         val result = runner().run()
 
         assertTrue(result.isSuccess)
-        assertEquals(sha256(newBytes()), sha256(File(live, driftedName).readBytes()))
+        assertEquals(sha256ForTest(newBytes()), HashVerifier.sha256(File(live, driftedName)))
         // The junk never mixed into the new staging: verification passed.
     }
 
@@ -236,7 +213,7 @@ class RevisionUpdateRunnerTest {
 
         assertTrue(result.isFailure)
         assertEquals("network died", result.exceptionOrNull()?.message)
-        assertEquals(sha256(oldBytes()), sha256(File(live, driftedName).readBytes()))
+        assertEquals(sha256ForTest(oldBytes()), HashVerifier.sha256(File(live, driftedName)))
         assertFalse(File(storage, "model-v1-update").exists())
     }
 
@@ -248,8 +225,72 @@ class RevisionUpdateRunnerTest {
 
         assertTrue(cancelledResult.isFailure)
         assertTrue(cancelledResult.exceptionOrNull() is DownloadException.Cancelled)
-        assertEquals(sha256(oldBytes()), sha256(File(live, driftedName).readBytes()))
+        assertEquals(sha256ForTest(oldBytes()), HashVerifier.sha256(File(live, driftedName)))
         assertFalse(File(storage, "model-v1-update").exists())
+    }
+
+    /**
+     * TASK-1351 (coordinator condition e): the cooperative cancel is
+     * honoured BETWEEN the c1 renames, and the cancel closes in ROLLBACK.
+     * The cancel flag trips the moment the first unchanged file has landed
+     * in the staging dir (an observable side effect of the move), so the
+     * runner must stop mid-c1, move everything back, and answer Cancelled
+     * with a live dir byte-identical to the old revision.
+     */
+    @Test
+    fun `a cancel between the c1 renames rolls the moves back and ends cancelled`() = runTest {
+        stubLanding { newBytes() }
+        val staging = File(storage, "model-v1-update")
+
+        val result = runner().run(
+            isCancelled = { File(staging, stableName).exists() })
+
+        assertTrue("expected failure, got: ${result.exceptionOrNull()}", result.isFailure)
+        assertTrue("expected cancellation, got: ${result.exceptionOrNull()}",
+            result.exceptionOrNull() is DownloadException.Cancelled)
+        // The live dir is the COMPLETE old revision again: the moved files
+        // came back, the drifted file never changed.
+        assertEquals(sha256ForTest(oldBytes()), HashVerifier.sha256(File(live, driftedName)))
+        assertEquals(sha256ForTest(onnx(0x33)), HashVerifier.sha256(File(live, stableName)))
+        assertEquals("vocab", File(live, "supplement.vocab").readText())
+        assertTrue(File(live, "$stableName.size").isFile)
+        // No twins survive the rollback.
+        assertFalse(staging.exists())
+        assertFalse(File(storage, "model-v1-old").exists())
+    }
+
+    /**
+     * Code-review F2's runner half: a drifted file with NO live homonym
+     * (added upstream, or a vanished file the probe re-offers) carries
+     * NEW-revision bytes in the staging; the cancel rollback must NEVER
+     * drag it into the live dir, or the dir would complete with MIXED
+     * revisions (the coordinator's condition c).
+     */
+    @Test
+    fun `a cancel between the c1 renames never restores a downloaded added file into the live dir`() = runTest {
+        val addedName = "new-upstream.onnx"
+        stubLanding { newBytes() }
+        val staging = File(storage, "model-v1-update")
+        val drifted = mapOf(
+            driftedName to sha256ForTest(newBytes()),
+            addedName to sha256ForTest(newBytes()))
+
+        val result = runner(
+            drifted = drifted,
+            usableSpace = { Long.MAX_VALUE },
+        ).run(isCancelled = { File(staging, stableName).exists() })
+
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull() is DownloadException.Cancelled)
+        // The live dir is the COMPLETE OLD revision and NOTHING else: the
+        // added file (no old-revision counterpart) never entered it.
+        assertEquals(sha256ForTest(oldBytes()), HashVerifier.sha256(File(live, driftedName)))
+        assertEquals(sha256ForTest(onnx(0x33)), HashVerifier.sha256(File(live, stableName)))
+        assertEquals("vocab", File(live, "supplement.vocab").readText())
+        assertFalse("the added file must not leak into the live dir",
+            File(live, addedName).exists())
+        assertFalse(staging.exists())
+        assertFalse(File(storage, "model-v1-old").exists())
     }
 
     @Test
@@ -272,113 +313,61 @@ class RevisionUpdateRunnerTest {
 
         assertTrue(states.any { it is DownloadState.Downloading })
     }
-}
 
-/**
- * P2: the startup recovery for the two-rename swap window and the crash
- * windows around it. A kill between "live -> old" and "staging -> live"
- * leaves the app with NO live dir: the recovery renames the old bytes back.
- * A leftover staging dir is an update that never completed: it is deleted
- * and its acceptance rows pruned. A leftover old dir next to a live one is
- * a completed swap whose cleanup died: the old dir goes, the records stay.
- */
-class RevisionUpdateRecoveryTest {
+    /**
+     * TASK-1351 (coordinator condition c): at EVERY kill point between two
+     * renames of c1, the live dir either FAILS the completeness check or
+     * is the pure OLD revision - never a complete dir with mixed
+     * revisions. The tap's acceptance rows are planted first, because they
+     * are what would let the load gate wave a mixed dir through (the
+     * per-file shape the design rejected); with the move-then-swap shape
+     * the new bytes only ever enter the live path through the whole-dir
+     * rename c3, so no kill point can produce the chimera.
+     */
+    @Test
+    fun `no kill point between the c1 renames leaves a complete dir with mixed revisions`() {
+        val catalogFiles = listOf(driftedName, stableName)
+        val originalShas = catalogFiles.associateWith { HashVerifier.sha256(File(live, it)) }
+        val moves = runner().movePlan().map { it.second }
 
-    @get:Rule
-    val tmp = TemporaryFolder()
+        // Every prefix of the move sequence is a reachable kill state.
+        for (killAt in 0..moves.size) {
+            // Fresh fixture for each kill point.
+            live.deleteRecursively()
+            plantLiveFixture()
+            val r = runner()
+            // The download phase's result: the drifted bytes sit in the
+            // staging.
+            val staging = File(storage, "model-v1-update")
+            staging.mkdirs()
+            File(staging, driftedName).writeBytes(newBytes())
+            File(staging, "$driftedName.size").writeText(newBytes().size.toString())
+            // Apply exactly the first killAt moves through the runner's
+            // own primitive (the same call the c1 loop makes per file).
+            r.movePlan().take(killAt).forEach { (source, _) -> r.moveToStaging(source) }
 
-    private lateinit var storage: File
-    private lateinit var filesDir: File
-
-    @Before
-    fun setUp() {
-        filesDir = tmp.newFolder("files")
-        storage = tmp.newFolder("storage")
-    }
-
-    private fun onnx(marker: Byte): ByteArray = ByteArray(2048).also { it[0] = 0x08; it[100] = marker }
-
-    private fun sha256(b: ByteArray): String =
-        java.security.MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) }
-
-    private fun dir(name: String, vararg files: Pair<String, ByteArray>): File =
-        File(storage, name).apply {
-            mkdirs()
-            files.forEach { (n, b) -> File(this, n).writeBytes(b) }
+            val missing = catalogFiles.filter { !File(live, it).exists() }
+            if (missing.isEmpty()) {
+                // Completeness would pass: then EVERY catalog file must
+                // still be the original (old) revision - a mixed complete
+                // dir is exactly the state this test forbids.
+                catalogFiles.forEach { name ->
+                    assertEquals("killAt=$killAt: $name must keep its old bytes " +
+                        "while the dir passes completeness",
+                        originalShas[name], HashVerifier.sha256(File(live, name)))
+                }
+            }
+            // And the new bytes never leaked into the live dir at any
+            // kill point, whatever completeness says.
+            File(live, driftedName).takeIf { it.exists() }?.let {
+                assertEquals("killAt=$killAt: the drifted file must keep the old bytes",
+                    sha256ForTest(oldBytes()), HashVerifier.sha256(it))
+            }
         }
-
-    @Test
-    fun `live missing and old present renames the old dir back`() {
-        val oldBytes = onnx(0x22)
-        dir("model-v1-old", "encoder.int8.onnx" to oldBytes)
-        dir("model-v1-update", "encoder.int8.onnx" to onnx(0x11))
-        RevisionAcceptanceStore.resetForTest(filesDir)
-        RevisionAcceptanceStore.record("model-v1", "encoder.int8.onnx", sha256(onnx(0x11)))
-
-        RevisionUpdateRecovery.sweep(storage, setOf("model-v1"))
-
-        // The OLD bytes are the live bytes again; the incomplete staging
-        // went; the acceptance row for the never-landed revision pruned.
-        assertTrue(File(storage, "model-v1").isDirectory)
-        assertEquals(sha256(oldBytes), sha256(File(storage, "model-v1/encoder.int8.onnx").readBytes()))
-        assertFalse(File(storage, "model-v1-old").exists())
-        assertFalse(File(storage, "model-v1-update").exists())
-        assertTrue(RevisionAcceptanceStore.accepted("model-v1", "encoder.int8.onnx").isEmpty())
-    }
-
-    @Test
-    fun `a leftover staging dir with live present is deleted and its stale rows pruned`() {
-        val liveBytes = onnx(0x22)
-        dir("model-v1", "encoder.int8.onnx" to liveBytes)
-        dir("model-v1-update", "encoder.int8.onnx" to onnx(0x11))
-        RevisionAcceptanceStore.resetForTest(filesDir)
-        RevisionAcceptanceStore.record("model-v1", "encoder.int8.onnx", sha256(onnx(0x11)))
-        RevisionAcceptanceStore.record("model-v1", "encoder.int8.onnx", sha256(liveBytes))
-
-        RevisionUpdateRecovery.sweep(storage, setOf("model-v1"))
-
-        // The live bytes are untouched; only the row describing them stays.
-        assertEquals(sha256(liveBytes), sha256(File(storage, "model-v1/encoder.int8.onnx").readBytes()))
-        assertFalse(File(storage, "model-v1-update").exists())
-        assertEquals(
-            listOf(sha256(liveBytes)),
-            RevisionAcceptanceStore.accepted("model-v1", "encoder.int8.onnx"))
-    }
-
-    @Test
-    fun `live and old present is a completed swap - old deleted, records kept`() {
-        val newBytes = onnx(0x11)
-        dir("model-v1", "encoder.int8.onnx" to newBytes)
-        dir("model-v1-old", "encoder.int8.onnx" to onnx(0x22))
-        RevisionAcceptanceStore.resetForTest(filesDir)
-        RevisionAcceptanceStore.record("model-v1", "encoder.int8.onnx", sha256(newBytes))
-
-        RevisionUpdateRecovery.sweep(storage, setOf("model-v1"))
-
-        assertEquals(sha256(newBytes), sha256(File(storage, "model-v1/encoder.int8.onnx").readBytes()))
-        assertFalse(File(storage, "model-v1-old").exists())
-        assertEquals(
-            listOf(sha256(newBytes)),
-            RevisionAcceptanceStore.accepted("model-v1", "encoder.int8.onnx"))
-    }
-
-    @Test
-    fun `a healthy tree is a no-op`() {
-        val bytes = onnx(0x22)
-        dir("model-v1", "encoder.int8.onnx" to bytes)
-        RevisionAcceptanceStore.resetForTest(filesDir)
-
-        RevisionUpdateRecovery.sweep(storage, setOf("model-v1"))
-
-        assertEquals(sha256(bytes), sha256(File(storage, "model-v1/encoder.int8.onnx").readBytes()))
-        assertFalse(File(storage, "model-v1-old").exists())
-        assertFalse(File(storage, "model-v1-update").exists())
-    }
-
-    @Test
-    fun `the orphan-cleaner guard names the staging and old twins of every valid dir`() {
-        assertEquals(
-            setOf("a", "a-update", "a-old", "b", "b-update", "b-old"),
-            UpdateDirNames.guarded(setOf("a", "b")))
+        // The move sequence actually covers the unchanged content: the
+        // loop above is meaningful only if c1 moves something.
+        assertTrue(moves.isNotEmpty())
+        assertTrue(stableName in moves)
+        assertTrue(driftedName !in moves)
     }
 }

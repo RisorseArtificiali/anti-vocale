@@ -18,9 +18,9 @@ sealed interface RevisionNoticeUi {
      * update's download size when known (null = render the no-size
      * string). [sizeBytes] is the honest figure for the user's decision:
      * the sum of the DRIFTED files' remote (or pinned) sizes - exactly
-     * what the update will download; the untouched files are hard-linked
-     * by the runner and cost nothing. A drifted file whose size neither
-     * the probe nor the pin reports makes the whole figure null.
+     * what the update will download and write; the untouched files move
+     * by rename and cost nothing (TASK-1351). A drifted file whose size
+     * neither the probe nor the pin reports makes the whole figure null.
      */
     data class Available(
         val drifted: Map<String, Drift>,
