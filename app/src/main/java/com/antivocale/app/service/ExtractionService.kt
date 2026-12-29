@@ -138,6 +138,70 @@ class ExtractionService : Service() {
         fun emitProgressForTest(progress: ExtractionProgress) {
             _progressState.tryEmit(progress)
         }
+
+        /**
+         * TASK-1352: the ONE owner of the in-flight transfer signal, the
+         * same map that already tracked the running jobs (lifted from the
+         * instance to the companion: the service outlives every ViewModel,
+         * and the reader the delete guard needs must see it without having
+         * started the transfer). Keyed "$modelKey:$variant" ([jobKey]) and
+         * covering BOTH lanes, the fresh download and the revision update,
+         * which share the key space (the reason a download dispatch must
+         * refuse over a running update). Claimed at the job's launch in
+         * onStartCommand (with an isCompleted recheck so a job that died
+         * before the put cannot wedge the key) and released by IDENTITY
+         * in the job's own finally AFTER the terminal emission has left
+         * the flow: membership is exactly "this process is running a
+         * transfer for this variant" on every path the guard can race,
+         * including a cancel unwind (cancelJobByKey leaves the entry) and
+         * a restart (the cancelled job's unwind strips nothing but its
+         * own claim). The only earlier releases are teardown paths that
+         * cancel everything (onDestroy, the bulk cancel), where no
+         * transfer is meant to survive.
+         */
+        private val activeJobs = ConcurrentHashMap<String, Job>()
+
+        /** Builds the unique key of a transfer job/track pair. */
+        private fun jobKey(modelKey: String, variant: String?): String =
+            "$modelKey:${variant ?: ""}"
+
+        /**
+         * True while a transfer for [modelKey]:[variant] is running in
+         * this process (either lane). The ViewModel's delete/clear guards
+         * read this: it survives ViewModel recreation and sees transfers
+         * the ViewModel never started (a download crossing a recreation,
+         * the debug SPI's direct dispatch), the blindness TASK-1345's
+         * ViewModel-local signals left open. NOT to be confused with
+         * [com.antivocale.app.data.download.RevisionUpdateRunner.isActiveFor]
+         * (dirName-keyed, update lane only, runner start to runner end):
+         * that one guards the FILE lanes that consume swap twins; this is
+         * the guard-level owner because only it covers plain downloads and
+         * keys on the pair the UI lanes use.
+         */
+        fun isTransferInFlight(modelKey: String, variant: String?): Boolean =
+            activeJobs.containsKey(jobKey(modelKey, variant))
+
+        /** Test seam (the emitProgressForTest precedent): claims the SAME
+         *  map the service claims at job launch, for a transfer the test
+         *  drives by hand (the ViewModel never started it). */
+        @androidx.annotation.VisibleForTesting
+        fun claimTransferForTest(modelKey: String, variant: String?) {
+            activeJobs[jobKey(modelKey, variant)] = Job()
+        }
+
+        /** Test seam: releases a [claimTransferForTest] claim. */
+        @androidx.annotation.VisibleForTesting
+        fun releaseTransferForTest(modelKey: String, variant: String?) {
+            activeJobs.remove(jobKey(modelKey, variant))
+        }
+
+        /** Test seam (the house resetForTest precedent): the map
+         *  is process-global, so a claiming test class must not leak its
+         *  claims into the next class of the same fork. */
+        @androidx.annotation.VisibleForTesting
+        fun resetTransfersForTest() {
+            activeJobs.clear()
+        }
     }
 
     data class ExtractionProgress(
@@ -151,14 +215,15 @@ class ExtractionService : Service() {
          * discriminator must ride the PAYLOAD, never ViewModel memory: a
          * ViewModel recreated mid-update reads the flag and keeps the
          * update's terminal arms (no saved-path rewrite, no auto-select).
+         * TASK-1352: NO default: a construction site that omits the lane
+         * must not silently claim the fresh-download lane (the footgun the
+         * catch arms fell into; the service's one emit lambda derives it,
+         * test sites name it).
          */
-        val isRevisionUpdate: Boolean = false,
+        val isRevisionUpdate: Boolean,
     )
 
     private val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob() + CrashReporter.handler)
-
-    /** Active download jobs, keyed by "$modelKey:$variant". */
-    private val activeJobs = ConcurrentHashMap<String, Job>()
 
     /** Keys of downloads whose user-requested cancel is in progress. */
     private val cancellingKeys = mutableSetOf<String>()
@@ -170,10 +235,6 @@ class ExtractionService : Service() {
      *  ResultNotificationFactory.bandedNotificationId for the mask rationale). */
     private fun notificationIdForKey(key: String): Int =
         ResultNotificationFactory.bandedNotificationId(key.hashCode(), NOTIFICATION_ID_BASE, NOTIFICATION_ID_RANGE)
-
-    /** Builds a unique key for tracking a download job. */
-    private fun jobKey(modelKey: String, variant: String?): String =
-        "$modelKey:${variant ?: ""}"
 
     /** Resolves a human-readable model name for the notification. */
     private fun resolveDisplayName(modelKey: String, variant: String?): String {
@@ -280,11 +341,18 @@ class ExtractionService : Service() {
             return START_NOT_STICKY
         }
 
+        // The claim lifecycle is owned by ONE release site, the job's own
+        // finally, which removes by IDENTITY (TASK-1352 review gate): a
+        // restarted job's unwind must never strip its replacement's claim
+        // (the deliberate double-dispatch restart semantics cancel job A
+        // and launch job B under the same key), and a job that finished
+        // before this put landed must not be resurrected as a permanent
+        // wedge; hence the isCompleted recheck right after the put.
         val job = serviceScope.launch {
             executeDownload(modelKey, variant, update)
-            activeJobs.remove(key)
         }
         activeJobs[key] = job
+        if (job.isCompleted) activeJobs.remove(key, job)
 
         return START_NOT_STICKY
     }
@@ -311,21 +379,29 @@ class ExtractionService : Service() {
     ) {
         val key = jobKey(modelKey, variant)
         val nid = notificationIdForKey(key)
+        // TASK-1352: the ONE flag construction of this job. The routing
+        // discriminator is the payload and nothing else, so the lane rides
+        // the lambda and no emission site can forget it (the catch arms
+        // included: an update job's job-level failure must still reach the
+        // update arms in a ViewModel that never saw the tap: an unflagged
+        // emission misroutes to the fresh-download arms and would rewrite
+        // the saved path; the per-instance latch used to paper over this
+        // gap in the tapping ViewModel only).
+        val emit: (DownloadState) -> Unit = { state ->
+            _progressState.tryEmit(ExtractionProgress(
+                modelKey, variant, state,
+                isRevisionUpdate = revisionUpdate != null))
+            updateNotificationFromState(key, state)
+        }
         try {
-            val onStateChange: (DownloadState) -> Unit = { state ->
-                _progressState.tryEmit(ExtractionProgress(
-                    modelKey, variant, downloadState = state,
-                    isRevisionUpdate = revisionUpdate != null))
-                updateNotificationFromState(key, state)
-            }
             if (revisionUpdate != null) {
-                executeRevisionUpdate(modelKey, variant, revisionUpdate)
+                executeRevisionUpdate(modelKey, variant, revisionUpdate, emit)
             } else if (BundledCatalog.byId(modelKey) != null) {
                 SherpaModelDownloader.of(modelKey).downloadModel(
                     context = applicationContext,
                     variantName = variant,
                     onProgress = {},
-                    onStateChange = onStateChange,
+                    onStateChange = emit,
                     tokenManager = huggingFaceTokenManager
                 )
                 // TASK-994.1: a fresh download carries no supplements (the
@@ -336,25 +412,21 @@ class ExtractionService : Service() {
                     runCatching { biasingVocabSupplement.run(applicationContext) }
                 }
             } else {
-                _progressState.tryEmit(ExtractionProgress(
-                    modelKey, variant,
-                    DownloadState.Error("Unknown model key: $modelKey")
-                ))
+                emit(DownloadState.Error("Unknown model key: $modelKey"))
             }
         } catch (e: CancellationException) {
             Log.i(TAG, "Download cancelled: $key")
-            _progressState.tryEmit(ExtractionProgress(
-                modelKey, variant,
-                DownloadState.Cancelled("User cancelled")
-            ))
+            emit(DownloadState.Cancelled("User cancelled"))
         } catch (e: Exception) {
             Log.e(TAG, "Unexpected error during download: $key", e)
-            _progressState.tryEmit(ExtractionProgress(
-                modelKey, variant,
-                DownloadState.Error(e.message ?: "Unknown error", e)
-            ))
+            emit(DownloadState.Error(e.message ?: "Unknown error", e))
         } finally {
-            activeJobs.remove(key)
+            // TASK-1352 review gate: release by IDENTITY. A restarted job
+            // may own the key by the time this unwind runs; stripping by
+            // key would blind the in-flight owner signal for a live
+            // transfer (the double-dispatch restart path makes this the
+            // common case, not a corner).
+            activeJobs.remove(key, kotlin.coroutines.coroutineContext[Job])
             cancellingKeys.remove(key)
             displayNames.remove(key)
             if (activeJobs.isEmpty()) {
@@ -367,11 +439,17 @@ class ExtractionService : Service() {
         }
     }
 
-    /** Cancels a single job by key, tracking it in [cancellingKeys] to suppress notifications. */
+    /** Cancels a single job by key, tracking it in [cancellingKeys] to suppress notifications.
+     *  TASK-1352 review gate: the map entry is NOT removed here; the job's
+     *  own finally owns every release (by identity), so the in-flight
+     *  owner signal stays true for the whole unwind (a ViewModel rebuilt
+     *  during a cancellation keeps its delete guard until the Cancelled
+     *  emission lands, instead of riding nothing) and the finally's
+     *  removal stays the only writer besides the launch claim and the
+     *  destroy/bulk paths. */
     private fun cancelJobByKey(key: String) {
         cancellingKeys.add(key)
         activeJobs[key]?.cancel()
-        activeJobs.remove(key)
         val nm = getSystemService(NotificationManager::class.java)
         nm.cancel(notificationIdForKey(key))
         displayNames.remove(key)
@@ -565,22 +643,16 @@ class ExtractionService : Service() {
      * remote size the probe did not report, and runs the staging-swap
      * runner with the job's cancelled state as the cooperative cancel flag.
      * Notifications reuse the existing texts and the existing banded ids.
+     * The [emit] pair rides in from [executeDownload] (TASK-1352: one flag
+     * construction per job; the F7 shape's tryEmit+notification pair is
+     * the same one the download lane uses).
      */
     private suspend fun executeRevisionUpdate(
         modelKey: String,
         variant: String?,
         update: RevisionUpdateExtras,
+        emit: (DownloadState) -> Unit,
     ) {
-        val key = jobKey(modelKey, variant)
-        // F7 fix shape: every emission of this arm rides the SAME
-        // emit+notification pair the download lane uses, so an early error
-        // updates the foreground notification instead of leaving it on
-        // "connecting" until teardown.
-        val emit: (DownloadState) -> Unit = { state ->
-            _progressState.tryEmit(ExtractionProgress(
-                modelKey, variant, downloadState = state, isRevisionUpdate = true))
-            updateNotificationFromState(key, state)
-        }
         val entry = BundledCatalog.byId(modelKey)
         val catalogVariant = entry?.variant(variant)
         if (catalogVariant == null) {

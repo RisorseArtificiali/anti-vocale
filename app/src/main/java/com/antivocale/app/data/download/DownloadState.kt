@@ -58,4 +58,19 @@ sealed class DownloadState {
 
     /** Download was cancelled by the user. */
     data class Cancelled(val reason: String) : DownloadState()
+
+    /**
+     * TASK-1352: true while this state describes a transfer the service
+     * is actively working (the connection handshake through the file
+     * moves), false on the idle and terminal shapes. The progress
+     * collectors use it to re-derive the slot's isDownloading from the
+     * payload, so a slot rebuilt by a recreated ViewModel, or by a
+     * transfer the ViewModel never started, stays honest; terminal arms
+     * clear isDownloading explicitly, and their LAST active state may
+     * linger in the slot, which is exactly why the transfer guards must
+     * never read downloadState as a signal.
+     */
+    val isActiveTransfer: Boolean
+        get() = this is CheckingAccess || this is Connecting || this is Downloading ||
+            this is Retrying || this is Extracting || this is CopyingFiles
 }

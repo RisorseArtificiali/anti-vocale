@@ -66,6 +66,13 @@ import org.junit.Test
  * mockStrContext, so the refusal/acceptance discriminators key on the
  * resource ids, not the English copy.
  *
+ * TASK-1352 adds the two recreation shapes the service-side owner must
+ * cover: a ViewModel REBUILT mid-update (its first gesture sweep must
+ * keep the InProgress notice and the running card, and the delete stays
+ * refused), and a transfer the ViewModel NEVER started (the SPI dispatch
+ * of the 2026-12-29 device finding: the service-side claim is the only
+ * signal, claimed through the companion's test seam).
+ *
  * HARNESS TRAP (the full-suite reds of 2026-12-29, five reproductions):
  * both flows this class drives are replay=0 SharedFlows, which DROP an
  * emission fired before any subscriber exists; the drop is silent and
@@ -117,8 +124,10 @@ class ModelViewModelDeleteDuringTransferTest : ViewModelTeardownTest() {
     private val snackbarScope = register(CoroutineScope(SupervisorJob() + Dispatchers.Default))
 
     /** Counts down when the snackbar collector is actually subscribed
-     *  ([onSubscription] fires at subscription time). */
-    private val snackbarSubscribed = CountDownLatch(1)
+     *  ([onSubscription] fires at subscription time). Re-armed by every
+     *  [buildWithCollector]: the recreation tests build a SECOND
+     *  ViewModel and must prove ITS collector too. */
+    private var snackbarSubscribed = CountDownLatch(1)
 
     /** The snackbar texts seen so far (str:<resId>:<args> renders),
      *  concurrent because the collector thread appends while the test
@@ -139,8 +148,10 @@ class ModelViewModelDeleteDuringTransferTest : ViewModelTeardownTest() {
     fun tearDown() {
         // The bridge handles this suite drives must not leak into the
         // next class wired to dead ViewModels (the reset the two
-        // SPI-driving siblings run; onCleared never fires in tests).
+        // SPI-driving siblings run; onCleared never fires in tests), and
+        // the service-side transfer map is process-global the same way.
         DialogSpiBridge.resetForTest()
+        ExtractionService.resetTransfersForTest()
         Dispatchers.resetMain()
     }
 
@@ -173,6 +184,7 @@ class ModelViewModelDeleteDuringTransferTest : ViewModelTeardownTest() {
      *  PROOF of that subscription (the class KDoc's HARNESS TRAP; the
      *  shared await carries the load-hardened budget and diagnostics). */
     private suspend fun TestScope.buildWithCollector() {
+        snackbarSubscribed = CountDownLatch(1)
         viewModel = buildViewModel()
         snackbarScope.launch {
             viewModel.snackbarEvent
@@ -220,18 +232,37 @@ class ModelViewModelDeleteDuringTransferTest : ViewModelTeardownTest() {
      *  test asserts on (the class KDoc's HARNESS TRAP; both the fresh and
      *  the revision-update lane write downloadProgress, and no flag the
      *  tests pin is touched). */
-    private suspend fun TestScope.awaitProgressDeliveryVerified() {
-        val percent = nextDeliveryProbePercent++
-        ExtractionService.emitProgressForTest(ExtractionService.ExtractionProgress(
-            modelKey = entryId, variant = variantName,
-            downloadState = DownloadState.Downloading(
-                bytesDownloaded = 370, totalBytes = 1000,
-                progressPercent = percent)))
-        await("the progress collector to prove delivery") {
-            (viewModel.catalogStates.value[entryId]
-                ?.variantDownloadStates?.get(variantName)?.downloadProgress ?: 0f) >=
-                percent / 100f
+    /** [isRevisionUpdate] routes the probe through the same lane the
+     *  following terminal emission will take (the recreation tests drive
+     *  the update lane). The probe RETRIES with a fresh percent: the
+     *  flow is replay=0, so a probe fired before the ViewModel's
+     *  collector subscribed is lost forever (observed once as a first-
+     *  proof timeout in the 2026-12-29 red-unwind run); a fresh percent
+     *  per attempt means a stale slot can never satisfy a retry. */
+    private suspend fun TestScope.awaitProgressDeliveryVerified(
+        isRevisionUpdate: Boolean = false,
+    ) {
+        var lastError: AssertionError? = null
+        for (attempt in 1..3) {
+            val percent = nextDeliveryProbePercent++
+            ExtractionService.emitProgressForTest(ExtractionService.ExtractionProgress(
+                modelKey = entryId, variant = variantName,
+                downloadState = DownloadState.Downloading(
+                    bytesDownloaded = 370, totalBytes = 1000,
+                    progressPercent = percent),
+                isRevisionUpdate = isRevisionUpdate))
+            try {
+                await("the progress collector to prove delivery (attempt $attempt)", budgetMs = 5_000) {
+                    (viewModel.catalogStates.value[entryId]
+                        ?.variantDownloadStates?.get(variantName)?.downloadProgress ?: 0f) >=
+                        percent / 100f
+                }
+                return
+            } catch (e: AssertionError) {
+                lastError = e
+            }
         }
+        throw lastError!!
     }
 
     private suspend fun TestScope.awaitPresence() {
@@ -287,8 +318,8 @@ class ModelViewModelDeleteDuringTransferTest : ViewModelTeardownTest() {
 
             // Rename 2 lands, the service cleans the old twin and emits
             // the completion the ViewModel's update arm consumes. Delivery
-            // proof first; the update latch routes the benign probe to the
-            // update lane's own progress arm.
+            // proof first (both lanes write downloadProgress, which is
+            // what the probe proves, whichever lane routes it).
             assertTrue(staging.renameTo(dir))
             oldTwin.deleteRecursively()
             awaitProgressDeliveryVerified()
@@ -345,7 +376,8 @@ class ModelViewModelDeleteDuringTransferTest : ViewModelTeardownTest() {
             awaitProgressDeliveryVerified()
             ExtractionService.emitProgressForTest(ExtractionService.ExtractionProgress(
                 modelKey = entryId, variant = variantName,
-                downloadState = DownloadState.Cancelled("User cancelled")))
+                downloadState = DownloadState.Cancelled("User cancelled"),
+                isRevisionUpdate = false))
             await("the download slot to close") {
                 viewModel.catalogStates.value[entryId]
                     ?.variantDownloadStates?.get(variantName)?.isDownloading != true
@@ -409,4 +441,143 @@ class ModelViewModelDeleteDuringTransferTest : ViewModelTeardownTest() {
             snackbars.any { it.text.startsWith(refusalText()) })
         assertTrue("the install must survive the refused SPI delete", dir.isDirectory)
     }
+
+    @Test
+    fun `a ViewModel rebuilt mid-update keeps guard and card through its first sweep`() =
+        runVmTest {
+            val dir = installVariant()
+            stubDriftedEncoder()
+            val key = RevisionNoticeUi.key(entryId, variantName)
+
+            // ViewModel A taps the update the usual way; the service job
+            // runs (the runner is live in this process).
+            buildWithCollector()
+            awaitPresence()
+            viewModel.checkCatalogRevisions()
+            await("the update offer") { viewModel.revisionNotices.value[key] is RevisionNoticeUi.Available }
+            viewModel.startRevisionUpdate(entryId, variantName)
+            await("the in-flight notice") { viewModel.revisionNotices.value[key] is RevisionNoticeUi.InProgress }
+            await("the acceptance rows to land the tap's") {
+                RevisionAcceptanceStore.acceptedFor(dirName) ==
+                    mapOf("encoder.int8.onnx" to listOf(newSha))
+            }
+            ExtractionService.claimTransferForTest(entryId, variantName)
+            awaitProgressDeliveryVerified(isRevisionUpdate = true)
+
+            // The recreation: a NEW ViewModel on the same shared holder,
+            // holding exactly the mid-update process state (rows on disk,
+            // InProgress in the holder, no slot of its own, no tap).
+            buildWithCollector()
+            awaitProgressDeliveryVerified(isRevisionUpdate = true)
+
+            // The rebuilt ViewModel's FIRST gesture sweep must neither
+            // drop the running update's notice nor dim its card.
+            viewModel.checkCatalogRevisions()
+            await("the sweep to finish") { !viewModel.checkingUpdates.value }
+            assertTrue("the running update's notice must survive the rebuilt ViewModel's first sweep " +
+                    "(got ${viewModel.revisionNotices.value[key]})",
+                viewModel.revisionNotices.value[key] is RevisionNoticeUi.InProgress)
+            assertTrue("the card must keep rendering the update as running (the slot's isDownloading)",
+                viewModel.catalogStates.value[entryId]?.variantDownloadStates
+                    ?.get(variantName)?.isDownloading == true)
+
+            viewModel.showDeleteDialog(entryId, variantName)
+            viewModel.confirmDelete(entryId)
+
+            awaitDeleteVerdict("the post-sweep delete confirm to answer")
+            assertTrue("the refusal must surface after the sweep, got: $snackbars",
+                snackbars.any { it.text.startsWith(refusalText()) })
+            assertTrue("no deleted snackbar may fire mid-update, got: $snackbars",
+                snackbars.none { it.text.startsWith(deletedTextPrefix()) })
+            assertTrue("the install must survive the refused delete", dir.isDirectory)
+
+            // The terminal emission opens the guard again: the update
+            // lands, the notice clears, and a later delete is a
+            // quiet-variant delete.
+            ExtractionService.releaseTransferForTest(entryId, variantName)
+            awaitProgressDeliveryVerified(isRevisionUpdate = true)
+            ExtractionService.emitProgressForTest(ExtractionService.ExtractionProgress(
+                modelKey = entryId, variant = variantName,
+                downloadState = DownloadState.Complete(dir), isRevisionUpdate = true))
+            await("the notice to clear") { viewModel.revisionNotices.value[key] == null }
+            await("the slot to close") {
+                viewModel.catalogStates.value[entryId]
+                    ?.variantDownloadStates?.get(variantName)?.isDownloading != true
+            }
+            viewModel.confirmDelete(entryId)
+            await("the accepted delete to finish") { !dir.exists() }
+            await("the deleted snackbar to arrive") {
+                snackbars.any { it.text.startsWith(deletedTextPrefix()) }
+            }
+        }
+
+    @Test
+    fun `a download dispatch that fails clears the slot it opened`() = runVmTest {
+        val dir = installVariant()
+        buildWithCollector()
+        awaitPresence()
+
+        // The plain lane's mirror of the update lane's dispatch-failure
+        // test: the tap's synchronous slot write must not outlive a
+        // dispatch that never reached the service (the review gate's
+        // symmetry finding; a wedged claim refuses every delete until
+        // process death), and the cause lands on the slot's errorMessage.
+        every { mockContext.startForegroundService(any()) } throws
+            RuntimeException("background start refused")
+        viewModel.startDownload(entryId, variantName)
+
+        await("the slot to stop claiming a download") {
+            viewModel.catalogStates.value[entryId]?.variantDownloadStates
+                ?.get(variantName)?.isDownloading != true
+        }
+        await("the slot to carry the cause") {
+            viewModel.catalogStates.value[entryId]?.variantDownloadStates
+                ?.get(variantName)?.errorMessage != null
+        }
+        assertTrue("the install must survive the failed dispatch", dir.isDirectory)
+    }
+
+    @Test
+    fun `a delete on a transfer the ViewModel never started is refused`() =
+        runVmTest {
+            val dir = installVariant()
+            buildWithCollector()
+            awaitPresence()
+
+            // The 2026-12-29 device finding's shape: the debug SPI
+            // dispatches the service intent directly, so this ViewModel
+            // starts nothing (no slot write, no notice); the service job
+            // runs and its progress re-derives the slot from payload
+            // alone.
+            ExtractionService.claimTransferForTest(entryId, variantName)
+            awaitProgressDeliveryVerified()
+
+            assertTrue(DialogSpiBridge.openDeleteConfirm?.invoke(entryId, variantName) == true)
+            assertTrue(DialogSpiBridge.confirmDelete?.invoke() == true)
+
+            awaitDeleteVerdict("the not-started-transfer delete confirm to answer")
+            assertTrue("the refusal must surface for a transfer the ViewModel never started, got: $snackbars",
+                snackbars.any { it.text.startsWith(refusalText()) })
+            assertTrue("the install must survive the refused delete", dir.isDirectory)
+            assertTrue("the card must keep the variant",
+                viewModel.catalogStates.value[entryId]?.downloadedVariants?.contains(variantName) == true)
+
+            // The guard opens exactly when the transfer ends: cancel, then
+            // a quiet-variant delete is accepted.
+            ExtractionService.releaseTransferForTest(entryId, variantName)
+            ExtractionService.emitProgressForTest(ExtractionService.ExtractionProgress(
+                modelKey = entryId, variant = variantName,
+                downloadState = DownloadState.Cancelled("User cancelled"),
+                isRevisionUpdate = false))
+            await("the transfer signal to clear") {
+                viewModel.catalogStates.value[entryId]
+                    ?.variantDownloadStates?.get(variantName)?.isDownloading != true
+            }
+            assertTrue(DialogSpiBridge.openDeleteConfirm?.invoke(entryId, variantName) == true)
+            assertTrue(DialogSpiBridge.confirmDelete?.invoke() == true)
+            await("the accepted delete to finish") { !dir.exists() }
+            await("the deleted snackbar to arrive") {
+                snackbars.any { it.text.startsWith(deletedTextPrefix()) }
+            }
+        }
 }

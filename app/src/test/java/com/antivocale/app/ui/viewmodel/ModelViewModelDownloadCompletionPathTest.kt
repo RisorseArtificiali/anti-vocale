@@ -71,7 +71,8 @@ internal fun emitCompletion(entryId: String, variantName: String, dir: File) {
         ExtractionService.ExtractionProgress(
             modelKey = entryId,
             variant = variantName,
-            downloadState = DownloadState.Complete(dir)))
+            downloadState = DownloadState.Complete(dir),
+            isRevisionUpdate = false))
 }
 
 /** Awaits the completion's arrival on the card. The completion's

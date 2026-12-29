@@ -220,18 +220,6 @@ class ModelViewModel @Inject constructor(
     val checkingUpdates: StateFlow<Boolean> = _checkingUpdates.asStateFlow()
 
     /**
-     * The variants with an update dispatched and not yet terminal
-     * (concurrent: written on IO at tap, read on the Main collector). A
-     * LATCH, not a second source of truth: it is authoritative for the
-     * sub-dispatch window where the records are written but the notice has
-     * not flipped to InProgress yet, and for the guards that must hold
-     * even if the notice map were ever rebuilt (startDownload, the
-     * progress-arm bypass).
-     */
-    private val revisionUpdatesInFlight =
-        java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
-
-    /**
      * TASK-1226 slice 3 (AC#4, ACCETTARE): the ONE probe trigger, the
      * explicit user gesture on the Models tab. Never at startup, never in
      * the background, never from a collector or init (the privacy
@@ -244,29 +232,57 @@ class ModelViewModel @Inject constructor(
      * Gated repos short-circuit to silent Unknown with NO request (the
      * catalog's requiresAuth flag; no 401 round trip). Network failures
      * are silent Unknown (decision D8). The notice map is REBUILT each
-     * gesture, so a stale offer drops; a sweep while an update is in
-     * flight is refused (the in-flight notice must not be clobbered).
+     * gesture, so a stale offer drops. TASK-1352: a variant whose
+     * transfer is in flight (the service signal, or the same-ViewModel
+     * slot marker for the pre-claim window) is neither probed (never
+     * read mid-swap) nor dropped: its existing InProgress notice is
+     * CARRIED into the fresh map, so a ViewModel rebuilt mid-update
+     * survives its first sweep with the update still showing. A stale
+     * InProgress whose transfer is gone still drops: the carry requires
+     * a live transfer, so the wedge heals at the first sweep in any
+     * ViewModel instead of only at process death.
      */
     fun checkCatalogRevisions() {
         if (_checkingUpdates.value) return
-        if (revisionUpdatesInFlight.isNotEmpty()) return
         _checkingUpdates.value = true
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 RevisionAcceptanceStore.init(ctx.filesDir)
                 val fresh = mutableMapOf<String, RevisionNoticeUi>()
+                val carried = ArrayList<Pair<String, String>>()  // (entryId, variantName)
                 for (entry in BundledCatalog.entries()) {
                     val storage = File(ctx.filesDir, entry.storageDir ?: entry.id)
                     for (variant in entry.variants) {
                         if (variant.deprecated || variant.dirName.isEmpty()) continue
                         if (!File(storage, variant.dirName).isDirectory) continue
-                        if (_catalogStates.value[entry.id]?.variantDownloadStates
-                                ?.get(variant.name)?.isDownloading == true) continue
+                        val vkey = RevisionNoticeUi.key(entry.id, variant.name)
+                        if (liveTransferSignal(entry.id, variant.name)) {
+                            // The transfer owns this variant and its notice:
+                            // carry the InProgress, never re-probe mid-swap.
+                            (revisionNoticesState.notices.value[vkey]
+                                    as? RevisionNoticeUi.InProgress)?.let {
+                                fresh[vkey] = it
+                                carried += entry.id to variant.name
+                            }
+                            continue
+                        }
                         if (variant.requiresAuth) continue  // Unknown without a request
                         val verdict = probeVariant(variant)
                         if (verdict != null) {
-                            fresh[RevisionNoticeUi.key(entry.id, variant.name)] = verdict
+                            fresh[vkey] = verdict
                         }
+                    }
+                }
+                // TASK-1352 review gate: the carry's liveness holds at
+                // COMMIT time too. The probes can take seconds; an update
+                // that reached its terminal arm while the sweep was walking
+                // the other variants must not re-enter the map (the
+                // assignment would resurrect the InProgress the terminal
+                // arm just removed, or hide its Failed follow-up, until
+                // the next gesture).
+                for ((carriedEntry, carriedVariant) in carried) {
+                    if (!liveTransferSignal(carriedEntry, carriedVariant)) {
+                        fresh.remove(RevisionNoticeUi.key(carriedEntry, carriedVariant))
                     }
                 }
                 revisionNoticesState.notices.value = fresh
@@ -304,10 +320,11 @@ class ModelViewModel @Inject constructor(
     /**
      * The Aggiorna tap. Writes the acceptance records FIRST (D14: a hard
      * kill after the swap must find them on disk), then marks the update
-     * in flight (the completion arm's bypass key) and dispatches the
-     * service intent carrying the probe-asserted shas. Refused while a
-     * download of the same variant runs (the service job key is shared;
-     * a dispatch would cancel the fresh download mid-flight).
+     * in flight (the InProgress notice in the shared holder, which the
+     * gesture sweep carries while the transfer is live) and dispatches
+     * the service intent carrying the probe-asserted shas. Refused while
+     * a download of the same variant runs (the service job key is
+     * shared; a dispatch would cancel the fresh download mid-flight).
      */
     fun startRevisionUpdate(entryId: String, variantName: String) {
         val key = RevisionNoticeUi.key(entryId, variantName)
@@ -328,12 +345,14 @@ class ModelViewModel @Inject constructor(
         val variant = entry.variant(variantName) ?: return
         if (_catalogStates.value[entryId]?.variantDownloadStates
                 ?.get(variantName)?.isDownloading == true) return
-        // F2: the latch is claimed SYNCHRONOUSLY, check-and-set, BEFORE any
-        // IO: a double tap during the record persists would otherwise
-        // dispatch twice, and the service restart's cancel of job A would
-        // delete the just-written records while job B still downloads -
-        // the TASK-1222 loop this slice exists to close.
-        if (!revisionUpdatesInFlight.add(key)) return
+        // F2 (TASK-1352 shape): the double-tap guard is the notice read
+        // above (a re-tap sees InProgress and returns) together with the
+        // SYNCHRONOUS notice and slot writes below, which land in the same
+        // Main block before any IO: a second tap during the record
+        // persists cannot interleave them, so it still dispatches nothing
+        // (the service restart's cancel of job A deleting the just-written
+        // records while job B downloads is the TASK-1222 loop; the
+        // exactly-once test pins it).
         revisionNoticesState.notices.update {
             it + (key to RevisionNoticeUi.InProgress(drifted, sizeBytes))
         }
@@ -369,9 +388,17 @@ class ModelViewModel @Inject constructor(
                 ContextCompat.startForegroundService(ctx, intent)
             }.onFailure { e ->
                 Log.w(TAG, "revision-update dispatch failed for $key", e)
-                revisionUpdatesInFlight.remove(key)
                 revisionNoticesState.notices.update {
                     it + (key to RevisionNoticeUi.Failed(drifted, sizeBytes, e.message))
+                }
+                // TASK-1352: the tap's synchronous slot write must not
+                // outlive a dispatch that never reached the service; the
+                // transfer guard and the card would both read a download
+                // that is not running until process death.
+                updateEntry(entryId) {
+                    it.copy(variantDownloadStates = it.variantDownloadStates.updateVariant(variantName) {
+                        copy(isDownloading = false)
+                    })
                 }
             }
         }
@@ -929,6 +956,23 @@ class ModelViewModel @Inject constructor(
     ): Map<V, VariantDownloadState> =
         this + (variant to (this[variant] ?: VariantDownloadState()).block())
 
+    /**
+     * TASK-1352: the ONE payload-to-slot rule both lanes ride. A service
+     * progress emission is the evidence the transfer runs, so an ACTIVE
+     * state re-marks isDownloading (a slot re-derived by a rebuilt
+     * ViewModel, or by a transfer this ViewModel never started, renders
+     * and guards honestly), while a terminal state leaves isDownloading
+     * to the terminal arm that clears it explicitly. [progress] defaults
+     * to keeping the slot's current value.
+     */
+    private fun VariantDownloadState.withActiveTransfer(
+        state: DownloadState,
+        progress: Float? = null,
+    ): VariantDownloadState = copy(
+        downloadState = state,
+        downloadProgress = progress ?: downloadProgress,
+        isDownloading = isDownloading || state.isActiveTransfer)
+
     /** Removes a variant's download state from the map if the variant is non-null. */
     private fun <V> Map<V, VariantDownloadState>.removeVariant(variant: V?): Map<V, VariantDownloadState> =
         if (variant != null) this - variant else this
@@ -994,12 +1038,13 @@ class ModelViewModel @Inject constructor(
         // terminal arms - the download completion arm would rewrite the
         // entry's saved path (stealing the active model's lane) and
         // auto-select; an update of variant B while variant A is active
-        // must do neither. The discriminator is the PAYLOAD's flag first
-        // (the service outlives this ViewModel; a recreation mid-update
-        // must keep routing to the update arms), with the local latch as
-        // the sub-dispatch-window backstop.
-        if (variantName != null && (progress.isRevisionUpdate ||
-                revisionUpdatesInFlight.contains(RevisionNoticeUi.key(entryId, variantName)))) {
+        // must do neither. The discriminator is the PAYLOAD's flag and
+        // nothing else (the service outlives this ViewModel; a recreation
+        // mid-update must keep routing to the update arms; TASK-1352
+        // removed the per-instance latch backstop and the service's catch
+        // arms now flag update-job emissions too, so every emission of an
+        // update job carries the flag).
+        if (variantName != null && progress.isRevisionUpdate) {
             handleRevisionUpdateProgress(entryId, variantName, progress)
             return
         }
@@ -1008,7 +1053,7 @@ class ModelViewModel @Inject constructor(
             updateFlow = { state, prog ->
                 if (variantName != null) {
                     updateEntry(entryId) { it.copy(variantDownloadStates = it.variantDownloadStates.updateVariant(variantName) {
-                        copy(downloadState = state, downloadProgress = prog ?: downloadProgress)
+                        withActiveTransfer(state, prog)
                     }) }
                 }
             },
@@ -1118,8 +1163,7 @@ class ModelViewModel @Inject constructor(
         when (val state = progress.downloadState) {
             is DownloadState.Downloading -> updateEntry(entryId) {
                 it.copy(variantDownloadStates = it.variantDownloadStates.updateVariant(variantName) {
-                    copy(downloadState = state,
-                        downloadProgress = state.progressPercent / 100f)
+                    withActiveTransfer(state, state.progressPercent / 100f)
                 })
             }
             is DownloadState.Error -> {
@@ -1131,7 +1175,6 @@ class ModelViewModel @Inject constructor(
                     detectPartial = false)
             }
             is DownloadState.Complete -> {
-                revisionUpdatesInFlight.remove(key)
                 revisionNoticesState.notices.update { it - key }
                 updateEntry(entryId) {
                     it.copy(
@@ -1148,7 +1191,7 @@ class ModelViewModel @Inject constructor(
                 detectPartial = true)
             else -> updateEntry(entryId) {
                 it.copy(variantDownloadStates = it.variantDownloadStates.updateVariant(variantName) {
-                    copy(downloadState = state)
+                    withActiveTransfer(state)
                 })
             }
         }
@@ -1157,11 +1200,10 @@ class ModelViewModel @Inject constructor(
     /**
      * The shared terminal shape of a FAILED or CANCELLED update (P3): the
      * tap's records are removed (captured BEFORE the async launch, so the
-     * notice flip cannot race the read), the in-flight latch opens, the
-     * follow-up notice lands ([followUp]: Failed for an error, Available
-     * again for a cancel), and the variant's download slot clears. The
-     * cancel arm additionally re-detects partials like every other cancel
-     * path in this class.
+     * notice flip cannot race the read), the follow-up notice lands
+     * ([followUp]: Failed for an error, Available again for a cancel),
+     * and the variant's download slot clears. The cancel arm additionally
+     * re-detects partials like every other cancel path in this class.
      */
     private fun finishRevisionUpdate(
         entryId: String,
@@ -1175,7 +1217,6 @@ class ModelViewModel @Inject constructor(
         viewModelScope.launch(Dispatchers.IO) {
             removeRevisionRecords(entryId, variantName, drift)
         }
-        revisionUpdatesInFlight.remove(key)
         revisionNoticesState.notices.update {
             it + (key to followUp(drift, previous?.sizeBytes))
         }
@@ -1918,8 +1959,14 @@ class ModelViewModel @Inject constructor(
         // (modelKey:variant); a fresh download dispatched now would cancel
         // it mid-flight. The card cannot offer the tap while the update
         // shows Downloading; this is the enforcement for the paths that
-        // still reach here (a lingering confirm dialog).
-        if (revisionUpdatesInFlight.contains(RevisionNoticeUi.key(entryId, variantName))) return
+        // still reach here (a lingering confirm dialog). TASK-1352: the
+        // refusal reads the shared holder's InProgress notice, written
+        // synchronously at the tap and carried by the gesture sweep while
+        // the transfer is live, so it holds for a rebuilt ViewModel too; a
+        // plain double dispatch keeps its restart semantics (the service
+        // cancels and restarts the job) and is deliberately NOT refused.
+        if (revisionNoticesState.notices.value[RevisionNoticeUi.key(entryId, variantName)]
+                is RevisionNoticeUi.InProgress) return
         // TASK-1222: the ONE enforcement point for retired variants. Every
         // download lane funnels here (the card button, the confirm dialog,
         // resumeDownload after a partial), so the refusal at this seam is
@@ -1962,7 +2009,22 @@ class ModelViewModel @Inject constructor(
 
         val context = ctx
         val intent = ExtractionService.downloadIntent(context, entryId, variantName)
-        ContextCompat.startForegroundService(context, intent)
+        // TASK-1352 (the update lane's onFailure, mirrored here): the
+        // tap's synchronous slot write must not outlive a dispatch that
+        // never reached the service; an unwound claim would keep the
+        // card and the transfer guard reading a download that is not
+        // running until process death. The slot's errorMessage is the
+        // plain lane's error surface (the deprecated and restore
+        // refusals use it).
+        runCatching { ContextCompat.startForegroundService(context, intent) }
+            .onFailure { e ->
+                Log.w(TAG, "download dispatch failed for $entryId/$variantName", e)
+                updateEntry(entryId) {
+                    it.copy(variantDownloadStates = it.variantDownloadStates.updateVariant(variantName) {
+                        copy(isDownloading = false, errorMessage = e.message)
+                    })
+                }
+            }
     }
 
     /**
@@ -2276,47 +2338,66 @@ class ModelViewModel @Inject constructor(
     }
 
     /**
+     * The LIVE-transfer signals the sweep's carry and the delete guard
+     * share (TASK-1352): the ONE owner ([ExtractionService.isTransferInFlight],
+     * process lifetime, both lanes) plus the same-ViewModel pre-claim
+     * marker (the slot's isDownloading). [variantTransferInFlight] adds
+     * the notice leg on top; the sweep must NOT (a stale notice whose
+     * transfer is gone is what the carry's liveness requirement heals).
+     */
+    private fun liveTransferSignal(entryId: String, variantName: String): Boolean =
+        ExtractionService.isTransferInFlight(entryId, variantName) ||
+            _catalogStates.value[entryId]?.variantDownloadStates
+                ?.get(variantName)?.isDownloading == true
+
+    /**
      * TASK-1345: the ONE delete-lane transfer guard. Every confirm path
      * funnels through [deleteModel] (the card dialog, a dialog lingering
      * from before the transfer started, and the debug SPI's dialog
      * confirm through [com.antivocale.app.testing.DialogSpiBridge]), so
-     * this predicate is the single refusal seam. Three signals, no
-     * per-call-site copies:
-     * - the variant slot's isDownloading, set SYNCHRONOUSLY by both
-     *   [startDownload] and [startRevisionUpdate] (one flag covers the
-     *   fresh-download and the update lane within one ViewModel);
-     * - the update latch: [startRevisionUpdate] writes the latch, the
-     *   notice and the slot as three separate cross-thread-visible
-     *   stores, in that program order; a delete coroutine on IO can
-     *   observe the earliest-written latch while the later-written
-     *   notice and slot stores are not yet visible to it, so the latch
-     *   leg wins that observation race;
-     * - the shared holder's InProgress notice, which survives ViewModel
-     *   recreation (TASK-1346's lift) and keeps the update lane guarded
-     *   for a ViewModel rebuilt mid-update - though only until the
-     *   rebuilt ViewModel's FIRST gesture sweep: the probe answers
-     *   Unchanged through the tap's own acceptance rows and the fresh
-     *   map drops the InProgress, while the replayed service progress
-     *   re-derives the slot with isDownloading=false, so that window's
-     *   delete guard rides nothing until the terminal emission (a known
-     *   residual of the TASK-1346 per-instance-latch design, recorded
-     *   in the task notes). A stale InProgress (service died without a
-     *   terminal emission) fails CLOSED: within one ViewModel the latch
-     *   blocks the gesture sweep too, so the wedge heals only at
-     *   process death (a fresh ViewModel starts with an empty latch,
-     *   the sweep rebuilds the notice map, and the stale entry drops).
+     * this predicate is the single refusal seam. TASK-1352 named the ONE
+     * owner of the in-flight signal and demoted the rest to pre-claim
+     * markers:
+     * - the OWNER is [ExtractionService.isTransferInFlight], the
+     *   service's own active-jobs map lifted to its companion: process
+     *   lifetime, BOTH lanes (fresh download and revision update, which
+     *   share the job key), and readable without this ViewModel having
+     *   started the transfer (a download crossing a ViewModel
+     *   recreation, the debug SPI's direct dispatch: the 2026-12-29
+     *   device finding where an SPI-started download was deleted
+     *   mid-flight and died as a misleading verification failure). It
+     *   holds from the service job's launch until after its terminal
+     *   emission;
+     * - the variant slot's isDownloading is the PRE-CLAIM marker, set
+     *   synchronously by [startDownload] and [startRevisionUpdate], and
+     *   RE-DERIVED true by every active-state progress emission in both
+     *   lanes (the payload is the evidence the transfer runs), so a
+     *   rebuilt ViewModel's replayed progress keeps it honest after a
+     *   recreation;
+     * - the shared holder's InProgress notice (survives ViewModel
+     *   recreation since TASK-1346) is the update lane's other
+     *   pre-claim marker; the gesture sweep now CARRIES it while the
+     *   service signal says the transfer is live, so the rebuilt
+     *   ViewModel's first sweep no longer drops it.
+     * Boundary, stated: a ViewModel recreated inside the pre-dispatch
+     * window (tap to service claim) plus a gesture sweep in that same
+     * instant can still drop the notice before the service claims the
+     * key; before TASK-1352 a plain download started outside the
+     * ViewModel had no guard there at all. A stale InProgress (service
+     * died without a terminal emission) fails CLOSED for the delete and
+     * now heals at the FIRST gesture sweep in any ViewModel (the carry
+     * requires a live service signal, so a dead transfer's notice
+     * drops), where the per-instance-latch design healed only at
+     * process death.
      * The slot's downloadState is deliberately NOT a signal: the
      * terminal cancel/error arms clear isDownloading but leave the last
      * active state in the slot, so a state-based leg would refuse every
      * legitimate post-cancel delete (the cancel-path test pins this).
      */
-    private fun variantTransferInFlight(entryId: String, variantName: String): Boolean {
-        val slot = _catalogStates.value[entryId]?.variantDownloadStates?.get(variantName)
-        val key = RevisionNoticeUi.key(entryId, variantName)
-        return slot?.isDownloading == true ||
-            revisionUpdatesInFlight.contains(key) ||
-            revisionNoticesState.notices.value[key] is RevisionNoticeUi.InProgress
-    }
+    private fun variantTransferInFlight(entryId: String, variantName: String): Boolean =
+        liveTransferSignal(entryId, variantName) ||
+            (revisionNoticesState.notices.value[RevisionNoticeUi.key(entryId, variantName)]
+                is RevisionNoticeUi.InProgress)
 
     /**
      * TASK-1156 (AC#2): deletes the saved-path copy of [variantName] when it

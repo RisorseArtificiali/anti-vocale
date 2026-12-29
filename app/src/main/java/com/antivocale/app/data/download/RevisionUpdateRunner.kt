@@ -742,9 +742,9 @@ object RevisionUpdateRecovery {
             } else {
                 // No live dir and no old twin left to restore: every row
                 // for this dir describes bytes that are not on disk.
-                RevisionAcceptanceStore.acceptedFor(name).forEach { (file, shas) ->
-                    shas.forEach { RevisionAcceptanceStore.remove(name, file, it) }
-                }
+                // TASK-1352: one call, not a loop (removeAllFor removes
+                // exactly every file-sha pair acceptedFor would return).
+                RevisionAcceptanceStore.removeAllFor(name)
             }
             Log.i(TAG, "removed the interrupted update staging for $name")
         }

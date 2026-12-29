@@ -313,7 +313,9 @@ class ModelViewModelRevisionUpdateTest : ViewModelTeardownTest() {
 
         ExtractionService.emitProgressForTest(ExtractionService.ExtractionProgress(
             modelKey = entryId, variant = variantName,
-            downloadState = DownloadState.Complete(dir)))
+            downloadState = DownloadState.Complete(dir),
+            // TASK-1352: the service flags every emission of an update job.
+            isRevisionUpdate = true))
 
         await("the notice to clear") {
             viewModel.revisionNotices.value["${entryId}/${variantName}"] == null
@@ -343,7 +345,9 @@ class ModelViewModelRevisionUpdateTest : ViewModelTeardownTest() {
 
         ExtractionService.emitProgressForTest(ExtractionService.ExtractionProgress(
             modelKey = entryId, variant = variantName,
-            downloadState = DownloadState.Error("SHA256 verification failed")))
+            downloadState = DownloadState.Error("SHA256 verification failed"),
+            // TASK-1352: the service flags every emission of an update job.
+            isRevisionUpdate = true))
 
         await("the Failed notice") {
             viewModel.revisionNotices.value["${entryId}/${variantName}"] is RevisionNoticeUi.Failed
@@ -372,7 +376,9 @@ class ModelViewModelRevisionUpdateTest : ViewModelTeardownTest() {
 
         ExtractionService.emitProgressForTest(ExtractionService.ExtractionProgress(
             modelKey = entryId, variant = variantName,
-            downloadState = DownloadState.Cancelled("User cancelled")))
+            downloadState = DownloadState.Cancelled("User cancelled"),
+            // TASK-1352: the service flags every emission of an update job.
+            isRevisionUpdate = true))
 
         awaitNotice("$entryId/$variantName") { it is RevisionNoticeUi.Available }
         // Same eventual-removal contract as the failure arm: the notice
@@ -437,7 +443,9 @@ class ModelViewModelRevisionUpdateTest : ViewModelTeardownTest() {
         await("the first update dispatch") { updateIntents().isNotEmpty() }
         ExtractionService.emitProgressForTest(ExtractionService.ExtractionProgress(
             modelKey = entryId, variant = variantName,
-            downloadState = DownloadState.Error("SHA-256 verification failed")))
+            downloadState = DownloadState.Error("SHA-256 verification failed"),
+            // TASK-1352: the service flags every emission of an update job.
+            isRevisionUpdate = true))
         await("the Failed notice") {
             viewModel.revisionNotices.value["${entryId}/${variantName}"] is RevisionNoticeUi.Failed
         }
@@ -457,8 +465,9 @@ class ModelViewModelRevisionUpdateTest : ViewModelTeardownTest() {
         awaitNotice("$entryId/$variantName") { it is RevisionNoticeUi.Available }
 
         // Both taps land before the IO coroutine's records+dispatch run:
-        // the synchronous latch must absorb the second one (the F2 race:
-        // two dispatches would cancel each other's records away).
+        // the notice read (InProgress) plus the synchronous notice and
+        // slot writes of the same Main block absorb the second one (the
+        // F2 race: two dispatches would cancel each other's records away).
         viewModel.startRevisionUpdate(entryId, variantName)
         viewModel.startRevisionUpdate(entryId, variantName)
         testDispatcher.scheduler.runCurrent()
@@ -495,7 +504,11 @@ class ModelViewModelRevisionUpdateTest : ViewModelTeardownTest() {
 
         ExtractionService.emitProgressForTest(ExtractionService.ExtractionProgress(
             modelKey = entryId, variant = variantName,
-            downloadState = DownloadState.Error("Insufficient storage. Need ~1MB")))
+            downloadState = DownloadState.Error("Insufficient storage. Need ~1MB"),
+            // TASK-1352: the service flags every emission of an update
+            // job (the catch arms included), so the emission this test
+            // drives the way the service would carries the flag too.
+            isRevisionUpdate = true))
 
         await("the Failed notice") {
             viewModel.revisionNotices.value["${entryId}/${variantName}"] is RevisionNoticeUi.Failed
@@ -506,10 +519,35 @@ class ModelViewModelRevisionUpdateTest : ViewModelTeardownTest() {
     }
 
     @Test
-    fun `a payload-flagged emission routes to the update arms without any latch`() = runVmTest {
-        // F3's recreation shape: a FRESH ViewModel (empty latch) receiving
-        // an emission the service tagged as an update must still run the
-        // update arms - no saved-path rewrite, no auto-select.
+    fun `a failed dispatch clears the slot it opened`() = runVmTest {
+        installVariant()
+        stubDriftedEncoder()
+        viewModel = buildViewModel()
+        viewModel.checkCatalogRevisions()
+        awaitNotice("$entryId/$variantName") { it is RevisionNoticeUi.Available }
+
+        // TASK-1352: the dispatch dies before the service ever sees it
+        // (a background-start refusal). The failure arm flips the Failed
+        // notice AND must reopen the slot the tap's synchronous write
+        // closed: a slot claiming a download that is not running would
+        // refuse every delete until process death.
+        every { mockContext.startForegroundService(any()) } throws
+            RuntimeException("background start refused")
+        viewModel.startRevisionUpdate(entryId, variantName)
+
+        awaitNotice("$entryId/$variantName") { it is RevisionNoticeUi.Failed }
+        await("the slot to stop claiming a download") {
+            viewModel.catalogStates.value[entryId]?.variantDownloadStates
+                ?.get(variantName)?.isDownloading != true
+        }
+    }
+
+    @Test
+    fun `a payload-flagged emission routes to the update arms in a fresh ViewModel`() = runVmTest {
+        // F3's recreation shape: a FRESH ViewModel (no notice, no slot of
+        // its own) receiving an emission the service tagged as an update
+        // must still run the update arms (no saved-path rewrite, no
+        // auto-select.
         installVariant()
         fakePrefs._transcriptionBackend.value = com.antivocale.app.transcription.BuiltInBackendIds.PARAKEET
         val stockDir = File(File(filesRoot, "parakeet-tdt"), "parakeet-tdt-0.6b-v3-int8").apply {
