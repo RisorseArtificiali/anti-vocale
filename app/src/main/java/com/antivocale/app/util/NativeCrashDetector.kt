@@ -278,34 +278,38 @@ object NativeCrashDetector {
         }
 
     /**
-     * TASK-1364: pure report builder, the unit-test target. One carrier per
-     * death in [toReport] (the caller's [unreported] list, oldest first;
-     * [records] stays the FULL window because the run-evidence owner can be
-     * a death too old to report), message carrying only closed tokens and
-     * numbers (reason, timestamp, importance, PSS/RSS in kB, run state): the
-     * platform's free-text description never reaches the message, it only
-     * feeds the closed MEMORY_LIMITER heuristic. A reported record is in
-     * flight exactly when its timestamp equals the owner's.
+     * TASK-1364: pure report builder, the unit-test target. One
+     * (carrier, context) pair per death in [toReport] (the caller's
+     * [unreported] list, oldest first; [records] stays the FULL window
+     * because the run-evidence owner can be a death too old to report). The
+     * exception MESSAGE carries only closed tokens (verdict label, reason
+     * token, run state) because Crashlytics grouping reads the message: the
+     * today-observed one-issue-per-reason split must survive and the
+     * per-verdict split must add on top. Every variable figure (timestamp,
+     * importance, PSS/RSS in kB) rides the CONTEXT string, which
+     * CrashReporter stores as a custom key. The platform's free-text
+     * description reaches neither, it only feeds the closed MEMORY_LIMITER
+     * heuristic. A reported record is in flight exactly when its timestamp
+     * equals the owner's.
      */
     internal fun deathReports(
         records: List<ExitRecord>,
         toReport: List<ExitRecord>,
         heartbeatMs: Long?,
-    ): List<Throwable> {
+    ): List<Pair<Throwable, String>> {
         val ownerTimestamp = runInFlightOwnerTimestamp(records, heartbeatMs)
         return toReport.map { record ->
             val runInFlight: Boolean? =
                 if (ownerTimestamp != null && record.timestamp == ownerTimestamp) true else null
-            silentDeathReport(record, runInFlight)
+            silentDeathReport(record, runInFlight) to deathContext(record)
         }
     }
 
-    /** Pure: the carrier and message for one death, metadata only. */
+    /** Pure: the carrier and message for one death, closed tokens only. */
     internal fun silentDeathReport(record: ExitRecord, runInFlight: Boolean?): Throwable {
         val liveness = livenessOf(record.importance, runInFlight)
-        val message = "Silent process death (${liveness.label}): ${reasonName(record.reason, record.description)}" +
-            " at ${record.timestamp} importance=${record.importance}" +
-            " pss=${record.pssKb}kB rss=${record.rssKb}kB" +
+        val message = "Silent process death (${liveness.label}):" +
+            " ${reasonName(record.reason, record.description)}" +
             " run=${if (runInFlight == true) "in-flight" else "unknown"}"
         return when (liveness) {
             DeathLiveness.WORKING -> SilentDeathWorkingProcess(message)
@@ -313,6 +317,17 @@ object NativeCrashDetector {
             DeathLiveness.UNKNOWN -> SilentDeathUnknownLiveness(message)
         }
     }
+
+    /**
+     * Pure: the per-death context string carrying every variable figure
+     * (timestamp, importance, PSS/RSS in kB), the value CrashReporter stores
+     * as the crash_context custom key. Numbers and closed tokens only; the
+     * platform's free-text description never enters.
+     */
+    private fun deathContext(record: ExitRecord): String =
+        "Unreported silent process death at ${record.timestamp}" +
+            " importance=${record.importance}" +
+            " pss=${record.pssKb}kB rss=${record.rssKb}kB"
 
     /**
      * TASK-472b cold-start telemetry: report every silent death since the
@@ -346,8 +361,8 @@ object NativeCrashDetector {
             val prefs = context.getSharedPreferences(DEDUPE_PREFS_NAME, Context.MODE_PRIVATE)
             val lastTs = prefs.getLong(KEY_LAST_REPORTED_DEATH_TS, 0L)
             val toReport = unreported(records, lastTs)
-            deathReports(records, toReport, heartbeatMs).forEach { report ->
-                CrashReporter.report(report, "Unreported silent process death")
+            deathReports(records, toReport, heartbeatMs).forEach { (report, context) ->
+                CrashReporter.report(report, context)
             }
             val newMax = toReport.maxOfOrNull { it.timestamp } ?: lastTs
             if (newMax > lastTs) {
@@ -380,14 +395,20 @@ object NativeCrashDetector {
 
     /**
      * TASK-1364 telemetry carriers, one per liveness verdict. Three DISTINCT
-     * classes because Crashlytics groups non-fatals by exception type (the
-     * 215-event SIGNALED issue with per-event timestamps proved the message
-     * does not split groups); kept distinct under R8 by the targeted keep on
-     * the three named classes in proguard-rules.pro (full-mode horizontal
-     * class merging could otherwise fold lookalike RuntimeException
-     * subclasses into one issue). The WORKING issue counts deaths of an
-     * AT-WORK process (work-band importance OR a run in flight), not only
-     * lost transcriptions: the per-event run= token separates the two.
+     * classes so the dashboard counts the harmful class without opening
+     * events. Observed on the today-dashboard: SIGNALED and LOW_MEMORY sit
+     * in two separate issues with the same class and a stable per-reason
+     * message, and the Firebase docs name the exception message among the
+     * signals grouping reads, so the carrier message must stay closed-token
+     * (verdict, reason, run state) while the variable figures ride the
+     * crash_context custom key. NOT verified until events land: how the
+     * engine weighs the three new classes against the message in practice.
+     * Kept distinct under R8 by the targeted keep on the three named
+     * classes in proguard-rules.pro (full-mode horizontal class merging
+     * could otherwise fold lookalike RuntimeException subclasses into one
+     * issue). The WORKING issue counts deaths of an AT-WORK process
+     * (work-band importance OR a run in flight), not only lost
+     * transcriptions: the per-event run= token separates the two.
      */
     class SilentDeathWorkingProcess(message: String) : RuntimeException(message)
     class SilentDeathCachedIdleProcess(message: String) : RuntimeException(message)

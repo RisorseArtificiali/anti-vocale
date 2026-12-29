@@ -15,9 +15,13 @@ import org.junit.Test
  * flight), cached idle (cached-band importance with no positive run evidence)
  * and unknown must land in three DISTINCT carrier types, because Crashlytics
  * groups non-fatals by exception type, and the dashboard must count the
- * harmful class without opening events. Pure JVM: constants inline, no
- * platform objects. [reports] mirrors the exact composition production uses
- * (full window for the evidence scan, unreported list for the reports).
+ * harmful class without opening events. The exception MESSAGE carries only
+ * closed tokens (verdict, reason, run state) because grouping reads it: the
+ * today-observed one-issue-per-reason split must survive. Every variable
+ * figure (timestamp, importance, PSS/RSS) rides the CONTEXT string, the
+ * crash_context custom key. Pure JVM: constants inline, no platform
+ * objects. [reports] mirrors the exact composition production uses (full
+ * window for the evidence scan, unreported list for the reports).
  */
 class NativeCrashDetectorDeathLivenessTest {
 
@@ -39,7 +43,7 @@ class NativeCrashDetectorDeathLivenessTest {
         vararg records: ExitRecord,
         heartbeatMs: Long? = null,
         lastReportedTs: Long = 0L,
-    ): List<Throwable> {
+    ): List<Pair<Throwable, String>> {
         val window = records.toList()
         return NativeCrashDetector.deathReports(
             window,
@@ -48,14 +52,15 @@ class NativeCrashDetectorDeathLivenessTest {
         )
     }
 
-    private fun livenessOf(vararg reports: Throwable): List<DeathLiveness> = reports.map {
-        when (it) {
-            is NativeCrashDetector.SilentDeathWorkingProcess -> DeathLiveness.WORKING
-            is NativeCrashDetector.SilentDeathCachedIdleProcess -> DeathLiveness.CACHED_IDLE
-            is NativeCrashDetector.SilentDeathUnknownLiveness -> DeathLiveness.UNKNOWN
-            else -> throw AssertionError("unexpected carrier type ${it.javaClass}")
+    private fun livenessOf(vararg reports: Pair<Throwable, String>): List<DeathLiveness> =
+        reports.map { (carrier, _) ->
+            when (carrier) {
+                is NativeCrashDetector.SilentDeathWorkingProcess -> DeathLiveness.WORKING
+                is NativeCrashDetector.SilentDeathCachedIdleProcess -> DeathLiveness.CACHED_IDLE
+                is NativeCrashDetector.SilentDeathUnknownLiveness -> DeathLiveness.UNKNOWN
+                else -> throw AssertionError("unexpected carrier type ${carrier.javaClass}")
+            }
         }
-    }
 
     @Test
     fun `foreground-service importance is working, per reason`() {
@@ -63,11 +68,12 @@ class NativeCrashDetectorDeathLivenessTest {
             val reports = reports(
                 record(reason, 100L, "PowerKeeper", importance = Rapi.IMPORTANCE_FOREGROUND_SERVICE))
             assertEquals(listOf(DeathLiveness.WORKING), livenessOf(*reports.toTypedArray()))
-            val message = reports.single().message!!
+            val (carrier, context) = reports.single()
+            val message = carrier.message!!
             assertTrue("reason missing: $message", message.contains(": SIGNALED") ||
                 message.contains(": LOW_MEMORY") || message.contains(": CRASH_NATIVE"))
-            assertTrue(message.contains("importance=125"))
             assertTrue(message.contains("run=unknown"))
+            assertTrue(context.contains("importance=125"))
         }
     }
 
@@ -75,9 +81,10 @@ class NativeCrashDetectorDeathLivenessTest {
     fun `memory-limiter reason keeps its closed token in the working label`() {
         val reports = reports(
             record(other, 100L, "MemoryLimiter:AnonSwap", importance = Rapi.IMPORTANCE_FOREGROUND))
-        val message = reports.single().message!!
-        assertTrue(message.startsWith("Silent process death (working): MEMORY_LIMITER"))
-        assertFalse("raw description must not leak", message.contains("AnonSwap"))
+        val (carrier, context) = reports.single()
+        assertTrue(carrier.message!!.startsWith("Silent process death (working): MEMORY_LIMITER"))
+        assertFalse("raw description must not leak into the message", carrier.message!!.contains("AnonSwap"))
+        assertFalse("raw description must not leak into the context", context.contains("AnonSwap"))
     }
 
     @Test
@@ -86,18 +93,18 @@ class NativeCrashDetectorDeathLivenessTest {
             val reports = reports(
                 record(reason, 100L, "PowerKeeper", importance = Rapi.IMPORTANCE_CACHED, pssKb = 45000L, rssKb = 52000L))
             assertEquals(listOf(DeathLiveness.CACHED_IDLE), livenessOf(*reports.toTypedArray()))
-            val message = reports.single().message!!
-            assertTrue(message.startsWith("Silent process death (cached idle):"))
-            assertTrue(message.contains("importance=400"))
-            assertTrue(message.contains("pss=45000kB"))
-            assertTrue(message.contains("rss=52000kB"))
-            assertTrue(message.contains("run=unknown"))
+            val (carrier, context) = reports.single()
+            assertTrue(carrier.message!!.startsWith("Silent process death (cached idle):"))
+            assertTrue(carrier.message!!.contains("run=unknown"))
+            assertTrue(context.contains("importance=400"))
+            assertTrue(context.contains("pss=45000kB"))
+            assertTrue(context.contains("rss=52000kB"))
         }
         // The fourth reportable reason rides the closed description literal.
         val reports = reports(
             record(other, 100L, "MemoryLimiter:AnonSwap", importance = Rapi.IMPORTANCE_CACHED))
         assertEquals(listOf(DeathLiveness.CACHED_IDLE), livenessOf(*reports.toTypedArray()))
-        assertTrue(reports.single().message!!.startsWith("Silent process death (cached idle): MEMORY_LIMITER"))
+        assertTrue(reports.single().first.message!!.startsWith("Silent process death (cached idle): MEMORY_LIMITER"))
     }
 
     @Test
@@ -113,7 +120,7 @@ class NativeCrashDetectorDeathLivenessTest {
         ).forEach { importance ->
             val reports = reports(record(signaled, 100L, importance = importance))
             assertEquals("importance=$importance", listOf(DeathLiveness.UNKNOWN), livenessOf(*reports.toTypedArray()))
-            assertTrue(reports.single().message!!.startsWith("Silent process death (liveness unknown):"))
+            assertTrue(reports.single().first.message!!.startsWith("Silent process death (liveness unknown):"))
         }
     }
 
@@ -121,9 +128,9 @@ class NativeCrashDetectorDeathLivenessTest {
     fun `a run in flight upgrades a cached-band death to working`() {
         val reports = reports(record(lowMem, 200L, importance = Rapi.IMPORTANCE_CACHED), heartbeatMs = 150L)
         assertEquals(listOf(DeathLiveness.WORKING), livenessOf(*reports.toTypedArray()))
-        val message = reports.single().message!!
-        assertTrue(message.contains("run=in-flight"))
-        assertTrue(message.contains("importance=400"))
+        val (carrier, context) = reports.single()
+        assertTrue(carrier.message!!.contains("run=in-flight"))
+        assertTrue(context.contains("importance=400"))
     }
 
     @Test
@@ -140,16 +147,16 @@ class NativeCrashDetectorDeathLivenessTest {
             listOf(DeathLiveness.CACHED_IDLE, DeathLiveness.WORKING, DeathLiveness.UNKNOWN),
             livenessOf(*reports.toTypedArray()),
         )
-        assertTrue(reports[0].message!!.contains("run=unknown"))
-        assertTrue(reports[1].message!!.contains("run=in-flight"))
-        assertTrue(reports[2].message!!.contains("run=unknown"))
+        assertTrue(reports[0].first.message!!.contains("run=unknown"))
+        assertTrue(reports[1].first.message!!.contains("run=in-flight"))
+        assertTrue(reports[2].first.message!!.contains("run=unknown"))
     }
 
     @Test
     fun `a heartbeat newer than every death owns nothing`() {
         val reports = reports(record(lowMem, 100L, importance = Rapi.IMPORTANCE_CACHED), heartbeatMs = 999L)
         assertEquals(listOf(DeathLiveness.CACHED_IDLE), livenessOf(*reports.toTypedArray()))
-        assertTrue(reports.single().message!!.contains("run=unknown"))
+        assertTrue(reports.single().first.message!!.contains("run=unknown"))
     }
 
     @Test
@@ -161,8 +168,8 @@ class NativeCrashDetectorDeathLivenessTest {
             lastReportedTs = 100L,
         )
         assertEquals(listOf(DeathLiveness.CACHED_IDLE, DeathLiveness.CACHED_IDLE), livenessOf(*reports.toTypedArray()))
-        assertTrue(reports[0].message!!.contains("at 200"))
-        assertTrue(reports[1].message!!.contains("at 300"))
+        assertTrue(reports[0].second.contains("at 200"))
+        assertTrue(reports[1].second.contains("at 300"))
     }
 
     @Test
@@ -185,10 +192,32 @@ class NativeCrashDetectorDeathLivenessTest {
     }
 
     @Test
-    fun `the raw platform description never reaches the message`() {
+    fun `the raw platform description never reaches the message or the context`() {
         val reports = reports(
             record(signaled, 100L, "OEM killer said something verbose", importance = Rapi.IMPORTANCE_CACHED))
-        assertFalse(reports.single().message!!.contains("OEM killer"))
-        assertFalse(reports.single().message!!.contains("verbose"))
+        val (carrier, context) = reports.single()
+        assertFalse(carrier.message!!.contains("OEM killer"))
+        assertFalse(carrier.message!!.contains("verbose"))
+        assertFalse(context.contains("OEM killer"))
+        assertFalse(context.contains("verbose"))
+    }
+
+    @Test
+    fun `the message is stable when only the figures differ`() {
+        val a = reports(
+            record(signaled, 100L, importance = Rapi.IMPORTANCE_CACHED, pssKb = 1L, rssKb = 2L))
+            .single().first.message
+        val b = reports(
+            record(signaled, 999L, importance = Rapi.IMPORTANCE_CACHED, pssKb = 33333L, rssKb = 44444L))
+            .single().first.message
+        assertEquals(a, b)
+    }
+
+    @Test
+    fun `the message carries only closed tokens, no variable figures`() {
+        val message = reports(
+            record(signaled, 100L, importance = Rapi.IMPORTANCE_FOREGROUND_SERVICE, pssKb = 45000L, rssKb = 52000L))
+            .single().first.message!!
+        assertFalse("digits in message: $message", message.contains(Regex("\\d")))
     }
 }
