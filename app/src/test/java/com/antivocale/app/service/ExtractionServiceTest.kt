@@ -274,14 +274,16 @@ class ExtractionServiceTest {
     }
 
     @Test
-    fun `malformed update intent over a running revision update fails loud without cancelling the running job`() {
-        // TASK-1365 proof (b): the malformed-payload arm now sits BEFORE
-        // the restart cancel, so a malformed delivery on a held key leaves
-        // the running update untouched while the payload error stays loud
-        // (flagged isRevisionUpdate: the update lane's own failure
-        // surface). The stop is conditional: an unconditional stopSelf
-        // tears the service down and onDestroy cancels every live job,
-        // the exact wound this task closes (pinned by isStoppedBySelf).
+    fun `malformed update intent over a running revision update goes silent without cancelling the running job`() {
+        // TASK-1365 round 2 proof (b, TASK-1374): the malformed-payload arm
+        // sits BEFORE the restart cancel, and on a key held by a running
+        // update it goes SILENT: one log line, no progressState emission,
+        // no notification, no stop. A loud Error flagged isRevisionUpdate
+        // would route into the ViewModel update arms' failure terminal and
+        // strip the RUNNING update's acceptance records (TASK-1374). The
+        // sentinel emission awaited BEFORE the dispatch proves the
+        // collector is live, so the empty poll after it is a real absence
+        // and not a dead subscriber (the replay=0 SharedFlow trap).
         val controller = Robolectric.buildService(ExtractionService::class.java)
         val service = controller.create().get()
         val updateJob = ExtractionService.claimTransferForTest("av-1365-probe", "v1", isRevisionUpdate = true)
@@ -290,9 +292,6 @@ class ExtractionServiceTest {
             ExtractionService.progressState.collect { if (it.modelKey == "av-1365-probe") emissions.add(it) }
         }
         try {
-            // The sentinel proves the collector is subscribed before the
-            // asserted emission (the replay=0 trap): a dead subscriber
-            // would turn the loud-error poll below into a spurious failure.
             ExtractionService.emitProgressForTest(ExtractionService.ExtractionProgress(
                 "av-1365-probe", "v1",
                 com.antivocale.app.data.download.DownloadState.Connecting(""),
@@ -315,20 +314,96 @@ class ExtractionServiceTest {
             assertTrue(
                 "the key stays held by the UPDATE lane",
                 ExtractionService.isRevisionUpdateInFlight("av-1365-probe", "v1"))
-            val seen = emissions.poll(5, java.util.concurrent.TimeUnit.SECONDS)
-            assertNotNull("the malformed payload error must stay loud", seen)
-            val state = seen.downloadState
-            assertTrue("the malformed terminal is an Error, got: $state",
-                state is com.antivocale.app.data.download.DownloadState.Error)
-            assertTrue("the loud error names the malformed payload",
-                (state as com.antivocale.app.data.download.DownloadState.Error).message.contains("malformed"))
-            assertTrue("the loud error speaks the UPDATE lane", seen.isRevisionUpdate)
             assertNull(
-                "no second emission may claim anything launched",
+                "the malformed failure on a held key emits NOTHING (an Error would strip the running update's records)",
                 emissions.poll(500, java.util.concurrent.TimeUnit.MILLISECONDS))
             assertFalse(
                 "the service must not stop on top of a live transfer",
                 Shadows.shadowOf(service).isStoppedBySelf)
+            // The shade's only state is the delivery's own connecting-form
+            // promotion: the silent path posts no ERROR notification for
+            // the keyed id (same guard as the emission absence: one early
+            // return covers both surfaces).
+            val postedUpdateHeld = Shadows.shadowOf(
+                service.getSystemService(android.app.NotificationManager::class.java)
+            ).getNotification(notificationIdForKey("av-1365-probe:v1"))
+            assertNotNull(
+                "the connecting-form promotion of this delivery is present",
+                postedUpdateHeld)
+            assertFalse(
+                "the silent path posts no ERROR notification over the live transfer",
+                postedUpdateHeld.extras.getCharSequence(android.app.Notification.EXTRA_TEXT)
+                    ?.contains("malformed") == true)
+        } finally {
+            collector.cancel()
+            ExtractionService.releaseTransferForTest("av-1365-probe", "v1")
+        }
+    }
+
+    @Test
+    fun `malformed update intent over a running FRESH download goes silent too`() {
+        // TASK-1365 round 2 proof (b2, TASK-1374): the silence covers a key
+        // held by EITHER lane. The holder's lane is irrelevant to the harm:
+        // the loud Error's isRevisionUpdate flag rides the PAYLOAD, so even
+        // over a fresh-held key the emission routes into the update arms'
+        // failure terminal and rewrites that variant's notice and slot.
+        // Sentinel as in proof (b): prove the collector before the
+        // asserted absence.
+        val controller = Robolectric.buildService(ExtractionService::class.java)
+        val service = controller.create().get()
+        val freshJob = ExtractionService.claimTransferForTest("av-1365-probe", "v1", isRevisionUpdate = false)
+        val emissions = java.util.concurrent.LinkedBlockingQueue<ExtractionService.ExtractionProgress>()
+        val collector = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined).launch {
+            ExtractionService.progressState.collect { if (it.modelKey == "av-1365-probe") emissions.add(it) }
+        }
+        try {
+            ExtractionService.emitProgressForTest(ExtractionService.ExtractionProgress(
+                "av-1365-probe", "v1",
+                com.antivocale.app.data.download.DownloadState.Connecting(""),
+                isRevisionUpdate = false))
+            assertNotNull(
+                "the collector must be live before the dispatch (sentinel awaited)",
+                emissions.poll(5, java.util.concurrent.TimeUnit.SECONDS))
+            val malformed = Intent(service, ExtractionService::class.java).apply {
+                putExtra(ExtractionService.EXTRA_MODEL_KEY, "av-1365-probe")
+                putExtra(ExtractionService.EXTRA_VARIANT, "v1")
+                putExtra(ExtractionService.EXTRA_REVISION_UPDATE, true)
+                // No EXTRA_UPDATE_FILES / EXTRA_UPDATE_SHAS: the payload is malformed.
+            }
+            val result = service.onStartCommand(malformed, 0, 1)
+
+            assertEquals(Service.START_NOT_STICKY, result)
+            assertFalse(
+                "the running fresh job must NOT be cancelled by a malformed payload",
+                freshJob.isCancelled)
+            assertTrue(
+                "the key stays held by the FRESH lane",
+                ExtractionService.isTransferInFlight("av-1365-probe", "v1"))
+            assertFalse(
+                "the fresh lane does not hold the key as an update",
+                ExtractionService.isRevisionUpdateInFlight("av-1365-probe", "v1"))
+            assertNull(
+                "the malformed failure on a fresh-held key emits NOTHING (an update-flagged Error would take the update arms)",
+                emissions.poll(500, java.util.concurrent.TimeUnit.MILLISECONDS))
+            assertFalse(
+                "the service must not stop on top of a live transfer",
+                Shadows.shadowOf(service).isStoppedBySelf)
+            // Same shade pin as proof (b): only the connecting-form
+            // promotion of this delivery, never the loud error form. The
+            // counterfactual this guards against (the loud arm deriving the
+            // lane flag from the HOLDER instead of the payload) is
+            // separately excluded by proof (c) pinning the free-key loud
+            // error on the UPDATE lane flag.
+            val postedFreshHeld = Shadows.shadowOf(
+                service.getSystemService(android.app.NotificationManager::class.java)
+            ).getNotification(notificationIdForKey("av-1365-probe:v1"))
+            assertNotNull(
+                "the connecting-form promotion of this delivery is present",
+                postedFreshHeld)
+            assertFalse(
+                "the silent path posts no ERROR notification over the live transfer",
+                postedFreshHeld.extras.getCharSequence(android.app.Notification.EXTRA_TEXT)
+                    ?.contains("malformed") == true)
         } finally {
             collector.cancel()
             ExtractionService.releaseTransferForTest("av-1365-probe", "v1")

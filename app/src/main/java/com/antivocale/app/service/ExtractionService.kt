@@ -366,21 +366,32 @@ class ExtractionService : Service() {
             }
         } else null
         if (revisionUpdateIntent && update == null) {
+            // TASK-1365 round 2 (TASK-1374): on a key held by a LIVE
+            // transfer of EITHER lane the failure goes quiet: one Log.w
+            // line naming the malformed payload and the held key, and
+            // nothing else. No progressState emission: an Error flagged
+            // isRevisionUpdate routes into handleRevisionUpdateProgress'
+            // failure arm, which would strip the RUNNING transfer's
+            // acceptance records and flip its notice; the holder's lane is
+            // irrelevant because the flag rides the PAYLOAD, so even a
+            // fresh-held key would take the update arms. No ERROR
+            // notification either (that is what the loud arm below posts);
+            // the connecting-form promotion above has already touched the
+            // shade with the same KNOWN WINDOW the sibling refusals carry.
+            // No cancel, no stop. On a FREE key the failure stays loud
+            // below, exactly as before the task.
+            if (activeJobs.containsKey(key)) {
+                Log.w(TAG, "Malformed revision-update extras for $key: a transfer is in flight, refusing silently")
+                return START_NOT_STICKY
+            }
             _progressState.tryEmit(ExtractionProgress(
                 modelKey, variant,
                 DownloadState.Error("malformed revision-update extras; refusing to run"),
                 isRevisionUpdate = true))
             updateNotificationFromState(key, DownloadState.Error(
                 "malformed revision-update extras; refusing to run"))
-            // TASK-1365: the failure stays loud even when the key is held
-            // by a running transfer, and that transfer is exactly why the
-            // stop is conditional: stopSelf here would tear the service
-            // down and onDestroy would cancel every live job (the job
-            // finally's own idle rule, applied to this arm). KNOWN WINDOW
-            // (review 2026-12-29): on a held key the Error notification
-            // below overwrites the live transfer's shade, and it heals only
-            // at that transfer's NEXT state emission, the same shape the
-            // fresh-lane refusal's KNOWN WINDOW documents.
+            // The idle rule of the job finally, applied to this arm: with
+            // nothing else running the loud failure stops the service.
             if (activeJobs.isEmpty()) stopSelf(lastStartId)
             return START_NOT_STICKY
         }

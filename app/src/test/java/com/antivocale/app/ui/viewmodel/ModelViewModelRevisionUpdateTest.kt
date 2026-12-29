@@ -30,16 +30,19 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.robolectric.Robolectric
 
 /**
  * TASK-1226 slice 3 (AC#4, ACCETTARE): the ViewModel half of the update
@@ -454,6 +457,86 @@ class ModelViewModelRevisionUpdateTest : ViewModelTeardownTest() {
 
         await("the retry dispatch") { updateIntents().size >= 2 }
         awaitNotice("$entryId/$variantName") { it is RevisionNoticeUi.InProgress }
+    }
+
+    @Test
+    fun `a malformed update dispatch over the running update leaves the notice and records intact`() = runVmTest {
+        // TASK-1365 round 2 / TASK-1374, the ViewModel-level view of the
+        // service's silent refusal: the REAL service onStartCommand runs
+        // here (Robolectric) against a key claimed the same way the service
+        // claims at job launch, while the REAL ViewModel collector is
+        // subscribed on progressState. A benign update-lane Downloading
+        // emission first proves the collector is live AND the update arms
+        // run (the slot write lands). The malformed dispatch must then emit
+        // NOTHING: the InProgress notice and the tap's acceptance records
+        // survive a real-time window with the scheduler advanced inside it,
+        // exactly the state the old loud Error destroyed (the failure arm
+        // ran finishRevisionUpdate and stripped the running update's
+        // records).
+        installVariant()
+        viewModel = buildViewModel()
+        // The VM's init launches (the progressState collector included)
+        // ride the Main test scheduler: run them to their suspension
+        // points BEFORE the first emission, or the replay=0 flow drops it
+        // silently (the very trap TASK-1371 filed against the retry test).
+        testDispatcher.scheduler.runCurrent()
+        testDispatcher.scheduler.runCurrent()
+        val drifted = mapOf("encoder.int8.onnx" to RevisionNoticeUi.Drift(newSha, 900_000_000L))
+        RevisionAcceptanceStore.record(dirName, "encoder.int8.onnx", newSha)
+        val noticeKey = "$entryId/$variantName"
+        sharedHolder.notices.update {
+            it + (noticeKey to RevisionNoticeUi.InProgress(drifted, 900_000_000L))
+        }
+        val updateJob = ExtractionService.claimTransferForTest(entryId, variantName, isRevisionUpdate = true)
+        val controller = Robolectric.buildService(ExtractionService::class.java)
+        val service = controller.create().get()
+        try {
+            // Sentinel: the Downloading arm writes the slot through the
+            // real handler, proving both subscription and arm routing.
+            ExtractionService.emitProgressForTest(ExtractionService.ExtractionProgress(
+                modelKey = entryId, variant = variantName,
+                downloadState = DownloadState.Downloading(0, 100, 50f),
+                isRevisionUpdate = true))
+            await("the sentinel slot write") {
+                viewModel.catalogStates.value[entryId]
+                    ?.variantDownloadStates?.get(variantName)?.isDownloading == true
+            }
+
+            val malformed = Intent(service, ExtractionService::class.java).apply {
+                putExtra(ExtractionService.EXTRA_MODEL_KEY, entryId)
+                putExtra(ExtractionService.EXTRA_VARIANT, variantName)
+                putExtra(ExtractionService.EXTRA_REVISION_UPDATE, true)
+                // No EXTRA_UPDATE_FILES / EXTRA_UPDATE_SHAS: the payload is malformed.
+            }
+            service.onStartCommand(malformed, 0, 1)
+
+            // A bounded real-time window with the scheduler advanced
+            // inside it: the loud emission this test rules out is a
+            // synchronous tryEmit on the caller thread, so its first
+            // scheduler runs carry all the discriminating power; the
+            // rest of the window is defensive slack.
+            val deadline = System.nanoTime() + 250_000_000L
+            while (System.nanoTime() < deadline) {
+                testDispatcher.scheduler.runCurrent()
+                Thread.sleep(20)
+            }
+            assertTrue(
+                "the InProgress notice survives the silent refusal",
+                viewModel.revisionNotices.value[noticeKey] is RevisionNoticeUi.InProgress)
+            assertEquals(
+                "the tap's acceptance records survive the silent refusal",
+                mapOf("encoder.int8.onnx" to listOf(newSha)),
+                RevisionAcceptanceStore.acceptedFor(dirName))
+            assertFalse(
+                "the running update job is not cancelled",
+                updateJob.isCancelled)
+        } finally {
+            // Release the claim BEFORE the destroy: onDestroy cancels
+            // every claim in the companion map, and the cancel-state pin
+            // above reads the claim's own job.
+            ExtractionService.releaseTransferForTest(entryId, variantName)
+            controller.destroy()
+        }
     }
 
     @Test
