@@ -185,6 +185,13 @@ class ModelViewModel @Inject constructor(
     // so the existing manual test constructions stay unchanged; Hilt
     // ignores the default and injects the singleton.
     private val modelsSurfaceState: ModelsSurfaceState = ModelsSurfaceState(),
+    // TASK-1346: the revision notices' storage, lifted out of the
+    // ViewModel-private field so the debug SPI's plant op writes the SAME
+    // state the gesture writes (the ModelsSurfaceState precedent: a
+    // receiver cannot inject an activity-scoped HiltViewModel). Defaulted
+    // so the manual test constructions stay unchanged; Hilt ignores the
+    // default and injects the singleton.
+    private val revisionNoticesState: RevisionNoticesState = RevisionNoticesState(),
     // TASK-1226 slice 3: the revision probe's executor seam. Defaulted LAST
     // so the existing manual test constructions stay unchanged; Hilt
     // ignores the default and injects the AppModule-provided singleton
@@ -195,15 +202,18 @@ class ModelViewModel @Inject constructor(
     // ==================== TASK-1226 slice 3: revision notices ====================
 
     /**
-     * The probe verdicts the Models tab renders, keyed "$entryId/$variantName".
-     * MEMORY-ONLY by contract (the slice-2 handoff: no persisted trace of
-     * the probing; after a process restart the indicator is gone until the
-     * user taps the gesture again). Written by [checkCatalogRevisions] and
-     * the update state machine; the acceptance BASELINE (what keeps
-     * loading) lives in [RevisionAcceptanceStore], never here.
+     * The probe verdicts the Models tab renders, keyed "$entryId/$variantName",
+     * exposed from [RevisionNoticesState.notices], the ONE storage (written
+     * by [checkCatalogRevisions], the update state machine, and the debug
+     * SPI's TASK-1346 plant; see the holder's KDoc for why the storage is
+     * process-lifetime). MEMORY-ONLY by contract (the slice-2 handoff: no
+     * persisted trace of the probing; after a process restart the indicator
+     * is gone until the user taps the gesture again); the acceptance
+     * BASELINE (what keeps loading) lives in [RevisionAcceptanceStore],
+     * never here.
      */
-    private val _revisionNotices = MutableStateFlow<Map<String, RevisionNoticeUi>>(emptyMap())
-    val revisionNotices: StateFlow<Map<String, RevisionNoticeUi>> = _revisionNotices.asStateFlow()
+    val revisionNotices: StateFlow<Map<String, RevisionNoticeUi>> =
+        revisionNoticesState.notices.asStateFlow()
 
     /** True while the gesture's sweep is in flight (drives the row's spinner). */
     private val _checkingUpdates = MutableStateFlow(false)
@@ -259,7 +269,7 @@ class ModelViewModel @Inject constructor(
                         }
                     }
                 }
-                _revisionNotices.value = fresh
+                revisionNoticesState.notices.value = fresh
             } finally {
                 _checkingUpdates.value = false
             }
@@ -304,7 +314,7 @@ class ModelViewModel @Inject constructor(
         // The offer AND the failed notice both carry the tap's payload:
         // Riprova re-enters through this same function (F1: a Failed-only
         // cast made the retry button a silent no-op).
-        val (drifted, sizeBytes) = when (val n = _revisionNotices.value[key]) {
+        val (drifted, sizeBytes) = when (val n = revisionNoticesState.notices.value[key]) {
             is RevisionNoticeUi.Available -> n.drifted to n.sizeBytes
             is RevisionNoticeUi.Failed -> n.drifted to n.sizeBytes
             else -> return
@@ -324,7 +334,7 @@ class ModelViewModel @Inject constructor(
         // delete the just-written records while job B still downloads -
         // the TASK-1222 loop this slice exists to close.
         if (!revisionUpdatesInFlight.add(key)) return
-        _revisionNotices.update {
+        revisionNoticesState.notices.update {
             it + (key to RevisionNoticeUi.InProgress(drifted, sizeBytes))
         }
         updateEntry(entryId) {
@@ -360,7 +370,7 @@ class ModelViewModel @Inject constructor(
             }.onFailure { e ->
                 Log.w(TAG, "revision-update dispatch failed for $key", e)
                 revisionUpdatesInFlight.remove(key)
-                _revisionNotices.update {
+                revisionNoticesState.notices.update {
                     it + (key to RevisionNoticeUi.Failed(drifted, sizeBytes, e.message))
                 }
             }
@@ -377,14 +387,14 @@ class ModelViewModel @Inject constructor(
         // Captured BEFORE the async launch (finishRevisionUpdate's own
         // rule): a concurrent gesture sweep could otherwise swap the
         // notice between the tap and the IO body's read.
-        val drifted = when (val n = _revisionNotices.value[key]) {
+        val drifted = when (val n = revisionNoticesState.notices.value[key]) {
             is RevisionNoticeUi.Failed -> n.drifted
             is RevisionNoticeUi.Available -> n.drifted
             else -> emptyMap()
         }
         viewModelScope.launch(Dispatchers.IO) {
             removeRevisionRecords(entryId, variantName, drifted)
-            _revisionNotices.update { it - key }
+            revisionNoticesState.notices.update { it - key }
         }
     }
 
@@ -1111,7 +1121,7 @@ class ModelViewModel @Inject constructor(
             }
             is DownloadState.Complete -> {
                 revisionUpdatesInFlight.remove(key)
-                _revisionNotices.update { it - key }
+                revisionNoticesState.notices.update { it - key }
                 updateEntry(entryId) {
                     it.copy(
                         downloadedVariants = it.downloadedVariants + variantName,
@@ -1149,13 +1159,13 @@ class ModelViewModel @Inject constructor(
         followUp: (Map<String, RevisionNoticeUi.Drift>, Long?) -> RevisionNoticeUi,
         detectPartial: Boolean,
     ) {
-        val previous = _revisionNotices.value[key] as? RevisionNoticeUi.InProgress
+        val previous = revisionNoticesState.notices.value[key] as? RevisionNoticeUi.InProgress
         val drift = previous?.drifted ?: emptyMap()
         viewModelScope.launch(Dispatchers.IO) {
             removeRevisionRecords(entryId, variantName, drift)
         }
         revisionUpdatesInFlight.remove(key)
-        _revisionNotices.update {
+        revisionNoticesState.notices.update {
             it + (key to followUp(drift, previous?.sizeBytes))
         }
         updateEntry(entryId) {

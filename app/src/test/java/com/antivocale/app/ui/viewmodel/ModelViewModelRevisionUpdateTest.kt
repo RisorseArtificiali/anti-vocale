@@ -12,6 +12,8 @@ import com.antivocale.app.data.download.RevisionAcceptanceStore
 import com.antivocale.app.data.download.RevisionProbe
 import com.antivocale.app.data.download.RevisionProbeClient
 import com.antivocale.app.service.ExtractionService
+import com.antivocale.app.testing.FailLoudExternalImporter
+import com.antivocale.app.testing.TestSpiOps
 import com.antivocale.app.testing.await
 import com.antivocale.app.testing.attachBundledCatalog
 import com.antivocale.app.testing.mockStrContext
@@ -68,6 +70,8 @@ class ModelViewModelRevisionUpdateTest : ViewModelTeardownTest() {
 
     private val applicationScope = register(CoroutineScope(SupervisorJob()))
     private val recordsProvider = FakeExternalRecordsProvider()
+    /** TASK-1346: the holder the ViewModel and the plant op must SHARE. */
+    private val sharedHolder = RevisionNoticesState()
     private lateinit var fakePrefs: FakePreferencesManager
     private lateinit var viewModel: ModelViewModel
 
@@ -133,6 +137,7 @@ class ModelViewModelRevisionUpdateTest : ViewModelTeardownTest() {
             silentModelDemoter = SilentModelDemoter(fakePrefs),
             modelActivator = ModelActivator(fakePrefs, SilentModelDemoter(fakePrefs), ExternalModelStore(fakePrefs), staticRegistry()),
             applicationScope = applicationScope,
+            revisionNoticesState = sharedHolder,
             revisionProbeClient = probeClient,
         ))
     }
@@ -188,6 +193,48 @@ class ModelViewModelRevisionUpdateTest : ViewModelTeardownTest() {
         // files cost nothing (hard-linked by the runner).
         assertEquals(900_000_000L, available.sizeBytes)
         // Nothing was recorded and nothing dispatched by the gesture itself.
+        assertTrue(RevisionAcceptanceStore.acceptedFor(dirName).isEmpty())
+        assertTrue(updateIntents().isEmpty())
+    }
+
+    @Test
+    fun `the gesture's verdicts land in the shared holder the plant op writes`() = runVmTest {
+        installVariant()
+        viewModel = buildViewModel()
+        stubDriftedEncoder()
+
+        viewModel.checkCatalogRevisions()
+
+        awaitNotice("$entryId/$variantName") { it is RevisionNoticeUi.Available }
+        // TASK-1346: the gesture writes the process-lifetime holder the
+        // debug SPI plants through, not a ViewModel-private map (a private
+        // field would strand the plant beside a parallel gesture state).
+        val fromHolder = sharedHolder.notices.value["$entryId/$variantName"]
+        assertTrue(fromHolder is RevisionNoticeUi.Available)
+        assertEquals(900_000_000L, (fromHolder as RevisionNoticeUi.Available).sizeBytes)
+        assertEquals(newSha, fromHolder.drifted["encoder.int8.onnx"]!!.sha256)
+    }
+
+    @Test
+    fun `a planted notice surfaces through the ViewModel's exposed flow`() = runVmTest {
+        installVariant()
+        viewModel = buildViewModel()
+        val ops = TestSpiOps(
+            fakePrefs, ExternalModelStore(fakePrefs), FailLoudExternalImporter,
+            appContext = mockContext, revisionNotices = sharedHolder)
+
+        val ack = ops.handle("revision_plant",
+            key = "encoder.int8.onnx", value = variantName, entry = entryId,
+            sha256 = "b".repeat(64), size = "5")
+
+        // The SAME state, observed from the UI side: the exposed flow the
+        // Models tab renders carries the planted offer.
+        await("the planted notice in the exposed flow") {
+            viewModel.revisionNotices.value["$entryId/$variantName"] is RevisionNoticeUi.Available
+        }
+        // And the plant wrote NOTHING else (AC#2): no acceptance records,
+        // no update dispatch; the tap alone runs the production flow.
+        assertTrue(ack, ack.contains("\"planted\":true"))
         assertTrue(RevisionAcceptanceStore.acceptedFor(dirName).isEmpty())
         assertTrue(updateIntents().isEmpty())
     }

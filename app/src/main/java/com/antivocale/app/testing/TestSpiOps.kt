@@ -14,6 +14,7 @@ import com.antivocale.app.data.PreferencesManager
 import com.antivocale.app.data.SettingsBackupTransfer
 import com.antivocale.app.data.SettingsBackupTransfer.ImportOutcome
 import com.antivocale.app.transcription.preCopyGateForSelectedBackend
+import com.antivocale.app.data.download.RevisionProbe
 import com.antivocale.app.data.prefsOrDefault
 import com.antivocale.app.data.resetVoiceNoteWatermark
 import com.antivocale.app.data.voiceNoteDetectionEnabled
@@ -32,6 +33,7 @@ import com.antivocale.app.ui.theme.ThemeType
 import com.antivocale.app.ui.DeviceFitSuggestion
 import com.antivocale.app.ui.onboarding.TourStep
 import com.antivocale.app.ui.onboarding.TourStepState
+import com.antivocale.app.ui.components.RevisionNoticeUi
 import com.antivocale.app.ui.viewmodel.deriveExternalModelsState
 import com.antivocale.app.util.DeviceCompatibility
 import com.antivocale.app.util.MarkdownExport
@@ -44,6 +46,7 @@ import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.update
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicBoolean
@@ -156,6 +159,12 @@ internal class TestSpiOps(
      *  delete's own path. Debug receiver passes the singleton; null under
      *  the shared unit fakes, which then simply do not arm anything. */
     private val orphanSweeper: com.antivocale.app.data.StagedAudioOrphanSweeper? = null,
+    /** TASK-1346: the revision notices holder (op=revision_plant /
+     *  op=revision_state), the SAME storage the ModelViewModel's gesture
+     *  and update state machine write. Debug receiver passes the
+     *  singleton; null under the shared unit fakes answers the
+     *  not-wired error envelope. */
+    private val revisionNotices: com.antivocale.app.ui.viewmodel.RevisionNoticesState? = null,
 ) {
     /** TASK-974: the record_delete op runs the shared delete semantics over
      *  the same store+preferences pair every other op uses. */
@@ -172,6 +181,8 @@ internal class TestSpiOps(
         mode: String? = null,
         licence: String? = null,
         streaming: String? = null,
+        sha256: String? = null,
+        size: String? = null,
     ): String = runCatching {
         when (op) {
             OP_GET -> get()
@@ -232,6 +243,8 @@ internal class TestSpiOps(
             OP_SHARE_URI_SHAPE -> shareUriShape()
             OP_DIALOG -> dialogOp(value, entry)
             OP_TOUR -> tourOp(value)
+            OP_REVISION_PLANT -> revisionPlant(entry, value, key, sha256, size)
+            OP_REVISION_STATE -> revisionStateRead(entry, value)
             OP_HELP -> help()
             else -> help(error = if (op == null) null else "unknown op '$op'")
         }
@@ -3437,6 +3450,151 @@ internal class TestSpiOps(
         return JSONObject().put("op", OP_NOTIFICATIONS).put("count", array.length()).put("items", array).toString()
     }
 
+    /**
+     * TASK-1346 (op=revision_plant): the device-leg seeder for the TASK-1226
+     * update flow. Plants, for an INSTALLED variant, the SAME Available
+     * notice shape the Models-tab gesture writes when the probe finds drift
+     * (byte-parity with probeVariant: the Drift carries the declared REMOTE
+     * size only, and the pin fallback feeds just the offer's summed figure),
+     * written into the process-lifetime holder the ModelViewModel exposes.
+     * The op deliberately does NOTHING else: no acceptance records, no
+     * staging twin, no service dispatch (the task's AC#2; the Aggiorna tap
+     * runs the production flow untouched). Eligibility is deliberately
+     * narrower than the gesture's skip set: the installed-dir guard mirrors
+     * the gesture's own derivation, but the plant does not skip deprecated
+     * or requiresAuth variants (none exist in today's catalog; if they
+     * return, grow the model_download-style refusal). Every refusal answers
+     * its own error envelope, never a hollow ok: the shared catalog guard,
+     * the installed check, the file-in-variant check (the runner resolves
+     * download urls per catalog file, so a name it does not know can only
+     * dead-end), the sha and size forms, and a plant over an in-flight
+     * update (the completion collector writes terminal states under the
+     * same key). usage: op=revision_plant entry=<catalog id>
+     * value=<variant name> key=<file name> sha256=<64-hex> [size=<bytes>].
+     */
+    private fun revisionPlant(
+        entry: String?, variant: String?, file: String?, sha256: String?, size: String?,
+    ): String {
+        // Six refusals share one envelope shape; a local builder keeps the
+        // usage text and the op tag in exactly one place.
+        fun refuse(message: String): String =
+            JSONObject().put("op", OP_REVISION_PLANT).put("error", message).toString()
+        val holder = revisionNotices
+            ?: throw IllegalArgumentException("revision notices not wired (debug receiver passes the holder)")
+        validateCatalogVariant(OP_REVISION_PLANT, entry, variant)?.let { return it }
+        val entryId = entry ?: error("validated")
+        val variantName = variant ?: error("validated")
+        if (file.isNullOrBlank() || sha256.isNullOrBlank()) {
+            return refuse("usage: op=revision_plant entry=<catalog id> value=<variant name> " +
+                "key=<file name> sha256=<64-hex> [size=<bytes>]")
+        }
+        val sha = RevisionProbe.parseContentSha256(sha256)
+            ?: return refuse("malformed sha256 (expect exactly 64 hex characters, case-insensitive)")
+        val explicitSize = size?.let { declared ->
+            declared.toLongOrNull()?.takeIf { it > 0 }
+                ?: return refuse("malformed size '$declared' (expect a positive byte count)")
+        }
+        val context = requireContext(OP_REVISION_PLANT)
+        val catalogEntry = com.antivocale.app.data.catalog.BundledCatalog.byId(entryId) ?: error("validated")
+        val resolved = catalogEntry.variant(variantName) ?: error("validated")
+        val storage = File(context.filesDir, catalogEntry.storageDir ?: catalogEntry.id)
+        if (resolved.dirName.isEmpty() || !File(storage, resolved.dirName).isDirectory) {
+            return refuse("variant '$entryId/$variantName' is not installed (the update flow " +
+                "only serves installed variants; download it first)")
+        }
+        val catalogFile = resolved.files.firstOrNull { it.name == file }
+            ?: return refuse("variant '$variantName' has no catalog file '$file' (key must name " +
+                "one of the variant's pinned files)")
+        val noticeKey = RevisionNoticeUi.key(entryId, variantName)
+        // Byte-parity with probeVariant: the Drift's size is the declared
+        // REMOTE figure only (null when the caller passes none), while the
+        // offer's byte figure falls back to the catalog pin exactly as the
+        // gesture sums it; a pin with no size renders the no-size offer
+        // rather than a fabricated figure.
+        val offerSize = explicitSize ?: catalogFile.size
+        // The in-flight refusal rides INSIDE the CAS: an Aggiorna tap landing
+        // between a separate check and a plain write would clobber the
+        // InProgress notice the production state machine just wrote (review
+        // finding); a CAS retry re-runs the lambda, so the flag cannot go
+        // stale.
+        var refusedInFlight = false
+        holder.notices.update { cur ->
+            // Reset per attempt: a CAS retry after a lost race must not read
+            // a refusal the winning attempt did not take.
+            refusedInFlight = cur[noticeKey] is RevisionNoticeUi.InProgress
+            if (refusedInFlight) {
+                cur
+            } else {
+                cur + (noticeKey to RevisionNoticeUi.Available(
+                    mapOf(file to RevisionNoticeUi.Drift(sha, explicitSize)), offerSize))
+            }
+        }
+        if (refusedInFlight) {
+            return refuse("an update is in flight for '$entryId/$variantName' (op=revision_state " +
+                "reports it); plant again after the update terminates")
+        }
+        return JSONObject().put("op", OP_REVISION_PLANT)
+            .put("planted", true)
+            .put("entry", entryId)
+            .put("variant", variantName)
+            .put("file", file)
+            .put("sha256", sha)
+            .put("sizeBytes", offerSize ?: JSONObject.NULL)
+            .put("note", "the offer is live on the Models tab; Aggiorna runs the real download, " +
+                "verification and swap; a sha the branch bytes will not match fails verification " +
+                "with the installed revision intact; memory-only like the gesture (a sweep or a " +
+                "process restart drops the plant)")
+            .toString()
+    }
+
+    /**
+     * TASK-1346 (op=revision_state): the read arm beside the planter: the
+     * variant's update-state readback from the same holder the plant writes
+     * and the gesture rebuilds. state none | available | in_progress |
+     * failed, the drifted files with their shas and sizes, the offer's byte
+     * figure, and the failure's own cause on the failed state (the
+     * honest-text rule). usage: op=revision_state entry=<catalog id>
+     * value=<variant name>.
+     */
+    private fun revisionStateRead(entry: String?, variant: String?): String {
+        val holder = revisionNotices
+            ?: throw IllegalArgumentException("revision notices not wired (debug receiver passes the holder)")
+        validateCatalogVariant(OP_REVISION_STATE, entry, variant)?.let { return it }
+        val entryId = entry ?: error("validated")
+        val variantName = variant ?: error("validated")
+        val json = JSONObject().put("op", OP_REVISION_STATE)
+            .put("variant", "$entryId/$variantName")
+        when (val n = holder.notices.value[RevisionNoticeUi.key(entryId, variantName)]) {
+            // The none arm keeps the response shape uniform (sizeBytes and
+            // drifted always present) so a device script can index either
+            // key without checking state first.
+            null -> json.put("state", "none")
+                .put("sizeBytes", JSONObject.NULL)
+                .put("drifted", JSONArray())
+            is RevisionNoticeUi.Available -> json.put("state", "available")
+                .put("sizeBytes", n.sizeBytes ?: JSONObject.NULL)
+                .put("drifted", driftedJson(n.drifted))
+            is RevisionNoticeUi.InProgress -> json.put("state", "in_progress")
+                .put("sizeBytes", n.sizeBytes ?: JSONObject.NULL)
+                .put("drifted", driftedJson(n.drifted))
+            is RevisionNoticeUi.Failed -> json.put("state", "failed")
+                .put("sizeBytes", n.sizeBytes ?: JSONObject.NULL)
+                .put("drifted", driftedJson(n.drifted))
+                .put("message", n.message ?: JSONObject.NULL)
+        }
+        return json.toString()
+    }
+
+    private fun driftedJson(drifted: Map<String, RevisionNoticeUi.Drift>): JSONArray =
+        JSONArray().apply {
+            drifted.forEach { (name, drift) ->
+                put(JSONObject()
+                    .put("file", name)
+                    .put("sha256", drift.sha256)
+                    .put("sizeBytes", drift.remoteSize ?: JSONObject.NULL))
+            }
+        }
+
     /** One guard for the context-requiring ops (message and rationale live here once). */
     private fun requireContext(op: String): android.content.Context =
         appContext ?: error("$op requires a Context (debug receiver only)")
@@ -3632,6 +3790,10 @@ internal class TestSpiOps(
         /** TASK-365: dispatch a catalog model download (the UI confirm dialog's
          *  action, scriptable: entry=<catalog id> value=<variant name>). */
         const val OP_MODEL_DOWNLOAD = "model_download"
+        /** TASK-1346: the revision-notice planter (debug device leg). */
+        const val OP_REVISION_PLANT = "revision_plant"
+        /** TASK-1346: the variant's update-state readback. */
+        const val OP_REVISION_STATE = "revision_state"
         /** TASK-870's lesson: the Orphaned/Clear affordance had no scriptable
          *  path, so its device trial fell back to UI taps (which synthetic
          *  input cannot reach on the Compose button). Mirrors model_download's
@@ -3784,7 +3946,7 @@ internal class TestSpiOps(
          * both are intercepted receiver-side before handle() runs, so they
          * live in the receiver's own table.
          */
-        val OPS = listOf(OP_GET, OP_SET, OP_RECORDS, OP_RECORD_DELETE, OP_IDENTITY_CACHE, OP_IMPORT, OP_IMPORT_STATE, OP_IMPORT_CANCEL, OP_IMPORT_RETRY, OP_NOTIFY_MEMORY_ERROR, OP_CLIPBOARD, OP_NOTIFICATIONS, OP_RAM_TIER, OP_MODELS_STATE, OP_UNLOAD, OP_VOICE_NOTE_STATE, OP_MODEL_DOWNLOAD, OP_CLEAR_ORPHANED, OP_BUNDLE_EXPORT, OP_BUNDLE_IMPORT, OP_MODEL_PRESENT, OP_BACKUP_EXPORT, OP_BACKUP_IMPORT, OP_SEARCH, OP_LOG, OP_LOG_READ, OP_LOG_DELETE, OP_VOICE_NOTE_WATERMARK_RESET, OP_VOICE_NOTE_SIMULATE, OP_NOTIFY_TEXT, OP_NOTIFY_ROW, OP_BUBBLE_SPIKE, OP_DECODE_PROBE, OP_DECODE_PROBE2, OP_DECODE_PROBE2_STATE, OP_SESSION_STATE, OP_SESSION_RESUME, OP_SESSION_PAUSE, OP_SESSION_CANCEL, OP_TRANSCRIBE_FILE, OP_RETRANSCRIBE, OP_ASK_PROBE, OP_AUTO_COPY_STATE, OP_RETIRED_MODEL_STATE, OP_RETIRED_MODEL_CHOOSE, OP_EMBED_FILE, OP_WORD_TAP, OP_PLAYBACK_TOGGLE, OP_PLAYBACK_STATE, OP_PLAYBACK_STOP, OP_BENCHMARK, OP_BENCHMARK_STATE, OP_BENCHMARK_CANCEL, OP_TEXT_LINKS, OP_TOAST_READ, OP_SHARE_URI_SHAPE, OP_DIALOG, OP_TOUR, OP_HELP)
+        val OPS = listOf(OP_GET, OP_SET, OP_RECORDS, OP_RECORD_DELETE, OP_IDENTITY_CACHE, OP_IMPORT, OP_IMPORT_STATE, OP_IMPORT_CANCEL, OP_IMPORT_RETRY, OP_NOTIFY_MEMORY_ERROR, OP_CLIPBOARD, OP_NOTIFICATIONS, OP_RAM_TIER, OP_MODELS_STATE, OP_UNLOAD, OP_VOICE_NOTE_STATE, OP_MODEL_DOWNLOAD, OP_CLEAR_ORPHANED, OP_BUNDLE_EXPORT, OP_BUNDLE_IMPORT, OP_MODEL_PRESENT, OP_BACKUP_EXPORT, OP_BACKUP_IMPORT, OP_SEARCH, OP_LOG, OP_LOG_READ, OP_LOG_DELETE, OP_VOICE_NOTE_WATERMARK_RESET, OP_VOICE_NOTE_SIMULATE, OP_NOTIFY_TEXT, OP_NOTIFY_ROW, OP_BUBBLE_SPIKE, OP_DECODE_PROBE, OP_DECODE_PROBE2, OP_DECODE_PROBE2_STATE, OP_SESSION_STATE, OP_SESSION_RESUME, OP_SESSION_PAUSE, OP_SESSION_CANCEL, OP_TRANSCRIBE_FILE, OP_RETRANSCRIBE, OP_ASK_PROBE, OP_AUTO_COPY_STATE, OP_RETIRED_MODEL_STATE, OP_RETIRED_MODEL_CHOOSE, OP_EMBED_FILE, OP_WORD_TAP, OP_PLAYBACK_TOGGLE, OP_PLAYBACK_STATE, OP_PLAYBACK_STOP, OP_BENCHMARK, OP_BENCHMARK_STATE, OP_BENCHMARK_CANCEL, OP_TEXT_LINKS, OP_TOAST_READ, OP_SHARE_URI_SHAPE, OP_DIALOG, OP_TOUR, OP_REVISION_PLANT, OP_REVISION_STATE, OP_HELP)
         /** clipboard op cap: keeps the result string far under the binder limit (TASK-506 class). */
         const val CLIPBOARD_TEXT_CAP = 64 * 1024
 

@@ -71,6 +71,9 @@ class TestSpiReceiver : BroadcastReceiver() {
     // TASK-1159: op=models_state reads the device-fit chip selection from
     // the same process-singleton holder the Model tab's ViewModel exposes.
     @Inject lateinit var modelsSurfaceState: com.antivocale.app.ui.viewmodel.ModelsSurfaceState
+    // TASK-1346: op=revision_plant / op=revision_state ride the SAME holder
+    // the ModelViewModel's gesture and update state machine write.
+    @Inject lateinit var revisionNoticesState: com.antivocale.app.ui.viewmodel.RevisionNoticesState
     // TASK-984: op=import dispatches on the process-lifetime scope instead of
     // holding the broadcast window for a multi-minute download (two am_kills
     // at ~300s were the evidence; see TestSpiOps' asyncImportScope KDoc).
@@ -105,6 +108,10 @@ class TestSpiReceiver : BroadcastReceiver() {
         /** Schema-1 index-metadata transport for op=import (TASK-912 parity). */
         const val EXTRA_LICENCE = "licence"
         const val EXTRA_STREAMING = "streaming"
+        /** TASK-1346: op=revision_plant's declared revision fingerprint and
+         *  optional byte size (the drifted file's remote figures). */
+        const val EXTRA_SHA256 = "sha256"
+        const val EXTRA_SIZE = "size"
 
         /** TASK-486: navigation destination; required by op=nav. */
         const val EXTRA_DEST = "dest"
@@ -264,6 +271,7 @@ class TestSpiReceiver : BroadcastReceiver() {
         for (bookkeeping in arrayOf(
             EXTRA_OP, EXTRA_KEY, EXTRA_VALUE, EXTRA_ENTRY, EXTRA_URL, EXTRA_FAMILY,
             EXTRA_MODEL_TYPE, EXTRA_DEST, EXTRA_SCROLL, EXTRA_LICENCE, EXTRA_STREAMING,
+            EXTRA_SHA256, EXTRA_SIZE,
         )) {
             forwarded.removeExtra(bookkeeping)
         }
@@ -475,6 +483,9 @@ class TestSpiReceiver : BroadcastReceiver() {
             // TASK-1159: op=models_state's chip-selection read (the
             // ModelsSurfaceState holder the ModelViewModel also exposes).
             fitFilterOn = { modelsSurfaceState.fitFilterOn.value },
+            // TASK-1346: the revision-notice holder the plant op writes and
+            // the read arm reads (the same storage the gesture writes).
+            revisionNotices = revisionNoticesState,
             // TASK-1335: log_delete arms the History delete's own deferred
             // orphan sweep (the singleton, never a receive-local scope: the
             // grace outlives the broadcast window by design).
@@ -513,7 +524,8 @@ class TestSpiReceiver : BroadcastReceiver() {
                     // handle() answers every request with JSON, errors included.
                     ops.handle(
                         op, key, value, entry, url, family, modelType, intent.getStringExtra(EXTRA_MODE),
-                        intent.getStringExtra(EXTRA_LICENCE), intent.getStringExtra(EXTRA_STREAMING))
+                        intent.getStringExtra(EXTRA_LICENCE), intent.getStringExtra(EXTRA_STREAMING),
+                        intent.getStringExtra(EXTRA_SHA256), intent.getStringExtra(EXTRA_SIZE))
                 }
                 // PendingResult setters, the goAsync-sanctioned API for this
                 // async window: onReceive has already returned and we are on IO.
