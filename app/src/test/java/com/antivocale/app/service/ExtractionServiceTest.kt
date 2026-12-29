@@ -207,6 +207,183 @@ class ExtractionServiceTest {
         }
     }
 
+    // ---- TASK-1365: the update-over-update refusal and the early malformed arm ----
+
+    @Test
+    fun `update intent over a running revision update refuses without touching the running job`() {
+        // TASK-1365 proof (a): a second update dispatch on a key held by a
+        // running update job cancels nothing and launches nothing; the
+        // running update keeps its claim and reaches its own outcome (the
+        // pre-task order cancelled the holder at the restart cancel before
+        // this lane had a refusal at all). The refusal emits NOTHING: a
+        // progressState Error flagged isRevisionUpdate would route into the
+        // ViewModel update arms' failure terminal and strip the RUNNING
+        // update's acceptance records, so the only trace is the log line.
+        // The sentinel emission awaited BEFORE the dispatch proves the
+        // collector is live, so the empty poll after it is a real absence
+        // and not a dead subscriber (the replay=0 SharedFlow trap: an
+        // unsubscribed flow drops the emission silently).
+        val controller = Robolectric.buildService(ExtractionService::class.java)
+        val service = controller.create().get()
+        val updateJob = ExtractionService.claimTransferForTest("av-1365-probe", "v1", isRevisionUpdate = true)
+        val emissions = java.util.concurrent.LinkedBlockingQueue<ExtractionService.ExtractionProgress>()
+        val collector = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined).launch {
+            ExtractionService.progressState.collect { if (it.modelKey == "av-1365-probe") emissions.add(it) }
+        }
+        try {
+            ExtractionService.emitProgressForTest(ExtractionService.ExtractionProgress(
+                "av-1365-probe", "v1",
+                com.antivocale.app.data.download.DownloadState.Connecting(""),
+                isRevisionUpdate = true))
+            assertNotNull(
+                "the collector must be live before the dispatch (sentinel awaited)",
+                emissions.poll(5, java.util.concurrent.TimeUnit.SECONDS))
+
+            val result = service.onStartCommand(
+                ExtractionService.revisionUpdateIntent(service, "av-1365-probe", "v1",
+                    drifted = mapOf("model.onnx" to "deadbeef1365"),
+                    remoteSizes = mapOf("model.onnx" to 42L)), 0, 1)
+
+            assertEquals(Service.START_NOT_STICKY, result)
+            assertFalse(
+                "the running update job must NOT be cancelled by the refused update dispatch",
+                updateJob.isCancelled)
+            assertTrue(
+                "the key stays held by the UPDATE lane after the refusal",
+                ExtractionService.isRevisionUpdateInFlight("av-1365-probe", "v1"))
+            assertTrue(
+                "the transfer stays in flight after the refusal",
+                ExtractionService.isTransferInFlight("av-1365-probe", "v1"))
+            assertNull(
+                "the refusal emits nothing (an Error would strip the running update's records)",
+                emissions.poll(500, java.util.concurrent.TimeUnit.MILLISECONDS))
+            assertFalse(
+                "the refusal must not stop the service under a live transfer",
+                Shadows.shadowOf(service).isStoppedBySelf)
+            // The claimed job (the CompletableJob the seam builds) still
+            // reaches its own outcome: nothing the service did prevents it.
+            assertTrue(
+                "the running job still reaches its own outcome",
+                (updateJob as kotlinx.coroutines.CompletableJob).complete())
+            assertTrue(updateJob.isCompleted)
+            assertFalse(updateJob.isCancelled)
+        } finally {
+            collector.cancel()
+            ExtractionService.releaseTransferForTest("av-1365-probe", "v1")
+        }
+    }
+
+    @Test
+    fun `malformed update intent over a running revision update fails loud without cancelling the running job`() {
+        // TASK-1365 proof (b): the malformed-payload arm now sits BEFORE
+        // the restart cancel, so a malformed delivery on a held key leaves
+        // the running update untouched while the payload error stays loud
+        // (flagged isRevisionUpdate: the update lane's own failure
+        // surface). The stop is conditional: an unconditional stopSelf
+        // tears the service down and onDestroy cancels every live job,
+        // the exact wound this task closes (pinned by isStoppedBySelf).
+        val controller = Robolectric.buildService(ExtractionService::class.java)
+        val service = controller.create().get()
+        val updateJob = ExtractionService.claimTransferForTest("av-1365-probe", "v1", isRevisionUpdate = true)
+        val emissions = java.util.concurrent.LinkedBlockingQueue<ExtractionService.ExtractionProgress>()
+        val collector = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined).launch {
+            ExtractionService.progressState.collect { if (it.modelKey == "av-1365-probe") emissions.add(it) }
+        }
+        try {
+            // The sentinel proves the collector is subscribed before the
+            // asserted emission (the replay=0 trap): a dead subscriber
+            // would turn the loud-error poll below into a spurious failure.
+            ExtractionService.emitProgressForTest(ExtractionService.ExtractionProgress(
+                "av-1365-probe", "v1",
+                com.antivocale.app.data.download.DownloadState.Connecting(""),
+                isRevisionUpdate = true))
+            assertNotNull(
+                "the collector must be live before the dispatch (sentinel awaited)",
+                emissions.poll(5, java.util.concurrent.TimeUnit.SECONDS))
+            val malformed = Intent(service, ExtractionService::class.java).apply {
+                putExtra(ExtractionService.EXTRA_MODEL_KEY, "av-1365-probe")
+                putExtra(ExtractionService.EXTRA_VARIANT, "v1")
+                putExtra(ExtractionService.EXTRA_REVISION_UPDATE, true)
+                // No EXTRA_UPDATE_FILES / EXTRA_UPDATE_SHAS: the payload is malformed.
+            }
+            val result = service.onStartCommand(malformed, 0, 1)
+
+            assertEquals(Service.START_NOT_STICKY, result)
+            assertFalse(
+                "the running update job must NOT be cancelled by a malformed payload",
+                updateJob.isCancelled)
+            assertTrue(
+                "the key stays held by the UPDATE lane",
+                ExtractionService.isRevisionUpdateInFlight("av-1365-probe", "v1"))
+            val seen = emissions.poll(5, java.util.concurrent.TimeUnit.SECONDS)
+            assertNotNull("the malformed payload error must stay loud", seen)
+            val state = seen.downloadState
+            assertTrue("the malformed terminal is an Error, got: $state",
+                state is com.antivocale.app.data.download.DownloadState.Error)
+            assertTrue("the loud error names the malformed payload",
+                (state as com.antivocale.app.data.download.DownloadState.Error).message.contains("malformed"))
+            assertTrue("the loud error speaks the UPDATE lane", seen.isRevisionUpdate)
+            assertNull(
+                "no second emission may claim anything launched",
+                emissions.poll(500, java.util.concurrent.TimeUnit.MILLISECONDS))
+            assertFalse(
+                "the service must not stop on top of a live transfer",
+                Shadows.shadowOf(service).isStoppedBySelf)
+        } finally {
+            collector.cancel()
+            ExtractionService.releaseTransferForTest("av-1365-probe", "v1")
+        }
+    }
+
+    @Test
+    fun `malformed update intent with no job in flight keeps today's loud behavior`() {
+        // TASK-1365 proof (c): with nothing else running, the malformed
+        // arm behaves exactly as before the move: loud Error emission on
+        // the update lane, nothing launched, and the idle service stops
+        // itself (the stop is unconditional in effect because the map is
+        // empty). A regression pin, green before and after the task.
+        val controller = Robolectric.buildService(ExtractionService::class.java)
+        val service = controller.create().get()
+        val emissions = java.util.concurrent.LinkedBlockingQueue<ExtractionService.ExtractionProgress>()
+        val collector = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined).launch {
+            ExtractionService.progressState.collect { if (it.modelKey == "av-1365-probe") emissions.add(it) }
+        }
+        try {
+            // Sentinel as in test (b): prove the collector before the
+            // asserted emission (the replay=0 trap).
+            ExtractionService.emitProgressForTest(ExtractionService.ExtractionProgress(
+                "av-1365-probe", "v1",
+                com.antivocale.app.data.download.DownloadState.Connecting(""),
+                isRevisionUpdate = true))
+            assertNotNull(
+                "the collector must be live before the dispatch (sentinel awaited)",
+                emissions.poll(5, java.util.concurrent.TimeUnit.SECONDS))
+            val malformed = Intent(service, ExtractionService::class.java).apply {
+                putExtra(ExtractionService.EXTRA_MODEL_KEY, "av-1365-probe")
+                putExtra(ExtractionService.EXTRA_VARIANT, "v1")
+                putExtra(ExtractionService.EXTRA_REVISION_UPDATE, true)
+                // No EXTRA_UPDATE_FILES / EXTRA_UPDATE_SHAS: the payload is malformed.
+            }
+            val result = service.onStartCommand(malformed, 0, 1)
+
+            assertEquals(Service.START_NOT_STICKY, result)
+            assertFalse(
+                "nothing may launch for a malformed payload",
+                ExtractionService.isTransferInFlight("av-1365-probe", "v1"))
+            val seen = emissions.poll(5, java.util.concurrent.TimeUnit.SECONDS)
+            assertNotNull("the malformed payload error stays loud with no job in flight", seen)
+            val state = seen.downloadState
+            assertTrue("the malformed terminal is an Error, got: $state",
+                state is com.antivocale.app.data.download.DownloadState.Error)
+            assertTrue("the loud error speaks the UPDATE lane", seen.isRevisionUpdate)
+            assertTrue(
+                "the idle service still stops itself after the loud failure",
+                Shadows.shadowOf(service).isStoppedBySelf)
+        } finally {
+            collector.cancel()
+        }
+    }
+
     // ---- Pure function tests (no Android framework needed) ----
 
     @Test

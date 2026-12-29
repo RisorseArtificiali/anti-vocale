@@ -341,6 +341,50 @@ class ExtractionService : Service() {
             cancelVariant = variant
         ))
 
+        val revisionUpdateIntent = intent.getBooleanExtra(EXTRA_REVISION_UPDATE, false)
+
+        // TASK-1365: the update payload parses, and a malformed one fails
+        // loud, BEFORE any lane refusal and BEFORE the restart cancel
+        // below, so a malformed delivery never touches a live job (the
+        // old order cancelled the key's holder first and discovered the
+        // unusable payload after: the running update died to an intent
+        // that then launched nothing).
+        val update = if (revisionUpdateIntent) {
+            val files = intent.getStringArrayListExtra(EXTRA_UPDATE_FILES).orEmpty()
+            val shas = intent.getStringArrayListExtra(EXTRA_UPDATE_SHAS).orEmpty()
+            val sizes = intent.getLongArrayExtra(EXTRA_UPDATE_SIZES)
+            if (files.size == shas.size && files.isNotEmpty()) {
+                RevisionUpdateExtras(
+                    drifted = files.indices.associate { files[it] to shas[it] },
+                    remoteSizes = files.indices.associate {
+                        files[it] to sizes?.getOrNull(it)?.takeIf { sz -> sz >= 0 } })
+            } else {
+                // A malformed update payload must FAIL LOUD, never degrade
+                // to the fresh download lane: that lane writes in place
+                // into the live dir, the exact shape this flow forbids.
+                null
+            }
+        } else null
+        if (revisionUpdateIntent && update == null) {
+            _progressState.tryEmit(ExtractionProgress(
+                modelKey, variant,
+                DownloadState.Error("malformed revision-update extras; refusing to run"),
+                isRevisionUpdate = true))
+            updateNotificationFromState(key, DownloadState.Error(
+                "malformed revision-update extras; refusing to run"))
+            // TASK-1365: the failure stays loud even when the key is held
+            // by a running transfer, and that transfer is exactly why the
+            // stop is conditional: stopSelf here would tear the service
+            // down and onDestroy would cancel every live job (the job
+            // finally's own idle rule, applied to this arm). KNOWN WINDOW
+            // (review 2026-12-29): on a held key the Error notification
+            // below overwrites the live transfer's shade, and it heals only
+            // at that transfer's NEXT state emission, the same shape the
+            // fresh-lane refusal's KNOWN WINDOW documents.
+            if (activeJobs.isEmpty()) stopSelf(lastStartId)
+            return START_NOT_STICKY
+        }
+
         // TASK-1359: a fresh-download intent whose key is held by a
         // REVISION-UPDATE job is refused here, at the service, where every
         // dispatch site converges (the ViewModel's own refusal only covers
@@ -359,10 +403,9 @@ class ExtractionService : Service() {
         // for a while, and its cancel action targets the update lane (the
         // shared keyed id has one cancel surface).
         // The extra, not the parsed payload, is the lane discriminator
-        // here because the update extras parse below: a false extra is the
-        // fresh lane exactly (a malformed update payload fails loud below
-        // without ever launching).
-        val revisionUpdateIntent = intent.getBooleanExtra(EXTRA_REVISION_UPDATE, false)
+        // here: a false extra is the fresh lane exactly, and every
+        // true-extra delivery still standing carries a payload the parse
+        // above already validated.
         if (!revisionUpdateIntent && revisionUpdateHoldsKey(key)) {
             Log.w(TAG, "Refusing fresh download of $key: a revision update is in flight")
             _progressState.tryEmit(ExtractionProgress(
@@ -375,38 +418,33 @@ class ExtractionService : Service() {
             return START_NOT_STICKY
         }
 
-        // Only restart if the exact same download is already running
-        activeJobs[key]?.job?.cancel()
-
-        var malformedUpdateExtras = false
-        val update = if (revisionUpdateIntent) {
-            val files = intent.getStringArrayListExtra(EXTRA_UPDATE_FILES).orEmpty()
-            val shas = intent.getStringArrayListExtra(EXTRA_UPDATE_SHAS).orEmpty()
-            val sizes = intent.getLongArrayExtra(EXTRA_UPDATE_SIZES)
-            if (files.size == shas.size && files.isNotEmpty()) {
-                RevisionUpdateExtras(
-                    drifted = files.indices.associate { files[it] to shas[it] },
-                    remoteSizes = files.indices.associate {
-                        files[it] to sizes?.getOrNull(it)?.takeIf { sz -> sz >= 0 } })
-            } else {
-                // A malformed update payload must FAIL LOUD, never degrade
-                // to the fresh download lane: that lane writes in place
-                // into the live dir, the exact shape this flow forbids.
-                malformedUpdateExtras = true
-                null
-            }
-        } else null
-        if (malformedUpdateExtras) {
-            val key = jobKey(modelKey, variant)
-            _progressState.tryEmit(ExtractionProgress(
-                modelKey, variant,
-                DownloadState.Error("malformed revision-update extras; refusing to run"),
-                isRevisionUpdate = true))
-            updateNotificationFromState(key, DownloadState.Error(
-                "malformed revision-update extras; refusing to run"))
-            stopSelf(lastStartId)
+        // TASK-1365: an update dispatch whose key is held by a RUNNING
+        // update job refuses the same way, but silently. The restart
+        // cancel below used to fire unconditionally, so a second update
+        // delivery on a held key (system redelivery, a scripted am
+        // dispatch, any future non-ViewModel site) killed the live swap
+        // mid-flight; that is the same TASK-1222 corruption class the
+        // refusal above closes for the fresh lane. REFUSE, not restart:
+        // the running update is healthy, so there is nothing to replace,
+        // and a replacement would race the staging twins under the same
+        // key. The refusal is a LOG LINE on purpose: no progressState
+        // emission exists that a terminal arm leaves unconsumed (an Error
+        // flagged isRevisionUpdate routes into handleRevisionUpdateProgress'
+        // failure arm, which strips the RUNNING update's acceptance
+        // records; the fresh-lane refusal above emits because the
+        // fresh-lane Error arm is its designed surface). The foreground
+        // promotion above already satisfied the contract for this
+        // delivery, with the same KNOWN WINDOW on the shade.
+        if (revisionUpdateIntent && revisionUpdateHoldsKey(key)) {
+            Log.w(TAG, "Refusing revision update of $key: one is already in flight")
             return START_NOT_STICKY
         }
+
+        // Only restart if the exact same download is already running
+        // (TASK-1365 narrowed the arrivals here to the lanes whose
+        // restart is deliberate: fresh-over-fresh and update-over-fresh;
+        // both update-held lanes refused above).
+        activeJobs[key]?.job?.cancel()
 
         // The claim lifecycle is owned by ONE release site, the job's own
         // finally, which removes by IDENTITY (TASK-1352 review gate): a
