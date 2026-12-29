@@ -325,10 +325,12 @@ class OmniRunnerExecutorTest {
         every { process.waitFor(any(), any<TimeUnit>()) } returns true
         every { process.exitValue() } returns 1
         val (executor, harness) = executorWith(process)
-        // Plant a would-be cache artifact inside the dir the call will use.
+        // Plant a would-be cache artifact inside the dir the call will use
+        // (the SAME identity key production derives: path + length + mtime).
+        val pathKey = modelFile.parentFile!!.absolutePath
+            .replace(Regex("[^A-Za-z0-9._-]"), "_")
         val expected = File(File(cacheDir, "omni_runner_cache"),
-            File(modelFile.absolutePath).parentFile!!.absolutePath
-                .replace(Regex("[^A-Za-z0-9._-]"), "_"))
+            pathKey + "__" + modelFile.length() + "x" + modelFile.lastModified())
         expected.mkdirs()
         File(expected, "compiled.artifact").writeText("half-written")
 
@@ -338,6 +340,41 @@ class OmniRunnerExecutorTest {
         assertEquals(expected.absolutePath, cacheDirFlag(harness.commands))
         assertFalse("the half-written artifact must not survive a failed call",
             File(expected, "compiled.artifact").exists())
+    }
+
+
+    /**
+     * TASK-1339 review round (coordinator PUNTO 1): a revision update or a
+     * delete-and-re-download rewrites the bundle bytes under the SAME path;
+     * the compile cache keyed on the path alone would serve a foreign
+     * binary's artifact (silent wrong text or a crash, invisible to the
+     * wipe-on-failure when the runner exits 0). Same path, rewritten file:
+     * the OLD cache dir must NOT be reused, and must be removed so stale
+     * identities never accumulate.
+     */
+    @Test
+    fun `a rewritten bundle under the same path is never served the old cache`() = runBlocking {
+        val first = successProcess()
+        val (executor1, harness1) = executorWith(first, outputText = "prima")
+        val r1 = executor1.execute(context, modelFile.absolutePath, audioFile.absolutePath)
+        assertTrue(r1.isSuccess)
+        val firstCache = cacheDirFlag(harness1.commands)
+
+        // Same path, DIFFERENT bytes (a revision update's shape).
+        modelFile.writeText("modello-aggiornato-con-rivisione")
+        val second = successProcess()
+        val (executor2, harness2) = executorWith(second, outputText = "dopo")
+        val r2 = executor2.execute(context, modelFile.absolutePath, audioFile.absolutePath)
+        assertTrue(r2.isSuccess)
+        val secondCache = cacheDirFlag(harness2.commands)
+
+        assertFalse("the old identity's cache must not be reused",
+            secondCache == firstCache)
+        assertFalse("the stale identity's dir must be removed",
+            File(firstCache).exists())
+        assertTrue("the new identity's dir must survive", File(secondCache).isDirectory)
+        assertEquals("both identities live under the SAME path root",
+            File(firstCache).parent, File(secondCache).parent)
     }
 
     @Test

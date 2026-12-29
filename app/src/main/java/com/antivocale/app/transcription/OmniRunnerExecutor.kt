@@ -216,19 +216,49 @@ class OmniRunnerExecutor @Inject constructor() {
      * TASK-1339 AC#2: the runner's compile cache, one dir per model bundle,
      * so chunked invocations and later runs reuse the compiled artifact
      * instead of recompiling per process. The key is the bundle parent's
-     * ABSOLUTE PATH, sanitized: a bare dir NAME is not an identity across
-     * entries (LlmTranscriptionBackend's own gate-warning says so), and two
-     * roots naming a dir alike must never share a compile cache. Null when
-     * the dir cannot be created: the caller falls back to the historical
-     * per-call temp dir, never fails the request on a cache concern.
+     * ABSOLUTE PATH (sanitized: a bare dir NAME is not an identity across
+     * entries, LlmTranscriptionBackend's own gate-warning says so) PLUS the
+     * bundle FILE's identity, length and lastModified: a revision update or
+     * a delete-and-re-download rewrites the bytes under the SAME path
+     * (TASK-1226/1351), and serving a foreign binary's compile cache is the
+     * worst case, silent wrong text or a crash, invisible to the
+     * wipe-on-failure when the runner still exits 0. Path+length+mtime cost
+     * nothing and change on every rewrite; cache dirs of STALE identities
+     * under the same path are removed when the new one is born, so they
+     * never accumulate. Null when the dir cannot be created: the caller
+     * falls back to the historical per-call temp dir, never fails the
+     * request on a cache concern.
      */
     private fun persistentCacheDir(context: Context, modelPath: String): File? {
         val parentPath = File(modelPath).parentFile?.absolutePath
             ?.takeIf { it.isNotBlank() }
             ?: return null
-        val key = parentPath.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val bundle = File(modelPath)
+        // length()/lastModified() answer 0 (never throw) for a missing
+        // file: gate on isFile so the honest fallback is the per-call
+        // temp dir, not a colliding 0x0 identity.
+        if (!bundle.isFile) return null
+        val identity = bundle.length().toString() + "x" + bundle.lastModified()
+        val pathKey = parentPath.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val key = pathKey + "__" + identity
         return runCatching {
-            File(File(context.cacheDir, CACHE_ROOT), key).apply { mkdirs() }
+            val root = File(context.cacheDir, CACHE_ROOT)
+            val dir = File(root, key).apply { mkdirs() }
+            // Stale identities under the same path go when the new one is
+            // born; other paths' dirs are never touched.
+            root.listFiles()?.forEach { stale ->
+                // The identity token opens with the (numeric) file length:
+                // requiring a digit after the prefix keeps a path whose
+                // sanitized form PREFIXES another's (x/a vs x/a__b) from
+                // sweeping a foreign dir as stale.
+                val suffix = stale.name.removePrefix(pathKey + "__")
+                if (stale.name.startsWith(pathKey + "__") &&
+                    stale.name != key && suffix.isNotEmpty() && suffix.first().isDigit()
+                ) {
+                    stale.deleteRecursively()
+                }
+            }
+            dir
         }.getOrNull()?.takeIf { it.isDirectory }
     }
 

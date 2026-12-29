@@ -125,6 +125,16 @@ class LlmTranscriptionBackend @Inject constructor(
     // it on the initialized backend.
     // TASK-1339 AC#2: the OMNI_RUNNER lane keeps FALSE; the reasoning
     // lives on maxChunkDurationSeconds (one copy, no divergence).
+
+    /**
+     * TASK-1339 review round: the ONE omni-lane detector, the same
+     * lane-conditional getter shape as maxChunkDurationSeconds and
+     * supportsText, so the orchestrator's memory-tightening exemption
+     * dispatches on the backend alone (no LlmManager import outside this
+     * class; the next omni-lane change updates one site, not six).
+     */
+    val runsDecodeInSubprocess: Boolean
+        get() = llmManager.getCurrentBackend() == LlmManager.Backend.OMNI_RUNNER
     override val requiresVadAlignedChunking: Boolean
         get() = if (llmManager.getCurrentBackend() == LlmManager.Backend.OMNI_RUNNER) {
             false

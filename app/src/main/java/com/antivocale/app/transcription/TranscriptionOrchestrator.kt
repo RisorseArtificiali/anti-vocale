@@ -2601,6 +2601,17 @@ class TranscriptionOrchestrator @Inject constructor(
     }
 
     /**
+     * TASK-1339: the ONE predicate exempting the omni_runner lane from the
+     * RAM-derived chunk-cap tightening (and its minimum-chunk refusal): the
+     * decode runs in the runner SUBPROCESS, so the policy's in-process
+     * attention pricing does not apply (see the call site for the full
+     * reasoning). Named, not inlined, so the exemption is testable without
+     * driving a constrained-memory pipeline run.
+     */
+    internal fun runnerLaneExemptFromMemoryTightening(backend: TranscriptionBackend): Boolean =
+        backend is LlmTranscriptionBackend && backend.runsDecodeInSubprocess
+
+    /**
      * TASK-626: true when the warm [activeBackend] holds a different model
      * than the saved path names for [preferredBackendId] (same id, different
      * variant). The saved path is the single source every writer converges on
@@ -4340,6 +4351,24 @@ class TranscriptionOrchestrator @Inject constructor(
         // peak grows with the square of chunk length; both chunk paths below resolve
         // their sizes from this value).
         var maxChunkDuration = backend.maxChunkDurationSeconds?.let { cap ->
+            // TASK-1339 (coordinator directive 2026-12-29, PUNTO 2): the
+            // omni_runner lane is EXEMPT from the tightening. The policy's
+            // premise prices the IN-PROCESS ONNX attention graph
+            // (K_MIB_PER_S2 * T^2 materialized by this app's interpreter);
+            // this lane decodes in a SUBPROCESS, so the quadratic term
+            // prices memory this process never allocates, and on a
+            // CONSTRAINED device the generic floor min(30, cap)
+            // (TranscriptionMemoryPolicy.kt:125/:127) would hand the lane
+            // 30-second chunks, one subprocess spawn and bundle load per
+            // piece. The app-side per-chunk cost here is the PCM chunk in
+            // the streaming heap (~37MB at 600s), not an attention graph;
+            // the subprocess's own memory pressure surfaces as a chunk
+            // failure (the runner's non-zero exit), which the pipeline's
+            // partial handling already absorbs. The canServeMinimumChunk
+            // refusal below is exempt with it: its bar prices the same
+            // interpreter this lane does not run (the refusal stays live on
+            // every in-process lane).
+            if (runnerLaneExemptFromMemoryTightening(backend)) return@let cap
             // avail first: the model-size walk is skipped when memory is unreadable,
             // preserving the TASK-314 rule that the filesystem is not touched when
             // the measurement is unavailable.
