@@ -1291,6 +1291,7 @@
     <string name="bundle_restore_download_active">此模型的下载仍在进行中。请等待其完成或取消，然后重新导入该软件包。</string>
     <string name="model_download_restore_active">此模型的恢复正在进行中。请等待其完成，然后重新下载。</string>
     <string name="model_delete_transfer_active">此模型的下载或更新仍在进行中。请等待其完成或取消，然后再次删除该模型。</string>
+    <string name="model_clear_transfer_active">此模型的下载或更新仍在进行中。请等待其完成或取消。</string>
     <string name="model_download_deprecated">此模型已停用，无法再下载。</string>
 
     <!-- TASK-929: the What's-New dialog (the update auto-popup and its About hub card) -->

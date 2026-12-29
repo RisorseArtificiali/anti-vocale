@@ -3047,7 +3047,9 @@ internal class TestSpiOps(
      * TASK-870's lesson: the Orphaned/Clear path scriptable. Deletes the
      * variant's directory directly (the same filesystem effect as the UI's
      * clearOrphanedFiles; the Models tab re-derives its state on the next
-     * sweep). deleted=true is the dir-gone POSTCONDITION (also true when
+     * sweep), refusing while a transfer of the variant is in flight
+     * (TASK-1355: the service's own job map, the UI guard's ONE owner).
+     * deleted=true is the dir-gone POSTCONDITION (also true when
      * the dir did not exist; false is near-unreachable: only a missing
      * dir-name mapping or a throwing delete). usage:
      * op=clear_orphaned entry=<catalog id> value=<variant>.
@@ -3057,6 +3059,20 @@ internal class TestSpiOps(
         validateCatalogVariant(OP_CLEAR_ORPHANED, entry, variant)?.let { return it }
         val entryId = entry ?: error("validated")
         val variantName = variant ?: error("validated")
+        // TASK-1355 (AC#3): the scripted Clear refuses while a transfer of
+        // the variant is running, reading the ONE owner TASK-1352 named
+        // (the service's own job map: both lanes, process lifetime, no
+        // ViewModel needed). The downloader's twin consumption already
+        // defers to a live runner, but the LIVE dir of an in-flight update
+        // was deletable here (the 2026-12-29 device finding's scripted
+        // form): without this refusal the op deletes the install the
+        // update is swapping onto.
+        if (com.antivocale.app.service.ExtractionService.isTransferInFlight(entryId, variantName)) {
+            return JSONObject().put("op", OP_CLEAR_ORPHANED)
+                .put("error", "a download or update of $entryId/$variantName is in flight; " +
+                    "retry after it finishes or is cancelled")
+                .toString()
+        }
         val removed = com.antivocale.app.transcription.SherpaModelDownloader.of(entryId)
             .deleteModel(context, variantName)
         return JSONObject().put("op", OP_CLEAR_ORPHANED)

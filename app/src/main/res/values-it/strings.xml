@@ -1473,6 +1473,7 @@
     <string name="bundle_restore_download_active">Un download di questo modello è ancora in corso. Attendine il termine o annullalo, poi importa di nuovo il pacchetto.</string>
     <string name="model_download_restore_active">Un ripristino di questo modello è in corso. Attendi il termine, poi scaricalo di nuovo.</string>
     <string name="model_delete_transfer_active">Un download o un aggiornamento di questo modello è in corso. Attendine il termine o annullalo, poi eliminalo di nuovo.</string>
+    <string name="model_clear_transfer_active">Un download o un aggiornamento di questo modello è in corso. Attendine il termine o annullalo.</string>
     <string name="model_download_deprecated">Questo modello è stato ritirato e non è più disponibile per il download.</string>
 
     <!-- TASK-929: the What's-New dialog (the update auto-popup and its About hub card) -->

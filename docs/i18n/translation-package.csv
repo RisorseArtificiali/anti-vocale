@@ -1223,6 +1223,7 @@ history_db_recovered_unpreserved,The history database was damaged and has been r
 bundle_restore_download_active,"A download of this model is still in progress. Wait for it to finish or cancel it, then import the bundle again.",plain,
 model_download_restore_active,"A restore of this model is in progress. Wait for it to finish, then download it again.",plain,
 model_delete_transfer_active,"A download or update of this model is in progress. Wait for it to finish or cancel it, then delete it again.",plain,
+model_clear_transfer_active,A download or update of this model is in progress. Wait for it to finish or cancel it.,plain,
 model_download_deprecated,This model has been retired and can no longer be downloaded.,plain,
 whats_new_title,What\'s New,plain,
 whats_new_summary,Release notes for this version,plain,

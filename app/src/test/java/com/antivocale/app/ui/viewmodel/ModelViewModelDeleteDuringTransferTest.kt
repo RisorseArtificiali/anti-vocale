@@ -580,4 +580,31 @@ class ModelViewModelDeleteDuringTransferTest : ViewModelTeardownTest() {
                 snackbars.any { it.text.startsWith(deletedTextPrefix()) }
             }
         }
+
+    @Test
+    fun `a clear refuses with its own neutral copy while a transfer runs`() =
+        runVmTest {
+            val dir = installVariant()
+            buildWithCollector()
+            awaitPresence()
+
+            // The clear lanes' refusal shares the delete predicate but
+            // not its copy: the delete string's tail tells the user to
+            // DELETE again, an instruction with no meaning on a Clear
+            // tap (TASK-1355 AC#1). The service-side owner is the only
+            // signal the lane needs (a transfer the ViewModel never
+            // started refuses exactly like its own).
+            ExtractionService.claimTransferForTest(entryId, variantName)
+
+            viewModel.clearOrphanedFiles(entryId, variantName)
+
+            await("the clear refusal to surface", state = { "snackbars=$snackbars" }) {
+                snackbars.any { it.text.startsWith(clearRefusalText()) }
+            }
+            assertTrue("no delete-lane copy may ride the clear refusal, got: $snackbars",
+                snackbars.none { it.text.startsWith(refusalText()) })
+            assertTrue("the install must survive the refused clear", dir.isDirectory)
+        }
+
+    private fun clearRefusalText(): String = "str:${R.string.model_clear_transfer_active}"
 }

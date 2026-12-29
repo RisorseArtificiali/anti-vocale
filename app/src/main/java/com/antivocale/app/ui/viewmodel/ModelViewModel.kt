@@ -2046,7 +2046,8 @@ class ModelViewModel @Inject constructor(
      */
     fun clearPartialDownload(entryId: String, variantName: String) {
         viewModelScope.launch(Dispatchers.IO) {
-            if (refuseIfTransferActive(entryId, variantName)) return@launch
+            if (refuseIfTransferActive(entryId, variantName,
+                R.string.model_clear_transfer_active)) return@launch
             SherpaModelDownloader.of(entryId).clearPartialDownload(ctx, variantName)
             updateEntry(entryId) { it.copy(
                 variantDownloadStates = it.variantDownloadStates - variantName,
@@ -2062,7 +2063,8 @@ class ModelViewModel @Inject constructor(
      */
     fun clearOrphanedFiles(entryId: String, variantName: String) {
         viewModelScope.launch(Dispatchers.IO) {
-            if (refuseIfTransferActive(entryId, variantName)) return@launch
+            if (refuseIfTransferActive(entryId, variantName,
+                R.string.model_clear_transfer_active)) return@launch
             SherpaModelDownloader.of(entryId).deleteModel(ctx, variantName)
             updateEntry(entryId) { it.copy(orphanedVariants = it.orphanedVariants - variantName) }
             detectPartialDownloads()
@@ -2070,15 +2072,17 @@ class ModelViewModel @Inject constructor(
     }
 
     /**
-     * TASK-1351 (condition a): the clear lanes' transfer refusal - the
-     * same predicate and snackbar the delete lane refuses with (a dir an
-     * update or fresh download is actively writing is the transfer's, and
-     * the twins beside it are the rollback's bytes). True = refused.
+     * TASK-1351 (condition a) / TASK-1355 (AC#1): the delete and clear
+     * lanes' shared transfer-refusal seam - ONE predicate (a dir an
+     * update or fresh download is actively writing is the transfer's,
+     * and the twins beside it are the rollback's bytes) with each lane's
+     * OWN message: the delete string's tail tells the user to delete
+     * again, an instruction with no meaning on a Clear tap. True =
+     * refused.
      */
-    private fun refuseIfTransferActive(entryId: String, variantName: String): Boolean {
+    private fun refuseIfTransferActive(entryId: String, variantName: String, messageRes: Int): Boolean {
         if (!variantTransferInFlight(entryId, variantName)) return false
-        _snackbarEvent.tryEmit(SnackbarEvent.Message(
-            ctx.getString(R.string.model_delete_transfer_active)))
+        _snackbarEvent.tryEmit(SnackbarEvent.Message(ctx.getString(messageRes)))
         return true
     }
 
@@ -2225,9 +2229,7 @@ class ModelViewModel @Inject constructor(
             // resurrect the variant with its acceptance rows. Refused
             // BEFORE any file or record is touched; cancel stays the
             // way to stop the transfer.
-            if (variantTransferInFlight(entryId, variantName)) {
-                _snackbarEvent.tryEmit(SnackbarEvent.Message(
-                    context.getString(R.string.model_delete_transfer_active)))
+            if (refuseIfTransferActive(entryId, variantName, R.string.model_delete_transfer_active)) {
                 return@launch
             }
             // TASK-801 review (slice 2b): the linked-record arm precedes the

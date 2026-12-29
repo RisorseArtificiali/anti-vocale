@@ -442,7 +442,10 @@ class RevisionUpdateRunner(
  * the restore step moves NOTHING; no code path may ever move a file into
  * the staging before the manifest exists. An UNREADABLE or malformed
  * manifest is never guessed at: the reader answers [Read.Unreadable] and
- * every caller fails closed, leaving the twins on disk.
+ * every caller fails closed, leaving the twins on disk - except the ONE
+ * provable shape (TASK-1355 AC#4): a staging whose only file IS the
+ * broken manifest, a crash during the manifest's own write, which holds
+ * nothing anyone can lose and is discarded.
  *
  * The reserved name is dot-prefixed and matches no catalog file name, so
  * the completeness layer (catalog-name driven) and the structural
@@ -487,7 +490,9 @@ internal object RevisionUpdateManifest {
      * misread it: [Read.Absent] means the no-moved-files invariant (the
      * restore step must move NOTHING and succeed); [Read.Unreadable]
      * (malformed, truncated, IO error) means fail closed leaving the
-     * twins, never guess; [Read.Names] carries the never-restore set
+     * twins, never guess - with the ONE caller-level exception the
+     * object KDoc states (TASK-1355: a staging holding nothing but the
+     * broken manifest is a crashed write and is discarded); [Read.Names] carries the never-restore set
      * (the listed names plus the manifest's own name).
      */
     sealed interface Read {
@@ -620,7 +625,12 @@ object RevisionUpdateRecovery {
      * dir as a mixed revision, PUNTO 2). A staging with NO manifest moves
      * nothing at all (the manifest is born before the first download, so
      * no moved file can exist without one). An UNREADABLE manifest moves
-     * nothing and answers false: fail closed, leave the twins, no guessing.
+     * nothing and answers false: fail closed, leave the twins, no
+     * guessing - with ONE self-heal exception (TASK-1355 AC#4): a staging
+     * holding nothing but the broken manifest is a crash during the
+     * manifest's own write (it precedes every download), so it is
+     * discarded through the callers' own staging deletion instead of
+     * wedging the variant behind a forever-failing state.
      * False also when a rename refused (the caller logs and leaves the
      * state to the next sweep; every step is conditional, so a retry
      * converges). The staging's deletion and the row pruning stay with the
@@ -633,6 +643,9 @@ object RevisionUpdateRecovery {
             Log.i(TAG, "restored ${live.name} from an interrupted swap")
         }
         if (!staging.isDirectory || !live.isDirectory) return true
+        // ONE listing, consumed by exactly one arm below (each arm reads
+        // it differently; exactly one arm runs).
+        val stagingFiles = staging.walkTopDown().filter { it.isFile }
         when (val manifest = RevisionUpdateManifest.read(staging)) {
             // THE INVARIANT (PUNTO 2): a staging with NO manifest cannot
             // hold a moved file (the manifest is fsynced before the first
@@ -643,8 +656,7 @@ object RevisionUpdateRecovery {
             // closed leaving the twins, never delete what may be the only
             // copies (code-review round 2, finding 3).
             RevisionUpdateManifest.Read.Absent -> {
-                val suspect = staging.walkTopDown()
-                    .filter { it.isFile }
+                val suspect = stagingFiles
                     .any { !File(live, it.toRelativeString(staging)).exists() }
                 if (suspect) {
                     Log.e(TAG, "manifest-less staging for ${live.name} holds files the live " +
@@ -654,13 +666,28 @@ object RevisionUpdateRecovery {
                 return true
             }
             RevisionUpdateManifest.Read.Unreadable -> {
-                Log.e(TAG, "unreadable update manifest in ${staging.name}; failing closed")
-                return false
+                // TASK-1355 (AC#4): an unreadable manifest whose staging
+                // holds NOTHING but the manifest itself is a crash during
+                // the manifest's own write - the runner writes it fsynced
+                // BEFORE the first downloaded byte, so no download and no
+                // c1 move can exist, and the staging holds nothing the
+                // live dir could ever need. Discard is safe: answer true
+                // with nothing restored (the callers own the staging's
+                // deletion). Any other file beside the broken manifest
+                // keeps the fail-closed posture below: bitrot over a
+                // staging that may hold the only copies of moved files.
+                val holdsOnlyTheBrokenManifest = stagingFiles
+                    .all { it.name == RevisionUpdateManifest.FILE_NAME }
+                if (!holdsOnlyTheBrokenManifest) {
+                    Log.e(TAG, "unreadable update manifest in ${staging.name}; failing closed")
+                    return false
+                }
+                Log.w(TAG, "unreadable update manifest with an empty staging for ${live.name}; " +
+                    "discarding the crashed manifest write")
             }
             is RevisionUpdateManifest.Read.Names -> {
                 val neverRestore = manifest.neverRestore
-                staging.walkTopDown()
-                    .filter { it.isFile }
+                stagingFiles
                     .map { it to it.toRelativeString(staging) }
                     .sortedBy { it.second }
                     .forEach { (moved, rel) ->

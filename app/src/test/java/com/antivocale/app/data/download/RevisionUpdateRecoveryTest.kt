@@ -340,6 +340,53 @@ class RevisionUpdateRecoveryTest {
     }
 
     /**
+     * TASK-1355 (AC#4): a manifest truncated by a crash during its OWN
+     * write. The runner writes it fsynced BEFORE the first downloaded
+     * byte and reads it back never, so a staging holding NOTHING but the
+     * broken manifest is exactly that crash: no download, no c1 move,
+     * the live dir was never touched. Left alone (the pre-1355
+     * fail-closed posture) the state re-presents to every sweep and
+     * every lane forever: the update refuses, the re-download fails
+     * closed, only a delete escapes it. The self-heal discards the
+     * staging (it holds nothing the live dir could ever need) and the
+     * tree settles; the rows describing the untouched live bytes stay.
+     */
+    @Test
+    fun `a truncated manifest alone in the staging self-heals - the crashed write is discarded`() {
+        dir("model-v1", *oldRevisionFiles())
+        val staging = File(storage, "model-v1-update").apply { mkdirs() }
+        // A manifest missing its END sentinel: truncated mid-write, and
+        // the ONLY file the crash left behind.
+        File(staging, RevisionUpdateManifest.FILE_NAME).writeText("v1 1\nencoder.int8.onn")
+        RevisionAcceptanceStore.record("model-v1", encoder, sha256ForTest(oldEncoder))
+
+        RevisionUpdateRecovery.sweep(storage, setOf("model-v1"))
+
+        assertEquals(sha256ForTest(oldEncoder), HashVerifier.sha256(File(storage, "model-v1/$encoder")))
+        assertEquals(sha256ForTest(stableBytes), HashVerifier.sha256(File(storage, "model-v1/$decoder")))
+        assertFalse("the crashed write's staging is discarded", staging.exists())
+        assertFalse(File(storage, "model-v1-old").exists())
+        assertEquals(mapOf(encoder to listOf(sha256ForTest(oldEncoder))), rows())
+    }
+
+    /**
+     * TASK-1355 (AC#4): the same self-heal through the WRITE lane's
+     * pre-flight, the arm that un-bricks the variant's re-download (the
+     * lane the permanent fail-closed wedged hardest).
+     */
+    @Test
+    fun `settle answers true over a crashed manifest write`() {
+        dir("model-v1", *oldRevisionFiles())
+        val staging = File(storage, "model-v1-update").apply { mkdirs() }
+        File(staging, RevisionUpdateManifest.FILE_NAME).writeText("v1 1")
+
+        assertTrue(RevisionUpdateRecovery.settle(File(storage, "model-v1")))
+
+        assertFalse(staging.exists())
+        assertTrue(File(storage, "model-v1/$encoder").isFile)
+    }
+
+    /**
      * PUNTO 2's stray rule: a kill between c3 and the manifest's removal
      * leaves the reserved file inside the NEW live (an S4 state): the sweep
      * deletes the old twin AND removes the stray, so no reserved file

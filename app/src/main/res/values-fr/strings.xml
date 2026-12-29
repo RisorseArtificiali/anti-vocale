@@ -1335,6 +1335,7 @@
     <string name="bundle_restore_download_active">Un téléchargement de ce modèle est en cours. Attendez qu\'il se termine ou annulez-le, puis réimportez le paquet.</string>
     <string name="model_download_restore_active">Une restauration de ce modèle est en cours. Attendez qu\'elle se termine, puis retéléchargez-le.</string>
     <string name="model_delete_transfer_active">Un téléchargement ou une mise à jour de ce modèle est en cours. Attendez qu\'il se termine ou annulez-le, puis supprimez le modèle à nouveau.</string>
+    <string name="model_clear_transfer_active">Un téléchargement ou une mise à jour de ce modèle est en cours. Attendez qu\'il se termine ou annulez-le.</string>
     <string name="model_download_deprecated">Ce modèle a été retiré et n\'est plus disponible au téléchargement.</string>
 
     <!-- TASK-929: the What's-New dialog (the update auto-popup and its About hub card) -->

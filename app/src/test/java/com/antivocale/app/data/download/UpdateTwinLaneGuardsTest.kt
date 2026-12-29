@@ -127,19 +127,37 @@ class UpdateTwinLaneGuardsTest {
         assertFalse(File(storage, "cohere-v1-update").exists())
     }
 
-    @Test
-    fun `the re-download fails closed while an update of the dir is running`() {
-        val live = File(storage, "cohere-v2").apply { mkdirs() }
-        File(live, "bundle.litertlm").writeBytes(oldBundle)
-        File(live, "bundle.litertlm.size").writeText(oldBundle.size.toString())
-        val staging = File(storage, "cohere-v2-update").apply { mkdirs() }
+    /** A runner parked INSIDE its download phase (a real in-flight
+     *  update: the staging twin exists, the process owns the dir name).
+     *  FULL-SUITE LESSON (the 1-in-4143 red of the first full run): the
+     *  parked state must be PROVEN by the latch, never inferred from the
+     *  staging dir's existence (that is a transient on a failure path);
+     *  once the latch opens the runner can only exit through the gate the
+     *  test controls, so a pinned refusal can never ride an early exit.
+     *  [ParkedUpdate.release] opens the gate and joins; the stubbed
+     *  download writes no bytes, so the released update always fails its
+     *  verification and unwinds only its own tree. */
+    private class ParkedUpdate(
+        private val gate: CompletableDeferred<Unit>,
+        private val parked: java.util.concurrent.CountDownLatch,
+        private val thread: Thread,
+    ) {
+        fun awaitParked() {
+            assertTrue("the parked update never entered its download stub",
+                parked.await(30, TimeUnit.SECONDS))
+        }
+
+        fun release() {
+            gate.complete(Unit)
+            thread.join(TimeUnit.SECONDS.toMillis(30))
+            // A wedged runner would leak its name-keyed claim into the
+            // next test: the join must have ENDED it.
+            assertTrue("the released update never exited its run", !thread.isAlive)
+        }
+    }
+
+    private fun startParkedUpdate(liveDir: File): ParkedUpdate {
         val gate = CompletableDeferred<Unit>()
-        // FULL-SUITE LESSON (the 1-in-4143 red of the first full run): the
-        // parked state must be PROVEN, not inferred from the staging dir's
-        // existence (that is a transient on a failure path). The latch
-        // counts down inside the stub, so once it opens the runner can
-        // only exit through the gate this test controls - the refusal the
-        // assertions pin can never ride an early exit.
         val parked = java.util.concurrent.CountDownLatch(1)
         io.mockk.mockkStatic(::downloadWithRetry)
         coEvery {
@@ -148,22 +166,26 @@ class UpdateTwinLaneGuardsTest {
             parked.countDown()
             gate.await(); Result.success(firstArg<DownloadConfig>().targetFile)
         }
-
-        // The runner parks INSIDE its download phase (a real in-flight
-        // update: the staging twin exists, the process owns the dir).
         val runner = RevisionUpdateRunner(
-            liveDir = live,
+            liveDir = liveDir,
             drifted = mapOf("bundle.litertlm" to sha256ForTest(newBundle)),
             branchUrls = mapOf("bundle.litertlm" to "https://example/branch/bundle.litertlm"),
             driftedSizes = mapOf("bundle.litertlm" to newBundle.size.toLong()),
             usableSpace = { Long.MAX_VALUE },
         )
-        val updateJob = Thread {
-            runBlocking { runner.run() }
-        }.also { it.start() }
+        val thread = Thread { runBlocking { runner.run() } }.also { it.start() }
+        return ParkedUpdate(gate, parked, thread)
+    }
+
+    @Test
+    fun `the re-download fails closed while an update of the dir is running`() {
+        val live = File(storage, "cohere-v2").apply { mkdirs() }
+        File(live, "bundle.litertlm").writeBytes(oldBundle)
+        File(live, "bundle.litertlm.size").writeText(oldBundle.size.toString())
+        val staging = File(storage, "cohere-v2-update").apply { mkdirs() }
+        val parkedUpdate = startParkedUpdate(live)
         try {
-            assertTrue("the parked update never entered its download stub",
-                parked.await(30, TimeUnit.SECONDS))
+            parkedUpdate.awaitParked()
 
             val result = runBlocking {
                 SherpaOnnxModelDownloader(config("cohere-v2", sha256ForTest(oldBundle)))
@@ -178,12 +200,79 @@ class UpdateTwinLaneGuardsTest {
             assertArrayEquals(oldBundle, File(live, "bundle.litertlm").readBytes())
             assertTrue(staging.isDirectory)
         } finally {
-            gate.complete(Unit)
-            updateJob.join(TimeUnit.SECONDS.toMillis(30))
+            parkedUpdate.release()
         }
         // After the update finished (it failed its verification: the stub
         // wrote no bytes through the gate), the lane is settleable again.
         assertTrue(RevisionUpdateRecovery.settle(File(storage, "cohere-v2")))
+    }
+
+    @Test
+    fun `the c2-c3 window stays invisible to every lane while the runner owns the dir`() {
+        // TASK-1355 (AC#5): the recovery rule "live and old both present
+        // means a completed swap" is safe only while NO lane recreates
+        // the live dir between the swap's two renames (a recreated live
+        // would flip the S4 arm into deleting the old twin's good bytes
+        // for a swap that never landed). The window state is materialized
+        // by hand - live absent, old twin present, staging twin present -
+        // while a REAL runner claims the dir NAME from another root (the
+        // claim is name-keyed; parking the runner in the window tree
+        // itself would make it close the leftover before parking).
+        val otherRoot = tmp.newFolder("other-root")
+        val runnerLive = File(otherRoot, "cohere-v6").apply { mkdirs() }
+        File(runnerLive, "bundle.litertlm").writeBytes(oldBundle)
+        File(runnerLive, "bundle.litertlm.size").writeText(oldBundle.size.toString())
+        val parkedUpdate = startParkedUpdate(runnerLive)
+        try {
+            parkedUpdate.awaitParked()
+
+            // The window tree in THIS test's storage root: live absent,
+            // both twins present, exactly what swap() leaves between its
+            // two directory renames.
+            val windowLive = File(storage, "cohere-v6")
+            val windowOld = File(storage, "cohere-v6-old").apply { mkdirs() }
+            File(windowOld, "bundle.litertlm").writeBytes(oldBundle)
+            val windowStaging = File(storage, "cohere-v6-update").apply { mkdirs() }
+            File(windowStaging, "bundle.litertlm").writeBytes(newBundle)
+            RevisionUpdateManifest.write(windowStaging, setOf("bundle.litertlm"))
+            RevisionAcceptanceStore.record("cohere-v6", "bundle.litertlm", sha256ForTest(oldBundle))
+
+            // Lane one: the startup sweep. An ACTIVE runner owns the
+            // twins: nothing restored, nothing deleted (a restore here
+            // WOULD recreate the live dir the runner is about to rename
+            // its staging onto).
+            RevisionUpdateRecovery.sweep(storage, setOf("cohere-v6"))
+            assertFalse("the sweep must not recreate the live dir mid-window",
+                windowLive.exists())
+            assertTrue(windowOld.isDirectory)
+            assertTrue(windowStaging.isDirectory)
+
+            // Lane two: the re-download - the only lane that CREATES a
+            // variant dir. settle() answers false while the name is
+            // claimed, so no dir is built.
+            val result = runBlocking {
+                SherpaOnnxModelDownloader(config("cohere-v6", sha256ForTest(oldBundle)))
+                    .downloadModel(context, "k")
+            }
+            assertTrue("expected the fail-closed refusal, got: ${result.getOrNull()}",
+                result.isFailure)
+            assertTrue(result.exceptionOrNull()?.message!!.contains("revision update"))
+            assertFalse("the re-download must not build the live dir mid-window",
+                windowLive.exists())
+        } finally {
+            parkedUpdate.release()
+        }
+        // The runner ended (its verification fails: the stub wrote no
+        // bytes), the claim is gone, and the SAME window state becomes
+        // settleable: the recovery's R1 - not a write lane - is what
+        // recreates the live dir, restoring the old revision's bytes and
+        // keeping the rows that describe them.
+        assertTrue(RevisionUpdateRecovery.settle(File(storage, "cohere-v6")))
+        assertArrayEquals(oldBundle, File(storage, "cohere-v6/bundle.litertlm").readBytes())
+        assertFalse(File(storage, "cohere-v6-update").exists())
+        assertFalse(File(storage, "cohere-v6-old").exists())
+        assertEquals(listOf(sha256ForTest(oldBundle)),
+            RevisionAcceptanceStore.acceptedFor("cohere-v6")["bundle.litertlm"])
     }
 
     @Test

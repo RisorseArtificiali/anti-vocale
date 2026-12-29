@@ -710,6 +710,47 @@ class TestSpiOpsTest {
         assertTrue(json.getString("error").contains("Context"))
     }
 
+    @Test
+    fun `clear_orphaned refuses while a transfer of the variant is in flight`() = runTest {
+        // TASK-1355 (AC#3): the op may not delete the live dir of a
+        // variant whose download or revision update is running. The
+        // refusal reads the ONE owner TASK-1352 named (the service's own
+        // job map, claimed here through its test seam: a transfer no
+        // ViewModel ever started, the SPI's own dispatch shape). The
+        // context and the on-disk dir are REAL, so a missed refusal does
+        // not render a polite error: it DELETES the marker file and the
+        // red names it.
+        com.antivocale.app.transcription.seedCatalogForTest()
+        val filesRoot = java.nio.file.Files.createTempDirectory("spi-clear-guard").toFile()
+        try {
+            val context = io.mockk.mockk<android.content.Context>()
+            io.mockk.every { context.filesDir } returns filesRoot
+            val dir = java.io.File(java.io.File(filesRoot, "whistle"), "whistle-v1")
+                .apply { mkdirs() }
+            java.io.File(dir, "marker.onnx").writeText("the install the update is swapping onto")
+
+            com.antivocale.app.service.ExtractionService.claimTransferForTest("whistle", "v1")
+            val withContext = TestSpiOps(fake, ExternalModelStore(fake), fakeImporter, context)
+            val json = JSONObject(
+                withContext.handle(TestSpiOps.OP_CLEAR_ORPHANED, entry = "whistle", value = "v1"))
+
+            assertTrue("the refusal must answer, got: $json", json.has("error"))
+            assertTrue(json.getString("error").contains("in flight"))
+            assertTrue("a refusal never deletes",
+                java.io.File(dir, "marker.onnx").isFile)
+
+            // The guard opens exactly when the transfer ends.
+            com.antivocale.app.service.ExtractionService.releaseTransferForTest("whistle", "v1")
+            val after = JSONObject(
+                withContext.handle(TestSpiOps.OP_CLEAR_ORPHANED, entry = "whistle", value = "v1"))
+            assertTrue("the clear lands once the transfer is over, got: $after",
+                after.getBoolean("deleted"))
+            assertFalse("the dir is gone after the accepted clear", dir.exists())
+        } finally {
+            com.antivocale.app.service.ExtractionService.releaseTransferForTest("whistle", "v1")
+            filesRoot.deleteRecursively()
+        }
+    }
 
     @Test
     fun `notifications op answers with the context-required error under the unit fakes`() = runTest {

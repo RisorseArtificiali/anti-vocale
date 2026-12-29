@@ -1467,6 +1467,7 @@
     <string name="bundle_restore_download_active">Ein Download dieses Modells läuft noch. Warte auf das Ende oder brich ihn ab und importiere das Paket dann erneut.</string>
     <string name="model_download_restore_active">Eine Wiederherstellung dieses Modells läuft. Warte auf das Ende und lade es dann erneut herunter.</string>
     <string name="model_delete_transfer_active">Ein Download oder ein Update dieses Modells läuft noch. Warte auf das Ende oder brich ihn ab und lösche das Modell dann erneut.</string>
+    <string name="model_clear_transfer_active">Ein Download oder ein Update dieses Modells läuft noch. Warte auf das Ende oder brich ihn ab.</string>
     <string name="model_download_deprecated">Dieses Modell wurde eingestellt und ist nicht mehr zum Herunterladen verfügbar.</string>
 
     <!-- TASK-929: the What's-New dialog (the update auto-popup and its About hub card) -->
