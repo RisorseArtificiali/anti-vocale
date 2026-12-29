@@ -1134,7 +1134,7 @@
     <string name="share_format_vtt">WebVTT (.vtt)</string>
     <string name="share_transcription_more">分享…</string>
     <string name="variant_more_actions">更多操作</string>
-    <string name="voice_note_detection_description">在应用运行时自动转写新到达的 WhatsApp 语音消息。若 Android 阻止后台启动，一键通知即可开始。仅在转写时读取消息，且在本机进行；关闭时不读取任何内容。需要音频访问权限。</string>
+    <string name="voice_note_detection_description">在应用运行时自动转写新到达的 WhatsApp 语音消息。若 Android 阻止后台启动，一键通知即可开始。仅在转写时读取消息，且在本机进行；关闭时不读取任何内容。从 WhatsApp 分享语音时，若文件夹权限存在，应用会读取该文件夹的列表（仅名称和日期，绝不读取音频内容），无论此功能是否开启。需要音频访问权限。</string>
     <string name="voice_note_detection_grant_hint">音频访问已关闭。点按可打开应用设置并启用；授权后转写随即开始。</string>
     <string name="voice_note_detection_title">语音消息转写</string>
     <string name="voice_note_folder_card_desc">如需读取语音消息，请一次性授权访问 WhatsApp 保存它们的文件夹：</string>
@@ -1229,7 +1229,7 @@
     <string name="bundle_restore_unsupported">此捆绑包的模型来自较新的应用版本，无法在此版本上恢复</string>
     <string name="voice_note_source_whatsapp">WhatsApp</string>
     <string name="voice_note_source_whatsapp_business">WhatsApp Business</string>
-    <string name="voice_note_business_detection_description">自动模式，替代手动分享每条留言：设置一次后对每条收到的语音留言生效</string>
+    <string name="voice_note_business_detection_description">自动模式，替代手动分享每条留言：设置一次后对每条收到的语音留言生效。从 WhatsApp Business 分享语音时，若文件夹权限存在，应用会读取该文件夹的列表（仅名称和日期，绝不读取音频内容），无论此功能是否开启。</string>
     <string name="voice_note_business_folder_grant_rejected">那不是 WhatsApp Business 语音留言文件夹。请选择名为 WhatsApp Business 的文件夹</string>
     <string name="voice_note_business_folder_card_desc">要读取留言，请授予一次 WhatsApp Business 保存语音留言的文件夹的访问权限</string>
     <string name="voice_note_business_folder_sheet_step3">选中 WhatsApp Business 语音留言文件夹（不要打开）后，点按使用此文件夹，然后点按允许。</string>

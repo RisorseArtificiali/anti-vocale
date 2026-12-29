@@ -1134,7 +1134,7 @@
     <string name="share_format_vtt">WebVTT（.vtt）</string>
     <string name="share_transcription_more">共有…</string>
     <string name="variant_more_actions">その他の操作</string>
-    <string name="voice_note_detection_description">各メッセージを手動で共有する代わりの自動モードです。オンにしてWhatsAppのボイスメッセージフォルダを選べば設定は一度だけで、以降は新しいメッセージが届くたびに、追加の操作なしで文字起こしされます。各メッセージは文字起こしのためだけに、この端末上でのみ読み取られます。機能がオフの間は何も読み取られません。音声へのアクセス権限が必要です。</string>
+    <string name="voice_note_detection_description">各メッセージを手動で共有する代わりの自動モードです。オンにしてWhatsAppのボイスメッセージフォルダを選べば設定は一度だけで、以降は新しいメッセージが届くたびに、追加の操作なしで文字起こしされます。各メッセージは文字起こしのためだけに、この端末上でのみ読み取られます。機能がオフの間は何も読み取られません。WhatsApp からメッセージを共有するとき、フォルダの権限があれば、この機能がオンかオフかにかかわらず、アプリはフォルダの一覧を読み取ります（名前と日付のみで、音声の内容は決して読み取りません）。音声へのアクセス権限が必要です。</string>
     <string name="voice_note_detection_grant_hint">音声へのアクセスがオフです。タップしてアプリの設定を開き、有効にしてください。許可されると文字起こしが始まります。</string>
     <string name="voice_note_detection_title">ボイスメッセージの文字起こし</string>
     <string name="voice_note_folder_card_desc">ボイスメッセージを読み取るには、WhatsAppが保存先にしているフォルダへのアクセスを一度だけ許可してください:</string>
@@ -1229,7 +1229,7 @@
     <string name="bundle_restore_unsupported">このバンドルのモデルは新しいアプリバージョンのもので、このバージョンでは復元できません</string>
     <string name="voice_note_source_whatsapp">WhatsApp</string>
     <string name="voice_note_source_whatsapp_business">WhatsApp Business</string>
-    <string name="voice_note_business_detection_description">手動で共有する代わりの自動モード: 一度セットアップすれば、着信するボイスメモごとに機能します</string>
+    <string name="voice_note_business_detection_description">手動で共有する代わりの自動モード: 一度セットアップすれば、着信するボイスメモごとに機能します。WhatsApp Business からメッセージを共有するとき、フォルダの権限があれば、この機能がオンかオフかにかかわらず、アプリはフォルダの一覧を読み取ります（名前と日付のみで、音声の内容は決して読み取りません）。</string>
     <string name="voice_note_business_folder_grant_rejected">それはWhatsApp Businessのボイスメモフォルダではありません。WhatsApp Businessという名前のフォルダを選んでください</string>
     <string name="voice_note_business_folder_card_desc">メモを読むには、WhatsApp Businessがボイスメモを保存するフォルダへのアクセスを一度許可してください</string>
     <string name="voice_note_business_folder_sheet_step3">WhatsApp Businessのボイスメモフォルダを選択した状態で（開かないで）、このフォルダを使用、次に許可をタップしてください。</string>

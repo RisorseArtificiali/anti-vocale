@@ -1085,7 +1085,7 @@
     <string name="voice_note_identity_grant_hint">सूचना एक्सेस बंद है। सिस्टम सेटिंग खोलने और इस ऐप के लिए इसे चालू करने के लिए टैप करें।</string>
     <!-- TASK-272: automatic voice-note transcription + folder grant -->
     <string name="voice_note_detection_title">वॉइस नोट ट्रांसक्रिप्शन</string>
-    <string name="voice_note_detection_description">हर नोट को हाथ से साझा करने का विकल्प, स्वचालित मोड: एक बार सेट करें (चालू करें और WhatsApp वॉइस नोट फ़ोल्डर चुनें), उसके बाद नई नोट आते ही बिना किसी और टैप के ट्रांसक्राइब होती हैं। हर नोट केवल ट्रांसक्रिप्शन के लिए और केवल इसी डिवाइस पर पढ़ा जाता है; सुविधा बंद होने पर कुछ नहीं पढ़ा जाता। ऑडियो एक्सेस चाहिए।</string>
+    <string name="voice_note_detection_description">हर नोट को हाथ से साझा करने का विकल्प, स्वचालित मोड: एक बार सेट करें (चालू करें और WhatsApp वॉइस नोट फ़ोल्डर चुनें), उसके बाद नई नोट आते ही बिना किसी और टैप के ट्रांसक्राइब होती हैं। हर नोट केवल ट्रांसक्रिप्शन के लिए और केवल इसी डिवाइस पर पढ़ा जाता है; सुविधा बंद होने पर कुछ नहीं पढ़ा जाता। जब आप WhatsApp से कोई नोट साझा करते हैं और फ़ोल्डर की अनुमति मौजूद होती है, तो ऐप फ़ोल्डर की सूची पढ़ता है (केवल नाम और तारीखें, कभी भी ऑडियो सामग्री नहीं), चाहे यह सुविधा चालू हो या बंद। ऑडियो एक्सेस चाहिए।</string>
     <string name="voice_note_detection_grant_hint">ऑडियो एक्सेस बंद है। ऐप सेटिंग्स खोलकर सक्षम करने के लिए टैप करें; अनुमति मिलते ही ट्रांसक्रिप्शन शुरू हो जाता है।</string>
     <string name="voice_note_folder_grant_rejected">यह WhatsApp Voice Notes फ़ोल्डर नहीं है। WhatsApp Voice Notes नाम का फ़ोल्डर चुनकर फिर से प्रयास करें।</string>
     <string name="voice_note_folder_card_title">वॉइस नोट फ़ोल्डर</string>
@@ -1101,7 +1101,7 @@
     <string name="voice_note_folder_sheet_step2">वॉइस नोट फ़ोल्डर तक पथ पर नीचे जाएँ:</string>
     <string name="voice_note_folder_sheet_step3">WhatsApp Voice Notes फ़ोल्डर चुनकर (खोले बिना) इस फ़ोल्डर का उपयोग करें पर, फिर अनुमति दें पर टैप करें।</string>
     <string name="voice_note_folder_sheet_open">पिकर खोलें</string>
-    <string name="voice_note_business_detection_description">हर नोट को हाथ से साझा करने का विकल्प, स्वचालित मोड: एक बार सेट करें (चालू करें और WhatsApp Business वॉइस नोट फ़ोल्डर चुनें), उसके बाद नई नोट आते ही बिना किसी और टैप के ट्रांसक्राइब होती हैं। हर नोट केवल ट्रांसक्रिप्शन के लिए और केवल इसी डिवाइस पर पढ़ा जाता है; सुविधा बंद होने पर कुछ नहीं पढ़ा जाता। ऑडियो एक्सेस चाहिए।</string>
+    <string name="voice_note_business_detection_description">हर नोट को हाथ से साझा करने का विकल्प, स्वचालित मोड: एक बार सेट करें (चालू करें और WhatsApp Business वॉइस नोट फ़ोल्डर चुनें), उसके बाद नई नोट आते ही बिना किसी और टैप के ट्रांसक्राइब होती हैं। हर नोट केवल ट्रांसक्रिप्शन के लिए और केवल इसी डिवाइस पर पढ़ा जाता है; सुविधा बंद होने पर कुछ नहीं पढ़ा जाता। जब आप WhatsApp Business से कोई नोट साझा करते हैं और फ़ोल्डर की अनुमति मौजूद होती है, तो ऐप फ़ोल्डर की सूची पढ़ता है (केवल नाम और तारीखें, कभी भी ऑडियो सामग्री नहीं), चाहे यह सुविधा चालू हो या बंद। ऑडियो एक्सेस चाहिए।</string>
     <string name="voice_note_business_folder_grant_rejected">यह WhatsApp Business Voice Notes फ़ोल्डर नहीं है। WhatsApp Business Voice Notes नाम का फ़ोल्डर चुनकर फिर से प्रयास करें।</string>
     <string name="voice_note_business_folder_card_desc">नोट पढ़ने के लिए, जिस फ़ोल्डर में WhatsApp Business उन्हें सहेजता है उसे एक बार एक्सेस दें:</string>
     <string name="voice_note_business_folder_sheet_step3">WhatsApp Business Voice Notes फ़ोल्डर चुनकर (खोले बिना) इस फ़ोल्डर का उपयोग करें पर, फिर अनुमति दें पर टैप करें।</string>
