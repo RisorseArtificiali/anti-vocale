@@ -148,6 +148,7 @@ object NativeCrashDetector {
      * before; the day the record grows another field is the day a fifth
      * inline copy would silently miss it.
      */
+    @androidx.annotation.RequiresApi(android.os.Build.VERSION_CODES.R)
     private fun toExitRecord(info: ApplicationExitInfo): ExitRecord = ExitRecord(
         info.reason,
         info.timestamp,
