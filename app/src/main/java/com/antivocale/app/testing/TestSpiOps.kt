@@ -3027,6 +3027,18 @@ internal class TestSpiOps(
             return JSONObject().put("op", OP_MODEL_DOWNLOAD)
                 .put("error", "variant '$variantName' is deprecated; downloads are closed").toString()
         }
+        // TASK-1359 (AC#2): a fresh-download dispatch over a running
+        // revision update answers the refusal envelope instead of
+        // dispatched (the service's own refusal is the authoritative
+        // guard for the pre-check/dispatch race; this is the caller-side
+        // visibility). The lane read is the SAME map the service claims,
+        // not a second registry.
+        if (com.antivocale.app.service.ExtractionService.isRevisionUpdateInFlight(entryId, variantName)) {
+            return JSONObject().put("op", OP_MODEL_DOWNLOAD)
+                .put("error", "a revision update of $entryId/$variantName is in flight; " +
+                    "retry after it finishes or is cancelled")
+                .toString()
+        }
         // API 31+ rejects a foreground-service start from a backgrounded app
         // with a typed exception; the deliberate arm names the remedy instead
         // of leaking the platform message (the op=nav dest=models step is the

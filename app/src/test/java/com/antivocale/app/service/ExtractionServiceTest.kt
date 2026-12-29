@@ -3,12 +3,16 @@ package com.antivocale.app.service
 import android.app.Service
 import android.content.Intent
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
+import kotlinx.coroutines.launch
 import org.robolectric.annotation.Config
 
 /**
@@ -114,6 +118,93 @@ class ExtractionServiceTest {
         // crash on Android 12+ with ForegroundServiceDidNotStartInTimeException.
         val result = service.onStartCommand(intent, 0, 0)
         assertEquals(Service.START_NOT_STICKY, result)
+    }
+
+    // ---- TASK-1359: the fresh-download refusal over a running revision update ----
+
+    @Test
+    fun `fresh download intent over a running revision update is refused at the service`() {
+        // TASK-1359 AC#1 + AC#2 (emission half): the fresh-download dispatch
+        // must not cancel the update job holding the key mid-swap (the
+        // TASK-1222 corruption class). The update lane's claim is seeded
+        // through the same seam the service claims at job launch; the
+        // production downloadIntent factory for the SAME pair must leave
+        // the claim untouched, its job uncancelled, and answer the refusal
+        // as a fresh-lane Error terminal (never a download-started
+        // emission). The catalog-foreign key keeps the executed arm off
+        // the real downloader (only the AC#3 restart pin reaches it).
+        val controller = Robolectric.buildService(ExtractionService::class.java)
+        val service = controller.create().get()
+        val updateJob = ExtractionService.claimTransferForTest("av-1359-probe", "v1", isRevisionUpdate = true)
+        val emissions = java.util.concurrent.LinkedBlockingQueue<ExtractionService.ExtractionProgress>()
+        val collector = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined).launch {
+            ExtractionService.progressState.collect { if (it.modelKey == "av-1359-probe") emissions.add(it) }
+        }
+        try {
+            val result = service.onStartCommand(
+                ExtractionService.downloadIntent(service, "av-1359-probe", "v1"), 0, 1)
+
+            assertEquals(Service.START_NOT_STICKY, result)
+            assertTrue(
+                "the update job holding the key must NOT be cancelled by the refused fresh dispatch",
+                !updateJob.isCancelled)
+            assertTrue(
+                "the key must still be held by the UPDATE lane after the refusal",
+                ExtractionService.isRevisionUpdateInFlight("av-1359-probe", "v1"))
+            assertTrue(
+                "the transfer stays in flight after the refusal",
+                ExtractionService.isTransferInFlight("av-1359-probe", "v1"))
+            val seen = emissions.poll(5, java.util.concurrent.TimeUnit.SECONDS)
+            assertNotNull("the refusal must emit its Error terminal", seen)
+            val state = seen.downloadState
+            assertTrue("the refusal terminal is an Error, got: $state", state is com.antivocale.app.data.download.DownloadState.Error)
+            assertTrue(
+                "the refusal message is the localized transfer-active twin",
+                (state as com.antivocale.app.data.download.DownloadState.Error).message
+                    .contains("in progress"))
+            assertFalse(
+                "the refused delivery speaks the FRESH lane (an update-flagged error would misroute into the update arms)",
+                seen.isRevisionUpdate)
+            assertNull(
+                "no second emission may claim a download started",
+                emissions.poll(500, java.util.concurrent.TimeUnit.MILLISECONDS))
+        } finally {
+            collector.cancel()
+            ExtractionService.releaseTransferForTest("av-1359-probe", "v1")
+        }
+    }
+
+    @Test
+    fun `fresh download intent over a running FRESH download keeps the restart semantics`() {
+        // TASK-1359 AC#3: the plain restart semantics stay; only the
+        // update-held key refuses. The same double dispatch that restarts
+        // a fresh download must still cancel the held fresh job (the
+        // catalog-foreign key makes the relaunched job unwind fast).
+        val controller = Robolectric.buildService(ExtractionService::class.java)
+        val service = controller.create().get()
+        val freshJob = ExtractionService.claimTransferForTest("av-1359-probe", "v1", isRevisionUpdate = false)
+        try {
+            service.onStartCommand(
+                ExtractionService.downloadIntent(service, "av-1359-probe", "v1"), 0, 1)
+
+            assertTrue(
+                "a fresh dispatch over a fresh download keeps cancelling the held job",
+                freshJob.isCancelled)
+            // The relaunch is a real service job (the catalog-foreign key
+            // unwinds through the Unknown-model error arm); await its
+            // terminal inside THIS test so the background unwind (notification
+            // teardown, stopSelf) never interleaves with the next test's
+            // Robolectric application.
+            val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10)
+            while (ExtractionService.isTransferInFlight("av-1359-probe", "v1")) {
+                if (System.nanoTime() > deadline) {
+                    throw AssertionError("relaunched fresh job did not unwind within 10s")
+                }
+                Thread.sleep(20)
+            }
+        } finally {
+            ExtractionService.releaseTransferForTest("av-1359-probe", "v1")
+        }
     }
 
     // ---- Pure function tests (no Android framework needed) ----

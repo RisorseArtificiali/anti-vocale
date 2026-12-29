@@ -685,6 +685,38 @@ class TestSpiOpsTest {
     }
 
     @Test
+    fun `model_download answers the update-in-flight refusal envelope`() = runTest {
+        // TASK-1359 (AC#2): a fresh-download dispatch over a running
+        // revision update answers a refusal envelope instead of
+        // dispatched. A missed refusal does NOT throw through: the op
+        // catches the dispatch failure and answers the foreground-service
+        // envelope, so the red is the contains("in flight")
+        // discrimination between the two error envelopes, pinned from
+        // both sides below. The service's own refusal stays the
+        // authoritative guard for the pre-check/dispatch race.
+        com.antivocale.app.transcription.seedCatalogForTest()
+        val context = io.mockk.mockk<android.content.Context>()
+        io.mockk.every {
+            androidx.core.content.ContextCompat.startForegroundService(context, any())
+        } throws IllegalStateException("update in flight must not dispatch")
+        val withContext = TestSpiOps(fake, com.antivocale.app.data.ExternalModelStore(fake), fakeImporter, context)
+        val svc = com.antivocale.app.service.ExtractionService
+        svc.claimTransferForTest("whistle", "v1", isRevisionUpdate = true)
+        try {
+            val json = JSONObject(
+                withContext.handle(TestSpiOps.OP_MODEL_DOWNLOAD, entry = "whistle", value = "v1"))
+            assertTrue("the refusal must answer, got: $json", json.has("error"))
+            assertTrue(json.getString("error").contains("in flight"))
+            assertFalse(
+                "the foreground-service envelope is the missed-refusal shape",
+                json.getString("error").contains("foreground-service"))
+            assertFalse(json.has("dispatched"))
+        } finally {
+            svc.releaseTransferForTest("whistle", "v1")
+        }
+    }
+
+    @Test
     fun `model_download answers unknown for a removed gemma-3n variant`() = runTest {
         // TASK-1223: the 3n variants left the bundled catalog, so the old
         // scripted fixture now resolves as an unknown variant (the catalog

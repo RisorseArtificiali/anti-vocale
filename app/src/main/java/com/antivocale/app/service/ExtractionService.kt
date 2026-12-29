@@ -159,7 +159,15 @@ class ExtractionService : Service() {
          * cancel everything (onDestroy, the bulk cancel), where no
          * transfer is meant to survive.
          */
-        private val activeJobs = ConcurrentHashMap<String, Job>()
+        private val activeJobs = ConcurrentHashMap<String, ActiveTransfer>()
+
+        /**
+         * TASK-1359: the lane of the job holding the key, riding the SAME
+         * map entry (no second registry). The fresh-download refusal needs
+         * to know WHICH lane holds the key; storing it beside the Job the
+         * claim already owns keeps the two facts from diverging.
+         */
+        private class ActiveTransfer(val job: Job, val isRevisionUpdate: Boolean)
 
         /** Builds the unique key of a transfer job/track pair. */
         private fun jobKey(modelKey: String, variant: String?): String =
@@ -181,12 +189,37 @@ class ExtractionService : Service() {
         fun isTransferInFlight(modelKey: String, variant: String?): Boolean =
             activeJobs.containsKey(jobKey(modelKey, variant))
 
+        /**
+         * TASK-1359: true while a REVISION-UPDATE job of
+         * [modelKey]:[variant] runs in this process. The fresh-download
+         * refusal reads this at onStartCommand and the debug SPI's
+         * model_download pre-check answers its envelope from it; the
+         * answer can change between the pre-check and the dispatch, which
+         * is why the service-side refusal stays the authoritative guard.
+         */
+        fun isRevisionUpdateInFlight(modelKey: String, variant: String?): Boolean =
+            revisionUpdateHoldsKey(jobKey(modelKey, variant))
+
+        /** The lane probe [isRevisionUpdateInFlight] and onStartCommand's
+         *  refusal share: ONE encoding of "the UPDATE lane holds this key". */
+        private fun revisionUpdateHoldsKey(key: String): Boolean =
+            activeJobs[key]?.isRevisionUpdate == true
+
         /** Test seam (the emitProgressForTest precedent): claims the SAME
          *  map the service claims at job launch, for a transfer the test
-         *  drives by hand (the ViewModel never started it). */
+         *  drives by hand (the ViewModel never started it). Returns the
+         *  claimed job so a test can observe a cancel (or its absence,
+         *  TASK-1359); the added return type is source-compatible with
+         *  the existing call sites. */
         @androidx.annotation.VisibleForTesting
-        fun claimTransferForTest(modelKey: String, variant: String?) {
-            activeJobs[jobKey(modelKey, variant)] = Job()
+        fun claimTransferForTest(
+            modelKey: String,
+            variant: String?,
+            isRevisionUpdate: Boolean = false,
+        ): Job {
+            val job = Job()
+            activeJobs[jobKey(modelKey, variant)] = ActiveTransfer(job, isRevisionUpdate)
+            return job
         }
 
         /** Test seam: releases a [claimTransferForTest] claim. */
@@ -308,11 +341,45 @@ class ExtractionService : Service() {
             cancelVariant = variant
         ))
 
+        // TASK-1359: a fresh-download intent whose key is held by a
+        // REVISION-UPDATE job is refused here, at the service, where every
+        // dispatch site converges (the ViewModel's own refusal only covers
+        // the UI tap; the debug SPI and any future non-ViewModel site
+        // reach this one). Cancelling the update job to restart the plain
+        // download would hand the live dir's bytes to SherpaOnnxModelDownloader
+        // while the runner rollback and startup recovery still own them
+        // (the TASK-1222 corruption class). The refusal touches nothing:
+        // the update job keeps running under its own claim, and the
+        // foreground promotion above already satisfied the
+        // foreground-service contract for this delivery (the ids are keyed
+        // alike). KNOWN WINDOW: the connecting-form promotion above already
+        // overwrote the update's live notification shade, and it heals only
+        // at the update's NEXT state emission; the runner's verify/swap
+        // phases are emission-sparse, so the shade may read "connecting"
+        // for a while, and its cancel action targets the update lane (the
+        // shared keyed id has one cancel surface).
+        // The extra, not the parsed payload, is the lane discriminator
+        // here because the update extras parse below: a false extra is the
+        // fresh lane exactly (a malformed update payload fails loud below
+        // without ever launching).
+        val revisionUpdateIntent = intent.getBooleanExtra(EXTRA_REVISION_UPDATE, false)
+        if (!revisionUpdateIntent && revisionUpdateHoldsKey(key)) {
+            Log.w(TAG, "Refusing fresh download of $key: a revision update is in flight")
+            _progressState.tryEmit(ExtractionProgress(
+                modelKey, variant,
+                // The localized twin of the delete guard's transfer-active
+                // refusal (this one reaches the fresh-lane error surface:
+                // snackbar plus the variant row's red line).
+                DownloadState.Error(getString(R.string.model_clear_transfer_active)),
+                isRevisionUpdate = false))
+            return START_NOT_STICKY
+        }
+
         // Only restart if the exact same download is already running
-        activeJobs[key]?.cancel()
+        activeJobs[key]?.job?.cancel()
 
         var malformedUpdateExtras = false
-        val update = if (intent.getBooleanExtra(EXTRA_REVISION_UPDATE, false)) {
+        val update = if (revisionUpdateIntent) {
             val files = intent.getStringArrayListExtra(EXTRA_UPDATE_FILES).orEmpty()
             val shas = intent.getStringArrayListExtra(EXTRA_UPDATE_SHAS).orEmpty()
             val sizes = intent.getLongArrayExtra(EXTRA_UPDATE_SIZES)
@@ -351,8 +418,9 @@ class ExtractionService : Service() {
         val job = serviceScope.launch {
             executeDownload(modelKey, variant, update)
         }
-        activeJobs[key] = job
-        if (job.isCompleted) activeJobs.remove(key, job)
+        val transfer = ActiveTransfer(job, isRevisionUpdate = update != null)
+        activeJobs[key] = transfer
+        if (job.isCompleted) activeJobs.remove(key, transfer)
 
         return START_NOT_STICKY
     }
@@ -362,7 +430,7 @@ class ExtractionService : Service() {
     override fun onDestroy() {
         super.onDestroy()
         activeJobs.keys.toList().forEach { key ->
-            activeJobs[key]?.cancel()
+            activeJobs[key]?.job?.cancel()
             activeJobs.remove(key)
         }
         val nm = getSystemService(NotificationManager::class.java)
@@ -425,8 +493,14 @@ class ExtractionService : Service() {
             // may own the key by the time this unwind runs; stripping by
             // key would blind the in-flight owner signal for a live
             // transfer (the double-dispatch restart path makes this the
-            // common case, not a corner).
-            activeJobs.remove(key, kotlin.coroutines.coroutineContext[Job])
+            // common case, not a corner). The map value is the holder,
+            // not the Job, so the identity compare rides computeIfPresent
+            // (mapping to null removes); it stays atomic exactly like the
+            // old two-arg remove did. Do not rewrite as get-then-remove.
+            val self = kotlin.coroutines.coroutineContext[Job]
+            activeJobs.computeIfPresent(key) { _, held ->
+                if (held.job === self) null else held
+            }
             cancellingKeys.remove(key)
             displayNames.remove(key)
             if (activeJobs.isEmpty()) {
@@ -449,7 +523,7 @@ class ExtractionService : Service() {
      *  destroy/bulk paths. */
     private fun cancelJobByKey(key: String) {
         cancellingKeys.add(key)
-        activeJobs[key]?.cancel()
+        activeJobs[key]?.job?.cancel()
         val nm = getSystemService(NotificationManager::class.java)
         nm.cancel(notificationIdForKey(key))
         displayNames.remove(key)
