@@ -96,9 +96,24 @@ class OmniRunnerExecutor @Inject constructor() {
         val outputFile = File.createTempFile("omni_out_", ".txt", appContext.cacheDir)
         val stderrFile = File.createTempFile("omni_stderr_", ".log", appContext.cacheDir)
         val stdoutFile = File.createTempFile("omni_stdout_", ".log", appContext.cacheDir)
-        val cacheDir = File.createTempFile("omni_cache_", ".dir", appContext.cacheDir)
-        cacheDir.delete()
-        cacheDir.mkdirs()
+        // TASK-1339 AC#2: the compile cache is now PERSISTENT per model dir
+        // (the pre-chunking lane was whole-file, one invocation per run, so
+        // a per-call temp cache never amortized; chunked lane = N
+        // invocations per run, and recompiling the bundle per chunk would
+        // dominate the chunk time). Lives under the app cache dir, so the
+        // system's cache pressure can reclaim it; creation failure falls
+        // back to the historical per-call temp dir.
+        val persistentCache = persistentCacheDir(appContext, modelPath)
+        // Ownership as a VALUE, not a naming convention (simplify review):
+        // only the fallback temp dir is per-call and dies with this call.
+        val cacheIsPerCall = persistentCache == null
+        val effectiveCacheDir = persistentCache ?: perCallCacheDir(appContext)
+        // TASK-1339 AC#2 review F3: a call the watchdog or the cancellation
+        // guard destroyed may have died MID-CACHE-WRITE; the per-call temp
+        // carried no state by construction, the persistent dir now does, so
+        // a failed call wipes it (the next chunk recompiles once instead of
+        // consuming a half-written artifact).
+        var runnerSucceeded = false
 
         try {
             Log.i(tag, "executing omni_runner for $audioPath (model $modelPath)")
@@ -112,7 +127,7 @@ class OmniRunnerExecutor @Inject constructor() {
                 "--model_path=$modelPath",
                 "--audio_path=$audioPath",
                 "--output_path=${outputFile.absolutePath}",
-                "--cache_dir=${cacheDir.absolutePath}",
+                "--cache_dir=${effectiveCacheDir.absolutePath}",
             )
             val builder = builderFactory(command)
             // Fable guard: redirect BOTH streams to files; reading them from
@@ -176,7 +191,7 @@ class OmniRunnerExecutor @Inject constructor() {
                         return@coroutineScope Result.failure(
                             TranscriptionException.NoTranscriptionProduced())
                     }
-                    Result.success(text)
+                    Result.success(text).also { runnerSucceeded = true }
                 } finally {
                     guard.cancel()
                 }
@@ -186,9 +201,42 @@ class OmniRunnerExecutor @Inject constructor() {
             outputFile.delete()
             stderrFile.delete()
             stdoutFile.delete()
-            cacheDir.deleteRecursively()
+            // The persistent cache dir SURVIVES a SUCCESSFUL call (the
+            // cross-chunk, cross-run compile cache); the fallback temp dir
+            // dies with every call, and a FAILED call wipes the persistent
+            // one (review F3: the destroyed-process mid-write case).
+            when {
+                cacheIsPerCall -> effectiveCacheDir.deleteRecursively()
+                !runnerSucceeded -> effectiveCacheDir.deleteRecursively()
+            }
         }
     }
+
+    /**
+     * TASK-1339 AC#2: the runner's compile cache, one dir per model bundle,
+     * so chunked invocations and later runs reuse the compiled artifact
+     * instead of recompiling per process. The key is the bundle parent's
+     * ABSOLUTE PATH, sanitized: a bare dir NAME is not an identity across
+     * entries (LlmTranscriptionBackend's own gate-warning says so), and two
+     * roots naming a dir alike must never share a compile cache. Null when
+     * the dir cannot be created: the caller falls back to the historical
+     * per-call temp dir, never fails the request on a cache concern.
+     */
+    private fun persistentCacheDir(context: Context, modelPath: String): File? {
+        val parentPath = File(modelPath).parentFile?.absolutePath
+            ?.takeIf { it.isNotBlank() }
+            ?: return null
+        val key = parentPath.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        return runCatching {
+            File(File(context.cacheDir, CACHE_ROOT), key).apply { mkdirs() }
+        }.getOrNull()?.takeIf { it.isDirectory }
+    }
+
+    /** The historical per-call cache dir: isolated, dies with the call. */
+    private fun perCallCacheDir(context: Context): File =
+        File.createTempFile("omni_cache_", ".dir", context.cacheDir)
+            .also { it.delete() }
+            .also { it.mkdirs() }
 
     /**
      * TASK-1178: the per-call cancellation guard. ATOMIC start guarantees the
@@ -229,6 +277,10 @@ class OmniRunnerExecutor @Inject constructor() {
     companion object {
         private const val RUNNER_LIBRARY_NAME = "libomni_runner.so"
         private const val ENV_LD_LIBRARY_PATH = "LD_LIBRARY_PATH"
+
+        /** TASK-1339 AC#2: the persistent compile-cache root under cacheDir. */
+        private const val CACHE_ROOT = "omni_runner_cache"
+
 
         /** Deadline floor: generous against first-load model compilation. */
         private const val DEFAULT_DEADLINE_MS = 10 * 60_000L

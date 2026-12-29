@@ -14,6 +14,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -286,6 +287,75 @@ class OmniRunnerExecutorTest {
         verify(timeout = 2_000, atLeast = 1) { p2.destroyForcibly() }
         jobs[1].cancelAndJoin()
         scope.cancel()
+    }
+
+
+    // ---- TASK-1339 AC#2: the persistent compile cache ----
+
+    /** A success process (exit 0, artifact written). */
+    private fun successProcess(): Process = mockk<Process>(relaxed = true).also {
+        every { it.waitFor(any(), any<TimeUnit>()) } returns true
+        every { it.exitValue() } returns 0
+    }
+
+    private fun cacheDirFlag(commands: List<List<String>>): String =
+        commands.single().first { it.startsWith("--cache_dir=") }.removePrefix("--cache_dir=")
+
+    @Test
+    fun `the compile cache is persistent per model dir and survives a successful call`() = runBlocking {
+        val process = successProcess()
+        val (executor, harness) = executorWith(process, outputText = "trascrizione")
+
+        val result = executor.execute(context, modelFile.absolutePath, audioFile.absolutePath)
+
+        assertTrue(result.isSuccess)
+        val used = cacheDirFlag(harness.commands)
+        assertTrue("expected the omni_runner_cache root, got: $used",
+            used.contains("omni_runner_cache"))
+        assertTrue("a successful call keeps the compiled artifact",
+            File(used).isDirectory)
+    }
+
+    @Test
+    fun `a failed call wipes the persistent compile cache`() = runBlocking {
+        // A destroyed process can die mid-cache-write (review F3): the
+        // per-call temp carried no state by construction, the persistent
+        // dir does, so the failure arm must clear it.
+        val process = mockk<Process>(relaxed = true)
+        every { process.waitFor(any(), any<TimeUnit>()) } returns true
+        every { process.exitValue() } returns 1
+        val (executor, harness) = executorWith(process)
+        // Plant a would-be cache artifact inside the dir the call will use.
+        val expected = File(File(cacheDir, "omni_runner_cache"),
+            File(modelFile.absolutePath).parentFile!!.absolutePath
+                .replace(Regex("[^A-Za-z0-9._-]"), "_"))
+        expected.mkdirs()
+        File(expected, "compiled.artifact").writeText("half-written")
+
+        val result = executor.execute(context, modelFile.absolutePath, audioFile.absolutePath)
+
+        assertTrue(result.isFailure)
+        assertEquals(expected.absolutePath, cacheDirFlag(harness.commands))
+        assertFalse("the half-written artifact must not survive a failed call",
+            File(expected, "compiled.artifact").exists())
+    }
+
+    @Test
+    fun `when the persistent cache cannot be created the fallback temp dies with the call`() = runBlocking {
+        // A modelPath with no parent (persistentCacheDir's null arm) routes
+        // the call to the historical per-call temp; that temp must still be
+        // deleted here (the ownership rule the simplify review asked as a
+        // value, not a name convention).
+        val process = successProcess()
+        val (executor, harness) = executorWith(process, outputText = "trascrizione")
+
+        val result = executor.execute(context, "cohere-nano.litertlm", audioFile.absolutePath)
+
+        assertTrue(result.isSuccess)
+        val used = cacheDirFlag(harness.commands)
+        assertTrue("expected the per-call fallback, got: $used",
+            File(used).name.startsWith("omni_cache_"))
+        assertFalse("the fallback temp must die with the call", File(used).exists())
     }
 
     @Test

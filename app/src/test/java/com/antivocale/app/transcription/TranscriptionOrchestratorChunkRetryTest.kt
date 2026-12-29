@@ -138,33 +138,14 @@ class TranscriptionOrchestratorChunkRetryTest : TranscriptionOrchestratorTestBas
         stubPipelineStream(chunkCount = 3)
 
         // Track which call this is — first 2 succeed, chunk 2 fails on both attempts
-        var callCount = 0
-        coEvery { backend.transcribeAudio(any(), any(), any()) } answers {
-            callCount++
-            // Calls: chunk0, chunk1, chunk2-fail, chunk2-retry-fail
-            if (callCount <= 2) {
-                Result.success(TranscriptionResult(text = "chunk${callCount - 1}"))
-            } else {
-                Result.failure(RuntimeException("OOM"))
-            }
-        }
+        stubTwoSuccessesThenDoubleFailure { RuntimeException("OOM") }
 
         val result = runPipelineRequest()
 
         assertTrue("Expected partial success: ${result.exceptionOrNull()}", result.isSuccess)
         assertEquals("chunk0 chunk1", result.getOrNull())
 
-        // Verify listener gets isPartial flag
-        verify {
-            listener.onSuccess(
-                eq("test-pipeline"), eq("chunk0 chunk1"), any(), any(), any(),
-                confidence = any(),
-                detectedLanguage = any(),
-                isPartial = true,
-                failedChunkCount = 1,
-                segments = any()
-            )
-        }
+        assertPartialCarriesFinishedChunks()
     }
 
     @Test
@@ -300,6 +281,65 @@ class TranscriptionOrchestratorChunkRetryTest : TranscriptionOrchestratorTestBas
         // old second full ceiling) and no decode of the remaining chunks.
         assertEquals("wedge aborts at the first chunk, no retry, no continuation", 1, calls)
     }
+
+    /**
+     * The shared two-successes-then-double-failure stub: chunks 0 and 1
+     * succeed, chunk 2 fails on the first attempt and its retry. The ONE
+     * stub shape behind both partial-survival pins (TASK-1339 AC#2
+     * condition 2 parameterized over the failure's SHAPE: the pipeline's
+     * partial handling is type-agnostic over Result.failure, so the pins
+     * differ only in what the lane's death looks like).
+     */
+    private fun stubTwoSuccessesThenDoubleFailure(failure: () -> Throwable) {
+        var calls = 0
+        coEvery { backend.transcribeAudio(any(), any(), any()) } answers {
+            calls++
+            when {
+                calls <= 2 -> Result.success(TranscriptionResult(text = "chunk${calls - 1}"))
+                calls <= 4 -> Result.failure(failure())
+                else -> Result.failure(RuntimeException("retry also gone"))
+            }
+        }
+    }
+
+    /** The shared partial assertion both pins run (text + listener facts). */
+    private fun assertPartialCarriesFinishedChunks() {
+        verify {
+            listener.onSuccess(
+                eq("test-pipeline"), eq("chunk0 chunk1"), any(), any(), any(),
+                confidence = any(),
+                detectedLanguage = any(),
+                isPartial = true,
+                failedChunkCount = 1,
+                segments = any()
+            )
+        }
+    }
+
+    /**
+     * TASK-1339 AC#2, condition 2 (coordinator directive): when one chunk
+     * dies the way the omni_runner lane dies (the executor's deadline or
+     * its destroyForcibly arms surface as IllegalStateException, retried
+     * once, still failing), the text of the chunks ALREADY DONE survives:
+     * the run delivers as a partial carrying exactly the finished chunks,
+     * never a whole-run loss like the pre-chunking whole-file lane (whose
+     * cancellation destroyed the entire transcript, the executor's own
+     * accepted-cost note).
+     */
+    @Test
+    fun `pipeline - a runner-shaped chunk timeout keeps the finished chunks as a partial`() = runTest {
+        stubPipelineStream(chunkCount = 3)
+        stubTwoSuccessesThenDoubleFailure { IllegalStateException(
+            "omni_runner did not finish in 3000s (audio 600000ms); process destroyed") }
+
+        val result = runPipelineRequest()
+
+        assertTrue("Expected partial success: ${result.exceptionOrNull()}", result.isSuccess)
+        assertEquals("the finished chunks' text survives", "chunk0 chunk1", result.getOrNull())
+        assertPartialCarriesFinishedChunks()
+    }
+
+
 
     @Test
     fun `pipeline - a plain timeout on a responsive engine is retried, not aborted`() = runTest {

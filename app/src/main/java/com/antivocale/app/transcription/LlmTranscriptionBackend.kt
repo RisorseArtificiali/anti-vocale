@@ -40,6 +40,22 @@ class LlmTranscriptionBackend @Inject constructor(
          * from the value the runtime uses.
          */
         const val AUDIO_CHUNK_SECONDS = 30
+
+        /**
+         * TASK-1339 AC#2 (coordinator-measured 2026-12-29, the task's
+         * COORDINATOR MEASUREMENT note): the omni_runner lane's chunk cap.
+         * The emulator run landed a 574s chunk in 36m27s (3.8x real time,
+         * 76% of the runner's own deadline) with the heap flat at ~1GB, and
+         * refused 631s at the whole-file ceiling, so the value rests on
+         * both edges of that measurement. Named so a future measurement
+         * moves the constant, not the design. The chunks cut on silence
+         * through the pipeline's SilenceAwareCutPlacer (a fixed cut at the
+         * cap when no silence sits in the search window), and a chunk that
+         * times out or is cancelled costs only its own text: the pipeline's
+         * failedChunks handling delivers the chunks already done as a
+         * partial (TranscriptionOrchestratorChunkRetryTest pins the shape).
+         */
+        const val COHERE_CHUNK_SECONDS = 600
         private const val TAG = "LlmTranscriptionBackend"
 
         /**
@@ -61,12 +77,7 @@ class LlmTranscriptionBackend @Inject constructor(
     }
 
     override val id: String = BACKEND_ID
-    // TASK-1161 review: the OMNI_RUNNER lane is whole-file (the runner
-    // segments internally); chunking would reload the model per chunk.
-    // TASK-1164 2g (defect B): whole-file rides NULL, the same convention
-    // WhistleBackend and RemoteOmnivoiceBackend use, never an Int.MAX_VALUE
-    // sentinel. A non-null cap routes the request to the STREAMING pipeline
-    // (AudioDurationPolicy.decodePathFor keys on null-ness), and the
+    // TASK-1164 2g (defect B): never an Int.MAX_VALUE sentinel: the
     // chunker turns the sentinel into outputSampleRate * Int.MAX_VALUE,
     // which wraps to -16000 in Int32 samples arithmetic and dies in
     // NegativeArraySizeException at the first one-second append (the 27/12
@@ -74,9 +85,25 @@ class LlmTranscriptionBackend @Inject constructor(
     // happened to convert the sentinel into a real cap whenever the
     // generic slot held a bundle; emptying that slot fail-opened the
     // tightening and the raw sentinel reached the arithmetic.
+    //
+    // TASK-1339 AC#2: the OMNI_RUNNER lane used to ride NULL (whole-file,
+    // the TASK-1161 "the runner segments internally" rationale), which made
+    // every long file die at the whole-file ceiling with the whole PCM in
+    // the heap and a cancellation destroying the entire transcript. The
+    // lane now carries [COHERE_CHUNK_SECONDS]: the pipeline plans ~10-minute
+    // chunks, the STREAMING decode stays heap-flat (no duration ceiling at
+    // any length), and each chunk is one omni_runner invocation (the
+    // persistent per-model cache dir amortizes the compile across them).
+    // requiresVadAlignedChunking stays FALSE here on purpose: forcing it
+    // routes vadEnabled=true to the whole-file VAD arm and its ceiling,
+    // re-refusing the long files this cap exists to serve; the streaming
+    // chunker cuts on silence through the same SilenceAwareCutPlacer
+    // regardless (and the VAD-on user still gets the whole-file arm with
+    // silence stripping whenever the file fits the ceiling, with the
+    // TASK-450 streaming fallback above it).
     override val maxChunkDurationSeconds: Int?
         get() = if (llmManager.getCurrentBackend() == LlmManager.Backend.OMNI_RUNNER) {
-            null
+            COHERE_CHUNK_SECONDS
         } else {
             AUDIO_CHUNK_SECONDS
         }
@@ -96,9 +123,8 @@ class LlmTranscriptionBackend @Inject constructor(
     // (TranscriptionBackendManager.gateInputsFor, TASK-873), so this getter
     // serves them only when no selection is known; the orchestrator consumes
     // it on the initialized backend.
-    // TASK-1161 review: the OMNI_RUNNER lane is whole-file (the runner
-    // segments internally); VAD-aligned chunking would fight the runner's
-    // own window boundaries and reload the model per chunk.
+    // TASK-1339 AC#2: the OMNI_RUNNER lane keeps FALSE; the reasoning
+    // lives on maxChunkDurationSeconds (one copy, no divergence).
     override val requiresVadAlignedChunking: Boolean
         get() = if (llmManager.getCurrentBackend() == LlmManager.Backend.OMNI_RUNNER) {
             false

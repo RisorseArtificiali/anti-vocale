@@ -81,16 +81,19 @@ class OmniRunnerRoutingTest {
     }
 
     @Test
-    fun `maxChunkDurationSeconds is null (whole-file) on OMNI_RUNNER`() {
+    fun `maxChunkDurationSeconds is the cohere cap on OMNI_RUNNER`() {
         val llmManager = mockk<LlmManager>(relaxed = true)
         every { llmManager.getCurrentBackend() } returns LlmManager.Backend.OMNI_RUNNER
         val backend = LlmTranscriptionBackend(llmManager)
-        // TASK-1164 2g: whole-file rides NULL-ness through
-        // AudioDurationPolicy.decodePathFor (pinned there: null cap, VAD
-        // off, whole-file PCM; no pipeline, no chunker). The pre-2g
-        // Int.MAX_VALUE sentinel's wrap mechanism is documented on the
-        // property itself.
-        assertEquals(null, backend.maxChunkDurationSeconds)
+        // TASK-1339 AC#2: the lane carries the named 600s cap (the
+        // coordinator's emulator measurement rests it on both edges: 574s
+        // served in 3.8x real time, 631s refused at the whole-file
+        // ceiling). The cap routes the request to the STREAMING pipeline
+        // (AudioDurationPolicy.decodePathFor keys on null-ness), heap-flat
+        // at any length, chunks cut on silence by the placer. The pre-2g
+        // Int.MAX_VALUE sentinel's wrap mechanism stays documented on the
+        // property: never a sentinel again.
+        assertEquals(LlmTranscriptionBackend.COHERE_CHUNK_SECONDS, backend.maxChunkDurationSeconds)
     }
 
     @Test

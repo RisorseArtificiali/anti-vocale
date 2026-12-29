@@ -272,6 +272,30 @@ class StreamChunkerTest {
 
     // ---- shape pins ----
 
+    /**
+     * TASK-1339 AC#2, condition 1 (coordinator directive): NO planned chunk
+     * ever exceeds the cap, even when the silence search finds NOTHING. A
+     * pure tone carries no silence for the placer anywhere, so every cut
+     * degrades to the fixed cap boundary; a >cap tail flushes through the
+     * same rule. Run at the cohere lane's own cap (600s) over 700s of
+     * unbroken tone: two chunks, both under the cap, every sample kept.
+     */
+    @Test
+    fun `no planned chunk ever exceeds the cap even with no silence anywhere`() {
+        val cap = 600
+        val content = tone(cap + 100.0)
+        val chunker = StreamChunker(sr, cap)
+        val chunks = mutableListOf<FloatArray>()
+        for (b in packets(content)) chunks.addAll(chunker.append(b))
+        chunks.addAll(chunker.flushTail())
+        assertTrue("fixture: an unbroken 700s tone under a 600s cap must cut", chunks.size >= 2)
+        for ((i, chunk) in chunks.withIndex()) {
+            assertTrue("chunk $i exceeds the ${cap}s cap", chunk.size <= cap * sr)
+        }
+        assertTrue("the tail must not be swallowed", chunks.last().size > 0)
+        assertEquals("all audio kept", content.size, chunks.sumOf { it.size })
+    }
+
     @Test
     fun `flush tail cuts an over-cap tail on silence`() {
         // 21s under a 10s cap: one mid-stream chunk fires at the 12s
