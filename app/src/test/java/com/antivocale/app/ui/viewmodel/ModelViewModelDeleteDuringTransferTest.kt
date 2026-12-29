@@ -27,10 +27,12 @@ import io.mockk.every
 import io.mockk.mockk
 import java.io.File
 import java.nio.file.Files
+import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -63,6 +65,24 @@ import org.junit.Test
  * Snackbar texts render as "str:<resId>:<args>" through the house
  * mockStrContext, so the refusal/acceptance discriminators key on the
  * resource ids, not the English copy.
+ *
+ * HARNESS TRAP (the full-suite reds of 2026-12-29, five reproductions):
+ * both flows this class drives are replay=0 SharedFlows, which DROP an
+ * emission fired before any subscriber exists; the drop is silent and
+ * permanent. In the
+ * full flavor suite the harness cannot assume WHEN its collectors
+ * subscribe: the snackbar collector rides Dispatchers.Default (a real
+ * worker must first run the launch), and the ViewModel's own
+ * ExtractionService.progressState collector rides the Main test scheduler
+ * (its launch task provably ran late under suite load: an independent
+ * probe subscriber with the same launch shape missed the same emission,
+ * and both subscribers were delivering moments later). So the class PROVES
+ * subscription before relying on it: [buildWithCollector] blocks on an
+ * onSubscription latch, and every terminal emission the tests assert on is
+ * preceded by a benign progress emission whose delivery the test awaits
+ * ([awaitProgressDeliveryVerified]). In a quiet targeted battery none of
+ * this is observable; under fork load it is the difference between green
+ * and a 30s timeout with an empty evidence list.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @org.junit.runner.RunWith(androidx.test.ext.junit.runners.AndroidJUnit4::class)
@@ -91,14 +111,14 @@ class ModelViewModelDeleteDuringTransferTest : ViewModelTeardownTest() {
         "https://huggingface.co/pantinor/parakeet-tdt-0.6b-v3-smoothquant/resolve/main/encoder.int8.onnx"
 
     /** The scope the snackbar collector runs on (cancelled by the
-     *  ordered teardown). A REAL dispatcher, not the paused test one:
-     *  SharedFlow replay=0 drops emissions that fire before a subscriber
-     *  exists, and a collector on the test scheduler only subscribes at
-     *  runCurrent - which an await whose FIRST predicate check already
-     *  holds never runs (the fresh-download and records reds first
-     *  presented as 30s timeouts with empty snackbars until this pinned
-     *  the subscription before any await). */
+     *  ordered teardown). A REAL dispatcher: the awaited emitters in this
+     *  class are cross-thread IO coroutines, not scheduler-ordered; see
+     *  the class KDoc, HARNESS TRAP. */
     private val snackbarScope = register(CoroutineScope(SupervisorJob() + Dispatchers.Default))
+
+    /** Counts down when the snackbar collector is actually subscribed
+     *  ([onSubscription] fires at subscription time). */
+    private val snackbarSubscribed = CountDownLatch(1)
 
     /** The snackbar texts seen so far (str:<resId>:<args> renders),
      *  concurrent because the collector thread appends while the test
@@ -149,10 +169,17 @@ class ModelViewModelDeleteDuringTransferTest : ViewModelTeardownTest() {
         ))
     }
 
-    /** Builds the ViewModel and starts collecting its snackbars. */
-    private fun buildWithCollector() {
+    /** Builds the ViewModel, starts collecting its snackbars, and awaits
+     *  PROOF of that subscription (the class KDoc's HARNESS TRAP; the
+     *  shared await carries the load-hardened budget and diagnostics). */
+    private suspend fun TestScope.buildWithCollector() {
         viewModel = buildViewModel()
-        snackbarScope.launch { viewModel.snackbarEvent.collect { if (it is ModelViewModel.SnackbarEvent.Message) snackbars.add(it) } }
+        snackbarScope.launch {
+            viewModel.snackbarEvent
+                .onSubscription { snackbarSubscribed.countDown() }
+                .collect { if (it is ModelViewModel.SnackbarEvent.Message) snackbars.add(it) }
+        }
+        await("the snackbar collector to subscribe") { snackbarSubscribed.count == 0L }
     }
 
     private fun installVariant(): File {
@@ -177,6 +204,33 @@ class ModelViewModelDeleteDuringTransferTest : ViewModelTeardownTest() {
     private suspend fun TestScope.awaitDeleteVerdict(what: String) {
         await(what, state = { "snackbars=$snackbars" }) {
             snackbars.any { it.text.startsWith(refusalText()) || it.text.startsWith(deletedTextPrefix()) }
+        }
+    }
+
+    /** The benign percent the next [awaitProgressDeliveryVerified] call
+     *  emits and awaits (both lanes write progressPercent / 100f). Each
+     *  call takes a FRESH value: a stale slot from an earlier probe (the
+     *  Cancelled arm preserves downloadProgress) must never satisfy a
+     *  later proof. */
+    private var nextDeliveryProbePercent = 37f
+
+    /** PROOF the ViewModel's ExtractionService.progressState collector is
+     *  subscribed and delivering: a benign mid-download progress awaited
+     *  until the slot reflects it, issued before every terminal emission a
+     *  test asserts on (the class KDoc's HARNESS TRAP; both the fresh and
+     *  the revision-update lane write downloadProgress, and no flag the
+     *  tests pin is touched). */
+    private suspend fun TestScope.awaitProgressDeliveryVerified() {
+        val percent = nextDeliveryProbePercent++
+        ExtractionService.emitProgressForTest(ExtractionService.ExtractionProgress(
+            modelKey = entryId, variant = variantName,
+            downloadState = DownloadState.Downloading(
+                bytesDownloaded = 370, totalBytes = 1000,
+                progressPercent = percent)))
+        await("the progress collector to prove delivery") {
+            (viewModel.catalogStates.value[entryId]
+                ?.variantDownloadStates?.get(variantName)?.downloadProgress ?: 0f) >=
+                percent / 100f
         }
     }
 
@@ -232,9 +286,12 @@ class ModelViewModelDeleteDuringTransferTest : ViewModelTeardownTest() {
                 viewModel.catalogStates.value[entryId]?.downloadedVariants?.contains(variantName) == true)
 
             // Rename 2 lands, the service cleans the old twin and emits
-            // the completion the ViewModel's update arm consumes.
+            // the completion the ViewModel's update arm consumes. Delivery
+            // proof first; the update latch routes the benign probe to the
+            // update lane's own progress arm.
             assertTrue(staging.renameTo(dir))
             oldTwin.deleteRecursively()
+            awaitProgressDeliveryVerified()
             ExtractionService.emitProgressForTest(ExtractionService.ExtractionProgress(
                 modelKey = entryId, variant = variantName,
                 downloadState = DownloadState.Complete(dir), isRevisionUpdate = true))
@@ -245,7 +302,14 @@ class ModelViewModelDeleteDuringTransferTest : ViewModelTeardownTest() {
                     ?.variantDownloadStates?.get(variantName)?.isDownloading != true
             }
             // Terminal invariant: fully PRESENT with its records (the
-            // delete was refused), never half-resurrected.
+            // delete was refused), never half-resurrected. The rows are
+            // persisted by startRevisionUpdate's IO coroutine, which can
+            // still be in flight when the In-progress notice await
+            // returned: await them, never race them.
+            await("the acceptance rows to land the tap's") {
+                RevisionAcceptanceStore.acceptedFor(dirName) ==
+                    mapOf("encoder.int8.onnx" to listOf(newSha))
+            }
             assertTrue("the variant must land present after the update",
                 viewModel.catalogStates.value[entryId]?.downloadedVariants?.contains(variantName) == true)
             assertEquals("the acceptance rows must be exactly the tap's",
@@ -278,6 +342,7 @@ class ModelViewModelDeleteDuringTransferTest : ViewModelTeardownTest() {
 
             // Cancel stays the way to stop the transfer; after it, the
             // delete proceeds on a quiet variant.
+            awaitProgressDeliveryVerified()
             ExtractionService.emitProgressForTest(ExtractionService.ExtractionProgress(
                 modelKey = entryId, variant = variantName,
                 downloadState = DownloadState.Cancelled("User cancelled")))
@@ -289,6 +354,13 @@ class ModelViewModelDeleteDuringTransferTest : ViewModelTeardownTest() {
             viewModel.confirmDelete(entryId)
 
             await("the accepted delete to finish") { !dir.exists() }
+            // The snackbar is a cross-thread append: await the DELETED
+            // verdict specifically; the mid-download refusal is still in
+            // the accumulating list and would satisfy an either-verdict
+            // wait instantly.
+            await("the deleted snackbar to arrive") {
+                snackbars.any { it.text.startsWith(deletedTextPrefix()) }
+            }
             assertTrue("the delete must be accepted after cancel, got: $snackbars",
                 snackbars.any { it.text.startsWith(deletedTextPrefix()) })
         }
