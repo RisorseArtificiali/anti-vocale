@@ -4,6 +4,7 @@ import com.antivocale.app.data.ModelFamily
 import com.antivocale.app.transcription.ModelFamilySupport
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -355,6 +356,24 @@ class ModelCatalogTest {
             "parakeet-tdt-0.6b-v3-smoothquant",
             parakeet.variantForDirName("unknown-dir").dirName,
         )
+    }
+
+    /**
+     * TASK-1384: the strict twin never guesses the default. An unrecognized
+     * dirName (a retired dirName of any variant) and a blank/null path are
+     * unclaimable evidence and return null, which is what keeps the drift
+     * gate silent on them.
+     */
+    @Test
+    fun `recognizedVariantForSavedPath is strict and returns null on unrecognized blank and null paths`() {
+        val parakeet = ModelCatalogJson.parseCatalog(builtInDoc).single()
+        assertEquals(
+            "parakeet-tdt-0.6b-v3-int8",
+            parakeet.recognizedVariantForSavedPath("/models/parakeet-tdt-0.6b-v3-int8")?.dirName,
+        )
+        assertNull(parakeet.recognizedVariantForSavedPath("/models/unknown-dir"))
+        assertNull(parakeet.recognizedVariantForSavedPath(" "))
+        assertNull(parakeet.recognizedVariantForSavedPath(null))
     }
 
     // ---- shipped-pin history (TASK-1226 slice 1) ----

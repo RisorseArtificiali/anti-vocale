@@ -715,6 +715,10 @@ data class CatalogEntry(
 
     fun variant(name: String?): CatalogVariant? = variants.firstOrNull { it.name == name }
 
+    /** The strict dirName match the two recognizers below share. */
+    private fun variantByDirName(dirName: String): CatalogVariant? =
+        variants.firstOrNull { it.dirName == dirName }
+
     /**
      * The variant whose dirName matches the installed model directory, else the
      * default: the ONE "which variant is on disk" resolution, shared by the
@@ -723,7 +727,7 @@ data class CatalogEntry(
      * variant, never the default).
      */
     fun variantForDirName(dirName: String): CatalogVariant =
-        variants.firstOrNull { it.dirName == dirName } ?: defaultVariant
+        variantByDirName(dirName) ?: defaultVariant
 
     /**
      * TASK-785: the variant resolved from a SAVED model path (its last
@@ -734,6 +738,21 @@ data class CatalogEntry(
      */
     fun variantForSavedPath(modelPath: String?): CatalogVariant =
         modelPath?.let { variantForDirName(java.io.File(it).name) } ?: defaultVariant
+
+    /**
+     * TASK-1384: the strict twin of [variantForSavedPath]: the variant whose
+     * dirName matches the saved path's last segment, or null when the path is
+     * null/blank or names NO declared variant (the blank-path null is part of
+     * the twin's contract: drift consumers guard with isNullOrBlank anyway,
+     * and a blank path names no variant). An unrecognized directory name
+     * (a retired dirName of any variant) is unclaimable evidence, so drift
+     * consumers must stay silent on it instead of guessing the default: the
+     * strict dirName match the registry's display derivation and
+     * SherpaModelManager.isValidModelDir already use, never a name heuristic.
+     */
+    fun recognizedVariantForSavedPath(modelPath: String?): CatalogVariant? =
+        modelPath?.takeUnless { it.isBlank() }
+            ?.let { p -> variantByDirName(java.io.File(p).name) }
 
     /** The default variant: flags.defaultVariant if declared, else the first. */
     val defaultVariant: CatalogVariant get() = flags.defaultVariant?.let(::variant) ?: variants.first()

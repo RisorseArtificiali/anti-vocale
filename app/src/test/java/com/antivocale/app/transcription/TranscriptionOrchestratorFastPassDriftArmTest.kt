@@ -24,12 +24,17 @@ import java.util.concurrent.atomic.AtomicReference
  * flag; the fast pass's own row is never stamped (its text is superseded by
  * phase 2), and the flag survives for the entry's first real transcription.
  *
- * TASK-1381: the AUTO-RESOLUTION arm keeps the same callback-less shape on
+ * TASK-1381: the AUTO-RESOLUTION arm keeps the callback-less shape on
  * this lane: the fast probe selects on dir resolvability, not saved-path
  * liveness, so a dead saved path with a live staged variant drives the
- * resolution here too, arming the path-shaped one-shot flag exactly as
- * before (AC3's stamp-less lanes are unchanged) with no stamp on the fast
- * row and the debt surviving the request.
+ * resolution here too, with no stamp on the fast row and the debt
+ * surviving the request.
+ *
+ * TASK-1384: the callback-less arm is VARIANT-shaped now, the same
+ * comparison as the callback lane: a dead saved dir recognized as a
+ * DIFFERENT variant still arms the flag, a same-variant re-home (the dead
+ * dir name maps to the variant the resolution lands on) arms nothing, and
+ * an unrecognized dead dir name is no drift on this lane either.
  *
  * Robolectric for the fast-arm probe (the DualGuardTest convention: the
  * candidate walk reads real context state a relaxed mock cannot answer);
@@ -40,6 +45,8 @@ import java.util.concurrent.atomic.AtomicReference
 class TranscriptionOrchestratorFastPassDriftArmTest : TranscriptionOrchestratorTestBase() {
 
     private lateinit var driftFlag: AtomicReference<Set<String>>
+
+    private val fastText = "prima passata completa con abbastanza parole da sembrare un vocale vero"
 
     override fun baseSetUp() {
         super.baseSetUp()
@@ -53,22 +60,20 @@ class TranscriptionOrchestratorFastPassDriftArmTest : TranscriptionOrchestratorT
         driftFlag = stubHealedPathDriftRoundTrip()
     }
 
-    @Test
-    fun `a fast pass heal onto a sibling persists it and arms the flag without stamping the fast row`() = runTest {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        // Both dirs carry VALID shapes (the base helper's): the fast-arm probe
-        // validates structurally, and the corrupt verdict below is the
-        // mock's (the DeferralTest discipline: the load gate is the mocked
-        // verdict).
-        val turboDir = stageCatalogVariantDir(context, BuiltInBackendIds.WHISPER, "turbo")
-        val smallDir = stageCatalogVariantDir(context, BuiltInBackendIds.WHISPER, "small")
-        val fastText = "prima passata completa con abbastanza parole da sembrare un vocale vero"
-
+    /**
+     * The shared fast-pass scaffold: a GIGAAM-preferred audio request whose
+     * fast-arm probe resolves the whisper entry onto [resolveDir], while
+     * [corruptDir] (when set) fails its load with a corrupt verdict, and the
+     * saved whisper path reads [savedPath]. The ALL-sweep stub is here
+     * unconditionally: an unstubbed relaxed Flow explodes inside the walk's
+     * runCatching and silently kills the fast arm (the modelPath trap).
+     */
+    private fun stageFastPass(context: Context, resolveDir: File, corruptDir: File?, savedPath: String) {
         coEvery { backendManager.setActiveBackend(any(), any(), any()) } coAnswers {
             when ((thirdArg<BackendConfig>() as? BackendConfig.SherpaOnnxConfig)?.modelDir) {
-                turboDir.absolutePath ->
+                corruptDir?.absolutePath ->
                     Result.failure(TranscriptionException.CorruptModelFiles("corrupt files (test)"))
-                smallDir.absolutePath -> Result.success(Unit)
+                resolveDir.absolutePath -> Result.success(Unit)
                 else -> Result.failure(TranscriptionException.NotInitialized())
             }
         }
@@ -89,21 +94,36 @@ class TranscriptionOrchestratorFastPassDriftArmTest : TranscriptionOrchestratorT
         stubPreprocessing(listOf(FloatArray(1600)), 8.0)
         every { preferencesManager.refinementEnabled } returns flowOf(true)
         every { preferencesManager.transcriptionBackend } returns flowOf(BuiltInBackendIds.GIGAAM)
-        // The fast-arm fallback walk reads EVERY candidate entry's saved path
-        // (the modelPath trap: an unstubbed relaxed Flow explodes inside the
-        // walk's runCatching and silently kills the fast arm).
         BuiltInBackendIds.ALL.forEach { id ->
             every { preferencesManager.sherpaModelPath(id) } returns flowOf("")
         }
-        every { preferencesManager.sherpaModelPath(BuiltInBackendIds.WHISPER) } returns flowOf(turboDir.absolutePath)
+        every { preferencesManager.sherpaModelPath(BuiltInBackendIds.WHISPER) } returns flowOf(savedPath)
+    }
 
-        val result = orchestrator.processRequest(
-            taskId = "fast-heal", requestType = "audio",
-            filePath = "/path/to/audio.wav",
-            overrides = RequestOverrides(source = null, sourcePackage = null),
-            queuePosition = 1, queueTotal = 1,
-            context = context, cacheDir = File("/cache"),
-            listener = listener, coroutineScope = this)
+    private suspend fun runFastRequest(
+        context: Context,
+        scope: kotlinx.coroutines.CoroutineScope,
+        taskId: String,
+    ): Result<String> = orchestrator.processRequest(
+        taskId = taskId, requestType = "audio",
+        filePath = "/path/to/audio.wav",
+        overrides = RequestOverrides(source = null, sourcePackage = null),
+        queuePosition = 1, queueTotal = 1,
+        context = context, cacheDir = File("/cache"),
+        listener = listener, coroutineScope = scope)
+
+    @Test
+    fun `a fast pass heal onto a sibling persists it and arms the flag without stamping the fast row`() = runTest {
+        // Both dirs carry VALID shapes (the base helper's): the fast-arm probe
+        // validates structurally, and the corrupt verdict below is the
+        // mock's (the DeferralTest discipline: the load gate is the mocked
+        // verdict).
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val turboDir = stageCatalogVariantDir(context, BuiltInBackendIds.WHISPER, "turbo")
+        val smallDir = stageCatalogVariantDir(context, BuiltInBackendIds.WHISPER, "small")
+        stageFastPass(context, smallDir, corruptDir = turboDir, savedPath = turboDir.absolutePath)
+
+        val result = runFastRequest(context, this, "fast-heal")
 
         assertTrue("the F4 delivery failed: ${result.exceptionOrNull()}", result.isSuccess)
         // The heal persisted the sibling over the user's turbo choice, with no callback on this lane.
@@ -115,63 +135,73 @@ class TranscriptionOrchestratorFastPassDriftArmTest : TranscriptionOrchestratorT
     }
 
     /**
-     * TASK-1381 AC3: the callback-less AUTO-RESOLUTION arm keeps the
-     * TASK-1358 shape: a dead saved path (non-blank, no user-dir choice lost
-     * in the recognition sense) resolves to the staged variant on the fast
-     * load, persists it, arms the path-shaped one-shot flag, and stamps no
-     * row; the debt survives the request (the gigaam consumer does not spend
-     * a whisper key).
+     * TASK-1384 AC1 on the fast lane: a same-variant re-home is no drift on
+     * the callback-less lane either. The dead saved dir's NAME is the staged
+     * small variant's dirName (the directory lives elsewhere, so the fast
+     * probe cannot keep it), the resolution lands on the staged small dir:
+     * same variant, another directory, so the resolution persists and stamps
+     * no row, but the one-shot flag stays empty. The debt that never arms
+     * cannot burn the entry's next real transcription.
      */
     @Test
-    fun `a fast pass auto-resolution over a dead saved path arms the flag without stamping`() = runTest {
+    fun `a fast pass same-variant re-home resolves without arming the flag`() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val smallDir = stageCatalogVariantDir(context, BuiltInBackendIds.WHISPER, "small")
-        val fastText = "prima passata completa con abbastanza parole da sembrare un vocale vero"
+        stageFastPass(context, smallDir, corruptDir = null,
+            savedPath = "/models/av-1384-rehomed/sherpa-onnx-whisper-small")
 
-        coEvery { backendManager.setActiveBackend(any(), any(), any()) } coAnswers {
-            when ((thirdArg<BackendConfig>() as? BackendConfig.SherpaOnnxConfig)?.modelDir) {
-                smallDir.absolutePath -> Result.success(Unit)
-                else -> Result.failure(TranscriptionException.NotInitialized())
-            }
-        }
-        val fastBackend = mockk<TranscriptionBackend>(relaxed = true) {
-            every { id } returns BuiltInBackendIds.WHISPER
-            every { isReady() } returns true
-            every { isAudioSupported() } returns true
-            every { supportsAudio } returns true
-            every { maxChunkDurationSeconds } returns null
-            every { displayName } returns "Whisper"
-        }
-        every { backendManager.hasActiveBackend() } returns false
-        every { backendManager.getActiveBackend() } returns fastBackend
-        coEvery { fastBackend.transcribeAudio(any(), any(), any()) } returns
-            Result.success(TranscriptionResult(text = fastText))
-        coEvery { fastBackend.transcribeAudioStreaming(any(), any(), any(), any()) } returns
-            Result.success(TranscriptionResult(text = fastText))
-        stubPreprocessing(listOf(FloatArray(1600)), 8.0)
-        every { preferencesManager.refinementEnabled } returns flowOf(true)
-        every { preferencesManager.transcriptionBackend } returns flowOf(BuiltInBackendIds.GIGAAM)
-        BuiltInBackendIds.ALL.forEach { id ->
-            every { preferencesManager.sherpaModelPath(id) } returns flowOf("")
-        }
-        // A non-blank DEAD saved path: the fast load's auto-resolution moves
-        // it onto the staged small dir (the variant identity is irrelevant on
-        // this lane: the arm stays path-shaped).
-        every { preferencesManager.sherpaModelPath(BuiltInBackendIds.WHISPER) } returns
-            flowOf("/models/av-1381-fast-dead-whisper")
-
-        val result = orchestrator.processRequest(
-            taskId = "fast-resolve", requestType = "audio",
-            filePath = "/path/to/audio.wav",
-            overrides = RequestOverrides(source = null, sourcePackage = null),
-            queuePosition = 1, queueTotal = 1,
-            context = context, cacheDir = File("/cache"),
-            listener = listener, coroutineScope = this)
+        val result = runFastRequest(context, this, "fast-rehome")
 
         assertTrue("the F4 delivery failed: ${result.exceptionOrNull()}", result.isSuccess)
         coVerify(exactly = 1) { preferencesManager.saveSherpaModelPath(BuiltInBackendIds.WHISPER, smallDir.absolutePath) }
-        assertTrue("the callback-less auto-resolution must arm the flag",
+        assertTrue("a same-variant re-home must arm nothing on the fast lane",
+            driftFlag.get().isEmpty())
+        coVerify(exactly = 0) { logDao.setSwitchedToSibling(any()) }
+    }
+
+    /**
+     * TASK-1384 AC1's arm half on the fast lane: a dead saved dir recognized
+     * as a DIFFERENT variant (turbo) resolving onto the staged small dir is
+     * real variant drift on the callback-less lane too, so the resolution
+     * persists and arms the one-shot flag, stamping no row; the debt
+     * survives the request (the gigaam consumer does not spend a whisper
+     * key).
+     */
+    @Test
+    fun `a fast pass auto-resolution onto a different variant still arms the flag without stamping`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val smallDir = stageCatalogVariantDir(context, BuiltInBackendIds.WHISPER, "small")
+        stageFastPass(context, smallDir, corruptDir = null,
+            savedPath = "/models/av-1384-dead/sherpa-onnx-whisper-turbo")
+
+        val result = runFastRequest(context, this, "fast-variant-drift")
+
+        assertTrue("the F4 delivery failed: ${result.exceptionOrNull()}", result.isSuccess)
+        coVerify(exactly = 1) { preferencesManager.saveSherpaModelPath(BuiltInBackendIds.WHISPER, smallDir.absolutePath) }
+        assertTrue("a different-variant resolution must arm the flag on the fast lane",
             driftFlag.get().contains(BuiltInBackendIds.WHISPER))
+        coVerify(exactly = 0) { logDao.setSwitchedToSibling(any()) }
+    }
+
+    /**
+     * TASK-1384's unrecognized corner on the fast lane: a dead saved dir
+     * whose name maps to NO catalog variant is unclaimable evidence, so it
+     * is no drift on the callback-less lane either (the resolution still
+     * persists, nothing marks).
+     */
+    @Test
+    fun `a fast pass resolution over an unrecognized dead saved dir arms nothing`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val smallDir = stageCatalogVariantDir(context, BuiltInBackendIds.WHISPER, "small")
+        stageFastPass(context, smallDir, corruptDir = null,
+            savedPath = "/models/av-1384-fast-dead-whisper")
+
+        val result = runFastRequest(context, this, "fast-unrecognized")
+
+        assertTrue("the F4 delivery failed: ${result.exceptionOrNull()}", result.isSuccess)
+        coVerify(exactly = 1) { preferencesManager.saveSherpaModelPath(BuiltInBackendIds.WHISPER, smallDir.absolutePath) }
+        assertTrue("an unrecognized dead dir is unclaimable: the flag must stay empty",
+            driftFlag.get().isEmpty())
         coVerify(exactly = 0) { logDao.setSwitchedToSibling(any()) }
     }
 }

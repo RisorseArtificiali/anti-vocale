@@ -17,12 +17,15 @@ import java.util.concurrent.atomic.AtomicReference
  *   lanes.
  * - TASK-1381 AC1: on a callback lane an auto-resolution onto a DIFFERENT
  *   variant stamps the current row and arms nothing.
- * - TASK-1381 AC2: an auto-resolution onto the SAME variant in another
- *   directory (a catalog revision renamed the dir; the saved dirName is
- *   unrecognized and the recognizer maps both sides to the default) neither
- *   stamps nor arms, on the transcription lane and the text lane, catalog and
- *   whistle (the whistle catalog carries a single variant, so EVERY whistle
- *   heal is this case by construction).
+ * - TASK-1381 AC2, reshaped by TASK-1384: an auto-resolution onto the SAME
+ *   variant in another directory (a catalog revision renamed the dir; the
+ *   orphan cleaner reclaimed the old one) neither stamps nor arms, on every
+ *   lane: catalog and whistle, transcription lane and text lane (the whistle
+ *   catalog carries a single variant, so EVERY whistle heal is this case by
+ *   construction).
+ * - TASK-1384: an UNRECOGNIZED saved dir name is unclaimable evidence (the
+ *   strict recognizer returns null, never the default-variant guess), so it
+ *   is no drift even when the resolution lands on a real variant dir.
  * The healModelDir Sibling arm's no-callback pin and the callback-less
  * AUTO-RESOLUTION arm's pin (the two-pass fast load: the fast probe selects on
  * dir resolvability, not saved-path liveness, so a fast catalog entry with a
@@ -89,10 +92,10 @@ class TranscriptionOrchestratorHealedPathDriftTest : TranscriptionOrchestratorTe
 
     /**
      * TASK-1381 AC2 on a callback lane whose request is not a transcript row:
-     * the dead saved dir names no catalog dirName, so the ONE recognizer maps
-     * both sides to the default (small): same variant, another directory, so
-     * neither a stamp nor an arm. The text request's post-load failure proves
-     * the load ran.
+     * the dead saved dir names no catalog dirName, so the strict recognizer
+     * (TASK-1384) cannot claim a variant on that side and the resolution
+     * claims no drift: neither a stamp nor an arm. The text request's
+     * post-load failure proves the load ran.
      */
     @Test
     fun `catalog auto-resolution onto the same variant neither arms nor stamps on the text lane`() = runTest {
@@ -186,9 +189,9 @@ class TranscriptionOrchestratorHealedPathDriftTest : TranscriptionOrchestratorTe
 
     /**
      * TASK-1381 AC2 on the transcription lane, the updated TASK-1358 boundary
-     * pin: the dead saved dir names no catalog dirName, so the recognizer maps
-     * both sides to the default (small): same variant, another directory,
-     * neither a stamp nor an arm.
+     * pin: the dead saved dir names no catalog dirName, so the strict
+     * recognizer (TASK-1384) cannot claim a variant on that side: same
+     * variant by absence of evidence, neither a stamp nor an arm.
      */
     @Test
     fun `a transcription lane auto-resolution onto the same variant neither arms nor stamps`() = runTest {
@@ -220,6 +223,50 @@ class TranscriptionOrchestratorHealedPathDriftTest : TranscriptionOrchestratorTe
         assertTrue("the request failed: ${result.exceptionOrNull()}", result.isSuccess)
         coVerify(exactly = 1) { preferencesManager.saveSherpaModelPath(BuiltInBackendIds.WHISPER, smallDir.absolutePath) }
         assertTrue("a same-variant resolution is no drift: the flag must stay empty", driftFlag.get().isEmpty())
+        coVerify(exactly = 0) { logDao.setSwitchedToSibling(any()) }
+    }
+
+    /**
+     * TASK-1384's unrecognized corner ON THE CALLBACK LANE, the second
+     * angle: a vanished dirName that maps to NO catalog variant (a retired
+     * dirName of a non-default variant) must not read as a variant change
+     * onto the variant the resolution lands on. Under the pre-1384 default
+     * fallback the saved side read as the default (small) and the takeover
+     * onto turbo stamped a row that never switched; the strict recognizer
+     * returns null there and the takeover is silent.
+     */
+    @Test
+    fun `an unrecognized retired dirName does not stamp a takeover onto the resolved variant`() = runTest {
+        val context = createMockContext("av-1384-")
+        // Only turbo is staged: the resolution lands on turbo.
+        val turboDir = stageCatalogVariantDir(context, BuiltInBackendIds.WHISPER, "turbo")
+        delegateSetActiveBackendToRealBackend(healthyDir = turboDir)
+        val whisper = mockk<TranscriptionBackend>(relaxed = true) {
+            every { id } returns BuiltInBackendIds.WHISPER
+            every { isReady() } returns true
+            every { isAudioSupported() } returns true
+            every { supportsAudio } returns true
+            every { maxChunkDurationSeconds } returns null
+            every { displayName } returns "Whisper"
+        }
+        every { backendManager.getActiveBackend() } returns whisper
+        stubWholeFileDecode(whisper, "transcript from the resolved variant")
+        every { preferencesManager.transcriptionBackend } returns flowOf(BuiltInBackendIds.WHISPER)
+        every { preferencesManager.sherpaModelPath(BuiltInBackendIds.WHISPER) } returns
+            flowOf("/models/av-1384-retired-turbo-name")
+
+        val result = orchestrator.processRequest(
+            taskId = "retired-name", requestType = "audio",
+            filePath = "/path/to/audio.wav",
+            overrides = RequestOverrides(source = null, sourcePackage = null),
+            queuePosition = 1, queueTotal = 1,
+            context = context, cacheDir = File("/cache"),
+            listener = listener, coroutineScope = this)
+
+        assertTrue("the request failed: ${result.exceptionOrNull()}", result.isSuccess)
+        coVerify(exactly = 1) { preferencesManager.saveSherpaModelPath(BuiltInBackendIds.WHISPER, turboDir.absolutePath) }
+        assertTrue("an unclaimable saved name is no drift: the flag must stay empty",
+            driftFlag.get().isEmpty())
         coVerify(exactly = 0) { logDao.setSwitchedToSibling(any()) }
     }
 

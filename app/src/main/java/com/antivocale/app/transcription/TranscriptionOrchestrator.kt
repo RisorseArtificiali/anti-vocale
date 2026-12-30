@@ -2522,25 +2522,30 @@ class TranscriptionOrchestrator @Inject constructor(
     /**
      * TASK-1381: the auto-resolution drift gate the catalog and whistle
      * loaders share. A blank saved path names no user choice, so it is never
-     * drift. On a callback lane the drift is VARIANT-shaped, read through the
-     * ONE recognizer ([CatalogEntry.variantForSavedPath] on both paths): a
-     * DIFFERENT variant returns true and the caller stamps the CURRENT
-     * request's row through [onSiblingSwitch] once its load succeeds (the
-     * cohere/llm heal shape), while the SAME variant in another directory (a
-     * catalog revision renamed the dir; the orphan cleaner reclaimed the old
-     * one) marks nothing. Only the callback-less lanes (the two-pass fast
-     * load, the completing-session resume) keep TASK-1358's lane-independent
-     * one-shot arm, path-shaped and pre-load (a failed load keeps the next
-     * row's debt). The caller's success stamp rides the callback's own lane
-     * discipline: a callback-carrying site stamps the row it produced, the
-     * same exposure the sibling-heal stamp has carried since TASK-909 (the
-     * stamping sites do not re-check the transcript-row request type; today
-     * every callback-carrying lane's load produces a transcript row or an
-     * error row, the consumer's own gate at the phase-2 site keeps the
-     * consumer on transcript rows only). A pre-existing flag set by an
-     * earlier arm may make the consumer stamp the same row the caller's
-     * stamp already told: the row flag is an idempotent boolean and the
-     * spend is the flag's own one-shot contract.
+     * drift. The drift is VARIANT-shaped on EVERY lane, read through the
+     * strict recognizer ([CatalogEntry.recognizedVariantForSavedPath] on both
+     * paths, TASK-1384): a DIFFERENT variant returns true. The caller stamps
+     * the CURRENT request's row through [onSiblingSwitch] once its load
+     * succeeds on a callback lane (the cohere/llm heal shape), or arms the
+     * one-shot flag pre-load on a callback-less lane (the two-pass fast
+     * load, the completing-session resume; a failed load keeps the next
+     * row's debt there). The SAME variant in another directory (a catalog
+     * revision renamed the dir; the orphan cleaner reclaimed the old one)
+     * marks nothing, on every lane. An UNRECOGNIZED directory name on
+     * either side is no drift either (TASK-1384): a retired dirName cannot
+     * say which variant lived there, and [variantForSavedPath]'s
+     * default-variant fallback would read a non-default variant's vanished
+     * dirName as a switch onto itself under its new name. The caller's
+     * success stamp rides the callback's own lane discipline: a
+     * callback-carrying site stamps the row it produced, the same exposure
+     * the sibling-heal stamp has carried since TASK-909 (the stamping sites
+     * do not re-check the transcript-row request type; today every
+     * callback-carrying lane's load produces a transcript row or an error
+     * row, the consumer's own gate at the phase-2 site keeps the consumer on
+     * transcript rows only). A pre-existing flag set by an earlier arm may
+     * make the consumer stamp the same row the caller's stamp already told:
+     * the row flag is an idempotent boolean and the spend is the flag's own
+     * one-shot contract.
      */
     private suspend fun armOrFlagAutoResolutionDrift(
         entry: CatalogEntry,
@@ -2550,11 +2555,18 @@ class TranscriptionOrchestrator @Inject constructor(
         onSiblingSwitch: (suspend () -> Unit)?,
     ): Boolean {
         if (savedPath.isNullOrBlank()) return false
+        // Caller contract: the resolved path is PERSISTED before this call,
+        // so a same-variant re-home leaves no debt behind for the next
+        // request (it reads saved == resolved).
+        val savedVariant = entry.recognizedVariantForSavedPath(savedPath)
+        val resolvedVariant = entry.recognizedVariantForSavedPath(resolvedPath)
+        val variantDrift = savedVariant != null && resolvedVariant != null &&
+            savedVariant != resolvedVariant
         if (onSiblingSwitch == null) {
-            preferencesManager.armHealedPathDrift(backendId)
+            if (variantDrift) preferencesManager.armHealedPathDrift(backendId)
             return false
         }
-        return entry.variantForSavedPath(savedPath) != entry.variantForSavedPath(resolvedPath)
+        return variantDrift
     }
 
     private suspend fun ensureBackendLoaded(
@@ -2845,12 +2857,12 @@ class TranscriptionOrchestrator @Inject constructor(
             else -> SherpaModelDownloader.of(BuiltInBackendIds.WHISTLE).getModelPath(context)
         } ?: return Result.failure(TranscriptionException.NotInitialized())
         val cactPath = File(File(resolvedDir), cactName).absolutePath
-        // TASK-1381: the twin of the catalog auto-resolution rule
-        // (armOrFlagAutoResolutionDrift). The ONE recognizer collapses every
-        // current whistle heal to the same-variant case (a single variant in
-        // the catalog, pinned in BundledModelCatalogTest), so the callback
-        // lane marks nothing today; the rule stays generic for a future
-        // second variant.
+        // TASK-1381/1384: the twin of the catalog auto-resolution rule
+        // (armOrFlagAutoResolutionDrift). The ONE strict recognizer collapses
+        // every current whistle heal to the no-drift case (a single variant
+        // in the catalog, pinned in BundledModelCatalogTest), so neither
+        // lane marks today; the rule stays generic for a future second
+        // variant.
         val autoResolutionVariantDrift = if (resolvedDir != savedDir) {
             // The DESCRIPTOR owns the write (the loadCatalogBackend
             // convention): one home per backend for path storage.
@@ -3159,11 +3171,11 @@ class TranscriptionOrchestrator @Inject constructor(
             else -> SherpaModelManager.of(entry.id).resolveActiveModelPath(context, fallbackPath = savedPath)
         } ?: return Result.failure(TranscriptionException.NotInitialized())
         // Persist the resolved path so the rest of the app (UI, benchmark) sees a valid path.
-        // TASK-1381: the drift a resolution leaves is VARIANT-shaped on the
-        // callback lane (armOrFlagAutoResolutionDrift): a different variant
-        // stamps THIS request's row at the load's success tail below, the
-        // same variant in another directory marks nothing, and only the
-        // callback-less lanes keep TASK-1358's one-shot arm.
+        // TASK-1381/1384: the drift a resolution leaves is VARIANT-shaped on
+        // EVERY lane (armOrFlagAutoResolutionDrift): a different variant
+        // stamps THIS request's row at the load's success tail below on a
+        // callback lane or arms the one-shot flag on a callback-less lane,
+        // and the same variant in another directory marks nothing.
         val autoResolutionVariantDrift = if (resolvedPath != savedPath) {
             descriptor.saveModelPath(preferencesManager, resolvedPath)
             armOrFlagAutoResolutionDrift(
