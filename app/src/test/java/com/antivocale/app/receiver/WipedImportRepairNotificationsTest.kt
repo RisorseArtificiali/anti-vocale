@@ -128,6 +128,52 @@ class WipedImportRepairNotificationsTest {
     }
 
     @Test
+    fun `recovered outcome replaces the notice with the recovered copy`() {
+        // AC2 pin: the at-least-one-recovered arm is unchanged by the
+        // zero-attempt remedy beside it.
+        WipedImportRepairNotifications.postProgress(context, "1/1  Model a")
+        WipedImportRepairNotifications.postOutcome(
+            context, attempted = 1, repairedCount = 1)
+
+        val manager = context.getSystemService(android.app.NotificationManager::class.java)
+        val notification = Shadows.shadowOf(manager).allNotifications.single()
+        val title = notification.extras.getCharSequence(android.app.Notification.EXTRA_TITLE).toString()
+        assertEquals("Model recovery finished", title)
+    }
+
+    @Test
+    fun `an attempted-but-failed outcome still posts the failure over the progress notice`() {
+        // Code-review 2026-12-30: the zero arm must fire ONLY at a true
+        // zero; attempted=1 with nothing recovered and nothing failed is
+        // still the honest-failure arm, never the quiet cancel.
+        WipedImportRepairNotifications.postProgress(context, "1/1  Model a")
+        WipedImportRepairNotifications.postOutcome(
+            context, attempted = 1, repairedCount = 0)
+
+        val manager = context.getSystemService(android.app.NotificationManager::class.java)
+        val notification = Shadows.shadowOf(manager).allNotifications.single()
+        val title = notification.extras.getCharSequence(android.app.Notification.EXTRA_TITLE).toString()
+        assertEquals("Model recovery failed", title)
+    }
+
+    @Test
+    fun `a zero-attempt outcome removes the lingering progress notice`() {
+        // TASK-1380: the service DETACHes the foreground notice before
+        // postOutcome; with every count at zero postOutcome used to post
+        // nothing, so the detached "Model recovery in progress" notice
+        // stayed in the shade with a Cancel action targeting a dead
+        // service (observed on the emulator 2026-12-30).
+        WipedImportRepairNotifications.postProgress(context, "1/1  Model a")
+        WipedImportRepairNotifications.postOutcome(
+            context, attempted = 0, repairedCount = 0)
+
+        val manager = context.getSystemService(android.app.NotificationManager::class.java)
+        assertTrue(
+            "the orphaned progress notice must be gone",
+            Shadows.shadowOf(manager).allNotifications.isEmpty())
+    }
+
+    @Test
     fun `a no-op removal posts nothing`() {
         WipedImportRepairNotifications.postRemoved(context, 0)
         val manager = context.getSystemService(android.app.NotificationManager::class.java)

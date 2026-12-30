@@ -180,10 +180,10 @@ object WipedImportRepairNotifications {
 
     /** States 2 and 3, the repair outcome on the same id: recovered when
      *  anything is loadable again, the honest failure (manual fallback
-     *  named) when something was attempted and nothing recovered, and
-     *  NOTHING when nothing was dangling at tap time (a stale notification
-     *  with nothing left to do is not a failure). The receiver's exception
-     *  arm passes attempted 1 with 0 repaired, landing on the failure. */
+     *  named) when something was attempted and nothing recovered, and a
+     *  quiet cancel when nothing was dangling at tap time (TASK-1380).
+     *  The receiver's exception arm passes attempted 1 with 0 repaired,
+     *  landing on the failure. */
     fun postOutcome(
         context: Context,
         attempted: Int,
@@ -202,6 +202,16 @@ object WipedImportRepairNotifications {
             post(context) { recoveredAlert(context, repairedCount) }
         } else if (attempted > 0 || networkFailedCount > 0) {
             post(context) { failedNotification(context, networkFailedCount, sourceFailedCount) }
+        } else {
+            // TASK-1380: the zero-attempt arm. Posting nothing used to
+            // orphan the detached progress notice; cancel is the smallest
+            // remedy (no neutral string, the same no-op discipline the
+            // pre-service comment documented). Accepted in-process window:
+            // a duplicate start re-posting progress between the service's
+            // DETACH and this cancel gets its fresh notice cancelled by the
+            // completing tail; the repair is finishing anyway and the next
+            // cold start's scan re-offers the wipe (code review 2026-12-30).
+            cancelActionable(context)
         }
     }
 
@@ -274,10 +284,11 @@ object WipedImportRepairNotifications {
     /** TASK-973: the Remove outcome, on the same id. A no-op removal
      *  (stale second tap) posts nothing: a "Removed 0" confirmation would
      *  claim work that did not happen. */
-    /** TASK-1023: retire the actionable notice WITHOUT an outcome post:
-     *  the in-app banner's forget is acknowledged on screen (the banner
-     *  disappears), so the shade notice just goes away instead of gaining
-     *  a system notification for a tap the user watched happen. */
+    /** TASK-1023: the family's retire helper: NotificationManager.cancel
+     *  on the one fixed id, no outcome post. The in-app banner's forget
+     *  uses it to acknowledge on screen (the shade notice just goes away
+     *  for a tap the user watched); TASK-1380's postOutcome zero arm uses
+     *  it to clear the detached progress notice when nothing was dangling. */
     fun cancelActionable(context: Context) = runCatching {
         context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
     }
