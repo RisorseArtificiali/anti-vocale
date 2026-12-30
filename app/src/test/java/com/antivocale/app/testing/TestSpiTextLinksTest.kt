@@ -47,6 +47,21 @@ class TestSpiTextLinksTest {
         return builder.build()
     }
 
+    /** The tags the reply's locales array carries. */
+    private fun repliedTags(json: JSONObject): List<String> {
+        val array = json.getJSONArray("locales")
+        return (0 until array.length()).map { array.getString(it) }
+    }
+
+    /** The tags the captured request actually carried (the honest-reporting
+     *  twin of repliedTags: the two must never drift). */
+    private fun requestedTags(
+        requestSlot: io.mockk.CapturingSlot<android.view.textclassifier.TextLinks.Request>,
+    ): List<String> {
+        val list = requestSlot.captured.defaultLocales ?: return emptyList()
+        return (0 until list.size()).map { list.get(it).toLanguageTag() }
+    }
+
     @Test
     fun `blank text answers the usage error before anything runs`() = runTest {
         val json = JSONObject(ops.handle(TestSpiOps.OP_TEXT_LINKS, value = " "))
@@ -155,5 +170,109 @@ class TestSpiTextLinksTest {
             TestSpiOps.LINK_ENTITY_TYPES.toSet(),
             entityConfig?.resolveEntityListModifications(arrayListOf())?.toSet(),
         )
+    }
+
+    @Test
+    fun `without or with a blank locales extra the device hint is sent and reported as system`() = runTest {
+        val text = "Ricordami la chiamata domani"
+        every { classifier.maxGenerateLinksTextLength } returns 1000
+        val requestSlot = slot<android.view.textclassifier.TextLinks.Request>()
+        every { classifier.generateLinks(capture(requestSlot)) } returns linksFor(text)
+
+        val absent = JSONObject(ops.handle(TestSpiOps.OP_TEXT_LINKS, value = text))
+        val blank = JSONObject(ops.handle(TestSpiOps.OP_TEXT_LINKS, value = text, locales = " "))
+
+        // Today's behavior, plus the source field saying where the hint came
+        // from. The list itself is whatever the environment reports; the pin
+        // is that the reply and the request agree and are non-empty. The
+        // slot holds the LAST capture, so the request-side comparison pairs
+        // with the blank call, the final one.
+        assertEquals("system", absent.getString("localesSource"))
+        assertEquals("system", blank.getString("localesSource"))
+        assertEquals(repliedTags(blank), requestedTags(requestSlot))
+        assertEquals(repliedTags(absent), repliedTags(blank))
+        assertTrue(repliedTags(absent).isNotEmpty())
+    }
+
+    @Test
+    fun `a single tag locales extra overrides the device hint`() = runTest {
+        val text = "Ci vediamo domani alle 17:30"
+        every { classifier.maxGenerateLinksTextLength } returns 1000
+        val requestSlot = slot<android.view.textclassifier.TextLinks.Request>()
+        every { classifier.generateLinks(capture(requestSlot)) } returns linksFor(text)
+
+        val json = JSONObject(ops.handle(TestSpiOps.OP_TEXT_LINKS, value = text, locales = "it-IT"))
+
+        assertEquals("extra", json.getString("localesSource"))
+        assertEquals(listOf("it-IT"), repliedTags(json))
+        assertEquals(listOf("it-IT"), requestedTags(requestSlot))
+    }
+
+    @Test
+    fun `a multi tag locales extra keeps the given order and trims elements`() = runTest {
+        val text = "Ci vediamo domani alle 17:30"
+        every { classifier.maxGenerateLinksTextLength } returns 1000
+        val requestSlot = slot<android.view.textclassifier.TextLinks.Request>()
+        every { classifier.generateLinks(capture(requestSlot)) } returns linksFor(text)
+
+        val json = JSONObject(
+            ops.handle(TestSpiOps.OP_TEXT_LINKS, value = text, locales = "it-IT, en-US"))
+
+        assertEquals("extra", json.getString("localesSource"))
+        assertEquals(listOf("it-IT", "en-US"), repliedTags(json))
+        assertEquals(listOf("it-IT", "en-US"), requestedTags(requestSlot))
+    }
+
+    @Test
+    fun `duplicate tags in a locales extra are dropped and the reply reports the list sent`() = runTest {
+        val text = "Ci vediamo domani alle 17:30"
+        every { classifier.maxGenerateLinksTextLength } returns 1000
+        val requestSlot = slot<android.view.textclassifier.TextLinks.Request>()
+        every { classifier.generateLinks(capture(requestSlot)) } returns linksFor(text)
+
+        val json = JSONObject(
+            ops.handle(TestSpiOps.OP_TEXT_LINKS, value = text, locales = "it-IT,it-IT"))
+
+        // The platform LocaleList constructor drops the duplicate; the pin
+        // holds the honest-reporting claim: the reply names the list that
+        // was actually sent, the short one, never the raw input.
+        assertEquals("extra", json.getString("localesSource"))
+        assertEquals(listOf("it-IT"), repliedTags(json))
+        assertEquals(listOf("it-IT"), requestedTags(requestSlot))
+    }
+
+    @Test
+    fun `a canonicalizing tag is accepted and the reply reports the canonical form sent`() = runTest {
+        val text = "Ci vediamo domani alle 17:30"
+        every { classifier.maxGenerateLinksTextLength } returns 1000
+        val requestSlot = slot<android.view.textclassifier.TextLinks.Request>()
+        every { classifier.generateLinks(capture(requestSlot)) } returns linksFor(text)
+
+        // in-ID is valid BCP 47 whose canonical form is id-ID (the same
+        // holds for iw-IL to he-IL and reordered unicode-extension
+        // keywords): accepted, sent canonicalized, reported as sent. A
+        // round-trip predicate would refuse this tag as invalid.
+        val json = JSONObject(ops.handle(TestSpiOps.OP_TEXT_LINKS, value = text, locales = "in-ID"))
+
+        assertEquals("extra", json.getString("localesSource"))
+        assertEquals(listOf("id-ID"), repliedTags(json))
+        assertEquals(listOf("id-ID"), requestedTags(requestSlot))
+    }
+
+    @Test
+    fun `an invalid locales extra answers the error envelope without classifying`() = runTest {
+        val text = "Ci vediamo domani"
+        every { classifier.maxGenerateLinksTextLength } returns 1000
+        val requestSlot = slot<android.view.textclassifier.TextLinks.Request>()
+        every { classifier.generateLinks(capture(requestSlot)) } returns linksFor(text)
+
+        val json = JSONObject(
+            ops.handle(TestSpiOps.OP_TEXT_LINKS, value = text, locales = "it-IT,not a locale"))
+
+        val error = json.getString("error")
+        assertTrue(error.contains("BCP 47"))
+        assertTrue(error.contains("'not a locale'"))
+        // No silent fallback: the classifier never ran on the device hint.
+        assertFalse(requestSlot.isCaptured)
     }
 }

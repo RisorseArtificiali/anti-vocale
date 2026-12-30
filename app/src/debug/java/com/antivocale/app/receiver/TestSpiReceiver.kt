@@ -123,6 +123,9 @@ class TestSpiReceiver : BroadcastReceiver() {
          *  optional byte size (the drifted file's remote figures). */
         const val EXTRA_SHA256 = "sha256"
         const val EXTRA_SIZE = "size"
+        /** TASK-1125 step 1: op=text_links locale hint, comma separated
+         *  BCP 47 tags overriding the device locale list in the request. */
+        const val EXTRA_LOCALES = "locales"
 
         /** TASK-486: navigation destination; required by op=nav. */
         const val EXTRA_DEST = "dest"
@@ -274,15 +277,15 @@ class TestSpiReceiver : BroadcastReceiver() {
             }
         }
         val forwarded = Intent(action).setClass(context, NotificationActionReceiver::class.java)
-        // Whole-bundle copy, then drop the SPI's own bookkeeping keys (all
-        // nine: a leftover colliding with a future action extra would hand
-        // the receiver bookkeeping data; the typed putExtra overloads
-        // cannot take an untyped Any, so copy-then-remove).
+        // Whole-bundle copy, then drop the SPI's own bookkeeping keys: a
+        // leftover colliding with a future action extra would hand the
+        // receiver bookkeeping data; the typed putExtra overloads cannot
+        // take an untyped Any, so copy-then-remove.
         intent.extras?.let { forwarded.putExtras(it) }
         for (bookkeeping in arrayOf(
             EXTRA_OP, EXTRA_KEY, EXTRA_VALUE, EXTRA_ENTRY, EXTRA_URL, EXTRA_FAMILY,
-            EXTRA_MODEL_TYPE, EXTRA_DEST, EXTRA_SCROLL, EXTRA_LICENCE, EXTRA_STREAMING,
-            EXTRA_SHA256, EXTRA_SIZE,
+            EXTRA_MODEL_TYPE, EXTRA_MODE, EXTRA_DEST, EXTRA_SCROLL, EXTRA_LICENCE,
+            EXTRA_STREAMING, EXTRA_SHA256, EXTRA_SIZE, EXTRA_LOCALES,
         )) {
             forwarded.removeExtra(bookkeeping)
         }
@@ -541,7 +544,8 @@ class TestSpiReceiver : BroadcastReceiver() {
                     ops.handle(
                         op, key, value, entry, url, family, modelType, intent.getStringExtra(EXTRA_MODE),
                         intent.getStringExtra(EXTRA_LICENCE), intent.getStringExtra(EXTRA_STREAMING),
-                        intent.getStringExtra(EXTRA_SHA256), intent.getStringExtra(EXTRA_SIZE))
+                        intent.getStringExtra(EXTRA_SHA256), intent.getStringExtra(EXTRA_SIZE),
+                        intent.getStringExtra(EXTRA_LOCALES))
                 }
                 // PendingResult setters, the goAsync-sanctioned API for this
                 // async window: onReceive has already returned and we are on IO.

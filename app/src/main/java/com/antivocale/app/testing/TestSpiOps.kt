@@ -191,6 +191,7 @@ internal class TestSpiOps(
         streaming: String? = null,
         sha256: String? = null,
         size: String? = null,
+        locales: String? = null,
     ): String = runCatching {
         when (op) {
             OP_GET -> get()
@@ -246,7 +247,7 @@ internal class TestSpiOps(
             OP_RETIRED_MODEL_STATE -> retiredModelState()
             OP_RETIRED_MODEL_CHOOSE -> retiredModelChoose(value)
             OP_EMBED_FILE -> embedFile(value)
-            OP_TEXT_LINKS -> textLinks(value, entry)
+            OP_TEXT_LINKS -> textLinks(value, entry, locales)
             OP_TOAST_READ -> toastRead()
             OP_SHARE_URI_SHAPE -> shareUriShape()
             OP_DIALOG -> dialogOp(value, entry)
@@ -2893,14 +2894,23 @@ internal class TestSpiOps(
      * classifier-suggested extra. The classifier identity is the client-side
      * javaClass.name: the reference exposes no accessor for the implementing
      * service package (requests "may be handled in an OEM-provided process").
+     *
+     * TASK-1125 step 1 (the 2026-12-23 parking note): an optional locales
+     * extra (comma separated BCP 47 tags) overrides the device locale list
+     * in setDefaultLocales, so the it-IT-first re-measure needs no
+     * system-language change. Signature re-confirmed on the current
+     * reference (read 2026-12-30, pages last updated 2026-12-17):
+     * setDefaultLocales(LocaleList) and Request.getDefaultLocales() are API
+     * 28, both below the op's API 29 floor.
      */
-    private fun textLinks(text: String?, entry: String?): String {
+    private fun textLinks(text: String?, entry: String?, localesExtra: String?): String {
         // Guard clauses throw (notifyText/notifyRow style): handle()'s catch
-        // builds the same {"op","error"} envelope for every op, so the five
+        // builds the same {"op","error"} envelope for every op, so the six
         // early exits below do not hand-roll it.
         if (text.isNullOrBlank()) {
             throw IllegalArgumentException(
-                "usage: op=text_links value=<text> [entry=<reference time epoch millis>]")
+                "usage: op=text_links value=<text> [entry=<reference time epoch millis>] " +
+                    "[locales=<comma separated BCP 47 tags, e.g. it-IT or it-IT,en-US>]")
         }
         val referenceMillis = if (entry.isNullOrBlank()) {
             null
@@ -2931,9 +2941,21 @@ internal class TestSpiOps(
                 "text is ${text.length} chars; text_links accepts at most $textCap " +
                     "(classifier cap $maxTextLength)")
         }
-        val locales = context.resources.configuration.locales
+        // The locale hint: the locales extra overrides the device list, and
+        // a null/blank extra keeps today's behavior exactly (the same
+        // isNullOrBlank shape as the reference time). Validation is
+        // syntactic per the platform's own BCP 47 parser, never registry
+        // membership, and a bad tag answers the error envelope instead of
+        // LocaleList.forLanguageTags' silent skip: the reply must never
+        // misreport the hint actually sent.
+        val localesFromExtra = !localesExtra.isNullOrBlank()
+        val requestLocales = if (localesFromExtra) {
+            parseLocalesExtra(localesExtra)
+        } else {
+            context.resources.configuration.locales
+        }
         val builder = android.view.textclassifier.TextLinks.Request.Builder(text)
-            .setDefaultLocales(locales)
+            .setDefaultLocales(requestLocales)
             .setEntityConfig(
                 android.view.textclassifier.TextClassifier.EntityConfig.Builder()
                     .setIncludedTypes(LINK_ENTITY_TYPES)
@@ -2966,13 +2988,17 @@ internal class TestSpiOps(
                     .put("entities", entities),
             )
         }
+        // Reported from the list the request carries (never the raw input:
+        // the LocaleList constructor drops duplicate tags), so "locales" is
+        // exactly what was sent whichever arm produced it.
         val localeTags = JSONArray()
-        for (i in 0 until locales.size()) {
-            localeTags.put(locales.get(i).toLanguageTag())
+        for (i in 0 until requestLocales.size()) {
+            localeTags.put(requestLocales.get(i).toLanguageTag())
         }
         return JSONObject().put("op", OP_TEXT_LINKS)
             .put("classifier", classifier.javaClass.name)
             .put("locales", localeTags)
+            .put("localesSource", if (localesFromExtra) "extra" else "system")
             .put(
                 "referenceTime",
                 // Offset form, not ZonedDateTime.toString(): the bracketed
@@ -2992,6 +3018,44 @@ internal class TestSpiOps(
             .put("linkCount", links.size)
             .put("links", linksJson)
             .toString()
+    }
+
+    /**
+     * Parse the text_links locales extra: comma separated BCP 47 tags into
+     * the LocaleList the request carries. Locale.Builder().setLanguageTag
+     * is the strict gate: it throws on ill-formed input, so empty elements,
+     * truncated parses ("it_", "not a locale") and malformed separators are
+     * refused by name, and, unlike a toLanguageTag round-trip, it does not
+     * punish valid tags whose canonical form differs (in-ID canonicalizes
+     * to id-ID, unicode-extension keywords reorder): such tags are accepted
+     * and the reply reports the canonical tag actually sent. A locale with
+     * no language (the und sentinel, in either casing) is refused too; this
+     * is syntactic well-formedness, not registry membership
+     * (unregistered-but-well-formed tags like a novel two-letter language
+     * pass, matching what BCP 47 itself guarantees). Refusal beats
+     * LocaleList.forLanguageTags, which silently drops ill-formed tags and
+     * would send a shorter list than the script asked for.
+     */
+    private fun parseLocalesExtra(extra: String): android.os.LocaleList {
+        // One parse per tag: the acceptance predicate reads the exact
+        // Locale the request will carry, so validation and construction
+        // cannot drift on the same input.
+        fun parse(tag: String): java.util.Locale? = try {
+            java.util.Locale.Builder().setLanguageTag(tag).build()
+        } catch (_: java.util.IllformedLocaleException) {
+            null
+        }
+        val parsed = extra.split(',').map { it.trim() }
+            .map { it to parse(it) }
+        val invalid = parsed.filterNot { (_, locale) ->
+            locale != null && locale.language.isNotEmpty() && locale.language != "und"
+        }
+        if (invalid.isNotEmpty()) {
+            throw IllegalArgumentException(
+                "locales must be comma separated BCP 47 tags (e.g. it-IT or it-IT,en-US); " +
+                    "invalid: ${invalid.joinToString { "'${it.first}'" }}")
+        }
+        return android.os.LocaleList(*parsed.map { it.second!! }.toTypedArray())
     }
 
     /**
@@ -3753,6 +3817,7 @@ internal class TestSpiOps(
             "am broadcast -n com.antivocale.app.debug/com.antivocale.app.receiver.TestSpiReceiver " +
                 "-a com.antivocale.app.TEST_SPI --es op=<${OPS.joinToString("|")}> " +
                 "[--es key=<setKey> --es value=<newValue>] [--es entry=<catalogId> (sherpa_path/model_download/clear_orphaned) or <epoch-millis> reference time (text_links)] " +
+                "[--es locales=<comma separated BCP 47 tags> (text_links locale hint; absent or blank = device locales)] " +
                 "[--es url=<entry-or-repo url> (import only)] [--es family=<ModelFamily> (import only, optional override)] "
             + "[--es model_type=<subtype> (import only, CTC: nemo_ctc/zipformer_ctc/omnilingual_ctc/paraformer)]")
         .put(
