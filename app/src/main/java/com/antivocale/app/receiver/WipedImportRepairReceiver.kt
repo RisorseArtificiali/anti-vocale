@@ -182,7 +182,7 @@ object WipedImportRepairNotifications {
      *  anything is loadable again, the honest failure (manual fallback
      *  named) when something was attempted and nothing recovered, and a
      *  quiet cancel when nothing was dangling at tap time (TASK-1380).
-     *  The receiver's exception arm passes attempted 1 with 0 repaired,
+     *  The service's exception arm passes attempted 1 with 0 repaired,
      *  landing on the failure. */
     fun postOutcome(
         context: Context,
@@ -191,6 +191,18 @@ object WipedImportRepairNotifications {
         networkFailedCount: Int = 0,
         sourceFailedCount: Int = 0,
     ) {
+        if (!postsOutcome(attempted, repairedCount, networkFailedCount, sourceFailedCount)) {
+            // TASK-1380 round 2: the zero-attempt arm, now a BELT with no
+            // live production caller. The service consults [postsOutcome]
+            // BEFORE its stop and rides STOP_FOREGROUND_REMOVE on this arm,
+            // so nothing from the repair pipeline reaches here; the branch
+            // stays so a future caller passing zeros cannot re-open the
+            // orphan the arm closed (an app cancel cannot clear a notice
+            // the system still flags as a foreground service's; the AOSP
+            // gate the task's research note pins).
+            cancelActionable(context)
+            return
+        }
         if (sourceFailedCount > 0) {
             // The actionable state wins over the recovered tone when both
             // occurred: a silent dead-marking under a "recovery finished"
@@ -200,20 +212,37 @@ object WipedImportRepairNotifications {
             post(context) { failedNotification(context, networkFailedCount, sourceFailedCount) }
         } else if (repairedCount > 0) {
             post(context) { recoveredAlert(context, repairedCount) }
-        } else if (attempted > 0 || networkFailedCount > 0) {
-            post(context) { failedNotification(context, networkFailedCount, sourceFailedCount) }
         } else {
-            // TASK-1380: the zero-attempt arm. Posting nothing used to
-            // orphan the detached progress notice; cancel is the smallest
-            // remedy (no neutral string, the same no-op discipline the
-            // pre-service comment documented). Accepted in-process window:
-            // a duplicate start re-posting progress between the service's
-            // DETACH and this cancel gets its fresh notice cancelled by the
-            // completing tail; the repair is finishing anyway and the next
-            // cold start's scan re-offers the wipe (code review 2026-12-30).
-            cancelActionable(context)
+            // postsOutcome above proved attempted > 0 or networkFailedCount
+            // > 0: the honest failure of a repair that ran and recovered
+            // nothing.
+            post(context) { failedNotification(context, networkFailedCount, sourceFailedCount) }
         }
     }
+
+    /** TASK-1380 round 2: the ONE owner of whether a repair outcome with
+     *  these counts produces a notification at all. The service consults
+     *  it BEFORE choosing its stop mode (the zero arm must stop with
+     *  STOP_FOREGROUND_REMOVE, letting the system cancel the notice inside
+     *  its own stop transaction, because an app-issued cancel right after
+     *  STOP_FOREGROUND_DETACH loses the platform race: the foreground
+     *  notice is a system-posted record the app's cancel may not remove
+     *  until the system's asynchronous flag strip lands, so on a repair
+     *  that ends inside the notification deferral window the DETACH arm
+     *  itself forces the notice visible and the trailing cancel is
+     *  dropped; AOSP android14-release ActiveServices 2453-2482 and
+     *  NotificationManagerService 6578-6583, research note on task 1380),
+     *  and [postOutcome] consults it for its zero arm so the two callers
+     *  can never drift apart. No parameter defaults: a future count added
+     *  to [postOutcome] must be threaded through here deliberately, or the
+     *  service would silently pick the wrong stop mode. */
+    fun postsOutcome(
+        attempted: Int,
+        repairedCount: Int,
+        networkFailedCount: Int,
+        sourceFailedCount: Int,
+    ): Boolean =
+        sourceFailedCount > 0 || repairedCount > 0 || attempted > 0 || networkFailedCount > 0
 
     private fun recoveredAlert(context: Context, count: Int): Notification =
         ResultNotificationFactory(context).alertNotification(
@@ -287,8 +316,10 @@ object WipedImportRepairNotifications {
     /** TASK-1023: the family's retire helper: NotificationManager.cancel
      *  on the one fixed id, no outcome post. The in-app banner's forget
      *  uses it to acknowledge on screen (the shade notice just goes away
-     *  for a tap the user watched); TASK-1380's postOutcome zero arm uses
-     *  it to clear the detached progress notice when nothing was dangling. */
+     *  for a tap the user watched); TASK-1380's postOutcome zero arm keeps
+     *  it as the belt for outcome callers that did not stop with REMOVE,
+     *  in platform terms a cancel that only clears notices the system no
+     *  longer flags as a foreground service's. */
     fun cancelActionable(context: Context) = runCatching {
         context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
     }

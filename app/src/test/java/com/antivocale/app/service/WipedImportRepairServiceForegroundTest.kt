@@ -3,6 +3,7 @@ package com.antivocale.app.service
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.Intent
+import com.antivocale.app.testing.await
 import com.antivocale.app.util.AppNotificationChannel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -25,8 +26,9 @@ import org.robolectric.Shadows
  * notify() drops silently; startForeground throws). The tests pin the two
  * halves of the fix through the ACTION_CANCEL arm, which reaches
  * startForegroundCompat without touching the injected repairer or scope
- * (the reflection-injection seam pattern of InferenceServicePromotionGateTest
- * is not needed: this arm is null-safe on both).
+ * (this cancel arm needs no seam: it is null-safe on both; the normal-arm
+ * rejection tests and the completion-lane tests below install one, through
+ * install).
  *
  * The rejection arm mirrors the TASK-1030/TASK-1014 discipline: retry once
  * with the minimal form, then stop inside the fgRequired window instead of
@@ -91,14 +93,7 @@ class WipedImportRepairServiceForegroundTest {
         // scope makes a regression (the launch running anyway) observable
         // synchronously instead of on Hilt's real application scope.
         val repairer = io.mockk.mockk<com.antivocale.app.data.ExternalImportRepairer>(relaxed = true)
-        val f = service.javaClass.getDeclaredField("repairer")
-        f.isAccessible = true
-        f.set(service, repairer)
-        val scope = kotlinx.coroutines.CoroutineScope(
-            kotlinx.coroutines.Dispatchers.Unconfined + kotlinx.coroutines.Job())
-        val sf = service.javaClass.getDeclaredField("applicationScope")
-        sf.isAccessible = true
-        sf.set(service, scope)
+        install(service, repairer)
 
         service.onStartCommand(
             Intent(service, WipedImportRepairService::class.java), 0, 1)
@@ -118,14 +113,7 @@ class WipedImportRepairServiceForegroundTest {
             if (attempts.size == 1) throw RuntimeException("simulated notification rejection")
         }
         val repairer = io.mockk.mockk<com.antivocale.app.data.ExternalImportRepairer>(relaxed = true)
-        val f = service.javaClass.getDeclaredField("repairer")
-        f.isAccessible = true
-        f.set(service, repairer)
-        val scope = kotlinx.coroutines.CoroutineScope(
-            kotlinx.coroutines.Dispatchers.Unconfined + kotlinx.coroutines.Job())
-        val sf = service.javaClass.getDeclaredField("applicationScope")
-        sf.isAccessible = true
-        sf.set(service, scope)
+        install(service, repairer)
 
         service.onStartCommand(
             Intent(service, WipedImportRepairService::class.java), 0, 1)
@@ -140,5 +128,126 @@ class WipedImportRepairServiceForegroundTest {
         // the service then stops itself honestly. The pin is the recovered
         // start PROCEEDING (two attempts, minimal form, repair launched);
         // the twice-rejected stop is pinned by the previous test.
+    }
+
+    /** Installs the collaborators the completion lane needs (the same
+     *  reflection-injection seam the rejection tests above use), so the
+     *  stop-mode pins can drive a full repair through onStartCommand. */
+    private fun install(
+        service: WipedImportRepairService,
+        repairer: com.antivocale.app.data.ExternalImportRepairer,
+    ) {
+        val f = service.javaClass.getDeclaredField("repairer")
+        f.isAccessible = true
+        f.set(service, repairer)
+        val scope = kotlinx.coroutines.CoroutineScope(
+            kotlinx.coroutines.Dispatchers.Unconfined + kotlinx.coroutines.Job())
+        val sf = service.javaClass.getDeclaredField("applicationScope")
+        sf.isAccessible = true
+        sf.set(service, scope)
+    }
+
+    /** Waits for the OUTCOME post and pins the outcome arms' stop shape.
+     *  The wait targets the post, not the stop: postOutcome runs after the
+     *  stopForeground call on the completion lane (which rides
+     *  Dispatchers.IO; the launch argument overrides the fake scope's
+     *  Unconfined), so awaiting the detach alone would race the outcome's
+     *  replacement of the progress notice (the red run of the first shape
+     *  caught exactly that). */
+    private fun awaitOutcomeNotice(service: WipedImportRepairService, expectedTitle: String) {
+        val progressTitle =
+            service.getString(com.antivocale.app.R.string.wiped_imports_progress_title)
+        kotlinx.coroutines.test.runTest {
+            await("the outcome to replace the progress notice") {
+                val posted = Shadows.shadowOf(
+                    service.getSystemService(NotificationManager::class.java)).allNotifications
+                posted.isNotEmpty() && posted.single()
+                    .extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() != progressTitle
+            }
+        }
+        val shadow = Shadows.shadowOf(service)
+        assertFalse(
+            "a foreground stop ran before the assertions (the flag the shadow clears on every stop mode)",
+            shadow.isLastForegroundNotificationAttached)
+        assertFalse(
+            "REMOVE belongs to the zero arm alone (the mode discriminator)",
+            shadow.notificationShouldRemoved)
+        val notifications = Shadows.shadowOf(
+            service.getSystemService(NotificationManager::class.java)).allNotifications
+        assertEquals("exactly the outcome notice is on the shade", 1, notifications.size)
+        assertEquals(
+            expectedTitle,
+            notifications.single().extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+    }
+
+    @Test
+    fun `a zero-count repair stops foreground with REMOVE and posts nothing`() {
+        // TASK-1380 round 2: the stop-MODE pin the round-1 fix lacked. On
+        // device the app-issued cancel after DETACH lost the platform race
+        // (the notice is the system's record; research note on the task),
+        // so the quiet zero must ride STOP_FOREGROUND_REMOVE: the system
+        // cancels the notice inside its own stop transaction.
+        val service = Robolectric.buildService(WipedImportRepairService::class.java).create().get()
+        val repairer = io.mockk.mockk<com.antivocale.app.data.ExternalImportRepairer>(relaxed = true)
+        io.mockk.coEvery { repairer.repairAll() } returns
+            com.antivocale.app.data.ExternalImportRepairer.RepairResult(
+                attempted = 0, repairedIds = emptyList())
+        install(service, repairer)
+
+        service.onStartCommand(
+            Intent(service, WipedImportRepairService::class.java), 0, 1)
+
+        kotlinx.coroutines.test.runTest {
+            // Poll on the shade's emptiness, not the stop flag: the shadow
+            // sets foregroundStopped before it cancels the id, so the flag
+            // alone can release the wait one instruction early (code
+            // review F4).
+            await("the zero-count repair to clear the shade") {
+                Shadows.shadowOf(
+                    service.getSystemService(NotificationManager::class.java))
+                    .allNotifications.isEmpty()
+            }
+        }
+        val shadow = Shadows.shadowOf(service)
+        assertTrue(
+            "the zero arm must ride STOP_FOREGROUND_REMOVE (the system cancels the notice itself; an app cancel right after DETACH is dropped by the platform)",
+            shadow.notificationShouldRemoved)
+        assertTrue(
+            "no progress notice and no outcome may survive the zero arm",
+            Shadows.shadowOf(service.getSystemService(NotificationManager::class.java))
+                .allNotifications.isEmpty())
+    }
+
+    @Test
+    fun `a repair with a recovered outcome detaches the notice and posts the outcome`() {
+        val service = Robolectric.buildService(WipedImportRepairService::class.java).create().get()
+        val repairer = io.mockk.mockk<com.antivocale.app.data.ExternalImportRepairer>(relaxed = true)
+        io.mockk.coEvery { repairer.repairAll() } returns
+            com.antivocale.app.data.ExternalImportRepairer.RepairResult(
+                attempted = 1, repairedIds = listOf("a"))
+        install(service, repairer)
+
+        service.onStartCommand(
+            Intent(service, WipedImportRepairService::class.java), 0, 1)
+
+        awaitOutcomeNotice(
+            service, service.getString(com.antivocale.app.R.string.wiped_imports_recovered_title))
+    }
+
+    @Test
+    fun `a throwing repair detaches and posts the honest failure outcome`() {
+        // The exception arm coerces attempted to 1 (result null), landing
+        // on the failure outcome; its stop must stay DETACH, not catch the
+        // zero arm's REMOVE by accident.
+        val service = Robolectric.buildService(WipedImportRepairService::class.java).create().get()
+        val repairer = io.mockk.mockk<com.antivocale.app.data.ExternalImportRepairer>(relaxed = true)
+        io.mockk.coEvery { repairer.repairAll() } throws RuntimeException("simulated repair crash")
+        install(service, repairer)
+
+        service.onStartCommand(
+            Intent(service, WipedImportRepairService::class.java), 0, 1)
+
+        awaitOutcomeNotice(
+            service, service.getString(com.antivocale.app.R.string.wiped_imports_failed_title))
     }
 }

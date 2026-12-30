@@ -109,21 +109,55 @@ class WipedImportRepairService : Service() {
                         Log.e(TAG, "Wiped-import repair failed", e)
                         null
                     }
-                    // DETACH before posting: the system cancels whatever
-                    // occupies the foreground id at teardown, so an outcome
-                    // posted on id 2504 and then stopSelf()ed would be wiped
-                    // the moment the service stopped. DETACH leaves the
-                    // posted notice on the shade; the family's outcome
-                    // states are the terminal surface.
-                    stopForeground(STOP_FOREGROUND_DETACH)
-                    runCatching {
-                        WipedImportRepairNotifications.postOutcome(
-                            this@WipedImportRepairService,
-                            attempted = result?.attempted ?: 1,
-                            repairedCount = result?.repairedIds?.size ?: 0,
-                            networkFailedCount = result?.networkFailedIds?.size ?: 0,
-                            sourceFailedCount = result?.sourceFailedIds?.size ?: 0)
-                    }.onFailure { e -> Log.w(TAG, "Failed to post the outcome", e) }
+                    val attempted = result?.attempted ?: 1
+                    val repairedCount = result?.repairedIds?.size ?: 0
+                    val networkFailedCount = result?.networkFailedIds?.size ?: 0
+                    val sourceFailedCount = result?.sourceFailedIds?.size ?: 0
+                    // TASK-1380 round 2: pick the stop mode from the SAME
+                    // predicate that owns whether an outcome will post.
+                    // Nothing to post means REMOVE: the system cancels the
+                    // notice inside its own stop transaction, while an
+                    // app-issued cancel right after DETACH loses the
+                    // platform race (the full chain and the AOSP lines live
+                    // in postsOutcome's KDoc; the emulator leg 2026-12-30
+                    // caught the orphan).
+                    if (WipedImportRepairNotifications.postsOutcome(
+                            attempted, repairedCount, networkFailedCount, sourceFailedCount)) {
+                        // DETACH before posting: the system cancels whatever
+                        // occupies the foreground id at teardown, so an
+                        // outcome posted on id 2504 and then stopSelf()ed
+                        // would be wiped the moment the service stopped.
+                        // DETACH leaves the posted notice on the shade; the
+                        // family's outcome states are the terminal surface.
+                        // Two pre-existing residuals accepted here,
+                        // disclosed on task 1380: a duplicate delivery
+                        // landing between this DETACH and the stopSelf
+                        // re-arms the id as foreground and teardown cancels
+                        // whatever is on it then (skipping that re-post
+                        // would break the fgRequired promise the
+                        // duplicate-start arm documents), and a post dying
+                        // inside postBestEffort leaves the detached notice,
+                        // with no app-issued remedy (the cancel-after-DETACH
+                        // platform race this round is about).
+                        stopForeground(STOP_FOREGROUND_DETACH)
+                        runCatching {
+                            WipedImportRepairNotifications.postOutcome(
+                                this@WipedImportRepairService,
+                                attempted = attempted,
+                                repairedCount = repairedCount,
+                                networkFailedCount = networkFailedCount,
+                                sourceFailedCount = sourceFailedCount)
+                        }.onFailure { e -> Log.w(TAG, "Failed to post the outcome", e) }
+                    } else {
+                        // The quiet zero: no outcome exists to keep alive,
+                        // so the notice goes with the stop. A duplicate
+                        // start re-posting progress after this REMOVE gets
+                        // its fresh notice cancelled by the system at
+                        // service teardown (ActiveServices bringDown cancels
+                        // the still-foreground notice), so the round-1
+                        // in-process window closes too.
+                        stopForeground(STOP_FOREGROUND_REMOVE)
+                    }
                     stopSelf(lastStartId)
                 }
                 return START_NOT_STICKY
