@@ -32,7 +32,9 @@ import org.json.JSONObject
  * recovery prunes rows whose sha matches no live byte ([retainMatching]).
  *
  * Mechanics mirror [PinHeals]: a JSON file under filesDir, synchronized,
- * tmp+rename writes, idempotent [init], a corrupt file degrades to empty.
+ * tmp+rename writes (TASK-1361: a refused rename is a declared failure,
+ * never an in-place rewrite of the live file), idempotent [init], a
+ * corrupt file degrades to empty.
  * NOT Room: no schema, no migration (the dispatch forbids touching the
  * schema in this slice).
  */
@@ -71,29 +73,38 @@ object RevisionAcceptanceStore {
             accepted?.get(dir)?.mapValues { it.value.toList() } ?: emptyMap()
         }
 
-    /** Appends one accepted sha (dedup, order preserved) and persists. */
-    fun record(dir: String, file: String, sha: String) {
+    /**
+     * Appends one accepted sha (dedup, order preserved) and persists.
+     * TASK-1361: the [persist] contract applies. On a refused write the
+     * row is still accepted for this process (the in-memory map stays
+     * ahead); the uninitialized arm drops it outright.
+     */
+    fun record(dir: String, file: String, sha: String): Boolean {
         synchronized(lock) {
-            val store = storeFile ?: return
-            val map = accepted ?: mutableMapOf()
+            val store = storeFile ?: return false
+            val map = accepted ?: return false
             val rows = map.getOrPut(dir) { mutableMapOf() }
                 .getOrPut(file) { mutableListOf() }
             if (!rows.any { it.equals(sha, ignoreCase = true) }) rows.add(sha)
-            accepted = map
-            persist(store, map)
+            return persist(store, map)
         }
     }
 
-    /** P3: removes one exact (file, sha) row - the row a failed update wrote. */
-    fun remove(dir: String, file: String, sha: String) {
+    /**
+     * P3: removes one exact (file, sha) row - the row a failed update
+     * wrote. TASK-1361: the [persist] contract applies; on false the row
+     * lingers on disk (the fail-safe direction: NON ROMPERE keeps
+     * accepting).
+     */
+    fun remove(dir: String, file: String, sha: String): Boolean {
         synchronized(lock) {
-            val store = storeFile ?: return
-            val map = accepted ?: return
-            val rows = map[dir]?.get(file) ?: return
+            val store = storeFile ?: return false
+            val map = accepted ?: return false
+            val rows = map[dir]?.get(file) ?: return true
             rows.removeAll { it.equals(sha, ignoreCase = true) }
             if (rows.isEmpty()) map[dir]?.remove(file)
             if (map[dir]?.isEmpty() == true) map.remove(dir)
-            persist(store, map)
+            return persist(store, map)
         }
     }
 
@@ -103,13 +114,16 @@ object RevisionAcceptanceStore {
      * row would sit in the load gate's accepted set and hide a re-offer
      * from the probe baseline after a re-download. Idempotent; the
      * uninitialized no-op contract matches [remove].
+     *
+     * TASK-1361: the [persist] contract applies; an absent dir is a no-op
+     * true (the disk already reflects the request).
      */
-    fun removeAllFor(dir: String) {
+    fun removeAllFor(dir: String): Boolean {
         synchronized(lock) {
-            val store = storeFile ?: return
-            val map = accepted ?: return
-            if (map.remove(dir) == null) return
-            persist(store, map)
+            val store = storeFile ?: return false
+            val map = accepted ?: return false
+            if (map.remove(dir) == null) return true
+            return persist(store, map)
         }
     }
 
@@ -120,12 +134,16 @@ object RevisionAcceptanceStore {
      * alternative is a stale row breaking the probe baseline or the gate.
      * Unreadable files keep their rows (a transient IO failure must not
      * erase an acceptance).
+     *
+     * TASK-1361: the [persist] contract applies; nothing to prune is a
+     * no-op true, and on false the pruned rows linger on disk (the
+     * fail-safe direction).
      */
-    fun retainMatching(dirName: String, liveDir: File) {
+    fun retainMatching(dirName: String, liveDir: File): Boolean {
         synchronized(lock) {
-            val store = storeFile ?: return
-            val map = accepted ?: return
-            val rows = map[dirName] ?: return
+            val store = storeFile ?: return false
+            val map = accepted ?: return false
+            val rows = map[dirName] ?: return true
             val retained = mutableMapOf<String, MutableList<String>>()
             for ((file, shas) in rows) {
                 val onDisk = File(liveDir, file)
@@ -139,7 +157,7 @@ object RevisionAcceptanceStore {
                 if (keep.isNotEmpty()) retained[file] = keep.toMutableList()
             }
             if (retained.isEmpty()) map.remove(dirName) else map[dirName] = retained
-            persist(store, map)
+            return persist(store, map)
         }
     }
 
@@ -159,16 +177,38 @@ object RevisionAcceptanceStore {
         }
     }
 
-    private fun persist(store: File, map: Map<String, Map<String, List<String>>>) {
+    /**
+     * TASK-1361: tmp+rename or nothing. The live store is NEVER opened for
+     * writing; the writeText fallback this replaces could tear the live
+     * file mid-write and degrade the whole acceptance baseline to empty at
+     * the next init, the exact crash class the tmp step exists to prevent.
+     *
+     * The caller-visible contract, shared by every mutating arm: true
+     * means the disk reflects the request (a no-op arm needs no write);
+     * false means it does not. The false causes are an uninitialized
+     * store, a tmp write that threw (caught and logged below), or a rename
+     * the storage refused twice (one immediate retry, the mandated second
+     * attempt; a same-dir rename rarely recovers back-to-back, but the
+     * retry costs one syscall). The single Boolean does not distinguish
+     * them, so a consuming caller must not treat false as retryable until
+     * init has run. On a refused rename the live file is left
+     * byte-identical and the tmp is deleted best-effort (a leftover is
+     * inert: no read path targets the tmp name, and the next persist
+     * overwrites it); the in-memory map keeps the change, and the next
+     * successful persist retries the whole map.
+     */
+    private fun persist(store: File, map: Map<String, Map<String, List<String>>>): Boolean =
         runCatching {
             val tmp = File(store.parentFile, "$STORE_FILE.tmp")
             tmp.writeText(encode(map))
-            if (!tmp.renameTo(store)) {
-                store.writeText(encode(map))
-                tmp.delete()
-            }
+            // The second renameTo is the deliberate one-retry contract,
+            // not a duplicate: do not collapse it to a single call.
+            if (tmp.renameTo(store) || tmp.renameTo(store)) return@runCatching true
+            tmp.delete()
+            Log.w(TAG, "acceptance store rename refused twice; live file untouched")
+            false
         }.onFailure { Log.w(TAG, "acceptance store write failed", it) }
-    }
+            .getOrDefault(false)
 
     private fun encode(map: Map<String, Map<String, List<String>>>): String {
         val root = JSONObject()

@@ -3,6 +3,7 @@ package com.antivocale.app.data.download
 import java.io.File
 import java.nio.file.Files
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -142,5 +143,67 @@ class RevisionAcceptanceStoreTest {
         // No leftover tmp sibling after the write.
         assertTrue(Files.list(filesDir.toPath()).use { s ->
             s.noneMatch { it.fileName.toString().endsWith(".tmp") } })
+    }
+
+    /**
+     * TASK-1361 AC#2/#3/#5/#6: a refused rename must leave the live file
+     * byte-identical (never the torn in-place rewrite), report the failure
+     * to the caller, keep the in-memory map ahead, and leave the leftover
+     * tmp inert at the next init (read from the store, never the tmp).
+     *
+     * The rename is forced to fail through the directory write bit: seeding
+     * the tmp sibling first lets persist truncate it (truncating an
+     * existing file needs no directory write), while renaming, creating or
+     * deleting entries in a read-only directory fails. The forcing relies
+     * on POSIX owner-permission enforcement, so it holds under the local
+     * and CI runners (non-root JVMs) but would not under a root JVM.
+     */
+    @Test
+    fun `a refused rename never rewrites the live store in place`() {
+        val filesDir = tmp.newFolder()
+        RevisionAcceptanceStore.resetForTest(filesDir)
+        assertTrue(RevisionAcceptanceStore.record("dir", "f.onnx", "a".repeat(64)))
+        val store = File(filesDir, "revision-acceptance.json")
+        val before = store.readBytes()
+
+        File(filesDir, "revision-acceptance.json.tmp").writeText("")
+        filesDir.setWritable(false)
+        try {
+            assertFalse(RevisionAcceptanceStore.record("dir", "f.onnx", "b".repeat(64)))
+        } finally {
+            filesDir.setWritable(true)
+        }
+
+        // The live file was never opened for writing.
+        assertTrue(store.readBytes().contentEquals(before))
+        // The in-memory map stays ahead: this process still sees both rows.
+        assertEquals(
+            listOf("a".repeat(64), "b".repeat(64)),
+            RevisionAcceptanceStore.accepted("dir", "f.onnx"))
+
+        // The refused write left the tmp behind (the read-only directory
+        // blocks even the best-effort delete); a re-init reads the live
+        // file, not the tmp, so only the row that landed survives.
+        RevisionAcceptanceStore.resetForTest(filesDir)
+        assertEquals(listOf("a".repeat(64)), RevisionAcceptanceStore.accepted("dir", "f.onnx"))
+        assertTrue(File(filesDir, "revision-acceptance.json.tmp").isFile)
+    }
+
+    /** TASK-1361 AC#6: every mutating arm carries the write outcome. */
+    @Test
+    fun `the write outcome is caller-visible on every mutating arm`() {
+        val filesDir = tmp.newFolder()
+        RevisionAcceptanceStore.resetForTest(filesDir)
+        assertTrue(RevisionAcceptanceStore.record("dir", "f.onnx", "a".repeat(64)))
+        assertTrue(RevisionAcceptanceStore.remove("dir", "f.onnx", "a".repeat(64)))
+        assertTrue(RevisionAcceptanceStore.remove("dir", "f.onnx", "z".repeat(64)))
+        assertTrue(RevisionAcceptanceStore.record("dir2", "g.onnx", "b".repeat(64)))
+        assertTrue(RevisionAcceptanceStore.removeAllFor("dir2"))
+        assertTrue(RevisionAcceptanceStore.removeAllFor("never-recorded"))
+
+        val live = tmp.newFolder()
+        val f = File(live, "h.onnx").apply { writeBytes(ByteArray(16)) }
+        assertTrue(RevisionAcceptanceStore.record("dir3", "h.onnx", HashVerifier.sha256(f)))
+        assertTrue(RevisionAcceptanceStore.retainMatching("dir3", live))
     }
 }
