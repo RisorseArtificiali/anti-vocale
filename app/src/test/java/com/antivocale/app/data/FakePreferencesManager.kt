@@ -432,6 +432,16 @@ internal class FakePreferencesManager : PreferencesManager {
         _demotedBackends.value = _demotedBackends.value - backendId
     }
 
+    // TASK-1358: the healed-path drift flag (mirrors the Impl's set semantics).
+    val _healedPathDrift = MutableStateFlow<Set<String>>(emptySet())
+    override val healedPathDrift: Flow<Set<String>> get() = _healedPathDrift
+    override suspend fun armHealedPathDrift(entryId: String) {
+        _healedPathDrift.value = _healedPathDrift.value + entryId
+    }
+    override suspend fun clearHealedPathDrift(entryId: String) {
+        _healedPathDrift.value = _healedPathDrift.value - entryId
+    }
+
     // TASK-843: the portable-settings round-trip (in-memory mirror; the
     // import filters by the whitelist like the real impl, so the
     // ViewModel-level tests assert semantics the Impl does have).

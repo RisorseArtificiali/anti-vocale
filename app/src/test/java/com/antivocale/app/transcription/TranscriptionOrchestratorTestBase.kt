@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.flowOf
 import org.junit.After
 import org.junit.Before
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 abstract class TranscriptionOrchestratorTestBase {
 
@@ -161,6 +162,12 @@ abstract class TranscriptionOrchestratorTestBase {
         // none of the current subclasses reach them). Tests that pin a
         // refinement model re-stub this after baseSetUp and win.
         every { preferencesManager.refinementModelBackendId } returns flowOf("")
+        // TASK-1358: the drift-flag consumer reads the flow on EVERY request
+        // after the load (the modelPath trap's newest member: an unstubbed
+        // relaxed-mock Flow explodes on first()). Empty = nothing armed, the
+        // untouched-preference behavior; tests that arm the flag re-stub this
+        // with a round-tripping holder and win.
+        every { preferencesManager.healedPathDrift } returns flowOf(emptySet())
     }
 
     /** Sweeps the fixture dirs the base helpers created (TASK-1324). */
@@ -335,6 +342,55 @@ abstract class TranscriptionOrchestratorTestBase {
             Result.success(TranscriptionResult(text = text, segments = segments))
         coEvery { backend.transcribeAudioStreaming(any(), any(), any(), any()) } returns
             Result.success(TranscriptionResult(text = text, segments = segments))
+    }
+
+    /**
+     * TASK-1358: the drift flag's mock round-trip (the modelPath trap's
+     * set-shaped member): a holder the arm/clear answers mutate and the flow
+     * reads, so a test's later requests genuinely see earlier writes. Wires
+     * over the base's benign empty default; returns the holder to assert on.
+     */
+    protected fun stubHealedPathDriftRoundTrip(): AtomicReference<Set<String>> {
+        val flag = AtomicReference<Set<String>>(emptySet())
+        every { preferencesManager.healedPathDrift } answers { flowOf(flag.get()) }
+        coEvery { preferencesManager.armHealedPathDrift(any()) } coAnswers {
+            flag.updateAndGet { it + firstArg<String>() }
+        }
+        coEvery { preferencesManager.clearHealedPathDrift(any()) } coAnswers {
+            flag.updateAndGet { it - firstArg<String>() }
+        }
+        return flag
+    }
+
+    /**
+     * TASK-1358: a catalog variant dir under its entry's real storage root,
+     * with the valid file shapes the CorruptModelTest fixtures use (an
+     * .onnx gets the 2048-byte 0x08 header; everything else gets token
+     * lines). [corrupt] writes placeholder bytes instead: structural
+     * validation still passes; the corrupt VERDICT is the caller's mocked
+     * load gate. Registers the swept root with [baseTempDirs].
+     */
+    protected fun stageCatalogVariantDir(
+        context: Context,
+        entryId: String,
+        variantName: String,
+        corrupt: Boolean = false,
+    ): File {
+        val entry = com.antivocale.app.data.catalog.BundledCatalog.byId(entryId)!!
+        val storageRoot = File(context.filesDir, entry.storageDir ?: entryId)
+        storageRoot.mkdirs()
+        baseTempDirs.add(storageRoot.parentFile!!)
+        val variant = entry.variant(variantName)!!
+        val dir = File(storageRoot, variant.dirName).apply { mkdirs() }
+        variant.files.forEach { f ->
+            val file = File(dir, f.name)
+            when {
+                corrupt -> file.writeBytes("corrupt".toByteArray())
+                f.name.endsWith(".onnx") -> file.writeBytes(ByteArray(2048).also { it[0] = 0x08 })
+                else -> file.writeText((1..100).joinToString("\n") { "tok$it $it" })
+            }
+        }
+        return dir
     }
 
     /** The backend swap flips which backend getActiveBackend answers with. */

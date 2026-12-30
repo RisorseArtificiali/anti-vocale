@@ -295,6 +295,9 @@ internal class TestSpiOps(
             .put("signatureText", preferences.signatureText.first())
             .put("signaturePosition", preferences.signaturePosition.first())
             .put("memoryProtection", preferences.memoryProtection.first())
+            // TASK-1358: the one-shot healed-path drift flag (entry ids,
+            // the demotedBackends serialization form; empty = nothing armed).
+            .put("healedPathDrift", JSONArray(preferences.healedPathDrift.first()))
             .put("externalAutomationEnabled", preferences.externalAutomationEnabled.first())
             .put("openTranscribeEnabled", preferences.openTranscribeEnabled.first())
             .put("voiceNoteIdentityEnabled", preferences.voiceNoteIdentityEnabled.first())

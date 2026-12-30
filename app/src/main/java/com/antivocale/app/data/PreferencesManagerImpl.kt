@@ -240,6 +240,8 @@ class PreferencesManagerImpl(
         private val SCHEDULED_FOLDERS_JSON = stringPreferencesKey("scheduled_folders_json")
         // TASK-675: silent-model demotion set (backend ids).
         private val DEMOTED_BACKENDS = stringSetPreferencesKey("demoted_backends")
+        // TASK-1358: healed-path drift flag (entry ids the user must be told about once).
+        private val HEALED_PATH_DRIFT = stringSetPreferencesKey("healed_path_drift")
         // TASK-685: the Models-filter favorite; key absence = untouched.
         private val MODEL_FILTER_LANGUAGE = stringPreferencesKey("model_filter_language")
         // TASK-929: the What's-New popup's once-per-update marker.
@@ -1781,6 +1783,23 @@ class PreferencesManagerImpl(
             // An empty set removes the key: a fresh install and a fully
             // cleared state read identically.
             if (next.isEmpty()) preferences.remove(DEMOTED_BACKENDS) else preferences[DEMOTED_BACKENDS] = next
+        }
+    }
+
+    // TASK-1358: the drift flag follows the demotion set's edit-transaction
+    // convention (read-modify-write inside one edit, empty removes the key).
+    override val healedPathDrift: Flow<Set<String>> = prefFlowUnseeded(HEALED_PATH_DRIFT, default = emptySet())
+
+    override suspend fun armHealedPathDrift(entryId: String) {
+        dataStore.edit { preferences ->
+            preferences[HEALED_PATH_DRIFT] = (preferences[HEALED_PATH_DRIFT] ?: emptySet()) + entryId
+        }
+    }
+
+    override suspend fun clearHealedPathDrift(entryId: String) {
+        dataStore.edit { preferences ->
+            val next = (preferences[HEALED_PATH_DRIFT] ?: emptySet()) - entryId
+            if (next.isEmpty()) preferences.remove(HEALED_PATH_DRIFT) else preferences[HEALED_PATH_DRIFT] = next
         }
     }
     // ---- TASK-843: the portable-settings backup (GH #158) ----

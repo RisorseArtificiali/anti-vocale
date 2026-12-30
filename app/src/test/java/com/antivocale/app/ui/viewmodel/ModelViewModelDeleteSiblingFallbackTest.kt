@@ -18,6 +18,7 @@ import io.mockk.mockk
 import java.io.File
 import java.nio.file.Files
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
@@ -201,6 +202,26 @@ class ModelViewModelDeleteSiblingFallbackTest : ViewModelTeardownTest() {
         assertTrue("the foreign sibling must stay installed", deDir.exists())
     }
 
+    /** TASK-1358 AC3: the Models-tab delete (the no-sibling clear arm) drops the entry's drift flag. */
+    @Test
+    fun `deleting the saved variant drops the entry's drift flag`() = runTest {
+        val root = cohereStorageRoot()
+        val itDir = variantDir(BuiltInBackendIds.COHERE_TRANSCRIBE, root, "nano-it")
+        variantDir(BuiltInBackendIds.COHERE_TRANSCRIBE, root, "nano-de")
+        viewModel = buildViewModel(BuiltInBackendIds.COHERE_TRANSCRIBE, itDir.absolutePath)
+        fakePrefs._healedPathDrift.value = setOf(BuiltInBackendIds.COHERE_TRANSCRIBE)
+        awaitCohere("both cohere variants present before the delete") {
+            viewModel.catalogStates.value[BuiltInBackendIds.COHERE_TRANSCRIBE]
+                ?.downloadedVariants == setOf("nano-it", "nano-de")
+        }
+
+        viewModel.deleteModel(BuiltInBackendIds.COHERE_TRANSCRIBE, "nano-it")
+
+        awaitCohere("the drift flag dropped with the lane") {
+            fakePrefs.healedPathDrift.first().isEmpty()
+        }
+    }
+
     // ---- (b) the guard judges a TAKEOVER only (simplify round, TASK-1319) ----
 
     @Test
@@ -246,6 +267,9 @@ class ModelViewModelDeleteSiblingFallbackTest : ViewModelTeardownTest() {
         val turboDir = variantDir(BuiltInBackendIds.WHISPER, root, "turbo")
         viewModel = buildViewModel(BuiltInBackendIds.WHISPER, smallDir.absolutePath)
         fakePrefs._refinementModelBackendId.value = BuiltInBackendIds.WHISPER
+        // TASK-1358 (review F3): a heal debt armed before the delete must
+        // not outlive the user's own model change.
+        fakePrefs._healedPathDrift.value = setOf(BuiltInBackendIds.WHISPER)
         await("both whisper variants present before the delete") {
             viewModel.catalogStates.value[BuiltInBackendIds.WHISPER]
                 ?.downloadedVariants == setOf("turbo", "small")
@@ -255,6 +279,9 @@ class ModelViewModelDeleteSiblingFallbackTest : ViewModelTeardownTest() {
 
         await("the keyed lane falls back to the catalog-order sibling") {
             keyedWhisper() == turboDir.absolutePath
+        }
+        await("the drift flag cleared with the fallback takeover") {
+            fakePrefs.healedPathDrift.first().isEmpty()
         }
         // The no-model arm must NOT fire: the pin survives and the share
         // retirement stays absent (today's behavior for every non-cohere

@@ -91,6 +91,9 @@ class ModelActivator @Inject constructor(
         if (modelPath == null) return null
         preferencesManager.saveSherpaModelPath(entryId, modelPath)
         preferencesManager.saveTranscriptionBackend(entryId)
+        // TASK-1358: an explicit choice is the drift flag's first clearer:
+        // whatever a heal wrote before, the user has just re-decided.
+        preferencesManager.clearHealedPathDrift(entryId)
         silentModelDemoter.onManualSelection(entryId)
         return modelPath
     }
@@ -99,6 +102,8 @@ class ModelActivator @Inject constructor(
     suspend fun activateLlm(file: File) {
         preferencesManager.saveModelPath(file.absolutePath)
         preferencesManager.saveTranscriptionBackend(LlmTranscriptionBackend.BACKEND_ID)
+        // TASK-1358: the llm lane's explicit choice clears its drift flag.
+        preferencesManager.clearHealedPathDrift(LlmTranscriptionBackend.BACKEND_ID)
     }
 
     /**
@@ -110,6 +115,8 @@ class ModelActivator @Inject constructor(
      */
     suspend fun deactivateLlm() {
         preferencesManager.clearModelPath()
+        // TASK-1358: the entry is gone; a stale drift flag has no one to warn.
+        preferencesManager.clearHealedPathDrift(LlmTranscriptionBackend.BACKEND_ID)
         preferencesManager.saveTranscriptionBackend(com.antivocale.app.data.PreferencesManager.DEFAULT_TRANSCRIPTION_BACKEND)
     }
 

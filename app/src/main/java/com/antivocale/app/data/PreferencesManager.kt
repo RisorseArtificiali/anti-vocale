@@ -404,6 +404,23 @@ interface PreferencesManager {
     suspend fun clearDemotedBackend(backendId: String)
 
     /**
+     * TASK-1358: the healed-path drift flag, per entry id. A load heal that
+     * PERSISTS a different saved path while running on a lane with no
+     * sibling stamp (a text pass: summary, punctuation, the two-pass fast
+     * load; or the auto-resolution arm over a non-blank saved path) ARMS the
+     * flag for that entry: the user's variant choice was overwritten and no
+     * row was told. ONE-SHOT, matching the transcription-lane heal's
+     * semantics (only the row the switch happened on is stamped there): the
+     * entry's FIRST transcription stamps its own row switchedToSibling and
+     * consumes the flag. An explicit user choice (ModelActivator) or the
+     * entry's deletion clears it first. Device-bound (this install's heal
+     * history): excluded from the backup archive.
+     */
+    val healedPathDrift: Flow<Set<String>>
+    suspend fun armHealedPathDrift(entryId: String)
+    suspend fun clearHealedPathDrift(entryId: String)
+
+    /**
      * TASK-843: the whitelisted settings as raw values for the backup
      * archive (name-gated by BackupSettingsKeys; the codec derives each
      * entry's type tag from the runtime class).

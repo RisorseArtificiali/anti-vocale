@@ -2380,6 +2380,11 @@ class ModelViewModel @Inject constructor(
                 if (deletedVariantWasSaved) {
                     if (fallbackPath != null) {
                         preferencesManager.saveSherpaModelPath(entryId, fallbackPath)
+                        // TASK-1358 (review F3): the user-initiated delete
+                        // supersedes any heal debt: the visible model change
+                        // was their own action, and a stale flag would stamp
+                        // the NEXT row naming the deleted variant's drift.
+                        preferencesManager.clearHealedPathDrift(entryId)
                     } else {
                         preferencesManager.clearSherpaModelPath(entryId)
                         _uiState.update { it.copy(modelPath = "", modelName = "") }
@@ -2391,6 +2396,9 @@ class ModelViewModel @Inject constructor(
                         // a pin on it would dead-end every two-pass refine
                         // load (the accurate side resolves to nothing).
                         preferencesManager.clearRefinementPinIfNaming(entryId)
+                        // TASK-1358: the entry's deletion drops its drift
+                        // flag too (a deleted entry keeps no warning debt).
+                        preferencesManager.clearHealedPathDrift(entryId)
                     }
                 }
                 updateEntry(entryId) { it.copy(modelPath = fallbackPath) }

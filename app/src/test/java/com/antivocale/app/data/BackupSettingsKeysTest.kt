@@ -49,6 +49,10 @@ class BackupSettingsKeysTest {
         "custom_transducer_model_type" to "device-bound (sandbox dir)",
         "measured_model_memory" to "device-derived",
         "demoted_backends" to "device-derived",
+        // TASK-1358: the one-shot healed-path drift flag is this install's
+        // heal history; restored on another device it would stamp rows for a
+        // drift that never happened there.
+        "healed_path_drift" to "device-derived (this install's heal history)",
         "inference_provider" to "device-derived (NNAPI crash class)",
         "external_migration_done" to "migration marker",
         "whats_new_last_shown_version" to "session marker (the TASK-929 once-per-update popup state)",

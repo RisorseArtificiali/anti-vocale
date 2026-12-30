@@ -19,7 +19,9 @@ package com.antivocale.app.data
  *   a device-derived file-snapshot dedup memory), external_models_json
  *   (references this device's sandbox dirs; models travel via the bundle),
  *   all *_model_path keys, measured_model_memory and demoted_backends
- *   (device-derived), inference_provider (NNAPI is device-dependent,
+ *   (device-derived), healed_path_drift (the TASK-1358 one-shot drift flag:
+ *   this install's heal history, meaningless on another device),
+ *   inference_provider (NNAPI is device-dependent,
  *   issue #26 crash class), partial_transcription_* and pending_backend_load
  *   (transient), external_migration_done and custom_transducer_* (migration
  *   markers), remote_omnivoice_* (endpoint + BEARER API KEY: the #1 leak

@@ -1003,6 +1003,12 @@ class TranscriptionOrchestrator @Inject constructor(
                 // mid-run semantics after a Settings flip during phase 1).
                 // TASK-909/904: a successful sibling switch is stamped on the
                 // request's row (the History note renders from this flag).
+                // TASK-1358: the drift snapshot is read BEFORE the load: a flag
+                // armed by THIS request's own load (an auto-resolution over a
+                // dead saved path) must not stamp the current row (the adjacent
+                // defect, TASK-1381); it stays armed for the next one.
+                val driftFlaggedBeforeLoad =
+                    preferencesManager.healedPathDrift.first().contains(phase2BackendId)
                 val loadResult = ensureBackendLoaded(
                     context, refineBackendOverride ?: backendOverride, languageOverride,
                     onSiblingSwitch = { runCatching { logDao.setSwitchedToSibling(taskId) } })
@@ -1015,6 +1021,25 @@ class TranscriptionOrchestrator @Inject constructor(
                 runCatching {
                     logDao.setModelName(taskId, phase2Name ?: displayNameForBackend(context, phase2BackendId))
                 }.onFailureRethrowingCancel()
+                // TASK-1358: the one-shot healed-path drift flag. A text-pass
+                // heal or an auto-resolution over a non-blank saved path may
+                // have left this entry's saved path on a variant the user
+                // never chose; the FIRST transcription of the flagged entry
+                // tells its row and consumes the flag (the pre-load snapshot:
+                // only a PRE-EXISTING flag spends here). Transcript-row types
+                // only (the LogEntity type mapping at the success write is
+                // the same audio-or-subtitles pair): a text request produces
+                // no transcript row, and a subtitles request reaches the load
+                // only through its ASR fallback (the happy path extracts
+                // embedded text before any backend). Gated on a successful
+                // load so neither a failed request nor an F4 fast-pass
+                // degradation consumes the flag on a row the flagged entry
+                // never produced. Runs whether the load reloaded or served
+                // warm: the flag can predate the warm engine.
+                if ((requestType == "audio" || requestType == "subtitles") &&
+                    loadResult.isSuccess && driftFlaggedBeforeLoad) {
+                    consumeHealedPathDrift(phase2BackendId, taskId)
+                }
                 // TASK-1108 review: snapshot the resolved backend id at LOAD time
                 // for the mid-stint NotInitialized self-heal's closure (the same
                 // load-time-snapshot discipline as the language pin below): a
@@ -2464,6 +2489,32 @@ class TranscriptionOrchestrator @Inject constructor(
         )
     }
 
+    /**
+     * TASK-1358: the ONE consumption of the healed-path drift flag. When the
+     * entry about to produce this row is drift-flagged (a heal persisted a
+     * different saved path with no stamp: a text pass, an auto-resolution
+     * over a non-blank saved path), the row is told through the existing
+     * switchedToSibling channel and the flag is SPENT: the single-row
+     * outcome a transcription-lane heal produces through [onSiblingSwitch],
+     * one request later. The flag is spent only when the stamp actually
+     * landed (a failed stamp keeps the debt; the metadata-write contract of
+     * [logDao.setModelName] three lines above the call site: rethrow
+     * cancellation, never break the run). Two accepted edges, on record: the
+     * spend happens at LOAD success, exactly where the heal arms stamp (a
+     * decode that fails afterwards still spends the flag on that request's
+     * error row: the sibling engine served the request); and the
+     * read/stamp/clear sequence is not atomic against a concurrent arm on a
+     * parallel request (a one-shot class tolerance, the demotion set's own
+     * window).
+     */
+    private suspend fun consumeHealedPathDrift(entryId: String, taskId: String) {
+        if (preferencesManager.healedPathDrift.first().contains(entryId)) {
+            runCatching { logDao.setSwitchedToSibling(taskId) }
+                .onFailureRethrowingCancel()
+                .onSuccess { preferencesManager.clearHealedPathDrift(entryId) }
+        }
+    }
+
     private suspend fun ensureBackendLoaded(
         context: Context,
         backendOverride: String? = null,
@@ -2755,6 +2806,13 @@ class TranscriptionOrchestrator @Inject constructor(
             // convention): one home per backend for path storage.
             backendRegistry.byBackendId(BuiltInBackendIds.WHISTLE)
                 ?.saveModelPath?.invoke(preferencesManager, resolvedDir)
+            // TASK-1358 (AC5): the whistle twin of the catalog
+            // auto-resolution arm, same lane-independent arm and
+            // non-blank-saved-path condition (same snapshot rule at the
+            // consumers).
+            if (!savedDir.isNullOrBlank()) {
+                preferencesManager.armHealedPathDrift(BuiltInBackendIds.WHISTLE)
+            }
         }
         val languagePref = languageOverride ?: preferencesManager.transcriptionLanguage.first()
         val language = TranscriptionLanguagePolicy.resolveForEntry(
@@ -2890,6 +2948,12 @@ class TranscriptionOrchestrator @Inject constructor(
         return if (sibling != null) {
             preferencesManager.saveSherpaModelPath(
                 BuiltInBackendIds.COHERE_TRANSCRIBE, sibling.first.absolutePath)
+            // TASK-1358: the stamp-less lanes reach this arm through the
+            // completing-session resume (and, on builds with the runner, the
+            // fast arm); the same one-shot rule as the llm heal applies.
+            if (onSiblingSwitch == null) {
+                preferencesManager.armHealedPathDrift(BuiltInBackendIds.COHERE_TRANSCRIBE)
+            }
             backendManager.setActiveBackend(
                 backendId = LlmTranscriptionBackend.BACKEND_ID,
                 context = context,
@@ -2899,6 +2963,8 @@ class TranscriptionOrchestrator @Inject constructor(
                 .onSuccess { onSiblingSwitch?.invoke() }
         } else {
             preferencesManager.clearSherpaModelPath(BuiltInBackendIds.COHERE_TRANSCRIBE)
+            // TASK-1358: the entry just went not-installed; drop a stale drift flag.
+            preferencesManager.clearHealedPathDrift(BuiltInBackendIds.COHERE_TRANSCRIBE)
             // TASK-1164 slice 2: the generic slot is the GEMMA lane's and
             // stays untouched here (the interim's clear-it-when-this-load-
             // came-from-it branch died with the generic fallback); a value
@@ -2959,6 +3025,15 @@ class TranscriptionOrchestrator @Inject constructor(
         val siblingBundle = siblingDir?.let { LlmTranscriptionBackend.litertlmBundleIn(it) }
         return if (siblingBundle != null) {
             preferencesManager.saveModelPath(siblingBundle.absolutePath)
+            // TASK-1358: on the stamp-less lanes (summary, punctuation, the
+            // two-pass fast load, the completing resume) this persist
+            // overwrites the user's variant choice with no row ever told, so
+            // the one-shot drift flag arms: the entry's first transcription
+            // stamps its row and consumes it. The transcription lane's own
+            // heal stamps through [onSiblingSwitch] and arms nothing.
+            if (onSiblingSwitch == null) {
+                preferencesManager.armHealedPathDrift(LlmTranscriptionBackend.BACKEND_ID)
+            }
             backendManager.setActiveBackend(
                 backendId = LlmTranscriptionBackend.BACKEND_ID,
                 context = context,
@@ -2969,6 +3044,9 @@ class TranscriptionOrchestrator @Inject constructor(
                 .onSuccess { onSiblingSwitch?.invoke() }
         } else {
             preferencesManager.clearModelPath()
+            // TASK-1358: the entry just went not-installed; a stale drift
+            // flag has no one to warn and would outlive its model.
+            preferencesManager.clearHealedPathDrift(LlmTranscriptionBackend.BACKEND_ID)
             shareTargetManager.onModelDeletedNow(LlmTranscriptionBackend.BACKEND_ID)
             shareShortcutManager.refresh()
             // TASK-1323: the delete arms' dangling-pin scrub (this lane's
@@ -3027,6 +3105,16 @@ class TranscriptionOrchestrator @Inject constructor(
         // Persist the resolved path so the rest of the app (UI, benchmark) sees a valid path.
         if (resolvedPath != savedPath) {
             descriptor.saveModelPath(preferencesManager, resolvedPath)
+            // TASK-1358 (AC5): this resolution can move the saved path off the
+            // variant the user explicitly chose (their dir vanished). A blank
+            // saved path names no user choice, so it is not drift. The arm is
+            // LANE-INDEPENDENT; the CURRENT row still goes unmarked (the
+            // adjacent defect, TASK-1381) because the consumer's snapshot is
+            // read BEFORE the load: a flag armed by this very request spends
+            // itself on the NEXT one.
+            if (!savedPath.isNullOrBlank()) {
+                preferencesManager.armHealedPathDrift(descriptor.backendId)
+            }
         }
         // Language wiring is catalog data: languageOption (online Nemotron) passes "auto"
         // or a code per stream; passLanguage (offline Whisper) maps "auto" to "" so the
@@ -3083,6 +3171,15 @@ class TranscriptionOrchestrator @Inject constructor(
                 // model now exists. On retry success the request completes
                 // with no error row at all (the switch was transparent).
                 is HealOutcome.Sibling -> {
+                    // TASK-1358: the same stamp-less-lane rule as the
+                    // llm/cohere heals (the fast pass and the completing
+                    // resume reach this arm without a callback). Armed
+                    // BEFORE the retry: the saved path already moved, so a
+                    // failed retry (a transient load failure) must not lose
+                    // the next row's mark.
+                    if (onSiblingSwitch == null) {
+                        preferencesManager.armHealedPathDrift(descriptor.backendId)
+                    }
                     val retry = loadOn(heal.path)
                     val retryFailure = retry.exceptionOrNull()
                     if (retryFailure != null) {
@@ -3208,6 +3305,8 @@ class TranscriptionOrchestrator @Inject constructor(
             return HealOutcome.Sibling(next)
         }
         descriptor.clearModelPath(preferencesManager)
+        // TASK-1358: the entry just went not-installed; drop a stale drift flag.
+        preferencesManager.clearHealedPathDrift(descriptor.backendId)
         // Review F2: mirror the Models-tab delete's share-surface
         // retirement (the alias must not stay selectable for a
         // not-installed model). TASK-738: the suspend form stays so the
@@ -7542,6 +7641,13 @@ class TranscriptionOrchestrator @Inject constructor(
                 ?: return Result.failure(IllegalStateException(
                     "No active backend for the completing-session resume of $taskId"))
         }
+        // TASK-1358 (AC4, reason on the task): NO drift consume here. The
+        // session freezes the ENGINE id (backend.id, "llm" for Cohere stints
+        // too), while the flag is keyed on ENTRY ids: keying the consume on
+        // the frozen engine id would spend a GEMMA drift flag stamping a
+        // Cohere-sourced row. The flag stays armed and the entry's next
+        // audio-lane transcription (whose phase-2 id is the true entry id)
+        // stamps it there.
         val chunks = prefixRows
         val text = assembledSessionText(chunks)
         val cues = chunks.flatMap { chunk ->
