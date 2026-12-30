@@ -8,8 +8,11 @@ import androidx.activity.ComponentActivity
 import androidx.lifecycle.lifecycleScope
 import com.antivocale.app.R
 import com.antivocale.app.data.PreferencesManager
+import com.antivocale.app.data.ShareShortcutManager
+import com.antivocale.app.data.ShareTargetManager
 import com.antivocale.app.data.catalog.RetiredModelDirs
 import com.antivocale.app.di.ApplicationScope
+import com.antivocale.app.transcription.ModelActivator
 import com.antivocale.app.util.formatFileSize
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
@@ -34,6 +37,14 @@ class RetiredModelConfirmActivity : ComponentActivity() {
 
     @Inject lateinit var preferences: PreferencesManager
     @Inject @ApplicationScope lateinit var applicationScope: CoroutineScope
+
+    /** TASK-1378: the Free arm's llm-lane retirement collaborators (all
+     *  Hilt singletons), handed to the shared freeUp so an active llm
+     *  selection is deactivated and its share surface retired exactly like
+     *  the Models-tab delete arms. */
+    @Inject lateinit var modelActivator: ModelActivator
+    @Inject lateinit var shareTargetManager: ShareTargetManager
+    @Inject lateinit var shareShortcutManager: ShareShortcutManager
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -87,7 +98,12 @@ class RetiredModelConfirmActivity : ComponentActivity() {
 
     private fun delete(names: List<String>) {
         applicationScope.launch(Dispatchers.IO) {
-            runCatching { RetiredModelCleanup.freeUp(applicationContext, preferences, names) }
+            runCatching {
+                RetiredModelCleanup.freeUp(
+                    applicationContext, preferences, names,
+                    RetiredModelCleanup.LlmLaneRetirement(
+                        modelActivator, shareTargetManager, shareShortcutManager))
+            }
                 .onFailure { e -> Log.e(TAG, "Retired-model free failed", e) }
                 .onSuccess { freed ->
                     Log.i(TAG, "Retired-model free completed (${formatFileSize(freed)})")

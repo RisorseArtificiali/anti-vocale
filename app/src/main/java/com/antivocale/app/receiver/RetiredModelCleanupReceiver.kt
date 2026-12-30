@@ -10,10 +10,13 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.antivocale.app.R
 import com.antivocale.app.data.PreferencesManager
+import com.antivocale.app.data.ShareShortcutManager
+import com.antivocale.app.data.ShareTargetManager
 import com.antivocale.app.data.catalog.RetiredModelDirs
 import com.antivocale.app.di.ApplicationScope
 import com.antivocale.app.service.ResultNotificationFactory
 import com.antivocale.app.transcription.LlmTranscriptionBackend
+import com.antivocale.app.transcription.ModelActivator
 import com.antivocale.app.util.AppNotificationChannel
 import com.antivocale.app.util.formatFileSize
 import com.antivocale.app.util.postBestEffort
@@ -167,6 +170,20 @@ object RetiredModelCleanup {
     const val CHOICE_KEEP = "keep"
     const val CHOICE_FREE = "free"
 
+    /**
+     * TASK-1378: the delete arms' collaborators for retiring the llm lane,
+     * handed to [freeUp] by its DI call sites (the confirm activity's three
+     * injected singletons; the debug SPI's), never hand-built: all three are
+     * Hilt singletons. Null (the SPI's shared unit fakes) keeps the arm's
+     * TASK-1223 shape, the path clear and pin scrub without the lane
+     * consequences.
+     */
+    class LlmLaneRetirement(
+        val modelActivator: ModelActivator,
+        val shareTargetManager: ShareTargetManager,
+        val shareShortcutManager: ShareShortcutManager,
+    )
+
     /** The Keep arm: record the decision permanently, retire the notice.
      *  Deletes nothing. */
     suspend fun keep(context: Context, preferences: PreferencesManager) {
@@ -181,7 +198,11 @@ object RetiredModelCleanup {
      * modelPath preference when it pointed at or inside a deleted
      * artifact (no dangling active path may survive its own files, partial
      * pass included; the matching refinement pin naming llm is scrubbed
-     * beside it, TASK-1333), and, only when the pass cleared every requested
+     * beside it, TASK-1333), and, when that path belonged to the ACTIVE llm
+     * backend, deactivate the selection and retire the llm share surface
+     * exactly like the delete arms (TASK-1378; a null [LlmLaneRetirement]
+     * keeps the arm's pre-1378 shape for callers without the singletons),
+     * and, only when the pass cleared every requested
      * artifact (a partial failure leaves the offer alive so the survivor
      * keeps its notice and retry surface), record the decision and retire
      * the notice. Returns the freed byte total: the bytes that actually
@@ -194,6 +215,7 @@ object RetiredModelCleanup {
         context: Context,
         preferences: PreferencesManager,
         names: Collection<String>,
+        llmLaneRetirement: LlmLaneRetirement? = null,
     ): Long {
         val modelsDir = File(context.filesDir, RetiredModelDirs.MODELS_SUBDIR)
         var freed = 0L
@@ -222,7 +244,7 @@ object RetiredModelCleanup {
         // The active path must never outlive its own files, so it clears
         // whenever anything actually went away, partial pass included.
         if (deletedTargets.isNotEmpty()) {
-            clearDanglingActivePath(preferences, deletedTargets)
+            clearDanglingActivePath(preferences, deletedTargets, llmLaneRetirement)
             // The decision is the one-time anchor, so it records only when
             // the pass actually cleared every requested artifact. The disk
             // re-check, not the delete return values, is the witness: a
@@ -254,11 +276,12 @@ object RetiredModelCleanup {
     suspend fun freeFoundIfPresent(
         context: Context,
         preferences: PreferencesManager,
+        llmLaneRetirement: LlmLaneRetirement? = null,
     ): Long? {
         val found = RetiredModelDirs.scan(
             File(context.filesDir, RetiredModelDirs.MODELS_SUBDIR))
         if (found.isEmpty()) return null
-        return freeUp(context, preferences, found.map { it.name })
+        return freeUp(context, preferences, found.map { it.name }, llmLaneRetirement)
     }
 
     /** The generic llm modelPath is a FILE path. It dangles when it IS a
@@ -268,9 +291,22 @@ object RetiredModelCleanup {
     private suspend fun clearDanglingActivePath(
         preferences: PreferencesManager,
         deletedTargets: List<File>,
+        llmLaneRetirement: LlmLaneRetirement?,
     ) {
         if (deletedTargets.isEmpty()) return
-        val active = File(preferences.modelPath.firstOrNull() ?: return).absolutePath
+        val savedPath = preferences.modelPath.firstOrNull()
+        if (savedPath == null) {
+            // TASK-1378 (review F1): a blank path with llm selected is
+            // ALREADY the incoherent state this arm closes (a pre-1378
+            // partial free, or the heal lane, cleared the path without
+            // resetting the backend), and the artifacts this pass deletes
+            // are the model that lane would load; the retirement must fire
+            // here too, or the recorded decision would strand the
+            // selection with no retry surface left.
+            retireLlmLaneIfActive(preferences, llmLaneRetirement)
+            return
+        }
+        val active = File(savedPath).absolutePath
         val dangles = deletedTargets.any { deleted ->
             active == deleted.absolutePath ||
                 active.startsWith(deleted.absolutePath + File.separator)
@@ -282,7 +318,40 @@ object RetiredModelCleanup {
             // two-pass accurate-side load; mirror the delete arms' scrub.
             preferences.clearRefinementPinIfNaming(LlmTranscriptionBackend.BACKEND_ID)
             Log.i(TAG, "Cleared the active model path: it pointed inside a freed artifact")
+            retireLlmLaneIfActive(preferences, llmLaneRetirement)
         }
+    }
+
+    /**
+     * TASK-1378: the Free arm's parity with the delete arms. When the llm
+     * lane was the ACTIVE backend and its model just went (a dangling path
+     * this pass cleared, or a path already blank: the pre-1378 incoherent
+     * state), the path handling alone is not enough: the selection would
+     * surface a load error on next launch
+     * instead of a coherent reset (the TASK-365 no-dangling-preference
+     * contract [ModelActivator.deactivateLlm] closes for the delete arms),
+     * and the llm share surface would stay offered. So on the llm lane the
+     * arm deactivates and retires exactly like ModelViewModel's gemma delete
+     * with no sibling variant: deactivate, alias off, shortcut refresh. The
+     * gate reads the backend AFTER the clear (the selection preference is
+     * independent of the path), and deactivateLlm never touches the
+     * refinement pin, so the TASK-1333 scrub above keeps its shape; its
+     * repeated clearModelPath is an idempotent rewrite of the same key, and
+     * it also clears the llm drift flag (TASK-1358: the model is gone, a
+     * stale flag has no one to warn, the delete arms' own rationale). A
+     * null retirement keeps the arm's pre-1378 behavior (the SPI's shared
+     * unit fakes have no singletons to pass).
+     */
+    private suspend fun retireLlmLaneIfActive(
+        preferences: PreferencesManager,
+        llmLaneRetirement: LlmLaneRetirement?,
+    ) {
+        if (llmLaneRetirement == null) return
+        if (preferences.transcriptionBackend.first() != LlmTranscriptionBackend.BACKEND_ID) return
+        llmLaneRetirement.modelActivator.deactivateLlm()
+        llmLaneRetirement.shareTargetManager.onModelDeletedNow(LlmTranscriptionBackend.BACKEND_ID)
+        llmLaneRetirement.shareShortcutManager.refresh()
+        Log.i(TAG, "Deactivated the llm backend selection: its active model was freed")
     }
 }
 

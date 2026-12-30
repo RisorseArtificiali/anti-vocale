@@ -86,6 +86,17 @@ class TestSpiReceiver : BroadcastReceiver() {
     @Inject
     lateinit var orphanSweeper: com.antivocale.app.data.StagedAudioOrphanSweeper
 
+    /** TASK-1378: the retired-model free op's llm-lane retirement
+     *  collaborators (the same singletons the confirm activity injects). */
+    @Inject
+    lateinit var modelActivator: com.antivocale.app.transcription.ModelActivator
+
+    @Inject
+    lateinit var shareTargetManager: com.antivocale.app.data.ShareTargetManager
+
+    @Inject
+    lateinit var shareShortcutManager: com.antivocale.app.data.ShareShortcutManager
+
     companion object {
         /** TASK-984: single-sourced in TestSpiOps (the async import arm in
          *  main logs on the same channel; a twin literal there could drift
@@ -489,7 +500,12 @@ class TestSpiReceiver : BroadcastReceiver() {
             // TASK-1335: log_delete arms the History delete's own deferred
             // orphan sweep (the singleton, never a receive-local scope: the
             // grace outlives the broadcast window by design).
-            orphanSweeper = orphanSweeper)
+            orphanSweeper = orphanSweeper,
+            // TASK-1378: the retired-model free op's llm-lane retirement
+            // holder, built from the same singletons the confirm activity
+            // injects, so the op's free matches the dialog's Delete.
+            llmLaneRetirement = com.antivocale.app.receiver.RetiredModelCleanup.LlmLaneRetirement(
+                modelActivator, shareTargetManager, shareShortcutManager))
         val key = intent.getStringExtra(EXTRA_KEY)
         val value = intent.getStringExtra(EXTRA_VALUE)
         val entry = intent.getStringExtra(EXTRA_ENTRY)

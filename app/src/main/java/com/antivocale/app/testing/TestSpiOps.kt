@@ -165,6 +165,14 @@ internal class TestSpiOps(
      *  singleton; null under the shared unit fakes answers the
      *  not-wired error envelope. */
     private val revisionNotices: com.antivocale.app.ui.viewmodel.RevisionNoticesState? = null,
+    /** TASK-1378: the retired-model free arm's llm-lane retirement
+     * collaborators, so op=retired_model_choose drives the SAME
+     * consequence the confirm dialog's Delete drives (an active llm
+     * backend selection deactivated, its share surface retired). Debug
+     * receiver builds the holder from the injected singletons; null under
+     * the shared unit fakes keeps the arm's pre-1378 shape (the same
+     * null-under-fakes story as the params above). */
+    private val llmLaneRetirement: com.antivocale.app.receiver.RetiredModelCleanup.LlmLaneRetirement? = null,
 ) {
     /** TASK-974: the record_delete op runs the shared delete semantics over
      *  the same store+preferences pair every other op uses. */
@@ -1805,7 +1813,8 @@ internal class TestSpiOps(
             com.antivocale.app.receiver.RetiredModelCleanup.CHOICE_KEEP ->
                 com.antivocale.app.receiver.RetiredModelCleanup.keep(context, preferences)
             com.antivocale.app.receiver.RetiredModelCleanup.CHOICE_FREE -> {
-                freed = com.antivocale.app.receiver.RetiredModelCleanup.freeFoundIfPresent(context, preferences)
+                freed = com.antivocale.app.receiver.RetiredModelCleanup.freeFoundIfPresent(
+                    context, preferences, llmLaneRetirement)
                     ?: return JSONObject().put("op", OP_RETIRED_MODEL_CHOOSE)
                         .put("error", "no retired artifacts present; nothing to free").toString()
                 // TASK-1284: the verdict keys on the post-pass disk state,
