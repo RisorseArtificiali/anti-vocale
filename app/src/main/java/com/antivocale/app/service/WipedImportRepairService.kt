@@ -179,13 +179,19 @@ class WipedImportRepairService : Service() {
     /**
      * TASK-971: dataSync services are hard-capped (6h on Android 15+) and
      * the timeout must end in the designed stop, not a system crash: cancel
-     * the job (the progress hook makes the cancel prompt), detach the
-     * notice (a cold start re-offers the wipe), stop.
+     * the job (the progress hook makes the cancel prompt), stop with REMOVE
+     * (a cold start re-offers the wipe), stop.
      */
     override fun onTimeout(startId: Int) {
         Log.w(TAG, "dataSync timeout reached; cancelling the repair")
         repairJob?.cancel()
-        stopForeground(STOP_FOREGROUND_DETACH)
+        // TASK-1386: REMOVE for the same reason the zero arm chose it (the
+        // full chain and the AOSP lines live in postsOutcome's KDoc): the
+        // cancelled job's CancellationException skips the completion tail's
+        // DETACH + postOutcome, and the timeout arm posts no outcome of its
+        // own (the repair never returned counts), so nothing exists to keep
+        // on the shade past the stop.
+        stopForeground(STOP_FOREGROUND_REMOVE)
         // TASK-1032 A: conditional stop, same discipline as the other
         // services' teardown tails.
         stopSelf(lastStartId)

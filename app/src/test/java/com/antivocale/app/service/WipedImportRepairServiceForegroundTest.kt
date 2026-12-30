@@ -5,6 +5,8 @@ import android.app.NotificationManager
 import android.content.Intent
 import com.antivocale.app.testing.await
 import com.antivocale.app.util.AppNotificationChannel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.cancel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -132,7 +134,9 @@ class WipedImportRepairServiceForegroundTest {
 
     /** Installs the collaborators the completion lane needs (the same
      *  reflection-injection seam the rejection tests above use), so the
-     *  stop-mode pins can drive a full repair through onStartCommand. */
+     *  stop-mode pins can drive a full repair through onStartCommand. The
+     *  fake scope is registered for the @After cleanup, so a red before a
+     *  test's own cancellation cannot park a coroutine past the method. */
     private fun install(
         service: WipedImportRepairService,
         repairer: com.antivocale.app.data.ExternalImportRepairer,
@@ -142,9 +146,23 @@ class WipedImportRepairServiceForegroundTest {
         f.set(service, repairer)
         val scope = kotlinx.coroutines.CoroutineScope(
             kotlinx.coroutines.Dispatchers.Unconfined + kotlinx.coroutines.Job())
+        installedScopes += scope
         val sf = service.javaClass.getDeclaredField("applicationScope")
         sf.isAccessible = true
         sf.set(service, scope)
+    }
+
+    /** The fake scopes install() built, one per test: cancelled after each
+     *  method so the failure path (an await timing out before onTimeout
+     *  cancels the repair) leaves no parked coroutine for the rest of the
+     *  JVM run; on the green path the scopes are already complete and the
+     *  cancel is a no-op. */
+    private val installedScopes = mutableListOf<CoroutineScope>()
+
+    @org.junit.After
+    fun cancelInstalledScopes() {
+        installedScopes.forEach { it.cancel() }
+        installedScopes.clear()
     }
 
     /** Waits for the OUTCOME post and pins the outcome arms' stop shape.
@@ -170,7 +188,7 @@ class WipedImportRepairServiceForegroundTest {
             "a foreground stop ran before the assertions (the flag the shadow clears on every stop mode)",
             shadow.isLastForegroundNotificationAttached)
         assertFalse(
-            "REMOVE belongs to the zero arm alone (the mode discriminator)",
+            "the outcome arms must not ride REMOVE (the quiet zero and timeout arms do)",
             shadow.notificationShouldRemoved)
         val notifications = Shadows.shadowOf(
             service.getSystemService(NotificationManager::class.java)).allNotifications
@@ -208,14 +226,7 @@ class WipedImportRepairServiceForegroundTest {
                     .allNotifications.isEmpty()
             }
         }
-        val shadow = Shadows.shadowOf(service)
-        assertTrue(
-            "the zero arm must ride STOP_FOREGROUND_REMOVE (the system cancels the notice itself; an app cancel right after DETACH is dropped by the platform)",
-            shadow.notificationShouldRemoved)
-        assertTrue(
-            "no progress notice and no outcome may survive the zero arm",
-            Shadows.shadowOf(service.getSystemService(NotificationManager::class.java))
-                .allNotifications.isEmpty())
+        assertRemovedStopShape(service, "zero arm")
     }
 
     @Test
@@ -249,5 +260,100 @@ class WipedImportRepairServiceForegroundTest {
 
         awaitOutcomeNotice(
             service, service.getString(com.antivocale.app.R.string.wiped_imports_failed_title))
+    }
+
+    /** The timeout precondition: a service whose repair sits at a
+     *  suspension point, with the flag that proves a later cancellation
+     *  actually reached that point (the P2 shape: the CancellationException
+     *  must skip the completion tail, so no DETACH + postOutcome can follow
+     *  the stop). */
+    private class SuspendedRepair(
+        val service: WipedImportRepairService,
+        val cancellationReached: java.util.concurrent.atomic.AtomicBoolean,
+    )
+
+    /** Starts a normal delivery whose repair suspends forever (the 6h
+     *  mid-download shape a real timeout interrupts) and returns once the
+     *  coroutine is parked, with the progress notice on the shade. */
+    private fun startSuspendedRepair(): SuspendedRepair {
+        val service = Robolectric.buildService(WipedImportRepairService::class.java).create().get()
+        val repairer = io.mockk.mockk<com.antivocale.app.data.ExternalImportRepairer>(relaxed = true)
+        val repairStarted = java.util.concurrent.atomic.AtomicBoolean(false)
+        val cancellationReached = java.util.concurrent.atomic.AtomicBoolean(false)
+        io.mockk.coEvery { repairer.repairAll() } coAnswers {
+            repairStarted.set(true)
+            try {
+                kotlinx.coroutines.awaitCancellation()
+            } finally {
+                cancellationReached.set(true)
+            }
+        }
+        install(service, repairer)
+
+        service.onStartCommand(
+            Intent(service, WipedImportRepairService::class.java), 0, 1)
+
+        kotlinx.coroutines.test.runTest {
+            await("the repair to reach its suspension point") { repairStarted.get() }
+        }
+        assertEquals(
+            "precondition: the progress notice is on the shade when the timeout fires",
+            1,
+            Shadows.shadowOf(service.getSystemService(NotificationManager::class.java))
+                .allNotifications.size)
+        return SuspendedRepair(service, cancellationReached)
+    }
+
+    /** The REMOVE-stop shape both quiet arms pin (TASK-1380's zero arm,
+     *  TASK-1386's timeout arm): the mode discriminator and the empty
+     *  shade, so the platform why lives in one place. */
+    private fun assertRemovedStopShape(service: WipedImportRepairService, arm: String) {
+        assertTrue(
+            "the $arm must ride STOP_FOREGROUND_REMOVE (the system cancels the notice inside its own stop transaction; an app cancel right after DETACH is dropped by the platform)",
+            Shadows.shadowOf(service).notificationShouldRemoved)
+        assertTrue(
+            "no progress notice and no outcome may survive the $arm",
+            Shadows.shadowOf(service.getSystemService(NotificationManager::class.java))
+                .allNotifications.isEmpty())
+    }
+
+    /** The TASK-1386 pin: the timeout stop itself carries the removal, and
+     *  nothing the cancelled job could have posted ever lands. */
+    private fun assertTimeoutRemovedStop(repair: SuspendedRepair) {
+        kotlinx.coroutines.test.runTest {
+            await("the cancellation to reach the suspended repair") {
+                repair.cancellationReached.get()
+            }
+        }
+        assertTrue("the timeout arm must stop the service",
+            Shadows.shadowOf(repair.service).isStoppedBySelf)
+        assertRemovedStopShape(repair.service, "timeout arm")
+    }
+
+    @Test
+    fun `a dataSync timeout stops foreground with REMOVE and posts nothing`() {
+        // TASK-1386: the onTimeout orphan, the same class the TASK-1380
+        // zero arm closed for the completing tail. The 6h cap must end in
+        // the designed stop with the notice gone, and no outcome may follow
+        // it (a cold start re-offers the wipe; the decision is on the task).
+        val repair = startSuspendedRepair()
+
+        repair.service.onTimeout(1)
+
+        assertTimeoutRemovedStop(repair)
+    }
+
+    @Test
+    fun `the Android 15 two-argument timeout override rides the same REMOVE stop`() {
+        // The system delivers the dataSync cap to the TWO-argument form on
+        // Android 15+; its delegation must land on the same designed stop,
+        // or the budget exhaustion ends in the orphan (or the crash the
+        // override exists to avoid).
+        val repair = startSuspendedRepair()
+
+        repair.service.onTimeout(
+            1, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+
+        assertTimeoutRemovedStop(repair)
     }
 }
