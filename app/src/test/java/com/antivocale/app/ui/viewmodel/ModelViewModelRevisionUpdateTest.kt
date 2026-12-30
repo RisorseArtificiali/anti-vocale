@@ -15,6 +15,7 @@ import com.antivocale.app.service.ExtractionService
 import com.antivocale.app.testing.FailLoudExternalImporter
 import com.antivocale.app.testing.TestSpiOps
 import com.antivocale.app.testing.await
+import com.antivocale.app.testing.awaitProgressDeliveryVerified
 import com.antivocale.app.testing.attachBundledCatalog
 import com.antivocale.app.testing.mockStrContext
 import com.antivocale.app.transcription.ModelActivator
@@ -64,6 +65,12 @@ import org.robolectric.Robolectric
  * (files, shas, the update flag), which plain-JVM stubs reduce to no-ops;
  * the shadow Intent is the codebase's answer for intent-content
  * assertions (the TestSpiRowOpsTest nextStartedService idiom).
+ *
+ * TASK-1371 harness rule: every emission whose delivery this class asserts
+ * on is preceded by the shared awaitProgressDeliveryVerified proof (the
+ * ViewModel's collector rides the Main test scheduler and progressState
+ * is replay=0: a pre-subscription emission is dropped silently and
+ * forever, the 30s-empty-timeout flake this task closed).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @org.junit.runner.RunWith(androidx.test.ext.junit.runners.AndroidJUnit4::class)
@@ -314,6 +321,7 @@ class ModelViewModelRevisionUpdateTest : ViewModelTeardownTest() {
         viewModel.startRevisionUpdate(entryId, variantName)
         await("the update dispatch") { updateIntents().isNotEmpty() }
 
+        awaitProgressDeliveryVerified(viewModel, entryId, variantName, isRevisionUpdate = true)
         ExtractionService.emitProgressForTest(ExtractionService.ExtractionProgress(
             modelKey = entryId, variant = variantName,
             downloadState = DownloadState.Complete(dir),
@@ -346,6 +354,7 @@ class ModelViewModelRevisionUpdateTest : ViewModelTeardownTest() {
         viewModel.startRevisionUpdate(entryId, variantName)
         await("the update dispatch") { updateIntents().isNotEmpty() }
 
+        awaitProgressDeliveryVerified(viewModel, entryId, variantName, isRevisionUpdate = true)
         ExtractionService.emitProgressForTest(ExtractionService.ExtractionProgress(
             modelKey = entryId, variant = variantName,
             downloadState = DownloadState.Error("SHA256 verification failed"),
@@ -377,6 +386,7 @@ class ModelViewModelRevisionUpdateTest : ViewModelTeardownTest() {
         viewModel.startRevisionUpdate(entryId, variantName)
         await("the update dispatch") { updateIntents().isNotEmpty() }
 
+        awaitProgressDeliveryVerified(viewModel, entryId, variantName, isRevisionUpdate = true)
         ExtractionService.emitProgressForTest(ExtractionService.ExtractionProgress(
             modelKey = entryId, variant = variantName,
             downloadState = DownloadState.Cancelled("User cancelled"),
@@ -393,23 +403,20 @@ class ModelViewModelRevisionUpdateTest : ViewModelTeardownTest() {
 
     @Test
     fun `a Failed notice with no drift dispatches nothing`() = runVmTest {
-        val dir = installVariant()
-        // Warm the service-progress collector first (the SharedFlow has no
-        // replay; the sibling flag-routing test's shape: a seeded active
-        // model gives the name the awaits key on).
-        fakePrefs._transcriptionBackend.value = com.antivocale.app.transcription.BuiltInBackendIds.PARAKEET
-        fakePrefs._sherpaModelPath(entryId).value = dir.absolutePath
+        installVariant()
         viewModel = buildViewModel()
-        await("the active model name to show") { viewModel.uiState.value.modelName.isNotBlank() }
+        // TASK-1371: the delivery proof is the test's only pre-condition
+        // (the old seeding and name await keyed on an observable nothing
+        // here asserts: the Failed arm and the empty-drift guard read the
+        // notice map, not the active model).
+        awaitProgressDeliveryVerified(viewModel, entryId, variantName, isRevisionUpdate = true)
         // The recreation shape: a payload-flagged failure with NO InProgress
         // notice in the map builds Failed with an empty drift map.
         ExtractionService.emitProgressForTest(ExtractionService.ExtractionProgress(
             modelKey = entryId, variant = variantName,
             downloadState = DownloadState.Error("late error"),
             isRevisionUpdate = true))
-        await("the Failed notice") {
-            viewModel.revisionNotices.value["${entryId}/${variantName}"] is RevisionNoticeUi.Failed
-        }
+        awaitNotice("$entryId/$variantName") { it is RevisionNoticeUi.Failed }
 
         viewModel.startRevisionUpdate(entryId, variantName)
         testDispatcher.scheduler.runCurrent()
@@ -444,6 +451,10 @@ class ModelViewModelRevisionUpdateTest : ViewModelTeardownTest() {
         awaitNotice("$entryId/$variantName") { it is RevisionNoticeUi.Available }
         viewModel.startRevisionUpdate(entryId, variantName)
         await("the first update dispatch") { updateIntents().isNotEmpty() }
+        // TASK-1371: prove the collector before the terminal emission (the
+        // flake this task filed: the Error fired into a replay=0 flow whose
+        // ViewModel collector had not provably subscribed).
+        awaitProgressDeliveryVerified(viewModel, entryId, variantName, isRevisionUpdate = true)
         ExtractionService.emitProgressForTest(ExtractionService.ExtractionProgress(
             modelKey = entryId, variant = variantName,
             downloadState = DownloadState.Error("SHA-256 verification failed"),
@@ -457,6 +468,39 @@ class ModelViewModelRevisionUpdateTest : ViewModelTeardownTest() {
 
         await("the retry dispatch") { updateIntents().size >= 2 }
         awaitNotice("$entryId/$variantName") { it is RevisionNoticeUi.InProgress }
+    }
+
+    @Test
+    fun `a pre-init emission is dropped and the delivery proof closes the window`() = runVmTest {
+        // TASK-1371's deterministic core, pinned: the emission below fires
+        // with ZERO scheduler runs since construction (the collector's
+        // launch task is still queued), so the replay=0 flow drops it
+        // forever; after the scheduler drains, nothing pending can ever
+        // produce that notice. The shared delivery proof then closes the
+        // window for the emission the test asserts on. This is the shape
+        // the 2026-12-29 load reds collapsed into whenever the collector's
+        // launch lost the race with the emission.
+        viewModel = buildViewModel()
+        ExtractionService.emitProgressForTest(ExtractionService.ExtractionProgress(
+            modelKey = entryId, variant = variantName,
+            downloadState = DownloadState.Error("pre-subscription emission"),
+            isRevisionUpdate = true))
+        // The init runs NOW: the dropped emission is unrecoverable.
+        testDispatcher.scheduler.runCurrent()
+        assertTrue(
+            "a pre-subscription emission must stay dropped (replay=0)",
+            viewModel.revisionNotices.value["$entryId/$variantName"] == null)
+
+        awaitProgressDeliveryVerified(viewModel, entryId, variantName, isRevisionUpdate = true)
+        ExtractionService.emitProgressForTest(ExtractionService.ExtractionProgress(
+            modelKey = entryId, variant = variantName,
+            downloadState = DownloadState.Error("post-proof emission"),
+            isRevisionUpdate = true))
+        awaitNotice("$entryId/$variantName") { it is RevisionNoticeUi.Failed }
+        assertEquals(
+            "the delivered emission must be the post-proof one",
+            "post-proof emission",
+            (viewModel.revisionNotices.value["$entryId/$variantName"] as RevisionNoticeUi.Failed).message)
     }
 
     @Test
@@ -492,15 +536,10 @@ class ModelViewModelRevisionUpdateTest : ViewModelTeardownTest() {
         val service = controller.create().get()
         try {
             // Sentinel: the Downloading arm writes the slot through the
-            // real handler, proving both subscription and arm routing.
-            ExtractionService.emitProgressForTest(ExtractionService.ExtractionProgress(
-                modelKey = entryId, variant = variantName,
-                downloadState = DownloadState.Downloading(0, 100, 50f),
-                isRevisionUpdate = true))
-            await("the sentinel slot write") {
-                viewModel.catalogStates.value[entryId]
-                    ?.variantDownloadStates?.get(variantName)?.isDownloading == true
-            }
+            // real handler, proving both subscription and arm routing
+            // (TASK-1371: the shared helper this test's inline sentinel
+            // pioneered, now the one copy for the whole family).
+            awaitProgressDeliveryVerified(viewModel, entryId, variantName, isRevisionUpdate = true)
 
             val malformed = Intent(service, ExtractionService::class.java).apply {
                 putExtra(ExtractionService.EXTRA_MODEL_KEY, entryId)
@@ -585,6 +624,7 @@ class ModelViewModelRevisionUpdateTest : ViewModelTeardownTest() {
             // mkdir precedes the records in the same coroutine.
             RevisionAcceptanceStore.acceptedFor(dirName).isNotEmpty())
 
+        awaitProgressDeliveryVerified(viewModel, entryId, variantName, isRevisionUpdate = true)
         ExtractionService.emitProgressForTest(ExtractionService.ExtractionProgress(
             modelKey = entryId, variant = variantName,
             downloadState = DownloadState.Error("Insufficient storage. Need ~1MB"),
@@ -640,6 +680,9 @@ class ModelViewModelRevisionUpdateTest : ViewModelTeardownTest() {
         viewModel = buildViewModel()
         await("the active model name to show") { viewModel.uiState.value.modelName.isNotBlank() }
 
+        // TASK-1371: prove the collector before the terminal emission (a
+        // FRESH ViewModel's collector has had the fewest scheduler runs).
+        awaitProgressDeliveryVerified(viewModel, entryId, variantName, isRevisionUpdate = true)
         ExtractionService.emitProgressForTest(ExtractionService.ExtractionProgress(
             modelKey = entryId, variant = variantName,
             downloadState = DownloadState.Error("network died"),

@@ -21,6 +21,7 @@ import com.antivocale.app.testing.DialogSpiBridge
 import com.antivocale.app.testing.FailLoudExternalImporter
 import com.antivocale.app.testing.attachBundledCatalog
 import com.antivocale.app.testing.await
+import com.antivocale.app.testing.awaitProgressDeliveryVerified
 import com.antivocale.app.testing.mockStrContext
 import com.antivocale.app.transcription.ModelDirIntegrity
 import com.antivocale.app.transcription.ModelActivator
@@ -91,10 +92,11 @@ import org.junit.Test
  * and both subscribers were delivering moments later). So the class PROVES
  * subscription before relying on it: [buildWithCollector] blocks on an
  * onSubscription latch, and every terminal emission the tests assert on is
- * preceded by a benign progress emission whose delivery the test awaits
- * ([awaitProgressDeliveryVerified]). In a quiet targeted battery none of
- * this is observable; under fork load it is the difference between green
- * and a 30s timeout with an empty evidence list.
+ * preceded by the shared awaitProgressDeliveryVerified helper in
+ * com.antivocale.app.testing (TASK-1371 hoisted this class's private copy
+ * into that one shared implementation). In a quiet targeted battery none
+ * of this is observable; under fork load it is the difference between
+ * green and a 30s timeout with an empty evidence list.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @org.junit.runner.RunWith(androidx.test.ext.junit.runners.AndroidJUnit4::class)
@@ -224,52 +226,6 @@ class ModelViewModelDeleteDuringTransferTest : ViewModelTeardownTest() {
         }
     }
 
-    /** The benign percent the next [awaitProgressDeliveryVerified] call
-     *  emits and awaits (both lanes write progressPercent / 100f). Each
-     *  call takes a FRESH value: a stale slot from an earlier probe (the
-     *  Cancelled arm preserves downloadProgress) must never satisfy a
-     *  later proof. */
-    private var nextDeliveryProbePercent = 37f
-
-    /** PROOF the ViewModel's ExtractionService.progressState collector is
-     *  subscribed and delivering: a benign mid-download progress awaited
-     *  until the slot reflects it, issued before every terminal emission a
-     *  test asserts on (the class KDoc's HARNESS TRAP; both the fresh and
-     *  the revision-update lane write downloadProgress, and no flag the
-     *  tests pin is touched). */
-    /** [isRevisionUpdate] routes the probe through the same lane the
-     *  following terminal emission will take (the recreation tests drive
-     *  the update lane). The probe RETRIES with a fresh percent: the
-     *  flow is replay=0, so a probe fired before the ViewModel's
-     *  collector subscribed is lost forever (observed once as a first-
-     *  proof timeout in the 2026-12-29 red-unwind run); a fresh percent
-     *  per attempt means a stale slot can never satisfy a retry. */
-    private suspend fun TestScope.awaitProgressDeliveryVerified(
-        isRevisionUpdate: Boolean = false,
-    ) {
-        var lastError: AssertionError? = null
-        for (attempt in 1..3) {
-            val percent = nextDeliveryProbePercent++
-            ExtractionService.emitProgressForTest(ExtractionService.ExtractionProgress(
-                modelKey = entryId, variant = variantName,
-                downloadState = DownloadState.Downloading(
-                    bytesDownloaded = 370, totalBytes = 1000,
-                    progressPercent = percent),
-                isRevisionUpdate = isRevisionUpdate))
-            try {
-                await("the progress collector to prove delivery (attempt $attempt)", budgetMs = 5_000) {
-                    (viewModel.catalogStates.value[entryId]
-                        ?.variantDownloadStates?.get(variantName)?.downloadProgress ?: 0f) >=
-                        percent / 100f
-                }
-                return
-            } catch (e: AssertionError) {
-                lastError = e
-            }
-        }
-        throw lastError!!
-    }
-
     private suspend fun TestScope.awaitPresence() {
         await("the variant's card presence to derive from disk") {
             viewModel.catalogStates.value[entryId]?.downloadedVariants?.contains(variantName) == true
@@ -327,7 +283,7 @@ class ModelViewModelDeleteDuringTransferTest : ViewModelTeardownTest() {
             // what the probe proves, whichever lane routes it).
             assertTrue(staging.renameTo(dir))
             oldTwin.deleteRecursively()
-            awaitProgressDeliveryVerified()
+            awaitProgressDeliveryVerified(viewModel, entryId, variantName)
             ExtractionService.emitProgressForTest(ExtractionService.ExtractionProgress(
                 modelKey = entryId, variant = variantName,
                 downloadState = DownloadState.Complete(dir), isRevisionUpdate = true))
@@ -378,7 +334,7 @@ class ModelViewModelDeleteDuringTransferTest : ViewModelTeardownTest() {
 
             // Cancel stays the way to stop the transfer; after it, the
             // delete proceeds on a quiet variant.
-            awaitProgressDeliveryVerified()
+            awaitProgressDeliveryVerified(viewModel, entryId, variantName)
             ExtractionService.emitProgressForTest(ExtractionService.ExtractionProgress(
                 modelKey = entryId, variant = variantName,
                 downloadState = DownloadState.Cancelled("User cancelled"),
@@ -467,13 +423,13 @@ class ModelViewModelDeleteDuringTransferTest : ViewModelTeardownTest() {
                     mapOf("encoder.int8.onnx" to listOf(newSha))
             }
             ExtractionService.claimTransferForTest(entryId, variantName)
-            awaitProgressDeliveryVerified(isRevisionUpdate = true)
+            awaitProgressDeliveryVerified(viewModel, entryId, variantName, isRevisionUpdate = true)
 
             // The recreation: a NEW ViewModel on the same shared holder,
             // holding exactly the mid-update process state (rows on disk,
             // InProgress in the holder, no slot of its own, no tap).
             buildWithCollector()
-            awaitProgressDeliveryVerified(isRevisionUpdate = true)
+            awaitProgressDeliveryVerified(viewModel, entryId, variantName, isRevisionUpdate = true)
 
             // The rebuilt ViewModel's FIRST gesture sweep must neither
             // drop the running update's notice nor dim its card.
@@ -500,7 +456,7 @@ class ModelViewModelDeleteDuringTransferTest : ViewModelTeardownTest() {
             // lands, the notice clears, and a later delete is a
             // quiet-variant delete.
             ExtractionService.releaseTransferForTest(entryId, variantName)
-            awaitProgressDeliveryVerified(isRevisionUpdate = true)
+            awaitProgressDeliveryVerified(viewModel, entryId, variantName, isRevisionUpdate = true)
             ExtractionService.emitProgressForTest(ExtractionService.ExtractionProgress(
                 modelKey = entryId, variant = variantName,
                 downloadState = DownloadState.Complete(dir), isRevisionUpdate = true))
@@ -555,7 +511,7 @@ class ModelViewModelDeleteDuringTransferTest : ViewModelTeardownTest() {
             // runs and its progress re-derives the slot from payload
             // alone.
             ExtractionService.claimTransferForTest(entryId, variantName)
-            awaitProgressDeliveryVerified()
+            awaitProgressDeliveryVerified(viewModel, entryId, variantName)
 
             assertTrue(DialogSpiBridge.openDeleteConfirm?.invoke(entryId, variantName) == true)
             assertTrue(DialogSpiBridge.confirmDelete?.invoke() == true)

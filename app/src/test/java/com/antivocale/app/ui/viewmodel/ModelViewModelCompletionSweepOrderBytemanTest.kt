@@ -8,6 +8,7 @@ import com.antivocale.app.data.FakePreferencesManager
 import com.antivocale.app.testing.RepoFiles
 import com.antivocale.app.testing.attachBundledCatalog
 import com.antivocale.app.testing.await
+import com.antivocale.app.testing.awaitProgressDeliveryVerified
 import com.antivocale.app.testing.mockStrContext
 import java.io.File
 import java.nio.file.Files
@@ -202,6 +203,12 @@ class ModelViewModelCompletionSweepOrderBytemanTest : ViewModelTeardownTest() {
         await("the active model name to show") {
             viewModel.uiState.value.modelName.isNotBlank()
         }
+        // TASK-1371: prove the progressState collector before the single
+        // completion emission this pin rides. The park rule binds to
+        // DownloadState.Complete (rules.btm), so the benign Downloading
+        // probe cannot trip it, and the proof runs with the rules still
+        // disarmed.
+        awaitProgressDeliveryVerified(viewModel, entryId, variantName)
         System.setProperty(ENTRY_PROPERTY, entryId)
         // The born-from-the-write discriminator: the sweep whose fresh-input
         // map already carries the WRITTEN VALUE's path read post-commit

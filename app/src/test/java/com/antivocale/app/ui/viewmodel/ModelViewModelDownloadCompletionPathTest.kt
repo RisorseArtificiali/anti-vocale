@@ -2,6 +2,7 @@ package com.antivocale.app.ui.viewmodel
 
 import com.antivocale.app.testing.attachBundledCatalog
 import com.antivocale.app.testing.await
+import com.antivocale.app.testing.awaitProgressDeliveryVerified
 import com.antivocale.app.testing.mockStrContext
 import android.content.Context
 import com.antivocale.app.data.ActiveModelRepository
@@ -73,6 +74,23 @@ internal fun emitCompletion(entryId: String, variantName: String, dir: File) {
             variant = variantName,
             downloadState = DownloadState.Complete(dir),
             isRevisionUpdate = false))
+}
+
+/** TASK-1371: the completion-path family's ONE proved emission seam: the
+ *  delivery proof runs before [emitCompletion], so a completion test
+ *  cannot forget it and re-open the replay=0 flake class through the very
+ *  seam built to make forgetting impossible. The raw [emitCompletion]
+ *  stays for the Byteman order pin, whose proof must precede the marker
+ *  properties arming its rules (a sequencing constraint this seam must
+ *  not own). */
+internal suspend fun TestScope.emitCompletionProved(
+    viewModel: ModelViewModel,
+    entryId: String,
+    variantName: String,
+    dir: File,
+) {
+    awaitProgressDeliveryVerified(viewModel, entryId, variantName)
+    emitCompletion(entryId, variantName, dir)
 }
 
 /** Awaits the completion's arrival on the card. The completion's
@@ -209,7 +227,7 @@ class ModelViewModelDownloadCompletionPathTest : ViewModelTeardownTest() {
         await("the active model name to show") {
             viewModel.uiState.value.modelName.isNotBlank()
         }
-        emitCompletion(BuiltInBackendIds.COHERE_TRANSCRIBE, "nano-de", dir)
+        emitCompletionProved(viewModel, BuiltInBackendIds.COHERE_TRANSCRIBE, "nano-de", dir)
         awaitCompletionProcessed(viewModel, BuiltInBackendIds.COHERE_TRANSCRIBE, "nano-de")
         await("the completion write to land") {
             fakePrefs._sherpaModelPath(BuiltInBackendIds.COHERE_TRANSCRIBE).value == dir.absolutePath
@@ -228,7 +246,7 @@ class ModelViewModelDownloadCompletionPathTest : ViewModelTeardownTest() {
         await("the active model name to show") {
             viewModel.uiState.value.modelName.isNotBlank()
         }
-        emitCompletion(LlmTranscriptionBackend.BACKEND_ID, "gemma-4-e2b", dir)
+        emitCompletionProved(viewModel, LlmTranscriptionBackend.BACKEND_ID, "gemma-4-e2b", dir)
         awaitCompletionProcessed(viewModel, LlmTranscriptionBackend.BACKEND_ID, "gemma-4-e2b")
         await("the completion write to land") {
             fakePrefs._modelPath.value == bundle.absolutePath
@@ -248,7 +266,7 @@ class ModelViewModelDownloadCompletionPathTest : ViewModelTeardownTest() {
             viewModel.uiState.value.modelName.isNotBlank()
         }
         val armsBefore = ModelViewModel.completionArmsForTest.get()
-        emitCompletion(LlmTranscriptionBackend.BACKEND_ID, "gemma-4-e2b", dir)
+        emitCompletionProved(viewModel, LlmTranscriptionBackend.BACKEND_ID, "gemma-4-e2b", dir)
         awaitCompletionProcessed(viewModel, LlmTranscriptionBackend.BACKEND_ID, "gemma-4-e2b")
         // Await the completion arm's OWN finish signal (both branches bump
         // it), then hold the line: a bundle-less completion must write
