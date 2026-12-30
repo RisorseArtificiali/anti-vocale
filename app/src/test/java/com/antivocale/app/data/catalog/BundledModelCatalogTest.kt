@@ -72,6 +72,20 @@ class BundledModelCatalogTest {
         assertEquals("com.antivocale.app.ShareGigaam", byId.getValue("gigaam").shareAlias)
     }
 
+    /**
+     * TASK-1381's premise pin: loadWhistleBackend's auto-resolution drift is
+     * variant-shaped through the ONE recognizer, and with a single variant
+     * every current whistle heal is the same-variant case (the callback lane
+     * marks nothing). A second whistle variant ACTIVATES the different-
+     * variant stamp there, so adding one must be a conscious act, not a
+     * catalog edit the transcription tests never notice.
+     */
+    @Test
+    fun `whistle carries exactly one variant`() {
+        val whistle = catalog().first { it.id == "whistle" }
+        assertEquals(1, whistle.variants.size)
+    }
+
     @Test
     fun `flags capture the formalized per-model workarounds`() {
         val byId = catalog().associateBy { it.id }

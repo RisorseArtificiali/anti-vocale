@@ -1003,10 +1003,14 @@ class TranscriptionOrchestrator @Inject constructor(
                 // mid-run semantics after a Settings flip during phase 1).
                 // TASK-909/904: a successful sibling switch is stamped on the
                 // request's row (the History note renders from this flag).
-                // TASK-1358: the drift snapshot is read BEFORE the load: a flag
-                // armed by THIS request's own load (an auto-resolution over a
-                // dead saved path) must not stamp the current row (the adjacent
-                // defect, TASK-1381); it stays armed for the next one.
+                // TASK-1358: the drift snapshot is read BEFORE the load so a
+                // flag armed by THIS request's own load must not stamp the
+                // current row; it stays armed for the next one. TASK-1381 made
+                // every remaining arm site callback-gated, so none can fire
+                // between the snapshot and the consumer on this lane; the
+                // ordering stays as a defensive pin (the callback-less arms
+                // fire on other lanes or before this read, where the
+                // consumer's entry-id keying keeps them off this row).
                 val driftFlaggedBeforeLoad =
                     preferencesManager.healedPathDrift.first().contains(phase2BackendId)
                 val loadResult = ensureBackendLoaded(
@@ -2515,6 +2519,44 @@ class TranscriptionOrchestrator @Inject constructor(
         }
     }
 
+    /**
+     * TASK-1381: the auto-resolution drift gate the catalog and whistle
+     * loaders share. A blank saved path names no user choice, so it is never
+     * drift. On a callback lane the drift is VARIANT-shaped, read through the
+     * ONE recognizer ([CatalogEntry.variantForSavedPath] on both paths): a
+     * DIFFERENT variant returns true and the caller stamps the CURRENT
+     * request's row through [onSiblingSwitch] once its load succeeds (the
+     * cohere/llm heal shape), while the SAME variant in another directory (a
+     * catalog revision renamed the dir; the orphan cleaner reclaimed the old
+     * one) marks nothing. Only the callback-less lanes (the two-pass fast
+     * load, the completing-session resume) keep TASK-1358's lane-independent
+     * one-shot arm, path-shaped and pre-load (a failed load keeps the next
+     * row's debt). The caller's success stamp rides the callback's own lane
+     * discipline: a callback-carrying site stamps the row it produced, the
+     * same exposure the sibling-heal stamp has carried since TASK-909 (the
+     * stamping sites do not re-check the transcript-row request type; today
+     * every callback-carrying lane's load produces a transcript row or an
+     * error row, the consumer's own gate at the phase-2 site keeps the
+     * consumer on transcript rows only). A pre-existing flag set by an
+     * earlier arm may make the consumer stamp the same row the caller's
+     * stamp already told: the row flag is an idempotent boolean and the
+     * spend is the flag's own one-shot contract.
+     */
+    private suspend fun armOrFlagAutoResolutionDrift(
+        entry: CatalogEntry,
+        backendId: String,
+        savedPath: String?,
+        resolvedPath: String,
+        onSiblingSwitch: (suspend () -> Unit)?,
+    ): Boolean {
+        if (savedPath.isNullOrBlank()) return false
+        if (onSiblingSwitch == null) {
+            preferencesManager.armHealedPathDrift(backendId)
+            return false
+        }
+        return entry.variantForSavedPath(savedPath) != entry.variantForSavedPath(resolvedPath)
+    }
+
     private suspend fun ensureBackendLoaded(
         context: Context,
         backendOverride: String? = null,
@@ -2620,7 +2662,7 @@ class TranscriptionOrchestrator @Inject constructor(
                 // fallthrough): a whistle descriptor exists, and the generic
                 // fallthrough would build a sherpa DIRECTORY config for a
                 // single .cact FILE.
-                BuiltInBackendIds.WHISTLE -> loadWhistleBackend(context, languageOverride)
+                BuiltInBackendIds.WHISTLE -> loadWhistleBackend(context, languageOverride, onSiblingSwitch)
                 // The LLM backend ("llm") stores its model in the generic preference.
                 LlmTranscriptionBackend.BACKEND_ID -> loadLlmBackend(context, onSiblingSwitch)
                 // TASK-1164 slice 2, the NAMED load arm (kept deliberately:
@@ -2774,6 +2816,8 @@ class TranscriptionOrchestrator @Inject constructor(
     private suspend fun loadWhistleBackend(
         context: Context,
         languageOverride: String?,
+        /** TASK-909/904/1381: sibling-switch stamp (see ensureBackendLoaded). */
+        onSiblingSwitch: (suspend () -> Unit)? = null,
     ): Result<Unit> {
         // The filename is CATALOG DATA (the entry's own default-variant
         // file), not a literal here: a future variant with a different
@@ -2801,25 +2845,28 @@ class TranscriptionOrchestrator @Inject constructor(
             else -> SherpaModelDownloader.of(BuiltInBackendIds.WHISTLE).getModelPath(context)
         } ?: return Result.failure(TranscriptionException.NotInitialized())
         val cactPath = File(File(resolvedDir), cactName).absolutePath
-        if (resolvedDir != savedDir) {
+        // TASK-1381: the twin of the catalog auto-resolution rule
+        // (armOrFlagAutoResolutionDrift). The ONE recognizer collapses every
+        // current whistle heal to the same-variant case (a single variant in
+        // the catalog, pinned in BundledModelCatalogTest), so the callback
+        // lane marks nothing today; the rule stays generic for a future
+        // second variant.
+        val autoResolutionVariantDrift = if (resolvedDir != savedDir) {
             // The DESCRIPTOR owns the write (the loadCatalogBackend
             // convention): one home per backend for path storage.
             backendRegistry.byBackendId(BuiltInBackendIds.WHISTLE)
                 ?.saveModelPath?.invoke(preferencesManager, resolvedDir)
-            // TASK-1358 (AC5): the whistle twin of the catalog
-            // auto-resolution arm, same lane-independent arm and
-            // non-blank-saved-path condition (same snapshot rule at the
-            // consumers).
-            if (!savedDir.isNullOrBlank()) {
-                preferencesManager.armHealedPathDrift(BuiltInBackendIds.WHISTLE)
-            }
+            armOrFlagAutoResolutionDrift(
+                entry, BuiltInBackendIds.WHISTLE, savedDir, resolvedDir, onSiblingSwitch)
+        } else {
+            false
         }
         val languagePref = languageOverride ?: preferencesManager.transcriptionLanguage.first()
         val language = TranscriptionLanguagePolicy.resolveForEntry(
             phoneLanguage = com.antivocale.app.util.LocaleManager.phoneLanguage(context),
             preference = languagePref,
             entry = entry)
-        return backendManager.setActiveBackend(
+        val load = backendManager.setActiveBackend(
             backendId = BuiltInBackendIds.WHISTLE,
             context = context,
             config = BackendConfig.WhistleConfig(
@@ -2827,6 +2874,15 @@ class TranscriptionOrchestrator @Inject constructor(
                 language = language,
             )
         )
+        // TASK-1381: the twin of the catalog tail (the single-variant catalog
+        // keeps the branch dark today, a premise pinned in
+        // BundledModelCatalogTest): success stamps, failure falls back to the
+        // one-shot flag.
+        if (autoResolutionVariantDrift) {
+            if (load.isSuccess) onSiblingSwitch?.invoke()
+            else preferencesManager.armHealedPathDrift(BuiltInBackendIds.WHISTLE)
+        }
+        return load
     }
 
     /**
@@ -3103,18 +3159,17 @@ class TranscriptionOrchestrator @Inject constructor(
             else -> SherpaModelManager.of(entry.id).resolveActiveModelPath(context, fallbackPath = savedPath)
         } ?: return Result.failure(TranscriptionException.NotInitialized())
         // Persist the resolved path so the rest of the app (UI, benchmark) sees a valid path.
-        if (resolvedPath != savedPath) {
+        // TASK-1381: the drift a resolution leaves is VARIANT-shaped on the
+        // callback lane (armOrFlagAutoResolutionDrift): a different variant
+        // stamps THIS request's row at the load's success tail below, the
+        // same variant in another directory marks nothing, and only the
+        // callback-less lanes keep TASK-1358's one-shot arm.
+        val autoResolutionVariantDrift = if (resolvedPath != savedPath) {
             descriptor.saveModelPath(preferencesManager, resolvedPath)
-            // TASK-1358 (AC5): this resolution can move the saved path off the
-            // variant the user explicitly chose (their dir vanished). A blank
-            // saved path names no user choice, so it is not drift. The arm is
-            // LANE-INDEPENDENT; the CURRENT row still goes unmarked (the
-            // adjacent defect, TASK-1381) because the consumer's snapshot is
-            // read BEFORE the load: a flag armed by this very request spends
-            // itself on the NEXT one.
-            if (!savedPath.isNullOrBlank()) {
-                preferencesManager.armHealedPathDrift(descriptor.backendId)
-            }
+            armOrFlagAutoResolutionDrift(
+                entry, descriptor.backendId, savedPath, resolvedPath, onSiblingSwitch)
+        } else {
+            false
         }
         // Language wiring is catalog data: languageOption (online Nemotron) passes "auto"
         // or a code per stream; passLanguage (offline Whisper) maps "auto" to "" so the
@@ -3208,6 +3263,21 @@ class TranscriptionOrchestrator @Inject constructor(
                 }
                 HealOutcome.NoSibling -> return load
             }
+        }
+        // TASK-1381: the current-row stamp for a variant drift the resolution
+        // itself healed (the TASK-1358 adjacent defect). On success the row is
+        // told and no flag debt may survive (the Sibling retry path above
+        // already stamped: the second write here is the same idempotent
+        // boolean, review F3). On failure the stamp never happened, so the
+        // debt falls back to the one-shot flag: the resolved path was already
+        // persisted, so without the arm the next request would see saved ==
+        // resolved and the variant takeover would be permanently untold
+        // (review F1; TASK-1358's "a failed load keeps the next row's mark").
+        // The typed heal-chain early returns above stay outside this fallback:
+        // the sibling-retry failure keeps its TASK-1358 callback-lane shape.
+        if (autoResolutionVariantDrift) {
+            if (load.isSuccess) onSiblingSwitch?.invoke()
+            else preferencesManager.armHealedPathDrift(descriptor.backendId)
         }
         return load
     }
