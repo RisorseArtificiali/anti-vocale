@@ -9,13 +9,23 @@ package com.antivocale.app.entities
  * address type that a later model-backed slice owns).
  *
  * THE SUBSTRING LAW (the task's criterion 4, made structural): [coveredText]
- * is never a free field. The only constructor path is [create], which derives
- * it as transcript.substring(start, end), so no engine (grammar today, Gemma
- * tomorrow) can surface an entity whose text is not a substring of the
- * transcript at the declared interval. An engine with an invalid interval
- * gets null and drops the candidate. The same factory refuses payload shapes
- * that do not belong to the type, so a phone without a normalized number or
- * a date without a resolution is unrepresentable.
+ * is never a free field. The only construction path reachable from outside
+ * is [create], which derives it as transcript.substring(start, end), so no
+ * engine (grammar today, Gemma tomorrow) can surface an entity whose text
+ * is not a substring of the transcript at the declared interval. An engine
+ * with an invalid interval gets null and drops the candidate. The same
+ * factory refuses payload shapes that do not belong to the type, so a phone
+ * without a normalized number or a date without a resolution is
+ * unrepresentable.
+ *
+ * SLICE 2 closure: the constructor is private and the data class carries
+ * [ConsistentCopyVisibility], so the generated copy() is private too and
+ * cannot be used to build an entity the factory never vetted (a public
+ * copy() on a private-constructor data class is the classic Kotlin
+ * encapsulation hole; the coordinator's slice 1 review caught it open).
+ * The class stays a data class for the generated equals, hashCode and
+ * toString, which tests and future callers use; the reflection test pins
+ * that no public constructor and no public copy survives a refactor.
  *
  * Pure JVM: no Android import, no clock, no locale machinery. The reference
  * time and zone arrive through [ExtractionContext] at the grammar seam; this
@@ -39,7 +49,8 @@ data class ResolvedDateTime(
     val hasExplicitTime: Boolean,
 )
 
-data class ExtractedEntity(
+@ConsistentCopyVisibility
+data class ExtractedEntity private constructor(
     val type: EntityType,
     val start: Int,
     val end: Int,

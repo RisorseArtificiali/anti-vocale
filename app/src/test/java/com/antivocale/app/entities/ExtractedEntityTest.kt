@@ -2,7 +2,9 @@ package com.antivocale.app.entities
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.lang.reflect.Modifier
 
 /**
  * TASK-1125 slice 1: the substring law and the payload shape rules of the
@@ -66,5 +68,37 @@ class ExtractedEntityTest {
         val entity = ExtractedEntity.create(transcript, 0, 6, EntityType.ADDRESS)!!
         assertNull(entity.normalizedValue)
         assertNull(entity.dateTime)
+    }
+
+    /**
+     * TASK-1125 slice 2: create is the ONLY construction path. The slice 1
+     * review found the data class constructor and copy() public, so the
+     * substring law was a factory convention, not a structure. This pin
+     * survives refactors: whatever form the type takes, no public
+     * constructor and no public copy may exist (a public copy() on a
+     * private-constructor data class is the classic Kotlin hole, closed
+     * here by ConsistentCopyVisibility). Synthetic members are excluded
+     * because they are compiler plumbing no Kotlin or Java source can
+     * reach: this class's compiled bytecode carries a public synthetic
+     * DefaultConstructorMarker delegating constructor (observed with
+     * javap on the built class), but the marker type has no public
+     * constructor of its own, so calling that path needs the same
+     * privileged reflection that would reach the private constructor
+     * directly.
+     */
+    @Test
+    fun createIsTheOnlyConstructionPath() {
+        assertTrue(
+            "no public constructor may exist",
+            ExtractedEntity::class.java.declaredConstructors.none {
+                !it.isSynthetic && Modifier.isPublic(it.modifiers)
+            },
+        )
+        assertTrue(
+            "no public copy may exist",
+            ExtractedEntity::class.java.declaredMethods.none {
+                it.name == "copy" && !it.isSynthetic && Modifier.isPublic(it.modifiers)
+            },
+        )
     }
 }
