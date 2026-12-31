@@ -89,6 +89,25 @@ class EntityActionIntentsTest {
     }
 
     @Test
+    fun `a host with a port and no scheme gains the https prefix`() {
+        // The slice-3 coordinator finding: the old grammatical check read
+        // the host prefix "example.com" as a scheme shape, so the port form
+        // was fired as written and could not resolve anywhere. Only the
+        // http and https schemes count; anything else is schemeless and
+        // reaches the documented browser form through the https prefix.
+        val intent = EntityActionIntents.toIntent(EntityAction.OpenUrl(url = "example.com:8080/x"))
+        assertEquals(Intent.ACTION_VIEW, intent.action)
+        assertEquals(Uri.parse("https://example.com:8080/x"), intent.data)
+    }
+
+    @Test
+    fun `an http scheme is viewed unchanged whatever its letter case`() {
+        val intent = EntityActionIntents.toIntent(EntityAction.OpenUrl(url = "HTTP://esempio.org"))
+        assertEquals(Intent.ACTION_VIEW, intent.action)
+        assertEquals(Uri.parse("HTTP://esempio.org"), intent.data)
+    }
+
+    @Test
     fun `a colon in the query does not masquerade as a scheme`() {
         // Uri.parse reads the substring before the FIRST colon as the scheme
         // with no validation (AOSP StringUri), so a timecode in the query

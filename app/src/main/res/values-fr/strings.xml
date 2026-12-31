@@ -1151,6 +1151,20 @@
     <string name="voices_dialog_body">L\'audio est retranscrit en conservant au maximum ce nombre de voix. Utile quand le compte était erroné.</string>
     <string name="identify_speakers">Identifier les locuteurs</string>
     <string name="identify_speakers_started">Relance avec identification des locuteurs…</string>
+    <!-- TASK-1125 tranche 6: the entity chips (History row actions). -->
+    <string name="entity_chips_title">Actions du texte</string>
+    <string name="entity_chips_summary">Les dates, numéros de téléphone, e-mails et liens des transcriptions deviennent des puces avec une action</string>
+    <string name="entity_chips_master_title">Suggérer des actions</string>
+    <string name="entity_chips_master_description">Afficher des puces avec une action à côté des transcriptions : événements d\'agenda, appels, e-mails et liens</string>
+    <string name="entity_chips_on_device_note">Tout se passe sur le téléphone : le texte ne quitte jamais l\'appareil</string>
+    <string name="entity_chips_italian_only_note">Les dates et heures ne sont reconnues, pour l\'instant, qu\'en italien</string>
+    <string name="entity_chips_calendar_a11y">Ajouter à l\'agenda : %1$s</string>
+    <string name="entity_chips_map_a11y">Afficher sur la carte : %1$s</string>
+    <string name="entity_chips_call_a11y">Appeler %1$s</string>
+    <string name="entity_chips_email_a11y">Écrire un e-mail à %1$s</string>
+    <string name="entity_chips_url_a11y">Ouvrir le lien %1$s</string>
+    <string name="entity_chips_more_a11y">Afficher les %1$d autres actions</string>
+    <string name="entity_chips_no_app_toast">Aucune application ne peut effectuer cette action</string>
     <string name="curated_section_title">Pour votre langue</string>
     <string name="curated_browse_all">Parcourir toutes les langues</string>
     <string name="curated_suggest_model">Proposer un modèle pour votre langue</string>

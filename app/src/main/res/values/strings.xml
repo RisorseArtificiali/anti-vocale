@@ -1357,6 +1357,21 @@
          toggle and this action name the same feature. -->
     <string name="identify_speakers">Identify speakers</string>
     <string name="identify_speakers_started">Restarting with speaker identification…</string>
+
+    <!-- TASK-1125 tranche 6: the entity chips (History row actions). -->
+    <string name="entity_chips_title">Text actions</string>
+    <string name="entity_chips_summary">Dates, phone numbers, emails and links in transcripts become chips with an action</string>
+    <string name="entity_chips_master_title">Suggest actions</string>
+    <string name="entity_chips_master_description">Show chips with an action next to transcripts: calendar events, calls, emails and links</string>
+    <string name="entity_chips_on_device_note">Everything happens on the phone: the text never leaves the device</string>
+    <string name="entity_chips_italian_only_note">Dates and times are recognized, for now, in Italian only</string>
+    <string name="entity_chips_calendar_a11y">Add to calendar: %1$s</string>
+    <string name="entity_chips_map_a11y">Show on the map: %1$s</string>
+    <string name="entity_chips_call_a11y">Call %1$s</string>
+    <string name="entity_chips_email_a11y">Write an email to %1$s</string>
+    <string name="entity_chips_url_a11y">Open the link %1$s</string>
+    <string name="entity_chips_more_a11y">Show the other %1$d actions</string>
+    <string name="entity_chips_no_app_toast">No app can handle this action</string>
     <!-- Curated Model-tab profiles (GH #70): per-language recommendation copy -->
     <string name="curated_section_title">For your language</string>
     <string name="curated_browse_all">Browse all languages</string>

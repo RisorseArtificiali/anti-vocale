@@ -1288,6 +1288,20 @@
     <string name="voices_dialog_body">L\'audio viene trascritto di nuovo, mantenendo al massimo questo numero di voci. Utile quando il conteggio è uscito sbagliato.</string>
     <string name="identify_speakers">Identifica gli interlocutori</string>
     <string name="identify_speakers_started">Riavvio con identificazione degli interlocutori…</string>
+    <!-- TASK-1125 tranche 6: the entity chips (History row actions). -->
+    <string name="entity_chips_title">Azioni nel testo</string>
+    <string name="entity_chips_summary">Date, numeri di telefono, email e link nei trascritti diventano pulsanti con un\'azione</string>
+    <string name="entity_chips_master_title">Suggerisci azioni</string>
+    <string name="entity_chips_master_description">Mostra pulsanti con un\'azione accanto ai trascritti: eventi nel calendario, chiamate, email e link</string>
+    <string name="entity_chips_on_device_note">Tutto avviene sul telefono: il testo non lascia mai il dispositivo</string>
+    <string name="entity_chips_italian_only_note">Le date e le ore sono riconosciute, per ora, solo in italiano</string>
+    <string name="entity_chips_calendar_a11y">Aggiungi al calendario: %1$s</string>
+    <string name="entity_chips_map_a11y">Mostra sulla mappa: %1$s</string>
+    <string name="entity_chips_call_a11y">Chiama %1$s</string>
+    <string name="entity_chips_email_a11y">Scrivi un\'email a %1$s</string>
+    <string name="entity_chips_url_a11y">Apri il link %1$s</string>
+    <string name="entity_chips_more_a11y">Mostra le altre %1$d azioni</string>
+    <string name="entity_chips_no_app_toast">Nessuna app può eseguire questa azione</string>
     <!-- Curated Model-tab profiles (GH #70): per-language recommendation copy -->
     <string name="curated_section_title">Per la tua lingua</string>
     <string name="curated_browse_all">Sfoglia tutte le lingue</string>

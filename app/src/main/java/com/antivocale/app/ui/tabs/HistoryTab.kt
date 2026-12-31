@@ -6,6 +6,14 @@ import com.antivocale.app.ui.TestTags
 import com.antivocale.app.ui.components.TranscriptWordTaps
 import com.antivocale.app.ui.components.VariantSwitchedNote
 import com.antivocale.app.util.SubtitleFormatter
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.contentDescription
+import com.antivocale.app.entities.EntityChipFormatter
+import com.antivocale.app.entities.EntityType
+import com.antivocale.app.entities.ExtractedEntity
+import com.antivocale.app.util.EntityActionLauncher
+import java.time.ZoneId
+import java.util.Locale
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -75,7 +83,6 @@ import com.antivocale.app.util.SharedAudioHandler
 import com.antivocale.app.util.TranscriptLanguageHeuristic
 import com.antivocale.app.util.formatProcessingTime
 import com.antivocale.app.data.PreferencesManager
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.animation.Crossfade
 import com.antivocale.app.ui.components.SkeletonTranscriptionCard
 import com.antivocale.app.ui.components.PlaybackCueGaps
@@ -1002,6 +1009,10 @@ fun HistoryTab(
     val pendingLongAudioWarning by viewModel.pendingLongAudioWarning.collectAsState()
     val showRetranscribeButton by viewModel.showRetranscribeButton.collectAsState()
     val compactActions by viewModel.compactResultActions.collectAsState()
+    // TASK-1125 tranche 6: the entity chips' master switch (default off).
+    // Collected here at the tab (one collector, the TASK-546 convention) and
+    // threaded down; OFF means the rows never enter the extraction branch.
+    val entityChipsEnabled by viewModel.entityChipsEnabled.collectAsState()
     val advancedShare by viewModel.advancedShareFormats.collectAsState()
     // TASK-898: the three row-wide preference flags hoisted OUT of
     // LogEntryWithSwipe (they were collected per row: a fling registered
@@ -1440,6 +1451,7 @@ fun HistoryTab(
                         onRetranscribe = if (showRetranscribeButton && log.type == LogEntry.Type.AUDIO && log.filePath != null) {{ retranscribeTarget = log }} else null,
                         compactActions = compactActions,
                         advancedShareFormats = advancedShare,
+                        entityChipsEnabled = entityChipsEnabled,
                         showLanguageChip = showLanguageChip,
                         reRunLanguages = reRunLanguages,
                         showTechnicalDetails = showTechnicalDetails,
@@ -1828,6 +1840,11 @@ fun LogEntryItem(
     compactActions: Boolean = PreferencesManager.DEFAULT_COMPACT_RESULT_ACTIONS,
     /** TASK-800: the Share… format-picker button; default OFF. */
     advancedShareFormats: Boolean = PreferencesManager.DEFAULT_ADVANCED_SHARE_FORMATS,
+    /** TASK-1125 tranche 6: the entity-chips master switch, tab-hoisted. */
+    entityChipsEnabled: Boolean = PreferencesManager.DEFAULT_ENTITY_CHIPS_ENABLED,
+    /** TASK-1125 tranche 6: the ViewModel extraction lane, handed in like
+     *  resolveFullText so the item stays stateless (no ViewModel param). */
+    entityChipsOf: suspend (LogEntry, String?) -> List<ExtractedEntity> = { _, _ -> emptyList() },
     /** TASK-1315: the pickers' open targets (this row's taskId when its
      *  dialog is up) and their open/cancel actions, hoisted so the debug
      *  SPI can open, cancel and pick without a tap. */
@@ -2253,6 +2270,26 @@ fun LogEntryItem(
                                 onWordTap = if (wordTapSeek) playback?.let { controller ->
                                     { startMs: Long -> controller.seekTo(log.taskId, log.filePath, startMs) }
                                 } else null,
+                            )
+                        }
+
+                        // TASK-1125 tranche 6: the entity chips, variant A
+                        // (TASK-1403): one chip per actionable mention, the
+                        // label is the RESOLVED VALUE so the user verifies the
+                        // parser's date before tapping. The gate is honest:
+                        // the master switch off means this branch never
+                        // composes, so no extraction lane starts at all (the
+                        // red-proof arm). Extraction runs at ViewModel level,
+                        // off the main thread, cache-keyed on the row's
+                        // identity; the chips render only where the text is
+                        // shown IN FULL (the expanded card), never on the
+                        // collapsed preview.
+                        if (showsEntityChips(entityChipsEnabled, log)) {
+                            EntityChipsRow(
+                                log = log,
+                                entityChipsOf = entityChipsOf,
+                                speakerAnnotated = speakerAnnotated,
+                                context = context,
                             )
                         }
 
@@ -3100,6 +3137,8 @@ private fun LogEntryWithSwipe(
     onRetranscribe: (() -> Unit)? = null,
     compactActions: Boolean = PreferencesManager.DEFAULT_COMPACT_RESULT_ACTIONS,
     advancedShareFormats: Boolean = PreferencesManager.DEFAULT_ADVANCED_SHARE_FORMATS,
+    /** TASK-1125 tranche 6: the entity-chips master switch, tab-hoisted. */
+    entityChipsEnabled: Boolean = PreferencesManager.DEFAULT_ENTITY_CHIPS_ENABLED,
     showLanguageChip: Boolean = PreferencesManager.DEFAULT_LANGUAGE_CHIP_ENABLED,
     reRunLanguages: Set<String> = emptySet(),
     showTechnicalDetails: Boolean = PreferencesManager.DEFAULT_SHOW_TECHNICAL_DETAILS,
@@ -3235,6 +3274,8 @@ private fun LogEntryWithSwipe(
                 onDelete = { onDeleted(log); viewModel.deleteLog(log.id) },
                 compactActions = compactActions,
                 advancedShareFormats = advancedShareFormats,
+                entityChipsEnabled = entityChipsEnabled,
+                entityChipsOf = viewModel::entityChipsOf,
                 shareFormatTarget = shareFormatTarget,
                 onOpenShareFormat = viewModel::openShareFormatPicker,
                 onCancelShareFormat = viewModel::cancelShareFormatPicker,
@@ -3316,6 +3357,8 @@ private fun LogEntryWithSwipe(
                 onDelete = { onDeleted(log); onDeleteLog(log.id) },
                 compactActions = compactActions,
                 advancedShareFormats = advancedShareFormats,
+                entityChipsEnabled = entityChipsEnabled,
+                entityChipsOf = viewModel::entityChipsOf,
                 shareFormatTarget = shareFormatTarget,
                 onOpenShareFormat = viewModel::openShareFormatPicker,
                 onCancelShareFormat = viewModel::cancelShareFormatPicker,
@@ -3754,6 +3797,116 @@ private fun VoicesChip(
 }
 
 /**
+ * TASK-1125 tranche 6: the entity chips of one expanded History row, the
+ * TASK-1403 variant-A decision. The extraction is NOT in composition: the
+ * chips ride the ViewModel lane ([LogsViewModel.entityChipsOf], off the
+ * main thread, cache-keyed on the row's identity), and this composable only
+ * collects the result and renders it. The label is the RESOLVED VALUE
+ * ([EntityChipFormatter]) so the user can verify the parser's answer before
+ * tapping it; at most [MAX_VISIBLE_CHIPS] chips render, the rest behind one
+ * "+N" chip that reveals them in place. Each chip fires its standard intent
+ * through [EntityActionLauncher]; a launch with no handler answers the
+ * localized toast there.
+ *
+ * The zone and locale come from the device at render time, the same zone
+ * the ViewModel's extraction ran in, so the chip's label and its calendar
+ * intent can never disagree about the day.
+ */
+private const val MAX_VISIBLE_CHIPS = 3
+
+/**
+ * TASK-1125 tranche 6: whether the row composes the entity-chips branch at
+ * all. The master switch off means FALSE before the extraction lane is ever
+ * touched (the lane lives behind this branch, so nothing runs, the cache
+ * stays cold and no chip renders); a row without a delivered transcript
+ * (ERROR, PROCESSING, PAUSED) has no text to extract. The pure predicate is
+ * the IdentifySpeakersActionTest precedent: the compositional gate and its
+ * pins cannot drift.
+ */
+internal fun showsEntityChips(entityChipsEnabled: Boolean, log: LogEntry): Boolean =
+    entityChipsEnabled && log.status == LogEntry.Status.SUCCESS
+
+@Composable
+internal fun EntityChipsRow(
+    log: LogEntry,
+    /** The ViewModel extraction lane ([LogsViewModel.entityChipsOf]),
+     *  handed in so this composable stays ViewModel-free like the row. */
+    entityChipsOf: suspend (LogEntry, String?) -> List<ExtractedEntity>,
+    /** The collected annotated rendering: the lane's fullTextOf uses it
+     *  as the row's shown text, exactly like every copy/share exit. */
+    speakerAnnotated: String?,
+    context: android.content.Context,
+) {
+    // The lane owns its own dispatcher hop (the cache's thread discipline
+    // lives in the ViewModel), so this stays a plain suspend call.
+    val entities by produceState<List<ExtractedEntity>?>(
+        initialValue = null,
+        log, speakerAnnotated,
+    ) {
+        value = entityChipsOf(log, speakerAnnotated)
+    }
+    val visible = entities.orEmpty()
+    if (visible.isEmpty()) return
+    val zone = ZoneId.systemDefault()
+    val locale = context.resources.configuration.locales.get(0)
+    var showAll by remember(log.id) { mutableStateOf(false) }
+    val shown = if (showAll) visible else visible.take(MAX_VISIBLE_CHIPS)
+    Spacer(modifier = Modifier.height(6.dp))
+    // FlowRow, not Row: the labels are RESOLVED VALUES and a cross-day
+    // interval or a URL easily outgrows the card's width; the metadata row
+    // below the transcript wraps for the same reason. Each wrapped line is
+    // one chip tall, so the 28dp chip height survives the wrap.
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        shown.forEachIndexed { index, entity ->
+            val label = remember(entity, zone, locale) {
+                EntityChipFormatter.label(entity, zone, locale)
+            }
+            RowChipButton(
+                label = label,
+                onClick = { EntityActionLauncher.launch(context, entity) },
+                modifier = Modifier.testTag(TestTags.historyEntityChip(log.taskId, index)),
+                icon = entity.chipIcon(),
+                contentDescription = stringContentDescription(entity, label),
+            )
+        }
+        val hidden = visible.size - shown.size
+        if (hidden > 0) {
+            val moreLabel = stringResource(R.string.entity_chips_more_a11y, hidden)
+            RowChipButton(
+                label = "+$hidden",
+                onClick = { showAll = true },
+                modifier = Modifier.testTag(TestTags.historyEntityChip(log.taskId, shown.size)),
+                contentDescription = moreLabel,
+            )
+        }
+    }
+}
+
+/** One icon per entity type: the action family at a glance, no words. */
+private fun ExtractedEntity.chipIcon(): ImageVector = when (type) {
+    EntityType.DATE_TIME -> Icons.Default.Event
+    EntityType.ADDRESS -> Icons.Default.Place
+    EntityType.PHONE -> Icons.Default.Call
+    EntityType.EMAIL -> Icons.Default.Email
+    EntityType.URL -> Icons.Default.Link
+}
+
+/** The a11y verb per type, with the chip's own label as the object. */
+@Composable
+private fun stringContentDescription(entity: ExtractedEntity, label: String): String =
+    when (entity.type) {
+        EntityType.DATE_TIME -> stringResource(R.string.entity_chips_calendar_a11y, label)
+        EntityType.ADDRESS -> stringResource(R.string.entity_chips_map_a11y, label)
+        EntityType.PHONE -> stringResource(R.string.entity_chips_call_a11y, label)
+        EntityType.EMAIL -> stringResource(R.string.entity_chips_email_a11y, label)
+        EntityType.URL -> stringResource(R.string.entity_chips_url_a11y, label)
+    }
+
+/**
  * The History row-chip shell: the compact 28dp chip both contextual re-run
  * controls render (language, voices). The dialogs stay separate; only the
  * visual contract is shared, so a third chip cannot drift. TASK-1092:
@@ -3763,9 +3916,21 @@ private fun VoicesChip(
  * text and a pill shape), and the secondary border carries the boundary:
  * the tonal fill alone is luminance-indistinguishable from the
  * surfaceVariant row card in the default schemes.
+ *
+ * TASK-1125 tranche 6: [icon] renders before the label (the entity chips
+ * name their type at a glance), [contentDescription] replaces the spoken
+ * label when the chip's visible text alone would not carry the action
+ * (the a11y verb contract: "Aggiungi al calendario: ...", not just a raw
+ * date). Both are optional so the two re-run chips stay untouched.
  */
 @Composable
-private fun RowChipButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun RowChipButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    contentDescription: String? = null,
+) {
     TextButton(
         onClick = onClick,
         contentPadding = PaddingValues(horizontal = 8.dp),
@@ -3775,8 +3940,18 @@ private fun RowChipButton(label: String, onClick: () -> Unit, modifier: Modifier
         ),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary),
         shape = MaterialTheme.shapes.small,
-        modifier = modifier.height(28.dp)
+        modifier = modifier
+            .height(28.dp)
+            .semantics { if (contentDescription != null) this.contentDescription = contentDescription }
     ) {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.height(14.dp),
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+        }
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,

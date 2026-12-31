@@ -102,6 +102,8 @@ internal class FakePreferencesManager : PreferencesManager {
     // TASK-271: the voice-note detection gate, default off like the real impl.
     val _voiceNoteDetectionEnabled = MutableStateFlow(PreferencesManager.DEFAULT_VOICE_NOTE_DETECTION_ENABLED)
     val _voiceNoteTreeUri = MutableStateFlow<String?>(null)
+    // TASK-1125 tranche 6: the entity-chips master switch.
+    val _entityChipsEnabled = MutableStateFlow(PreferencesManager.DEFAULT_ENTITY_CHIPS_ENABLED)
     val _voiceNoteBusinessDetectionEnabled = MutableStateFlow(PreferencesManager.DEFAULT_VOICE_NOTE_DETECTION_ENABLED)
     val _voiceNoteBusinessTreeUri = MutableStateFlow<String?>(null)
     // TASK-966: the watched-folder source's pair, default off like the rest.
@@ -218,6 +220,7 @@ internal class FakePreferencesManager : PreferencesManager {
     override val voiceNoteIdentityEnabled: Flow<Boolean> get() = _voiceNoteIdentityEnabled
     override val voiceNoteDetectionEnabled: Flow<Boolean> get() = _voiceNoteDetectionEnabled
     override val voiceNoteTreeUri: Flow<String?> get() = _voiceNoteTreeUri
+    override val entityChipsEnabled: Flow<Boolean> get() = _entityChipsEnabled
     override val voiceNoteBusinessDetectionEnabled: Flow<Boolean> get() = _voiceNoteBusinessDetectionEnabled
     override val voiceNoteBusinessTreeUri: Flow<String?> get() = _voiceNoteBusinessTreeUri
     override val voiceNoteWatchedDetectionEnabled: Flow<Boolean> get() = _voiceNoteWatchedDetectionEnabled
@@ -309,6 +312,7 @@ internal class FakePreferencesManager : PreferencesManager {
     override suspend fun saveVoiceNoteIdentityEnabled(enabled: Boolean) { _voiceNoteIdentityEnabled.value = enabled }
     override suspend fun saveVoiceNoteDetectionEnabled(enabled: Boolean) { _voiceNoteDetectionEnabled.value = enabled }
     override suspend fun saveVoiceNoteTreeUri(uri: String?) { _voiceNoteTreeUri.value = uri }
+    override suspend fun saveEntityChipsEnabled(enabled: Boolean) { _entityChipsEnabled.value = enabled }
     override suspend fun saveVoiceNoteBusinessDetectionEnabled(enabled: Boolean) { _voiceNoteBusinessDetectionEnabled.value = enabled }
     override suspend fun saveVoiceNoteBusinessTreeUri(uri: String?) { _voiceNoteBusinessTreeUri.value = uri }
     override suspend fun saveVoiceNoteWatchedDetectionEnabled(enabled: Boolean) { _voiceNoteWatchedDetectionEnabled.value = enabled }

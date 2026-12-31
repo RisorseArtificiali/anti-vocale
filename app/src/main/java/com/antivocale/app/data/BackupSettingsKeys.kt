@@ -45,6 +45,9 @@ object BackupSettingsKeys {
         "auto_copy_enabled",
         "compact_result_actions",
         "early_preview_enabled",
+        // TASK-1125 tranche 6: the entity-chips master switch, a portable
+        // user choice like every other boolean gate here.
+        "entity_chips_enabled",
         "external_automation_enabled",
         "group_logs_by_conversation",
         "interrupted_run_notifications",

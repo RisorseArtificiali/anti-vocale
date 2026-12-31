@@ -1313,6 +1313,20 @@
     <string name="voices_dialog_body">Аудіо буде розшифровано знову зі збереженням не більше ніж цієї кількості голосів. Корисно, коли кількість визначено помилково.</string>
     <string name="identify_speakers">Визначати мовців</string>
     <string name="identify_speakers_started">Перезапуск з розпізнаванням мовців…</string>
+    <!-- TASK-1125 tranche 6: the entity chips (History row actions). -->
+    <string name="entity_chips_title">Дії в тексті</string>
+    <string name="entity_chips_summary">Дати, номери телефонів, адреси пошти й посилання в розшифровках стають кнопками з дією</string>
+    <string name="entity_chips_master_title">Пропонувати дії</string>
+    <string name="entity_chips_master_description">Показувати кнопки з дією біля розшифровок: події календаря, дзвінки, листи й посилання</string>
+    <string name="entity_chips_on_device_note">Усе відбувається на телефоні: текст ніколи не залишає пристрій</string>
+    <string name="entity_chips_italian_only_note">Дати й час розпізнаються поки що лише італійською</string>
+    <string name="entity_chips_calendar_a11y">Додати до календаря: %1$s</string>
+    <string name="entity_chips_map_a11y">Показати на карті: %1$s</string>
+    <string name="entity_chips_call_a11y">Зателефонувати %1$s</string>
+    <string name="entity_chips_email_a11y">Написати листа на %1$s</string>
+    <string name="entity_chips_url_a11y">Відкрити посилання %1$s</string>
+    <string name="entity_chips_more_a11y">Показати інші дії (%1$d)</string>
+    <string name="entity_chips_no_app_toast">Жодна програма не може виконати цю дію</string>
     <string name="curated_section_title">Для вашої мови</string>
     <string name="curated_browse_all">Переглянути всі мови</string>
     <string name="curated_suggest_model">Запропонуйте модель для вашої мови</string>

@@ -1151,6 +1151,20 @@
     <string name="voices_dialog_body">O áudio é transcrito novamente mantendo no máximo este número de vozes. Útil quando a contagem saiu errada.</string>
     <string name="identify_speakers">Identificar falantes</string>
     <string name="identify_speakers_started">Reiniciando com identificação de falantes…</string>
+    <!-- TASK-1125 tranche 6: the entity chips (History row actions). -->
+    <string name="entity_chips_title">Ações do texto</string>
+    <string name="entity_chips_summary">Datas, números de telefone, e-mails e links das transcrições viram chips com uma ação</string>
+    <string name="entity_chips_master_title">Sugerir ações</string>
+    <string name="entity_chips_master_description">Mostrar chips com uma ação ao lado das transcrições: eventos na agenda, chamadas, e-mails e links</string>
+    <string name="entity_chips_on_device_note">Tudo acontece no telefone: o texto nunca sai do dispositivo</string>
+    <string name="entity_chips_italian_only_note">Datas e horários são reconhecidos, por enquanto, apenas em italiano</string>
+    <string name="entity_chips_calendar_a11y">Adicionar à agenda: %1$s</string>
+    <string name="entity_chips_map_a11y">Mostrar no mapa: %1$s</string>
+    <string name="entity_chips_call_a11y">Ligar para %1$s</string>
+    <string name="entity_chips_email_a11y">Escrever um e-mail para %1$s</string>
+    <string name="entity_chips_url_a11y">Abrir o link %1$s</string>
+    <string name="entity_chips_more_a11y">Mostrar as outras %1$d ações</string>
+    <string name="entity_chips_no_app_toast">Nenhum app pode executar esta ação</string>
     <string name="curated_section_title">Para o seu idioma</string>
     <string name="curated_browse_all">Ver todos os idiomas</string>
     <string name="curated_suggest_model">Sugira um modelo para o seu idioma</string>

@@ -1,6 +1,6 @@
 # Plural rules for values-ar
 
-Extracted from values/strings.xml (1269 strings, 18 plural keys).
+Extracted from values/strings.xml (1282 strings, 18 plural keys).
 
 CLDR cardinal categories for ar: **zero, one, two, few, many, other**
 

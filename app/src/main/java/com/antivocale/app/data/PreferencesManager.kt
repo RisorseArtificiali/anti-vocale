@@ -380,6 +380,16 @@ interface PreferencesManager {
     /** TASK-546: show the detected-language chip on results. */
     val languageChipEnabled: Flow<Boolean>
 
+    /**
+     * TASK-1125 tranche 6: the entity-chips master switch (AC7, off by
+     * default). While off, nothing in the History tab extracts entities and
+     * no chip renders: the gate is the caller's, the tab never enters the
+     * extraction branch at all.
+     */
+    val entityChipsEnabled: Flow<Boolean>
+    /** See [entityChipsEnabled]. */
+    suspend fun saveEntityChipsEnabled(enabled: Boolean)
+
     val externalModelsJson: Flow<String?>
     suspend fun saveExternalModelsJson(json: String)
 
@@ -796,6 +806,9 @@ interface PreferencesManager {
         const val DEFAULT_COMPACT_RESULT_ACTIONS = true
         /** TASK-546: the chip mitigates invisible wrong-language detection; on by default. */
         const val DEFAULT_LANGUAGE_CHIP_ENABLED = true
+
+        /** TASK-1125 tranche 6: the entity-chips master switch, OFF by default (the maintainer decision). */
+        const val DEFAULT_ENTITY_CHIPS_ENABLED = false
 
         /**
          * The maintained community index, published from this repo.

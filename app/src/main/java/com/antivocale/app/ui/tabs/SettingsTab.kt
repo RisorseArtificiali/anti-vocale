@@ -99,6 +99,7 @@ import com.antivocale.app.ui.components.SettingsDropdown
 import com.antivocale.app.ui.components.TokenInputField
 import com.antivocale.app.ui.components.ToggleSettingCard
 import com.antivocale.app.ui.components.UnloadModelButton
+import com.antivocale.app.ui.screens.EntityChipsSettingsScreen
 import com.antivocale.app.ui.screens.LauncherIconScreen
 import com.antivocale.app.ui.screens.PerAppSettingsScreen
 import com.antivocale.app.ui.screens.PromptSettingsScreen
@@ -190,6 +191,8 @@ fun SettingsTab(
     // TASK-994.2: the personal-dictionary page (maintainer trial 2026-11-14:
     // the card-in-tree was obscure; the surface is a subpage now).
     var showDictionarySettings by rememberSaveable("showDictionarySettings") { mutableStateOf(false) }
+    // TASK-1125 tranche 6: the entity-chips page (the N>=2 subpage rule).
+    var showEntityChipsSettings by rememberSaveable("showEntityChipsSettings") { mutableStateOf(false) }
     // TASK-929: the What's-New notes hold a List<String>, which is not
     // saveable; the dialog is transient view state and drops on rotation
     // like every other content dialog.
@@ -209,6 +212,7 @@ fun SettingsTab(
         showVoiceNoteSettings = false
         showBackupTransfer = false
         showDictionarySettings = false
+        showEntityChipsSettings = false
     }
 
     // 2026-09-30 regroup: system back on ANY subpage must return to the
@@ -217,7 +221,7 @@ fun SettingsTab(
     androidx.activity.compose.BackHandler(enabled = showIconSettings || showExportSettings ||
         showPromptSettings || showPerAppSettings || showSpeakerSettings ||
         showPerformanceSettings || showAutomationSettings || showVoiceNoteSettings ||
-        showBackupTransfer || showDictionarySettings) {
+        showBackupTransfer || showDictionarySettings || showEntityChipsSettings) {
         closeSubPages()
     }
     // TASK-625 deep-link carrier: the memory-failure notification action
@@ -264,6 +268,7 @@ fun SettingsTab(
                     "voice_notes" -> showVoiceNoteSettings = true
                     "backup" -> showBackupTransfer = true
                     "dictionary" -> showDictionarySettings = true
+                    "entity_chips" -> showEntityChipsSettings = true
                 }
             }
             is AppNavigation.Destination.SettingsRow -> {
@@ -419,6 +424,16 @@ fun SettingsTab(
             initialScroll = pendingSubPageScroll,
             onScrollConsumed = { pendingSubPageScroll = null },
             onBack = { showDictionarySettings = false }
+        )
+    } else if (showEntityChipsSettings) {
+        // TASK-1125 tranche 6: the entity chips on their own page; the main
+        // tree keeps one hub row. The addresses-with-the-model switch joins
+        // this page with tranche 7, not before.
+        EntityChipsSettingsScreen(
+            viewModel = viewModel,
+            initialScroll = pendingSubPageScroll,
+            onScrollConsumed = { pendingSubPageScroll = null },
+            onBack = { showEntityChipsSettings = false }
         )
     } else if (showPromptSettings) {
         PromptSettingsScreen(
@@ -1312,6 +1327,14 @@ fun SettingsTab(
                 // from the card they matched.
                 SearchFilterRow(searchQuery, SettingsSearchId.DIARIZATION_HUB, searchState) {
                     SettingsHubCard(R.string.speaker_settings_title, R.string.speaker_settings_summary) { showSpeakerSettings = true }
+                }
+
+                // TASK-1125 tranche 6: the entity chips' hub row (the N>=2
+                // subpage rule; the page carries the master switch, the
+                // model-addresses switch joins with tranche 7). Vocabulary
+                // is the hub-union: this row's two strings plus the page's.
+                SearchFilterRow(searchQuery, SettingsSearchId.ENTITY_CHIPS, searchState) {
+                    SettingsHubCard(R.string.entity_chips_title, R.string.entity_chips_summary) { showEntityChipsSettings = true }
                 }
 
                     SettingsGroupLabel(SettingsSearchGroup.OUTPUT, searchState)
@@ -4194,7 +4217,7 @@ internal enum class SettingsSearchId {
     REFINEMENT, REFINEMENT_MODEL, DIARIZATION_HUB, VAD, PROGRESSIVE, EARLY_PREVIEW,
     INTERRUPTED_RUN_NOTIFICATIONS,
     PUNCTUATION_MODE, PUNCTUATION_PROMPT, SUMMARIZE, SUMMARY_PROMPT, SIGNATURE,
-    DEFAULT_PROMPT, KEYWORD_BIASING, KEEP_ALIVE_TIMEOUT, FREEZE_PROTECTION,
+    DEFAULT_PROMPT, KEYWORD_BIASING, KEEP_ALIVE_TIMEOUT, FREEZE_PROTECTION, ENTITY_CHIPS,
     // Appearance
     THEME, APP_ICON, APP_LANGUAGE, SWIPE_ACTION, CONVERSATION_GROUPING,
     COMPACT_RESULT_ACTIONS, TECHNICAL_DETAILS, LANGUAGE_CHIP, RETRANSCRIBE, ADVANCED_SHARE_FORMATS,
@@ -4469,6 +4492,18 @@ internal val SETTINGS_SEARCH_CARDS: List<SettingsSearchCard> = listOf(
         // it renders in. Deliberately ungrouped (a one-card group header
         // would be noise).
         advanced = true,
+    ),
+    // TASK-1125 tranche 6: the entity-chips hub. Union vocabulary (the
+    // search-compat contract): the hub's two strings plus every page
+    // string, unconditional (the master switch is the page's content).
+    SettingsSearchCard(
+        SettingsSearchId.ENTITY_CHIPS, SettingsSearchSection.TRANSCRIPTION,
+        listOf(R.string.entity_chips_title, R.string.entity_chips_summary,
+            R.string.entity_chips_master_title, R.string.entity_chips_master_description,
+            R.string.entity_chips_on_device_note, R.string.entity_chips_italian_only_note),
+        visible = { true },
+        // Deliberately ungrouped and not advanced: a first-class user
+        // feature, like the diarization hub above it.
     ),
     // The GH #83 speaker-labels toggle.
     // Maintainer decision 2026-09-30: the diarization hub. Union

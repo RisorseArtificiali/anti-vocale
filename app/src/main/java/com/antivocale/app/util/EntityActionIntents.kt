@@ -70,14 +70,33 @@ object EntityActionIntents {
      * The URL grammar's normalized value is the text as written, so a www.
      * form carries no scheme; the documented browser form is an http(s) URL,
      * and https is the prefix this app's own links use. Scheme presence is
-     * decided GRAMMATICALLY (RFC 3986's scheme production), never through
-     * Uri.parse: AOSP's parser takes the substring before the first colon
-     * with no character validation, so a colon in the path or query
+     * decided by [HAS_WEB_SCHEME] below, never through Uri.parse: AOSP's
+     * parser takes the substring before the first colon with no character
+     * validation, so a colon in the path or query
      * (www.site.org/video?t=12:30) would read as a bogus non-null scheme
      * and skip the prefix, leaving the intent unresolvable.
+     *
+     * INPUT CONTRACT: the shipped URL grammar emits only lowercase http(s)
+     * and www forms, so any OTHER scheme a future producer could surface
+     * (a spoken-URL grammar, a model slice) reaches the https prefix and
+     * becomes an unresolvable double scheme. A producer that can emit such
+     * values owes this seam a decision: route them to the no-handler toast
+     * instead of letting viewUri mangle them.
      */
     private fun viewUri(url: String): Uri =
-        if (HAS_SCHEME.containsMatchIn(url)) Uri.parse(url) else Uri.parse("https://$url")
+        if (HAS_WEB_SCHEME.containsMatchIn(url)) Uri.parse(url) else Uri.parse("https://$url")
 
-    private val HAS_SCHEME = Regex("""^[A-Za-z][A-Za-z0-9+.\-]*:""")
+    /**
+     * Only http and https count as a scheme already present; everything else
+     * is schemeless and reaches the browser form through the https prefix.
+     * The general RFC 3986 production was NOT enough: a host with a port and
+     * no scheme (example.com:8080/x) matches it, because "example.com" is a
+     * valid scheme shape, and was fired as written, unresolvable by any app.
+     * The per-letter alternation instead of RegexOption.IGNORE_CASE is the
+     * tranche 5b cross-engine discipline: the JVM folds ASCII-only without
+     * the UNICODE_CASE flag while Android always Unicode-folds, and the
+     * explicit classes give both engines byte-identical behavior with no
+     * flag to argue about.
+     */
+    private val HAS_WEB_SCHEME = Regex("""^[hH][tT][tT][pP][sS]?:""")
 }

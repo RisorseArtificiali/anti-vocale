@@ -19,7 +19,11 @@ import com.antivocale.app.audio.AudioPreprocessor
 import com.antivocale.app.audio.MemoryReadings
 import com.antivocale.app.data.local.LogDao
 import com.antivocale.app.data.local.TimedSegmentsConverter
+import com.antivocale.app.data.HistoryRowEntityExtractionAdapter
 import com.antivocale.app.data.local.LogEntity
+import com.antivocale.app.entities.ExtractedEntity
+import com.antivocale.app.entities.HistoryRowEntityExtraction
+import java.time.ZoneId
 import com.antivocale.app.data.local.toEntity
 import com.antivocale.app.data.local.toLogEntry
 import com.antivocale.app.data.ActiveModelRepository
@@ -1232,6 +1236,11 @@ class LogsViewModel @Inject constructor(
     val languageChipEnabled: StateFlow<Boolean> = preferencesManager.languageChipEnabled
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), PreferencesManager.DEFAULT_LANGUAGE_CHIP_ENABLED)
 
+    /** TASK-1125 tranche 6: the entity-chips master switch; OFF means the
+     *  History tab never enters the extraction branch at all. */
+    val entityChipsEnabled: StateFlow<Boolean> = preferencesManager.entityChipsEnabled
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), PreferencesManager.DEFAULT_ENTITY_CHIPS_ENABLED)
+
     /**
      * TASK-546 AC3: the language codes the ACTIVE backend conditions on, for
      * the chip's re-run picker. The repository owns the derivation
@@ -1421,6 +1430,102 @@ class LogsViewModel @Inject constructor(
         appScope.launch(ioDispatcher) {
             val text = fullTextOf(entry, annotated)
             withContext(Dispatchers.Main) { onReady(text) }
+        }
+    }
+
+    /**
+     * TASK-1125 tranche 6: the entity chips of one History row, extracted
+     * AT VIEWMODEL LEVEL (never inside composition), off the main thread,
+     * with the cache keyed on the ROW'S IDENTITY: id, shown text, the
+     * instants and the language fields the extraction consumes, and the
+     * device zone. A recomposition, a tab switch or a re-expand of the same
+     * row re-runs no grammar; a change to any identity component (the text
+     * the punctuation pass rewrote, an interim write) is a new key and
+     * re-extracts. The device zone rides the key because a zone change
+     * (travel, a roaming device) changes every resolved day, and every
+     * chip label renders in the same zone the resolution ran in, so a
+     * label can never disagree with the instant its calendar intent fires.
+     *
+     * The reference-instant, day-only and language decisions are the pure
+     * core's ([HistoryRowEntityExtraction]); this lane only feeds it the
+     * row's fields through [HistoryRowEntityExtractionAdapter] and the
+     * shown text through [fullTextOf], the ONE derivation the History row
+     * renders. The store reads ride fullTextOf, so a table emission adds
+     * NO per-row read (the TASK-1264 rule); the bounded cache keeps the
+     * grammar from re-running on every re-expand of a scrolled-back row.
+     */
+    suspend fun entityChipsOf(entry: LogEntry, annotated: String?): List<ExtractedEntity> =
+        withContext(ioDispatcher) {
+            val zone = ZoneId.systemDefault()
+            // Inside the hop: fullTextOf too, not only the grammar. The
+            // spilled-row reassembly inside it is plain string work (the
+            // launchFullText precedent wraps the identical call on IO);
+            // only the Room reads self-dispatch.
+            val text = fullTextOf(entry, annotated)
+            val key = EntityChipKey(
+                rowId = entry.id,
+                text = text,
+                timestampMs = entry.timestamp,
+                originTimestampMs = entry.originTimestampMs,
+                originDayOnly = entry.originDayOnly,
+                languagePin = entry.languagePin,
+                detectedLanguage = entry.detectedLanguage,
+                zone = zone,
+            )
+            withContext(Dispatchers.Default) {
+                entityChipCache.getOrPut(key) {
+                    HistoryRowEntityExtraction.extract(
+                        HistoryRowEntityExtractionAdapter.fromRow(entry.toEntity(), text),
+                        zone,
+                    )
+                }
+            }
+        }
+
+    /** The extraction cache's identity key, the components the result depends on. */
+    private data class EntityChipKey(
+        val rowId: String,
+        val text: String,
+        val timestampMs: Long,
+        val originTimestampMs: Long?,
+        val originDayOnly: Boolean,
+        val languagePin: String?,
+        val detectedLanguage: String?,
+        val zone: ZoneId,
+    )
+
+    /**
+     * Bounded LRU cache (accessOrder=true): every key holds the row's FULL
+     * text, so the bound is a memory ceiling, and the live expanded working
+     * set is a handful of rows; 16 is far past it and a re-expand after an
+     * eviction simply re-extracts. All access runs inside [entityChipsOf]'s
+     * dispatcher hops; the monitor guards the map's structure alone.
+     */
+    private val entityChipCache = EntityChipCache()
+
+    private class EntityChipCache {
+        private val map = object : LinkedHashMap<EntityChipKey, List<ExtractedEntity>>(
+            16, 0.75f, /* accessOrder = */ true,
+        ) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<EntityChipKey, List<ExtractedEntity>>): Boolean =
+                size > CACHE_MAX_ENTRIES
+        }
+
+        /**
+         * The only entry point. The compute runs OUTSIDE the monitor (the
+         * grammar pass is tens of ms on a long transcript; several rows can
+         * be expanded at once and a concurrent cache-HIT probe must not wait
+         * out another row's running pass); only the structural insert is
+         * synchronized. Two concurrent misses of the same key both compute;
+         * the second insert wins and both callers see identical lists.
+         */
+        fun getOrPut(key: EntityChipKey, compute: () -> List<ExtractedEntity>): List<ExtractedEntity> =
+            synchronized(this) { map[key] } ?: compute().also { computed ->
+                synchronized(this) { map[key] = computed }
+            }
+
+        companion object {
+            private const val CACHE_MAX_ENTRIES = 16
         }
     }
 

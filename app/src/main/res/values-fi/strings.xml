@@ -1144,6 +1144,20 @@
     <string name="voices_dialog_body">Ääni transkriboidaan uudelleen säilyttäen enintään tämä määrä puhujia. Hyödyllistä, kun määrä tuli väärin.</string>
     <string name="identify_speakers">Tunnista puhujat</string>
     <string name="identify_speakers_started">Käynnistetään uudelleen puhujien tunnistuksella…</string>
+    <!-- TASK-1125 tranche 6: the entity chips (History row actions). -->
+    <string name="entity_chips_title">Tekstin toiminnot</string>
+    <string name="entity_chips_summary">Transkriptioiden päivämäärät, puhelinnumerot, sähköpostit ja linkit muuttuvat toimintopainikkeiksi</string>
+    <string name="entity_chips_master_title">Ehdota toimintoja</string>
+    <string name="entity_chips_master_description">Näytä transkriptioiden vieressä toimintopainikkeet: kalenteritapahtumat, puhelut, sähköpostit ja linkit</string>
+    <string name="entity_chips_on_device_note">Kaikki tapahtuu puhelimessa: teksti ei koskaan lähde laitteelta</string>
+    <string name="entity_chips_italian_only_note">Päivämäärät ja ajat tunnistetaan toistaiseksi vain italiaksi</string>
+    <string name="entity_chips_calendar_a11y">Lisää kalenteriin: %1$s</string>
+    <string name="entity_chips_map_a11y">Näytä kartalla: %1$s</string>
+    <string name="entity_chips_call_a11y">Soita %1$s</string>
+    <string name="entity_chips_email_a11y">Kirjoita sähköposti osoitteeseen %1$s</string>
+    <string name="entity_chips_url_a11y">Avaa linkki %1$s</string>
+    <string name="entity_chips_more_a11y">Näytä muut %1$d toimintoa</string>
+    <string name="entity_chips_no_app_toast">Mikään sovellus ei voi suorittaa tätä toimintoa</string>
     <string name="curated_section_title">Omalle kielellesi</string>
     <string name="curated_browse_all">Selaa kaikkia kieliä</string>
     <string name="curated_suggest_model">Ehdota mallia kielellesi</string>

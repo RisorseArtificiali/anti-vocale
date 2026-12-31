@@ -1283,6 +1283,20 @@
     <string name="voices_dialog_body">Ses, en fazla bu kadar konuşmacı korunarak yeniden yazıya dökülür. Sayı yanlış çıktığında yararlıdır.</string>
     <string name="identify_speakers">Konuşmacıları tanımla</string>
     <string name="identify_speakers_started">Konuşmacı tanıma ile yeniden başlatılıyor…</string>
+    <!-- TASK-1125 tranche 6: the entity chips (History row actions). -->
+    <string name="entity_chips_title">Metin eylemleri</string>
+    <string name="entity_chips_summary">Transkriptlerdeki tarihler, telefon numaraları, e-postalar ve bağlantılar eylemli çiplere dönüşür</string>
+    <string name="entity_chips_master_title">Eylemler öner</string>
+    <string name="entity_chips_master_description">Transkriptlerin yanında eylemli çipler göster: takvim etkinlikleri, aramalar, e-postalar ve bağlantılar</string>
+    <string name="entity_chips_on_device_note">Her şey telefonda olur: metin asla cihazdan çıkmaz</string>
+    <string name="entity_chips_italian_only_note">Tarih ve saatler şimdilik yalnızca İtalyanca tanınır</string>
+    <string name="entity_chips_calendar_a11y">Takvime ekle: %1$s</string>
+    <string name="entity_chips_map_a11y">Haritada göster: %1$s</string>
+    <string name="entity_chips_call_a11y">%1$s ara</string>
+    <string name="entity_chips_email_a11y">%1$s adresine e-posta yaz</string>
+    <string name="entity_chips_url_a11y">%1$s bağlantısını aç</string>
+    <string name="entity_chips_more_a11y">Diğer %1$d eylemi göster</string>
+    <string name="entity_chips_no_app_toast">Hiçbir uygulama bu eylemi gerçekleştiremez</string>
     <string name="curated_section_title">Diliniz için</string>
     <string name="curated_browse_all">Tüm dilleri görüntüle</string>
     <string name="curated_suggest_model">Diliniz için bir model önerin</string>

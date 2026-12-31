@@ -404,6 +404,8 @@ internal class TestSpiOps(
             // TASK-670 (GH #83): the named-labels privacy gate, readable and
             // settable over the SPI so device trials can flip it.
             .put("speakerIdEnabled", preferences.speakerIdEnabled.first())
+            // TASK-1125 tranche 6: the entity-chips master switch.
+            .put("entityChipsEnabled", preferences.entityChipsEnabled.first())
             .put("themeMode", preferences.themeMode.first())
             .put("defaultPrompt", preferences.defaultPrompt.first())
             .put("summaryPrompt", preferences.summaryPrompt.first())
@@ -449,6 +451,10 @@ internal class TestSpiOps(
         "speaker_labels_enabled" to preferences::saveSpeakerLabelsEnabled,
         // TASK-670: the named-labels privacy gate.
         "speaker_id_enabled" to preferences::saveSpeakerIdEnabled,
+        // TASK-1125 tranche 6: the entity-chips master switch (the
+        // _enabled suffix mirrors the DataStore key, the sibling gates'
+        // naming convention).
+        "entity_chips_enabled" to preferences::saveEntityChipsEnabled,
         "voice_note_identity_enabled" to preferences::saveVoiceNoteIdentityEnabled,
         // TASK-271: the voice-note detection gate (device trials flip it).
         "voice_note_detection_enabled" to preferences::saveVoiceNoteDetectionEnabled,

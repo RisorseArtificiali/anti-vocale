@@ -1270,6 +1270,20 @@
     <string name="voices_dialog_body">De audio wordt opnieuw getranscribeerd met hoogstens dit aantal sprekers. Handig als het telling verkeerd was.</string>
     <string name="identify_speakers">Sprekers identificeren</string>
     <string name="identify_speakers_started">Herstarten met sprekeridentificatie…</string>
+    <!-- TASK-1125 tranche 6: the entity chips (History row actions). -->
+    <string name="entity_chips_title">Tekstacties</string>
+    <string name="entity_chips_summary">Data, telefoonnummers, e-mails en links in transcripten worden chips met een actie</string>
+    <string name="entity_chips_master_title">Acties voorstellen</string>
+    <string name="entity_chips_master_description">Chips met een actie naast transcripten tonen: agenda-items, oproepen, e-mails en links</string>
+    <string name="entity_chips_on_device_note">Alles gebeurt op de telefoon: de tekst verlaat het apparaat nooit</string>
+    <string name="entity_chips_italian_only_note">Datum en tijd worden voorlopig alleen in het Italiaans herkend</string>
+    <string name="entity_chips_calendar_a11y">Toevoegen aan agenda: %1$s</string>
+    <string name="entity_chips_map_a11y">Op de kaart tonen: %1$s</string>
+    <string name="entity_chips_call_a11y">%1$s bellen</string>
+    <string name="entity_chips_email_a11y">Een e-mail schrijven naar %1$s</string>
+    <string name="entity_chips_url_a11y">Link %1$s openen</string>
+    <string name="entity_chips_more_a11y">De andere %1$d acties tonen</string>
+    <string name="entity_chips_no_app_toast">Geen app kan deze actie uitvoeren</string>
     <!-- Curated Model-tab profiles (GH #70): per-language recommendation copy -->
     <string name="curated_section_title">Voor jouw taal</string>
     <string name="curated_browse_all">Alle talen bekijken</string>

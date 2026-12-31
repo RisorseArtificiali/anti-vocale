@@ -1288,6 +1288,20 @@
     <string name="voices_dialog_body">صدا دوباره با حفظ حداکثر این تعداد گوینده رونویسی می‌شود. وقتی شماره اشتباه از آب درآمد مفید است.</string>
     <string name="identify_speakers">شناسایی گویندگان</string>
     <string name="identify_speakers_started">راه‌اندازی مجدد با شناسایی گوینده…</string>
+    <!-- TASK-1125 tranche 6: the entity chips (History row actions). -->
+    <string name="entity_chips_title">عمل‌های متن</string>
+    <string name="entity_chips_summary">تاریخ‌ها، شماره تلفن‌ها، ایمیل‌ها و پیوندهای متن پیاده‌شده به برچسب‌هایی با یک عمل تبدیل می‌شوند</string>
+    <string name="entity_chips_master_title">پیشنهاد عمل</string>
+    <string name="entity_chips_master_description">نمایش برچسب‌هایی با یک عمل کنار متن‌های پیاده‌شده: رویدادهای تقویم، تماس‌ها، ایمیل‌ها و پیوندها</string>
+    <string name="entity_chips_on_device_note">همه‌چیز روی تلفن انجام می‌شود: متن هرگز از دستگاه خارج نمی‌شود</string>
+    <string name="entity_chips_italian_only_note">تاریخ و ساعت فعلاً فقط به ایتالیایی شناسایی می‌شوند</string>
+    <string name="entity_chips_calendar_a11y">افزودن به تقویم: %1$s</string>
+    <string name="entity_chips_map_a11y">نمایش روی نقشه: %1$s</string>
+    <string name="entity_chips_call_a11y">تماس با %1$s</string>
+    <string name="entity_chips_email_a11y">نوشتن ایمیل به %1$s</string>
+    <string name="entity_chips_url_a11y">باز کردن پیوند %1$s</string>
+    <string name="entity_chips_more_a11y">نمایش %1$d عمل دیگر</string>
+    <string name="entity_chips_no_app_toast">هیچ برنامه‌ای نمی‌تواند این عمل را انجام دهد</string>
     <string name="curated_section_title">برای زبان شما</string>
     <string name="curated_browse_all">مشاهده همه زبان‌ها</string>
     <string name="curated_suggest_model">مدلی برای زبان خود پیشنهاد دهید</string>

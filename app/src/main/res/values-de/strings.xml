@@ -1283,6 +1283,20 @@
     <string name="voices_dialog_body">Das Audio wird erneut transkribiert und behält höchstens diese Anzahl von Sprechern. Hilfreich, wenn die Anzahl falsch erkannt wurde.</string>
     <string name="identify_speakers">Sprecher erkennen</string>
     <string name="identify_speakers_started">Neustart mit Sprechererkennung…</string>
+    <!-- TASK-1125 tranche 6: the entity chips (History row actions). -->
+    <string name="entity_chips_title">Textaktionen</string>
+    <string name="entity_chips_summary">Datumsangaben, Telefonnummern, E-Mails und Links in Transkripten werden zu Chips mit einer Aktion</string>
+    <string name="entity_chips_master_title">Aktionen vorschlagen</string>
+    <string name="entity_chips_master_description">Chips mit einer Aktion neben Transkripten zeigen: Kalendereinträge, Anrufe, E-Mails und Links</string>
+    <string name="entity_chips_on_device_note">Alles passiert auf dem Telefon: Der Text verlässt das Gerät nie</string>
+    <string name="entity_chips_italian_only_note">Datum und Uhrzeit werden vorerst nur auf Italienisch erkannt</string>
+    <string name="entity_chips_calendar_a11y">Zum Kalender hinzufügen: %1$s</string>
+    <string name="entity_chips_map_a11y">Auf der Karte zeigen: %1$s</string>
+    <string name="entity_chips_call_a11y">%1$s anrufen</string>
+    <string name="entity_chips_email_a11y">E-Mail an %1$s schreiben</string>
+    <string name="entity_chips_url_a11y">Link %1$s öffnen</string>
+    <string name="entity_chips_more_a11y">Die anderen %1$d Aktionen zeigen</string>
+    <string name="entity_chips_no_app_toast">Keine App kann diese Aktion ausführen</string>
     <string name="curated_section_title">Für deine Sprache</string>
     <string name="curated_browse_all">Alle Sprachen durchsuchen</string>
     <string name="curated_suggest_model">Schlage ein Modell für deine Sprache vor</string>

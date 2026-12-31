@@ -102,11 +102,14 @@ object AppNavigation {
     /** TASK-994.2: the personal-dictionary page (maintainer trial 2026-11-14). */
     const val SUBPAGE_KEY_DICTIONARY = "dictionary"
 
+    /** TASK-1125 tranche 6: the entity-chips settings page (the N>=2 subpage rule). */
+    const val SUBPAGE_KEY_ENTITY_CHIPS = "entity_chips"
+
     /** Settings sections reachable by key (single source for parser + UI). */
     val SECTION_KEYS = setOf("transcription", "appearance", "advanced", "feedback")
 
     /** Settings sub-pages reachable by key. */
-    val SUBPAGE_KEYS = setOf("icon_picker", "prompt", "per_app", SUBPAGE_KEY_EXPORT, "speaker", "performance", "automation", SUBPAGE_KEY_VOICE_NOTES, SUBPAGE_KEY_BACKUP, SUBPAGE_KEY_DICTIONARY)
+    val SUBPAGE_KEYS = setOf("icon_picker", "prompt", "per_app", SUBPAGE_KEY_EXPORT, "speaker", "performance", "automation", SUBPAGE_KEY_VOICE_NOTES, SUBPAGE_KEY_BACKUP, SUBPAGE_KEY_DICTIONARY, SUBPAGE_KEY_ENTITY_CHIPS)
 
     /**
      * TASK-632: Settings ROWS reachable by key (the deep-link targets one

@@ -219,6 +219,7 @@ class SettingsSearchRegistryTest {
                 SettingsSearchId.SUMMARIZE,
                 // TASK-994: the personal-dictionary card, unconditional.
                 SettingsSearchId.KEYWORD_BIASING,
+                SettingsSearchId.ENTITY_CHIPS,
                 SettingsSearchId.DIARIZATION_HUB,
                 SettingsSearchId.AUTO_COPY,
                 SettingsSearchId.READING_MODE,
@@ -254,6 +255,7 @@ class SettingsSearchRegistryTest {
                 SettingsSearchId.REFINEMENT,
                 // TASK-994: the dictionary card stays without Gemma too.
                 SettingsSearchId.KEYWORD_BIASING,
+                SettingsSearchId.ENTITY_CHIPS,
                 SettingsSearchId.DIARIZATION_HUB,
                 SettingsSearchId.AUTO_COPY,
                 SettingsSearchId.READING_MODE,
@@ -285,6 +287,7 @@ class SettingsSearchRegistryTest {
                 //  vocabulary rides the hub, state-gated.)
                 SettingsSearchId.DEFAULT_PROMPT,
                 SettingsSearchId.KEYWORD_BIASING,
+                SettingsSearchId.ENTITY_CHIPS,
                 SettingsSearchId.DIARIZATION_HUB,
                 SettingsSearchId.AUTO_COPY,
                 SettingsSearchId.READING_MODE,

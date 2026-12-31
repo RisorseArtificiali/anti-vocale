@@ -584,6 +584,12 @@ class SettingsViewModel @Inject constructor(
     private val _speakerIdEnabled = MutableStateFlow(PreferencesManager.DEFAULT_SPEAKER_ID_ENABLED)
     val speakerIdEnabled: StateFlow<Boolean> = _speakerIdEnabled.asStateFlow()
 
+    // TASK-1125 tranche 6: the entity-chips master switch (default off).
+    // The History tab and the subpage both read this one StateFlow, so a
+    // write from either surface is visible to both.
+    private val _entityChipsEnabled = MutableStateFlow(PreferencesManager.DEFAULT_ENTITY_CHIPS_ENABLED)
+    val entityChipsEnabled: StateFlow<Boolean> = _entityChipsEnabled.asStateFlow()
+
     private val _speakerIdentities = MutableStateFlow<List<SpeakerIdentity>>(emptyList())
     val speakerIdentities: StateFlow<List<SpeakerIdentity>> = _speakerIdentities.asStateFlow()
 
@@ -1136,6 +1142,10 @@ class SettingsViewModel @Inject constructor(
                 if (it) refreshSpeakerIdentities()
             }
         }
+        // TASK-1125 tranche 6: the entity-chips master switch.
+        viewModelScope.launch {
+            preferencesManager.entityChipsEnabled.collect { _entityChipsEnabled.value = it }
+        }
         // TASK-932 (GH #176): availability has THREE inputs, and all are
         // collected: the backend selection, the refine-model pin, and the
         // installed set (any install or uninstall re-probes; the TASK-603
@@ -1603,6 +1613,11 @@ class SettingsViewModel @Inject constructor(
 
     fun saveSignatureEnabled(enabled: Boolean) {
         viewModelScope.launch { preferencesManager.saveSignatureEnabled(enabled) }
+    }
+
+    /** TASK-1125 tranche 6: see [entityChipsEnabled]. */
+    fun saveEntityChipsEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferencesManager.saveEntityChipsEnabled(enabled) }
     }
 
     fun saveKeywordBiasing(terms: String) {

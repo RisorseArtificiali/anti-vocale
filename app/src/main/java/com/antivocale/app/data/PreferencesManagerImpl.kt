@@ -233,6 +233,7 @@ class PreferencesManagerImpl(
         private val REMOTE_OMNIVOICE_MODEL = stringPreferencesKey("remote_omnivoice_model")
         private val COMPACT_RESULT_ACTIONS = booleanPreferencesKey("compact_result_actions")
         private val LANGUAGE_CHIP_ENABLED = booleanPreferencesKey("language_chip_enabled")
+        private val ENTITY_CHIPS_ENABLED = booleanPreferencesKey("entity_chips_enabled")
         private val PARTIAL_TRANSCRIPTION_TEXT = stringPreferencesKey("partial_transcription_text")
         private val PARTIAL_TRANSCRIPTION_TIMESTAMP = longPreferencesKey("partial_transcription_timestamp")
         private val EXTERNAL_MODELS_JSON = stringPreferencesKey("external_models_json")
@@ -332,6 +333,7 @@ class PreferencesManagerImpl(
         val remoteOmnivoiceModel: String = PreferencesManager.DEFAULT_REMOTE_OMNIVOICE_MODEL,
         val compactResultActions: Boolean = PreferencesManager.DEFAULT_COMPACT_RESULT_ACTIONS,
         val languageChipEnabled: Boolean = PreferencesManager.DEFAULT_LANGUAGE_CHIP_ENABLED,
+        val entityChipsEnabled: Boolean = PreferencesManager.DEFAULT_ENTITY_CHIPS_ENABLED,
         val externalModelsJson: String? = null,
         val wipedRepairDeadSources: Set<String> = emptySet(),
         val scheduledFoldersJson: String? = null,
@@ -436,6 +438,7 @@ class PreferencesManagerImpl(
             ?: PreferencesManager.DEFAULT_REMOTE_OMNIVOICE_MODEL,
         compactResultActions = this[COMPACT_RESULT_ACTIONS] ?: PreferencesManager.DEFAULT_COMPACT_RESULT_ACTIONS,
         languageChipEnabled = this[LANGUAGE_CHIP_ENABLED] ?: PreferencesManager.DEFAULT_LANGUAGE_CHIP_ENABLED,
+        entityChipsEnabled = this[ENTITY_CHIPS_ENABLED] ?: PreferencesManager.DEFAULT_ENTITY_CHIPS_ENABLED,
         externalModelsJson = this[EXTERNAL_MODELS_JSON],
         wipedRepairDeadSources = this[WIPED_REPAIR_DEAD_SOURCES] ?: emptySet(),
         scheduledFoldersJson = this[SCHEDULED_FOLDERS_JSON],
@@ -1694,6 +1697,15 @@ class PreferencesManagerImpl(
             cached = { cache.get().compactResultActions })
     override val languageChipEnabled: Flow<Boolean> = prefFlow(LANGUAGE_CHIP_ENABLED, default = PreferencesManager.DEFAULT_LANGUAGE_CHIP_ENABLED,
             cached = { cache.get().languageChipEnabled })
+    override val entityChipsEnabled: Flow<Boolean> = prefFlow(ENTITY_CHIPS_ENABLED, default = PreferencesManager.DEFAULT_ENTITY_CHIPS_ENABLED,
+            cached = { cache.get().entityChipsEnabled })
+
+    override suspend fun saveEntityChipsEnabled(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[ENTITY_CHIPS_ENABLED] = enabled
+        }
+        cache.updateAndGet { it.copy(entityChipsEnabled = enabled) }
+    }
 
     override suspend fun saveCompactResultActions(enabled: Boolean) {
         dataStore.edit { preferences ->

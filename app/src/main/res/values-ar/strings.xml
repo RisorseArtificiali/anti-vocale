@@ -1088,6 +1088,20 @@
     <string name="voices_dialog_body">يُعاد تفريغ الصوت مع الاحتفاظ بحد أقصى بهذا العدد من المتحدثين. مفيد عندما خرج العدد خاطئاً.</string>
     <string name="identify_speakers">تحديد المتحدثين</string>
     <string name="identify_speakers_started">إعادة التشغيل مع تحديد المتحدثين…</string>
+    <!-- TASK-1125 tranche 6: the entity chips (History row actions). -->
+    <string name="entity_chips_title">إجراءات النص</string>
+    <string name="entity_chips_summary">التواريخ وأرقام الهواتف والبريد والروابط في النصوص المنقولة تصبح أزرارًا مع إجراء</string>
+    <string name="entity_chips_master_title">اقترح إجراءات</string>
+    <string name="entity_chips_master_description">إظهار أزرار مع إجراء بجانب النصوص المنقولة: أحداث التقويم، والمكالمات، والبريد، والروابط</string>
+    <string name="entity_chips_on_device_note">كل شيء يحدث على الهاتف: النص لا يترك الجهاز أبدًا</string>
+    <string name="entity_chips_italian_only_note">التواريخ والأوقات تُعرف حاليًا بالإيطالية فقط</string>
+    <string name="entity_chips_calendar_a11y">إضافة إلى التقويم: %1$s</string>
+    <string name="entity_chips_map_a11y">عرض على الخريطة: %1$s</string>
+    <string name="entity_chips_call_a11y">اتصال بـ %1$s</string>
+    <string name="entity_chips_email_a11y">كتابة بريد إلى %1$s</string>
+    <string name="entity_chips_url_a11y">فتح الرابط %1$s</string>
+    <string name="entity_chips_more_a11y">إظهار الإجراءات الأخرى (%1$d)</string>
+    <string name="entity_chips_no_app_toast">لا يوجد تطبيق يمكنه تنفيذ هذا الإجراء</string>
     <string name="curated_section_title">حسب لغتك</string>
     <string name="curated_browse_all">استعراض جميع اللغات</string>
     <string name="curated_suggest_model">اقترح نموذجًا للغتك</string>

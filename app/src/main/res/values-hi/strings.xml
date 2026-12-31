@@ -1282,6 +1282,20 @@
     <string name="voices_dialog_body">ऑडियो फिर से ट्रांसक्रिप्ट होगा और अधिकतम इतने वक्ताओं को बनाए रखेगा। जब गिनती गलत आई हो तब उपयोगी।</string>
     <string name="identify_speakers">वक्ताओं की पहचान करें</string>
     <string name="identify_speakers_started">वक्ता पहचान के साथ पुनः शुरू…</string>
+    <!-- TASK-1125 tranche 6: the entity chips (History row actions). -->
+    <string name="entity_chips_title">टेक्स्ट क्रियाएँ</string>
+    <string name="entity_chips_summary">ट्रांसक्रिप्ट की तारीखें, फ़ोन नंबर, ईमेल और लिंक क्रिया वाले चिप बन जाते हैं</string>
+    <string name="entity_chips_master_title">क्रियाएँ सुझाएँ</string>
+    <string name="entity_chips_master_description">ट्रांसक्रिप्ट के बगल में क्रिया वाले चिप दिखाएँ: कैलेंडर इवेंट, कॉल, ईमेल और लिंक</string>
+    <string name="entity_chips_on_device_note">सब कुछ फ़ोन पर होता है: टेक्स्ट कभी डिवाइस से बाहर नहीं जाता</string>
+    <string name="entity_chips_italian_only_note">तारीख और समय फ़िलहाल केवल इतालवी में पहचाने जाते हैं</string>
+    <string name="entity_chips_calendar_a11y">कैलेंडर में जोड़ें: %1$s</string>
+    <string name="entity_chips_map_a11y">नक्शे पर दिखाएँ: %1$s</string>
+    <string name="entity_chips_call_a11y">%1$s पर कॉल करें</string>
+    <string name="entity_chips_email_a11y">%1$s को ईमेल लिखें</string>
+    <string name="entity_chips_url_a11y">लिंक %1$s खोलें</string>
+    <string name="entity_chips_more_a11y">बाकी %1$d क्रियाएँ दिखाएँ</string>
+    <string name="entity_chips_no_app_toast">कोई ऐप यह क्रिया नहीं कर सकती</string>
     <string name="curated_section_title">आपकी भाषा के लिए</string>
     <string name="curated_browse_all">सभी भाषाएँ देखें</string>
     <string name="curated_suggest_model">अपनी भाषा के लिए मॉडल सुझाएँ</string>

@@ -1295,6 +1295,20 @@
     <string name="voices_dialog_body">האודיו יתומלל מחדש תוך שמירה על לכל היותר מספר הדוברים הזה. שימושי כשהספירה יצאה שגויה.</string>
     <string name="identify_speakers">זיהוי דוברים</string>
     <string name="identify_speakers_started">מפעיל מחדש עם זיהוי דוברים…</string>
+    <!-- TASK-1125 tranche 6: the entity chips (History row actions). -->
+    <string name="entity_chips_title">פעולות בטקסט</string>
+    <string name="entity_chips_summary">תאריכים, מספרי טלפון, אימיילים וקישורים בתמלילים הופכים לצ\'יפים עם פעולה</string>
+    <string name="entity_chips_master_title">הצע פעולות</string>
+    <string name="entity_chips_master_description">הצגת צ\'יפים עם פעולה לצד התמלילים: אירועים ביומן, שיחות, אימיילים וקישורים</string>
+    <string name="entity_chips_on_device_note">הכול מתרחש בטלפון: הטקסט לעולם לא עוזב את המכשיר</string>
+    <string name="entity_chips_italian_only_note">תאריכים ושעות מזוהים כרגע באיטלקית בלבד</string>
+    <string name="entity_chips_calendar_a11y">הוספה ליומן: %1$s</string>
+    <string name="entity_chips_map_a11y">הצגה במפה: %1$s</string>
+    <string name="entity_chips_call_a11y">התקשרות אל %1$s</string>
+    <string name="entity_chips_email_a11y">כתיבת אימייל אל %1$s</string>
+    <string name="entity_chips_url_a11y">פתיחת הקישור %1$s</string>
+    <string name="entity_chips_more_a11y">הצגת %1$d הפעולות האחרות</string>
+    <string name="entity_chips_no_app_toast">אין אפליקציה שיכולה לבצע פעולה זו</string>
     <string name="curated_section_title">עבור השפה שלך</string>
     <string name="curated_browse_all">עיין בכל השפות</string>
     <string name="curated_suggest_model">הצע מודל עבור השפה שלך</string>

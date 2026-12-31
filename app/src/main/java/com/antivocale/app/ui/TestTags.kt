@@ -60,6 +60,10 @@ object TestTags {
     const val HISTORY_IDENTIFY_SPEAKERS = "history_identify_speakers_%s"
     const val SPEAKER_SENSITIVITY_CHIP = "speaker_sensitivity_%s"
 
+    /** TASK-1125 tranche 6: the entity chips (the row's taskId, then the
+     *  chip's zero-based visible index, "+N" included). */
+    const val HISTORY_ENTITY_CHIP = "history_entity_chip_%s_%d"
+
     /**
      * TASK-1159 slice E: the onboarding tour's card and its controls. The
      * tour step lives in composable-local state (MainScreen), so no op can
@@ -86,6 +90,7 @@ object TestTags {
     fun modelCard(entryId: String, variantName: String) = MODEL_CARD.format(entryId, variantName)
     fun historyVoicesChip(taskId: String) = HISTORY_VOICES_CHIP.format(taskId)
     fun historyIdentifySpeakers(taskId: String) = HISTORY_IDENTIFY_SPEAKERS.format(taskId)
+    fun historyEntityChip(taskId: String, index: Int) = HISTORY_ENTITY_CHIP.format(taskId, index)
     fun speakerSensitivityChip(stepName: String) = SPEAKER_SENSITIVITY_CHIP.format(stepName)
 
     /** The formatted tour tags for [stepKey], a TourStep reveal key. */
