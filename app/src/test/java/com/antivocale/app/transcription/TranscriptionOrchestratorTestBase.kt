@@ -302,6 +302,9 @@ abstract class TranscriptionOrchestratorTestBase {
      */
     protected fun stubStreamingBackend(id: String, name: String): TranscriptionBackend =
         mockk<TranscriptionBackend>(relaxed = true) {
+                // TASK-1409 A2: a relaxed mockk fabricates a child mock for the nullable
+                // gate; the interface default (no per-file gate) must hold.
+                every { fileLanguageGate } returns null
             every { this@mockk.id } returns id
             every { isReady() } returns true
             every { isAudioSupported() } returns true

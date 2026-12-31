@@ -70,6 +70,10 @@ class BenchmarkViewModelExecLaneTest : ViewModelTeardownTest() {
 
     /** The llm backend instance the route must resolve (relaxed: id only). */
     private val llmBackend = mockk<TranscriptionBackend>(relaxed = true) {
+            // TASK-1409 A2: a relaxed mockk fabricates a child mock for the nullable
+            // gate; the interface default (no per-file gate) must hold.
+            every { fileLanguageGate } returns null
+
         every { id } returns "llm"
     }
 

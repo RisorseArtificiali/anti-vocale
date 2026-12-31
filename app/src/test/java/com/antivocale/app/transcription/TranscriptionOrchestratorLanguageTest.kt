@@ -170,6 +170,9 @@ class TranscriptionOrchestratorLanguageTest : TranscriptionOrchestratorTestBase(
      */
     private fun warmBackend(dir: File, residentLanguage: String): TranscriptionBackend =
         mockk<TranscriptionBackend>(relaxed = true) {
+                // TASK-1409 A2: a relaxed mockk fabricates a child mock for the nullable
+                // gate; the interface default (no per-file gate) must hold.
+                every { fileLanguageGate } returns null
             every { id } returns BuiltInBackendIds.WHISPER
             every { isReady() } returns true
             every { getModelPath() } returns dir.absolutePath

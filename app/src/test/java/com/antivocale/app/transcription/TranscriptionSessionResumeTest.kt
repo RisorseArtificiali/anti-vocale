@@ -403,6 +403,10 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
     @Test
     fun `a non conditioning backend engages its session with auto despite the pinned preference`() = runTest {
         val gigaam = mockk<TranscriptionBackend>(relaxed = true) {
+                // TASK-1409 A2: a relaxed mockk fabricates a child mock for the nullable
+                // gate; the interface default (no per-file gate) must hold.
+                every { fileLanguageGate } returns null
+
             every { id } returns BuiltInBackendIds.GIGAAM
             every { isReady() } returns true
             every { isAudioSupported() } returns true
@@ -1769,6 +1773,10 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
         stubStream()
         lastStreamOffset = -1L
         val parakeet = mockk<TranscriptionBackend>(relaxed = true) {
+                // TASK-1409 A2: a relaxed mockk fabricates a child mock for the nullable
+                // gate; the interface default (no per-file gate) must hold.
+                every { fileLanguageGate } returns null
+
             every { id } returns "parakeet"
             every { isReady() } returns true
             every { isAudioSupported() } returns true

@@ -202,8 +202,23 @@ class TranscriptionErrorMappingTest {
             notInitMsg != modelMsg)
     }
 
-    // ---- isNoModelConfiguredError type-based detection ----
+    // ---- TASK-1409 A2 (review): the typed language verdict renders names ----
 
+    @Test
+    fun `LanguageNotAvailable renders the language names, not the raw codes`() {
+        val msg = TranscriptionOrchestrator.userFacingErrorMessage(
+            context,
+            TranscriptionException.LanguageNotAvailable("de", listOf("en", "es", "it", "pt")))
+        // The template's slots carry the display names (Robolectric's default
+        // locale is en-US: "German", not "de"), and no raw code survives.
+        assertEquals(
+            msg,
+            context.getString(R.string.tinyasr_language_not_available, "German",
+                "English, Spanish, Italian, Portuguese"))
+        assertTrue(!msg.contains(" de:") && !msg.contains(" de,"))
+    }
+
+    // ---- isNoModelConfiguredError type-based detection ----
     @Test
     fun `isNoModelConfiguredError returns true for NotInitialized`() {
         assertTrue(TranscriptionOrchestrator.isNoModelConfiguredError(

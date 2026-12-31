@@ -120,6 +120,10 @@ class TranscriptionOrchestratorHealedPathDriftTest : TranscriptionOrchestratorTe
         val smallDir = stageCatalogVariantDir(context, BuiltInBackendIds.WHISPER, "small")
         delegateSetActiveBackendToRealBackend(healthyDir = smallDir)
         val whisper = mockk<TranscriptionBackend>(relaxed = true) {
+                // TASK-1409 A2: a relaxed mockk fabricates a child mock for the nullable
+                // gate; the interface default (no per-file gate) must hold.
+                every { fileLanguageGate } returns null
+
             every { id } returns BuiltInBackendIds.WHISPER
             every { isReady() } returns true
             every { isAudioSupported() } returns true
@@ -199,6 +203,10 @@ class TranscriptionOrchestratorHealedPathDriftTest : TranscriptionOrchestratorTe
         val smallDir = stageCatalogVariantDir(context, BuiltInBackendIds.WHISPER, "small")
         delegateSetActiveBackendToRealBackend(healthyDir = smallDir)
         val whisper = mockk<TranscriptionBackend>(relaxed = true) {
+                // TASK-1409 A2: a relaxed mockk fabricates a child mock for the nullable
+                // gate; the interface default (no per-file gate) must hold.
+                every { fileLanguageGate } returns null
+
             every { id } returns BuiltInBackendIds.WHISPER
             every { isReady() } returns true
             every { isAudioSupported() } returns true
@@ -242,6 +250,10 @@ class TranscriptionOrchestratorHealedPathDriftTest : TranscriptionOrchestratorTe
         val turboDir = stageCatalogVariantDir(context, BuiltInBackendIds.WHISPER, "turbo")
         delegateSetActiveBackendToRealBackend(healthyDir = turboDir)
         val whisper = mockk<TranscriptionBackend>(relaxed = true) {
+                // TASK-1409 A2: a relaxed mockk fabricates a child mock for the nullable
+                // gate; the interface default (no per-file gate) must hold.
+                every { fileLanguageGate } returns null
+
             every { id } returns BuiltInBackendIds.WHISPER
             every { isReady() } returns true
             every { isAudioSupported() } returns true
@@ -308,6 +320,10 @@ class TranscriptionOrchestratorHealedPathDriftTest : TranscriptionOrchestratorTe
         val resolvedDir = stageCatalogVariantDir(context, BuiltInBackendIds.WHISTLE, "v1")
         coEvery { backendManager.setActiveBackend(any(), any(), any()) } coAnswers { Result.success(Unit) }
         val whistle = mockk<TranscriptionBackend>(relaxed = true) {
+                // TASK-1409 A2: a relaxed mockk fabricates a child mock for the nullable
+                // gate; the interface default (no per-file gate) must hold.
+                every { fileLanguageGate } returns null
+
             every { id } returns BuiltInBackendIds.WHISTLE
             every { isReady() } returns true
             every { isAudioSupported() } returns true

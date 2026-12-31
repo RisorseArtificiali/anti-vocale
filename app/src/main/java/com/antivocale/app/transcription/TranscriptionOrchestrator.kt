@@ -7,6 +7,7 @@ import com.antivocale.app.R
 import com.antivocale.app.ui.AppNavigation
 import com.antivocale.app.manager.EngineWedgeTimeoutException
 import com.antivocale.app.util.DecodedOfTotalFormat
+import com.antivocale.app.util.LanguageNames
 import com.antivocale.app.util.SubtitleParser
 import com.antivocale.app.util.onFailureRethrowingCancel
 import com.antivocale.app.audio.AudioDurationPolicy
@@ -223,11 +224,18 @@ class TranscriptionOrchestrator @Inject constructor(
                 // wrong-language class must never read as silence (the
                 // 1408 spike: Italian audio under language=en returned no
                 // text and no error).
-                is TranscriptionException.LanguageNotAvailable ->
+                is TranscriptionException.LanguageNotAvailable -> {
+                    // TASK-1409 A2 (review): the payload codes render as the
+                    // language names in the app's language, through the ONE
+                    // display-name owner the picker and the chips use.
+                    val uiLocale = context.resources.configuration.locales[0]
                     context.getString(
                         R.string.tinyasr_language_not_available,
-                        error.language,
-                        error.packLanguages.joinToString(", "))
+                        LanguageNames.displayNameIn(error.language, uiLocale),
+                        error.packLanguages.joinToString(", ") {
+                            LanguageNames.displayNameIn(it, uiLocale)
+                        })
+                }
                 is TranscriptionException.EmptyTranscriptLanguageSuspect ->
                     context.getString(R.string.tinyasr_no_text_check_language)
                 // TASK-681: the LAN-offload failure classes; each carries its
@@ -2705,6 +2713,22 @@ class TranscriptionOrchestrator @Inject constructor(
         if (!hasBackend || !backendReady || backendMismatch || variantMismatch || languageMismatch || remoteResync) {
             Log.i(TAG, "Backend needs (re)load (hasBackend=$hasBackend, ready=$backendReady, active=$activeBackendId, preferred=$preferredBackendId, variantMismatch=$variantMismatch, languageMismatch=$languageMismatch, remoteResync=$remoteResync)")
 
+            // TASK-1409 A2 (review): the TinyASR pin-not-covered refusal
+            // lands BEFORE the unload. The loader answers the same typed
+            // verdict after the load dispatch, so failing here first keeps
+            // the warm engine resident (its "before any backend is
+            // displaced" promise, which the unload-first order broke).
+            // The verdict is computed ONCE and handed to the loader (a
+            // plain pass-through: null = covered, one evaluation per load).
+            var tinyasrRefusal: TranscriptionException.LanguageNotAvailable? = null
+            if (preferredBackendId == BuiltInBackendIds.TINYASR) {
+                tinyasrRefusal = tinyasrPinRefusal(context, languageOverride)
+                tinyasrRefusal?.let { refusal ->
+                    Log.i(TAG, "TinyASR pin not covered (${refusal.language}); refusing before displacing the warm backend")
+                    return Result.failure(refusal)
+                }
+            }
+
             if (hasBackend) {
                 Log.i(TAG, "Unloading previous backend: $activeBackendId")
                 backendManager.unloadActiveBackend()
@@ -2730,7 +2754,10 @@ class TranscriptionOrchestrator @Inject constructor(
                 // TASK-1409: the tinyasr arm is NAMED for the same reason
                 // whistle's is: the registry fallthrough would build a
                 // sherpa DIRECTORY config for a three-file own-engine pack.
-                BuiltInBackendIds.TINYASR -> loadTinyAsrBackend(context, languageOverride, onSiblingSwitch)
+                BuiltInBackendIds.TINYASR -> loadTinyAsrBackend(
+                    context, languageOverride, onSiblingSwitch,
+                    // The pre-unload gate's verdict, already evaluated once.
+                    tinyasrRefusal)
                 // The LLM backend ("llm") stores its model in the generic preference.
                 LlmTranscriptionBackend.BACKEND_ID -> loadLlmBackend(context, onSiblingSwitch)
                 // TASK-1164 slice 2, the NAMED load arm (kept deliberately:
@@ -2944,6 +2971,31 @@ class TranscriptionOrchestrator @Inject constructor(
     }
 
     /**
+     * TASK-1409 A2 (review): the typed pin-not-covered verdict for the
+     * TinyASR entry, resolved WITHOUT touching any backend. Both refusal
+     * arms share it: the loader (before any load) and ensureBackendLoaded's
+     * reload branch, which used to unload the warm engine first and only
+     * then hit the loader's typed verdict, breaking the "before any backend
+     * is displaced" promise. Null when no pin is set, the entry is absent,
+     * or the pack covers the pin.
+     */
+    private suspend fun tinyasrPinRefusal(
+        context: Context,
+        languageOverride: String?,
+    ): TranscriptionException.LanguageNotAvailable? {
+        val entry = BundledCatalog.byId(BuiltInBackendIds.TINYASR) ?: return null
+        val language = resolveEntryLanguage(context, entry, languageOverride)
+        if (language.isBlank()) return null
+        val descriptor = backendRegistry.byBackendId(BuiltInBackendIds.TINYASR)
+        val savedDir = descriptor?.modelPathFlow(preferencesManager)?.first()
+        val packLanguages = entry.languagesFor(entry.variantForSavedPath(savedDir))
+        if (!TinyAsrLanguageChoice.isCovered(language, packLanguages)) {
+            return TranscriptionException.LanguageNotAvailable(language, packLanguages)
+        }
+        return null
+    }
+
+    /**
      * TASK-1409: the TinyASR loader, the whistle shape. The saved path is
      * the variant DIR; the three UNPACKED file names (asr pack, Silero
      * VAD, tinylid) are CATALOG DATA derived ONCE by the config's own
@@ -2959,6 +3011,12 @@ class TranscriptionOrchestrator @Inject constructor(
         languageOverride: String?,
         /** TASK-909/904/1381: sibling-switch stamp (see ensureBackendLoaded). */
         onSiblingSwitch: (suspend () -> Unit)? = null,
+        /** TASK-1409 A2 (simplify): the pre-unload gate's already-evaluated
+         *  verdict, passed down so the load evaluates the refusal once.
+         *  Null = covered; a non-null verdict fails the load here. NO
+         *  default: omitting it must be a compile error, or a future
+         *  caller silently loads an uncovered pin. */
+        pinRefusal: TranscriptionException.LanguageNotAvailable?,
     ): Result<Unit> {
         val entry = BundledCatalog.byId(BuiltInBackendIds.TINYASR)
             ?: return Result.failure(TranscriptionException.NotInitialized())
@@ -2967,17 +3025,10 @@ class TranscriptionOrchestrator @Inject constructor(
         val savedDir = descriptor.modelPathFlow(preferencesManager).first()
         val variant = entry.variantForSavedPath(savedDir)
         val language = resolveEntryLanguage(context, entry, languageOverride)
-        // The pin-not-covered verdict BEFORE any load (the task's
-        // decision: same typed error as the heard-language mismatch; the
-        // catalog's variant languages are the pre-native source of the
-        // pack's coverage).
-        val packLanguages = entry.languagesFor(variant)
-        if (language.isNotBlank() &&
-            packLanguages.none { it.equals(language, ignoreCase = true) }
-        ) {
-            return Result.failure(
-                TranscriptionException.LanguageNotAvailable(language, packLanguages))
-        }
+        // The pin-not-covered verdict BEFORE any load (the task's decision:
+        // the typed error, never a silent fallback). The verdict is the
+        // ensureBackendLoaded gate's ONE evaluation, passed down.
+        pinRefusal?.let { return Result.failure(it) }
         val threads = preferencesManager.threadCount.first()
         fun configFor(dir: String): BackendConfig.TinyAsrConfig? {
             // The variant is re-derived PER DIR: the heal's sibling retry
@@ -5125,14 +5176,26 @@ class TranscriptionOrchestrator @Inject constructor(
                     // NoTranscriptionProduced FAILURE, not a blank success; the
                     // demotion aggregate must see that class too (same strong
                     // VAD rule as the success-shaped blank).
+                    // TASK-1409 A2: the language-suspect failure joins the
+                    // verdict probe: when the silence is already proven (the
+                    // VAD found no speech, or the probe rules speech out), the
+                    // honest verdict is no-speech, not the check-language
+                    // message. Without proven silence the typed suspect
+                    // stands unchanged.
                     val failure = result.exceptionOrNull()!!
-                    if (failure is TranscriptionException.NoTranscriptionProduced) {
-                        silentDecodeFailure<TranscriptionResult>(
-                            backend, failure.blankChunks ?: 1,
-                            vadEnabled && preprocessingResult.totalDurationSeconds > 0.0,
-                            noSpeech = wholeFileNoSpeech())
-                    } else {
-                        Result.failure(failure)
+                    when {
+                        failure is TranscriptionException.NoTranscriptionProduced ->
+                            silentDecodeFailure<TranscriptionResult>(
+                                backend, failure.blankChunks ?: 1,
+                                vadEnabled && preprocessingResult.totalDurationSeconds > 0.0,
+                                noSpeech = wholeFileNoSpeech())
+                        failure is TranscriptionException.EmptyTranscriptLanguageSuspect &&
+                            wholeFileNoSpeech() ->
+                            silentDecodeFailure<TranscriptionResult>(
+                                backend, 1,
+                                vadEnabled && preprocessingResult.totalDurationSeconds > 0.0,
+                                noSpeech = true)
+                        else -> Result.failure(failure)
                     }
                 }
             }
@@ -5159,7 +5222,10 @@ class TranscriptionOrchestrator @Inject constructor(
                     chunkProcessingStartTime = chunkProcessingStartTime,
                     listener = listener,
                     transcriptionStartTime = transcriptionStartTime,
-                    emitInterim = emitInterim
+                    emitInterim = emitInterim,
+                    // TASK-1409 A2: the proven-silence verdict for the
+                    // all-blank aggregate (the single-chunk arm's rule).
+                    vadFoundNoSpeech = preprocessingResult.vadFoundNoSpeech,
                 ))
         }
 
@@ -5356,7 +5422,47 @@ class TranscriptionOrchestrator @Inject constructor(
         silentModelDemoter.recordSilentDecode(backend.id, speechPresent)
     }
 
-    private fun cuesForChunk(
+        /**
+         * TASK-1409 A2 (simplify): the ONE per-file language decision both
+         * multi-group arms share, so the twins cannot diverge (the rule a
+         * future change edits once). The typed failure inside is terminal
+         * for the whole file; the caller folds it into an early return.
+         */
+        private suspend fun decideFileLanguage(
+            gate: TranscriptionBackend.FileLanguageGate,
+            chunks: List<FloatArray>,
+            sampleRate: Int,
+        ): Result<String> = gate.decide(chunks.first(), sampleRate)
+
+        /**
+         * TASK-1409 A2 (simplify): the ONE gated-decode body both arms (and
+         * their ladders and retries) share. With a gate, every feed decodes
+         * under the file's decided language; without, the plain per-call
+         * decode. Built ONCE per arm, capturing the decided language, so no
+         * call site re-states the gate/else dispatch.
+         */
+        private fun decodeFor(
+            gate: TranscriptionBackend.FileLanguageGate?,
+            backend: TranscriptionBackend,
+            decidedLanguage: String?,
+            sampleRate: Int,
+            prompt: String,
+        ): suspend (FloatArray) -> Result<TranscriptionResult> {
+            if (gate == null) {
+                return { feed: FloatArray ->
+                    backend.transcribeAudio(samples = feed, sampleRate = sampleRate, prompt = prompt)
+                }
+            }
+            val language = decidedLanguage
+                ?: throw IllegalStateException("gated decode without a decided language")
+            return { feed: FloatArray ->
+                gate.transcribeGroup(
+                    samples = feed, sampleRate = sampleRate,
+                    prompt = prompt, decidedLanguage = language)
+            }
+        }
+
+        private fun cuesForChunk(
         tokens: List<TimedToken>,
         trimmedChunkText: String,
         startMs: Long,
@@ -5396,7 +5502,12 @@ class TranscriptionOrchestrator @Inject constructor(
         chunkProcessingStartTime: Long,
         listener: TranscriptionListener,
         transcriptionStartTime: Long,
-        emitInterim: Boolean = true
+        emitInterim: Boolean = true,
+        /** TASK-1409 A2: the preprocessing VAD verdict, for the proven-silence
+         *  aggregate below (the same rule the single-chunk arm applies).
+         *  Required: the one caller passes it, so a future caller cannot
+         *  silently lose the proven-silence verdict to a default. */
+        vadFoundNoSpeech: Boolean,
     ): Result<TranscriptionResult> {
         val chunkCount = chunks.size
         Log.i(TAG, "VAD-segmented progressive path: $chunkCount segments")
@@ -5417,6 +5528,23 @@ class TranscriptionOrchestrator @Inject constructor(
         val seamFuser =
             if (backend.emitsNativeSpeakerLabels) NativeSpeakerLabelSeamFuser() else null
 
+        // TASK-1409 A2 (review): the per-file language contract. The decision
+        // is resolved ONCE on the first group and threaded to every group
+        // decode (also the ladder rungs, through decodeFor), so groups of one
+        // file cannot decode under different languages and the typed verdicts
+        // survive the per-segment failure accounting. A blank group under a
+        // decided language is a blank success (the gate answers it), never
+        // the language-suspect failure.
+        val gate = backend.fileLanguageGate
+        var fileLanguage: String? = null
+        if (gate != null && chunks.isNotEmpty()) {
+            fileLanguage = decideFileLanguage(gate, chunks, sampleRate).getOrElse { error ->
+                Log.i(TAG, "Per-file language refused (${error.message}); aborting the run")
+                return Result.failure(error)
+            }
+        }
+        val decodeGroup = decodeFor(gate, backend, fileLanguage, sampleRate, prompt)
+
         for (i in chunks.indices) {
             val segNumber = i + 1
             if (accumulatedText.isEmpty()) {
@@ -5425,8 +5553,7 @@ class TranscriptionOrchestrator @Inject constructor(
 
             // TASK-698: the chunk decode is a silent stretch (interims fire at
             // completion). TASK-699 stage 2: the run-level span covers it.
-            val firstPass =
-                backend.transcribeAudio(samples = chunks[i], sampleRate = sampleRate, prompt = prompt)
+            val firstPass = decodeGroup(chunks[i])
             val segResult = decodeWithEmptyChunkRecovery(
                 backend = backend,
                 firstPass = firstPass,
@@ -5435,6 +5562,7 @@ class TranscriptionOrchestrator @Inject constructor(
                 sampleRate = sampleRate,
                 prompt = prompt,
                 onLadderEntry = { retriedSegments++ },
+                decode = decodeGroup,
             )
             segResult.fold(
                 onSuccess = { tr ->
@@ -5515,20 +5643,34 @@ class TranscriptionOrchestrator @Inject constructor(
             }
             // TASK-622: the old message said "failed" even when every segment
             // SUCCEEDED empty, misdirecting the first debugging pass.
-            Result.failure(when {
+            when {
                 // All genuinely failed: the historical message (tests pin it).
-                failedSegments == chunkCount -> IllegalStateException("All $chunkCount segments failed to transcribe")
+                failedSegments == chunkCount -> Result.failure(
+                    IllegalStateException("All $chunkCount segments failed to transcribe"))
+                // TASK-1409 A2: proven silence keeps the no-speech message
+                // (the single-chunk arm's rule).
+                gate != null && vadFoundNoSpeech ->
+                    silentDecodeFailure(backend, blankSegments,
+                        vadRequested && audioDurationSeconds > 0,
+                        retriedChunks = retriedSegments.takeIf { it > 0 },
+                        noSpeech = true)
+                // TASK-1409 A2: under the per-file gate every blank was a
+                // blank success under a DECIDED language, so the wrong-language
+                // question was settled before any decode; all-blank answers
+                // the same typed verdict as the single-piece path.
+                gate != null -> Result.failure(
+                    TranscriptionException.EmptyTranscriptLanguageSuspect())
                 // All succeeded empty: a swallowed decode failure looks exactly
                 // like this (GH #96 semantics made it success); name it.
-                failedSegments == 0 -> BlankSegmentsException(
+                failedSegments == 0 -> Result.failure(BlankSegmentsException(
                     blankSegments,
                     "All $chunkCount segments decoded blank (${blankCause(false)})",
-                    retriedChunks = retriedSegments.takeIf { it > 0 })
-                else -> BlankSegmentsException(
+                    retriedChunks = retriedSegments.takeIf { it > 0 }))
+                else -> Result.failure(BlankSegmentsException(
                     blankSegments,
                     "All $chunkCount segments produced no text ($failedSegments failed, $blankSegments blank)",
-                    retriedChunks = retriedSegments.takeIf { it > 0 })
-            })
+                    retriedChunks = retriedSegments.takeIf { it > 0 }))
+            }
         } else {
             if (failedSegments > 0) {
                 Log.w(TAG, "Completed with $failedSegments/$chunkCount failed segments")
@@ -5618,6 +5760,22 @@ class TranscriptionOrchestrator @Inject constructor(
             batches * est
         }
 
+        // TASK-1409 A2 (review): the per-file language decision, resolved
+        // BEFORE any group dispatch (the parallel arm's decodes run
+        // concurrently, so a per-chunk read would race the first group's
+        // verdict; deciding here threads one language to every group). A
+        // typed refusal is the whole file's verdict and lands before the
+        // progress timer starts.
+        val gate = backend.fileLanguageGate
+        var fileLanguage: String? = null
+        if (gate != null && chunks.isNotEmpty()) {
+            fileLanguage = decideFileLanguage(gate, chunks, sampleRate).getOrElse { error ->
+                Log.i(TAG, "Per-file language refused (${error.message}); aborting the run")
+                return Result.failure(error)
+            }
+        }
+        val decodeGroup = decodeFor(gate, backend, fileLanguage, sampleRate, prompt)
+
         val progressTimerJob = coroutineScope.launch {
             startGlobalProgressTimer(
                 totalChunks = chunkCount,
@@ -5660,8 +5818,7 @@ class TranscriptionOrchestrator @Inject constructor(
                         // TASK-699 stage 2: the run-level span covers it (the
                         // run span lives in the caller's context; these async
                         // children are inside it).
-                        val firstPass =
-                            backend.transcribeAudio(samples = chunk, sampleRate = sampleRate, prompt = prompt)
+                        val firstPass = decodeGroup(chunk)
                         val chunkResult = decodeWithEmptyChunkRecovery(
                             backend = backend,
                             firstPass = firstPass,
@@ -5670,6 +5827,7 @@ class TranscriptionOrchestrator @Inject constructor(
                             sampleRate = sampleRate,
                             prompt = prompt,
                             onLadderEntry = { retriedChunks.incrementAndGet() },
+                            decode = decodeGroup,
                         )
                         completedChunks.incrementAndGet()
                         chunkResult
@@ -5766,7 +5924,15 @@ class TranscriptionOrchestrator @Inject constructor(
                                     Log.w(TAG, "Parallel chunk ${index + 1}: backend re-ensure failed", ensureError)
                                 })
                         }
-                        val retried = retryChunkWithGc(retryBackend, chunks[index], sampleRate, prompt)
+                        val retried = retryChunkWithGc(retryBackend, chunks[index], sampleRate, prompt,
+                            // A re-ensured backend must retry through ITS OWN
+                            // gate (a non-singleton gated backend swaps the
+                            // instance; the captured decodeGroup would keep
+                            // calling the stale gate's unloaded engine).
+                            decode = if (retryBackend !== backend)
+                                decodeFor(retryBackend.fileLanguageGate, retryBackend,
+                                    fileLanguage, sampleRate, prompt)
+                            else decodeGroup)
                         retried.fold(
                             onSuccess = { tr ->
                                 Log.i(TAG, "Parallel chunk ${index + 1} retry succeeded")
@@ -5861,10 +6027,23 @@ class TranscriptionOrchestrator @Inject constructor(
             // VAD-off runs never reach this arm with more than one chunk (a
             // chunk cap streams; no cap keeps one whole-file chunk), so only
             // the preprocessing VAD verdict can say "no speech" here.
-            silentDecodeFailure(backend, blankChunks,
-                vadSegmented && audioDurationSeconds > 0,
-                retriedChunks = retriedChunks.get().takeIf { it > 0 },
-                noSpeech = blankChunks > 0 && failedChunks == 0 && vadFoundNoSpeech)
+            when {
+                // TASK-1409 A2: under the per-file gate the language was
+                // decided before any decode; proven silence keeps the
+                // no-speech message, otherwise all-blank answers the same
+                // typed verdict as the single-piece path.
+                gate != null && failedChunks == 0 && vadFoundNoSpeech ->
+                    silentDecodeFailure(backend, blankChunks,
+                        vadSegmented && audioDurationSeconds > 0,
+                        retriedChunks = retriedChunks.get().takeIf { it > 0 },
+                        noSpeech = true)
+                gate != null && failedChunks == 0 ->
+                    Result.failure(TranscriptionException.EmptyTranscriptLanguageSuspect())
+                else -> silentDecodeFailure(backend, blankChunks,
+                    vadSegmented && audioDurationSeconds > 0,
+                    retriedChunks = retriedChunks.get().takeIf { it > 0 },
+                    noSpeech = blankChunks > 0 && failedChunks == 0 && vadFoundNoSpeech)
+            }
         } else {
             if (failedChunks > 0) {
                 Log.w(TAG, "Parallel completed with $failedChunks/$chunkCount failed chunks")
@@ -8909,6 +9088,10 @@ class TranscriptionOrchestrator @Inject constructor(
         sampleRate: Int,
         prompt: String,
         onLadderEntry: () -> Unit,
+        /** TASK-1409 A2: the gate arms pass the per-file decode (the rungs
+         *  decode under the file's decided language); null = the plain
+         *  per-call [backend.transcribeAudio]. */
+        decode: (suspend (FloatArray) -> Result<TranscriptionResult>)? = null,
     ): Result<TranscriptionResult> {
         if (!needsEmptyChunkRecovery(firstPass)) return firstPass
         onLadderEntry()
@@ -8918,7 +9101,8 @@ class TranscriptionOrchestrator @Inject constructor(
             previousChunk = chunks.getOrNull(index - 1),
             nextChunk = chunks.getOrNull(index + 1),
         ) { feed ->
-            backend.transcribeAudio(samples = feed, sampleRate = sampleRate, prompt = prompt)
+            decode?.invoke(feed)
+                ?: backend.transcribeAudio(samples = feed, sampleRate = sampleRate, prompt = prompt)
         } ?: firstPass
     }
 
@@ -8927,13 +9111,17 @@ class TranscriptionOrchestrator @Inject constructor(
         backend: TranscriptionBackend,
         samples: FloatArray,
         sampleRate: Int,
-        prompt: String
+        prompt: String,
+        /** TASK-1409 A2: the gate arms' per-file decode (see
+         *  [decodeWithEmptyChunkRecovery]). */
+        decode: (suspend (FloatArray) -> Result<TranscriptionResult>)? = null,
     ): Result<TranscriptionResult> {
         System.gc()
         delay(100)
         // TASK-698: the retry re-decodes the same chunk the wrapped first
         // pass just failed. TASK-699 stage 2: the run-level span covers it.
-        return backend.transcribeAudio(samples = samples, sampleRate = sampleRate, prompt = prompt)
+        return decode?.invoke(samples)
+            ?: backend.transcribeAudio(samples = samples, sampleRate = sampleRate, prompt = prompt)
     }
 
     // ---- Utilities ----

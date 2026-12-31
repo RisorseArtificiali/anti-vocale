@@ -54,6 +54,15 @@ object TinyAsrLanguageChoice {
         data class NotAvailable(val language: String, val packLanguages: List<String>) : Decision
     }
 
+    /**
+     * Whether [code] sits inside [packLanguages]' coverage (case-free, the
+     * trim the pin arm applies). TASK-1409 A2 (simplify): the ONE membership
+     * rule; the fast-arm eligibility gate and the loader's refusal helper
+     * ask here, so a normalization added to one site cannot miss the others.
+     */
+    fun isCovered(code: String, packLanguages: List<String>): Boolean =
+        packLanguages.any { it.equals(code.trim(), ignoreCase = true) }
+
     fun choose(
         pinned: String?,
         packLanguages: List<String>,

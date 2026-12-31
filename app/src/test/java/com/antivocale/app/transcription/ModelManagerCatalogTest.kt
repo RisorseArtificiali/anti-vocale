@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.antivocale.app.data.catalog.BundledCatalog
+import io.mockk.every
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -272,6 +273,107 @@ class ModelManagerCatalogTest {
                 SherpaModelManager.installedFastEntryId(context, null) { entryId ->
                     if (entryId == BuiltInBackendIds.WHISPER) legacyDir.absolutePath else null
                 })
+        }
+    }
+
+    // TASK-1409 A2 (review): the TinyASR fast-arm language gate. The 37MB
+    // pack wins the smallest-installed arm over every other entry, so
+    // installing it used to silently replace the fast model of anyone it
+    // cannot serve: a German preview through tinylid's typed refusal. The
+    // rule: TinyASR is a fast-arm candidate only when the language
+    // preference is a concrete pin its pack covers; auto/system (and the
+    // phone sentinel, whose locale is not readable in the resolver) never
+    // qualify. Every other entry is unconditionally eligible.
+
+    /** The tinyasr variant dir with the UNPACKED names (the gate's vocabulary). */
+    private fun installTinyAsrPack() {
+        val entry = BundledCatalog.byId(BuiltInBackendIds.TINYASR)!!
+        val variant = entry.defaultVariant
+        val dir = File(context.filesDir, "tinyasr/${variant.dirName}")
+        com.antivocale.app.data.download.CatalogGunzip.requiredFileNames(variant).forEach { name ->
+            val f = File(dir, name)
+            f.parentFile?.mkdirs()
+            // The .onnx gets the protobuf first byte, the shape the structural
+            // validator accepts (the shared fixture convention).
+            if (name.endsWith(".onnx")) {
+                f.writeBytes(ByteArray(2048).also { it[0] = 0x08 })
+            } else {
+                f.writeText("mock-model-bytes")
+            }
+        }
+    }
+
+    private fun preferencesWithLanguage(language: String): com.antivocale.app.data.PreferencesManager =
+        io.mockk.mockk(relaxed = true) {
+            every { transcriptionLanguage } returns kotlinx.coroutines.flow.flowOf(language)
+            // The overload's per-entry saved-path probe walks every candidate's
+            // flow; a relaxed-mock Flow explodes on first() (the modelPath trap).
+            every { sherpaModelPath(any()) } returns kotlinx.coroutines.flow.flowOf(null)
+        }
+
+    @Test
+    fun `tinyasr with a covered pin is the fast arm over a bigger install`() {
+        installVariant(BuiltInBackendIds.WHISPER, "sherpa-onnx-whisper-small", "whisper")
+        installTinyAsrPack()
+        // Sanity pin on the staging itself: the unpacked pack must satisfy
+        // the manager's dir validity, or the resolver probe below lies.
+        val staged = File(context.filesDir, "tinyasr/${BundledCatalog.byId(BuiltInBackendIds.TINYASR)!!.defaultVariant.dirName}")
+        assertTrue(
+            "staged tinyasr dir must validate: " +
+                SherpaModelManager.of(BuiltInBackendIds.TINYASR).validModelDirNames,
+            SherpaModelManager.of(BuiltInBackendIds.TINYASR).isValidModelPath(staged.absolutePath))
+        kotlinx.coroutines.runBlocking {
+            assertEquals(
+                BuiltInBackendIds.TINYASR,
+                SherpaModelManager.installedFastEntryId(
+                    context, null, preferencesWithLanguage("it")))
+        }
+    }
+
+    @Test
+    fun `tinyasr with an uncovered pin never takes the fast arm`() {
+        installVariant(BuiltInBackendIds.WHISPER, "sherpa-onnx-whisper-small", "whisper")
+        installTinyAsrPack()
+        kotlinx.coroutines.runBlocking {
+            assertEquals(
+                BuiltInBackendIds.WHISPER,
+                SherpaModelManager.installedFastEntryId(
+                    context, null, preferencesWithLanguage("de")))
+        }
+    }
+
+    @Test
+    fun `tinyasr in auto never takes the fast arm`() {
+        installVariant(BuiltInBackendIds.WHISPER, "sherpa-onnx-whisper-small", "whisper")
+        installTinyAsrPack()
+        kotlinx.coroutines.runBlocking {
+            assertEquals(
+                BuiltInBackendIds.WHISPER,
+                SherpaModelManager.installedFastEntryId(
+                    context, null, preferencesWithLanguage("")))
+            assertEquals(
+                BuiltInBackendIds.WHISPER,
+                SherpaModelManager.installedFastEntryId(
+                    context, null, preferencesWithLanguage("auto")))
+            assertEquals(
+                BuiltInBackendIds.WHISPER,
+                SherpaModelManager.installedFastEntryId(
+                    context, null, preferencesWithLanguage("phone")))
+        }
+    }
+
+    @Test
+    fun `tinyasr is the smallest install and the only fast arm only under its covered pin`() {
+        // The two-model shape from the review: TinyASR alone installed must
+        // not become the fast arm for audio it would refuse.
+        installTinyAsrPack()
+        kotlinx.coroutines.runBlocking {
+            assertNull(SherpaModelManager.installedFastEntryId(
+                context, null, preferencesWithLanguage("de")))
+            assertEquals(
+                BuiltInBackendIds.TINYASR,
+                SherpaModelManager.installedFastEntryId(
+                    context, null, preferencesWithLanguage("pt")))
         }
     }
 }

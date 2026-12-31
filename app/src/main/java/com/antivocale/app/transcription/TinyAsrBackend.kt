@@ -171,29 +171,105 @@ class TinyAsrBackend @Inject internal constructor(
         samples: FloatArray,
         sampleRate: Int,
         prompt: String,
+    ): Result<TranscriptionResult> = transcribeWithLanguage(samples, sampleRate, prompt, null)
+
+    /**
+     * TASK-1409 A2 (review): the per-file language contract. [decide] runs
+     * the ONE per-file policy on the first group's samples and answers the
+     * engine language (or the typed refusal, terminal for the whole file);
+     * [transcribeGroup] decodes a group under the already-decided language
+     * (no tinylid) and answers a BLANK success on an empty decode, the same
+     * convention every other engine's blank group carries.
+     */
+    override val fileLanguageGate: TranscriptionBackend.FileLanguageGate =
+        object : TranscriptionBackend.FileLanguageGate {
+            override suspend fun decide(
+                samples: FloatArray,
+                sampleRate: Int,
+            ): Result<String> = transcribeMutex.withLock {
+                keepAlive.withWork {
+                    // The owner discipline: readiness and the language
+                    // identity read INSIDE the bracket (the whistle rule;
+                    // an unload landing after these reads waits here).
+                    if (packDir == null) {
+                        return@withWork Result.failure(TranscriptionException.NotInitialized())
+                    }
+                    val identity = languageIdentity
+                    val decision = withContext(Dispatchers.IO) { chooseLanguage(samples, identity) }
+                    when (decision) {
+                        is TinyAsrLanguageChoice.Decision.NotAvailable -> Result.failure(
+                            TranscriptionException.LanguageNotAvailable(
+                                decision.language, decision.packLanguages))
+                        is TinyAsrLanguageChoice.Decision.Use -> Result.success(decision.language)
+                    }
+                }
+            }
+
+            override suspend fun transcribeGroup(
+                samples: FloatArray,
+                sampleRate: Int,
+                prompt: String,
+                decidedLanguage: String,
+            ): Result<TranscriptionResult> =
+                transcribeWithLanguage(samples, sampleRate, prompt, decidedLanguage)
+        }
+
+    /**
+     * The ONE decode body behind [transcribeAudio] and the gate's
+     * [fileLanguageGate]. [decidedLanguage] null = the per-call policy
+     * (identity read beside the packDir check, the whistle rule; an empty
+     * decode is the typed suspect); non-null = the file's decided language
+     * (no tinylid; an empty decode is a blank success).
+     */
+    private suspend fun transcribeWithLanguage(
+        samples: FloatArray,
+        sampleRate: Int,
+        prompt: String,
+        decidedLanguage: String?,
     ): Result<TranscriptionResult> = transcribeMutex.withLock {
         keepAlive.withWork {
             // The owner discipline: the readiness gate and the language
             // read belong INSIDE the bracket (the whistle review's rule);
             // an unload landing after this read waits for THIS bracket.
+            // The identity is captured HERE, before the dispatcher hops
+            // below: unload() clears it without this mutex, and a read
+            // after the hop could observe the reset (the whistle shape).
             if (packDir == null) {
                 return@withWork Result.failure(TranscriptionException.NotInitialized())
             }
-            val decision = withContext(Dispatchers.IO) { chooseLanguage(samples) }
-            val language = when (decision) {
-                is TinyAsrLanguageChoice.Decision.NotAvailable ->
-                    return@withWork Result.failure(
-                        TranscriptionException.LanguageNotAvailable(
-                            decision.language, decision.packLanguages))
-                is TinyAsrLanguageChoice.Decision.Use -> decision.language
+            val identity = languageIdentity
+            val language: String
+            if (decidedLanguage != null) {
+                // The file's decision stands: no per-call policy, no tinylid.
+                language = decidedLanguage
+            } else {
+                val decision = withContext(Dispatchers.IO) { chooseLanguage(samples, identity) }
+                language = when (decision) {
+                    is TinyAsrLanguageChoice.Decision.NotAvailable ->
+                        return@withWork Result.failure(
+                            TranscriptionException.LanguageNotAvailable(
+                                decision.language, decision.packLanguages))
+                    is TinyAsrLanguageChoice.Decision.Use -> decision.language
+                }
             }
             val words = withContext(Dispatchers.IO) { decode(samples, language) }
             return@withWork words.fold(
                 onSuccess = { result ->
                     if (result.words.isEmpty()) {
-                        // Wrong language looks like silence to this engine:
-                        // never report "no speech" (the 1408 spike's rule).
-                        Result.failure(TranscriptionException.EmptyTranscriptLanguageSuspect())
+                        if (decidedLanguage != null) {
+                            // The language was decided per file: an empty
+                            // group is a blank group like any other engine's,
+                            // never the language-suspect error (A2 rule).
+                            Result.success(TranscriptionResult(
+                                text = "",
+                                detectedLanguage = TranscriptionResult
+                                    .normalizedDetectedLanguage(language)))
+                        } else {
+                            // Wrong language looks like silence to this
+                            // engine: never report "no speech" (the 1408
+                            // spike's rule).
+                            Result.failure(TranscriptionException.EmptyTranscriptLanguageSuspect())
+                        }
                     } else {
                         Log.i(TAG, "decoded ${samples.size / sampleRate}s lang=${result.language} " +
                             "words=${result.words.size}")
@@ -325,7 +401,14 @@ class TinyAsrBackend @Inject internal constructor(
     }
 
     /** The measured language policy, on the IO dispatcher (two tinylid runs in auto). */
-    private fun chooseLanguage(samples: FloatArray): TinyAsrLanguageChoice.Decision {
+    private fun chooseLanguage(
+        samples: FloatArray,
+        // TASK-1409 A2 (review): the identity is a PARAMETER, captured by
+        // the caller beside the packDir check inside the bracket (unload()
+        // clears the field without this mutex; a read after the dispatcher
+        // hop could observe the reset).
+        languageIdentity: String,
+    ): TinyAsrLanguageChoice.Decision {
         val pack = engine.languages()
         // The pin is the raw identity minus the auto sentinel (no engine
         // mapping happens for this backend, so the identity IS the pin).

@@ -76,6 +76,10 @@ class TranscriptionBackendManagerTest {
     @Test
     fun `duplicate backend ids keep last entry`() = runTest {
         val duplicate = mockk<TranscriptionBackend>(relaxed = true) {
+                // TASK-1409 A2: a relaxed mockk fabricates a child mock for the nullable
+                // gate; the interface default (no per-file gate) must hold.
+                every { fileLanguageGate } returns null
+
             every { id } returns "backend_a"
             every { displayName } returns "Backend A Duplicate"
         }

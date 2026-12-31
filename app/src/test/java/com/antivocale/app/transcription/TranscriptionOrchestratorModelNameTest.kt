@@ -19,6 +19,10 @@ class TranscriptionOrchestratorModelNameTest : TranscriptionOrchestratorTestBase
     @Test
     fun `processRequest records the backend display name on the log row`() = runTest {
         val backend = mockk<TranscriptionBackend>(relaxed = true) {
+                // TASK-1409 A2: a relaxed mockk fabricates a child mock for the nullable
+                // gate; the interface default (no per-file gate) must hold.
+                every { fileLanguageGate } returns null
+
             every { id } returns "llm"
             every { isReady() } returns true
             every { supportsText } returns true
@@ -53,6 +57,10 @@ class TranscriptionOrchestratorModelNameTest : TranscriptionOrchestratorTestBase
     @Test
     fun `processRequest records the variant title for a multi-variant catalog backend`() = runTest {
         val backend = mockk<TranscriptionBackend>(relaxed = true) {
+                // TASK-1409 A2: a relaxed mockk fabricates a child mock for the nullable
+                // gate; the interface default (no per-file gate) must hold.
+                every { fileLanguageGate } returns null
+
             every { id } returns "whisper"
             every { isReady() } returns true
             every { supportsText } returns true

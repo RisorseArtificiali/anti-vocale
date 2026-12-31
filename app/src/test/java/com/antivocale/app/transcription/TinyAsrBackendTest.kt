@@ -204,6 +204,45 @@ class TinyAsrBackendTest {
         assertEquals(1, engine.calls.count { it == "begin:pt" })
     }
 
+    // ---- TASK-1409 A2 (review): the per-file language gate ----
+
+    @Test
+    fun `the gate decides the file language without opening a transcription`() = runBlocking {
+        initialized()
+        engine.languages = listOf("en", "es", "it", "pt")
+        engine.detectAll = "it" to 0.82f
+        engine.detectPack = "it" to 0.82f
+
+        val decided = backend.fileLanguageGate.decide(FloatArray(16000 * 3), 16000).getOrThrow()
+        assertEquals("it", decided)
+        assertEquals("no transcription opened by the decision", 0, engine.calls.count { it.startsWith("begin") })
+    }
+
+    @Test
+    fun `the gate's decision refuses typed on an uncovered pin`() = runBlocking {
+        initialized(language = "de")
+        engine.languages = listOf("en", "es", "it", "pt")
+
+        val failure = backend.fileLanguageGate.decide(FloatArray(16000 * 3), 16000).exceptionOrNull()
+        assertTrue("typed refusal, got $failure",
+            failure is TranscriptionException.LanguageNotAvailable)
+        assertEquals("de", (failure as TranscriptionException.LanguageNotAvailable).language)
+    }
+
+    @Test
+    fun `a decided group decodes without tinylid and answers a blank success on empty words`() = runBlocking {
+        initialized()
+        engine.languages = listOf("en", "es", "it", "pt")
+        engine.words = emptyList()
+
+        val result = backend.fileLanguageGate.transcribeGroup(
+            FloatArray(16000 * 3), 16000, "", "it").getOrThrow()
+        assertEquals("a blank group, not the suspect failure", "", result.text)
+        assertEquals("it", result.detectedLanguage)
+        assertEquals("the decision stands: no tinylid", 0, engine.calls.count { it.startsWith("detect") })
+        assertEquals(1, engine.calls.count { it == "begin:it" })
+    }
+
     /** Records the call sequence; parks inside push when asked. */
     private class FakeEngine : TinyAsrEngine {
         val calls = CopyOnWriteArrayList<String>()

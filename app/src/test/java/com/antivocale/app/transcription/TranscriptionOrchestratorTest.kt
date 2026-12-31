@@ -126,6 +126,10 @@ class TranscriptionOrchestratorTest : TranscriptionOrchestratorTestBase() {
     @Test
     fun `processRequest returns error for empty text prompt`() = runTest {
         val backend = mockk<TranscriptionBackend>(relaxed = true) {
+                // TASK-1409 A2: a relaxed mockk fabricates a child mock for the nullable
+                // gate; the interface default (no per-file gate) must hold.
+                every { fileLanguageGate } returns null
+
             every { id } returns "llm"
             every { isReady() } returns true
         }
@@ -154,6 +158,10 @@ class TranscriptionOrchestratorTest : TranscriptionOrchestratorTestBase() {
     @Test
     fun `processRequest returns error for null file path on audio request`() = runTest {
         val backend = mockk<TranscriptionBackend>(relaxed = true) {
+                // TASK-1409 A2: a relaxed mockk fabricates a child mock for the nullable
+                // gate; the interface default (no per-file gate) must hold.
+                every { fileLanguageGate } returns null
+
             every { id } returns "whisper"
             every { isReady() } returns true
         }
@@ -182,6 +190,10 @@ class TranscriptionOrchestratorTest : TranscriptionOrchestratorTestBase() {
     @Test
     fun `processRequest calls onSuccess on text generation success`() = runTest {
         val backend = mockk<TranscriptionBackend>(relaxed = true) {
+                // TASK-1409 A2: a relaxed mockk fabricates a child mock for the nullable
+                // gate; the interface default (no per-file gate) must hold.
+                every { fileLanguageGate } returns null
+
             every { id } returns "llm"
             every { isReady() } returns true
             every { supportsText } returns true
@@ -218,6 +230,10 @@ class TranscriptionOrchestratorTest : TranscriptionOrchestratorTestBase() {
     @Test
     fun `processRequest returns error when backend does not support text`() = runTest {
         val backend = mockk<TranscriptionBackend>(relaxed = true) {
+                // TASK-1409 A2: a relaxed mockk fabricates a child mock for the nullable
+                // gate; the interface default (no per-file gate) must hold.
+                every { fileLanguageGate } returns null
+
             every { id } returns "whisper"
             every { isReady() } returns true
             every { supportsText } returns false
@@ -247,6 +263,10 @@ class TranscriptionOrchestratorTest : TranscriptionOrchestratorTestBase() {
     @Test
     fun `processRequest logs request to DB`() = runTest {
         val backend = mockk<TranscriptionBackend>(relaxed = true) {
+                // TASK-1409 A2: a relaxed mockk fabricates a child mock for the nullable
+                // gate; the interface default (no per-file gate) must hold.
+                every { fileLanguageGate } returns null
+
             every { id } returns "llm"
             every { isReady() } returns true
             every { supportsText } returns true
@@ -281,6 +301,10 @@ class TranscriptionOrchestratorTest : TranscriptionOrchestratorTestBase() {
     @Test
     fun `ensureBackendLoaded unloads mismatched backend`() = runTest {
         val oldBackend = mockk<TranscriptionBackend>(relaxed = true) {
+                // TASK-1409 A2: a relaxed mockk fabricates a child mock for the nullable
+                // gate; the interface default (no per-file gate) must hold.
+                every { fileLanguageGate } returns null
+
             every { id } returns "whisper"
             every { isReady() } returns true
         }
@@ -573,6 +597,9 @@ class TranscriptionOrchestratorTest : TranscriptionOrchestratorTestBase() {
      *  manager stubs (the warm-llm cohere pins ride the same shape). */
     private fun warmBackendAt(backendId: String, path: String): TranscriptionBackend =
         mockk<TranscriptionBackend>(relaxed = true) {
+                // TASK-1409 A2: a relaxed mockk fabricates a child mock for the nullable
+                // gate; the interface default (no per-file gate) must hold.
+                every { fileLanguageGate } returns null
             every { id } returns backendId
             every { isReady() } returns true
             every { getModelPath() } returns path

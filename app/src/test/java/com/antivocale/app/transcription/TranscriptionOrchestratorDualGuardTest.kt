@@ -91,6 +91,10 @@ class TranscriptionOrchestratorDualGuardTest : TranscriptionOrchestratorTestBase
         // (a relaxed Flow explodes on first(), the base's documented trap).
         every { preferencesManager.sherpaModelPath("nemotron-streaming") } returns flowOf("")
         val streaming = mockk<TranscriptionBackend>(relaxed = true) {
+                // TASK-1409 A2: a relaxed mockk fabricates a child mock for the nullable
+                // gate; the interface default (no per-file gate) must hold.
+                every { fileLanguageGate } returns null
+
             every { id } returns "nemotron-streaming"
             every { isReady() } returns true
             every { isAudioSupported() } returns true

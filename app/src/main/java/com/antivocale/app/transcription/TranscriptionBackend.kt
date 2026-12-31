@@ -51,6 +51,52 @@ interface TranscriptionBackend {
         get() = false
 
     /**
+     * TASK-1409 A2 (review): the per-file language contract. Backends whose
+     * recognition language must hold for EVERY group of one file implement
+     * [FileLanguageGate]; the orchestrator's multi-group VAD arms resolve the
+     * decision ONCE (on the first group's samples) and thread it to every
+     * group decode, so the typed per-file verdicts survive the arms'
+     * aggregates and groups of one file cannot decode under different
+     * languages. Null default: every other backend keeps per-call behavior
+     * (the [transcribesWholeContainer] capability convention, not an id gate).
+     */
+    val fileLanguageGate: FileLanguageGate?
+        get() = null
+
+    /**
+     * TASK-1409 A2 (review): the per-file language contract behind
+     * [fileLanguageGate]. The orchestrator calls [decide] once with the
+     * first group's samples (a typed failure there is the WHOLE file's
+     * verdict, never one group's), then every group decode goes through
+     * [transcribeGroup] under the decided language. With the language
+     * decided, an EMPTY decode is a blank group (a blank success like any
+     * other engine's), never the language-suspect error: the wrong-language
+     * question was settled before the first decode.
+     */
+    interface FileLanguageGate {
+        /**
+         * The file's language decision from the first group's samples: the
+         * engine language code every group decodes in. The typed
+         * [TranscriptionException.LanguageNotAvailable] failure (a pin the
+         * pack does not cover, a confidently heard out-of-pack language)
+         * is terminal for the file.
+         */
+        suspend fun decide(samples: FloatArray, sampleRate: Int): Result<String>
+
+        /**
+         * Decodes one group of the file under the already-decided
+         * [decidedLanguage] (always in the pack's coverage; tinylid never
+         * runs again). An empty decode answers a blank SUCCESS.
+         */
+        suspend fun transcribeGroup(
+            samples: FloatArray,
+            sampleRate: Int,
+            prompt: String,
+            decidedLanguage: String,
+        ): Result<TranscriptionResult>
+    }
+
+    /**
      * TASK-872: true when this backend's OWN output already carries speaker
      * attribution, so the GH #83 post-pass must not run on top of it (it
      * would double-label every cue). VibeVoice emits literal "Speaker N:"
@@ -490,10 +536,12 @@ sealed class TranscriptionException(message: String, cause: Throwable? = null) :
      * the installed pack does not cover, or tinylid confidently heard a
      * language no installed pack covers (probability at least
      * [TinyAsrLanguageChoice.CONFIDENT_PROBABILITY]). One type for both
-     * arms by design (the task's decision): the message names the
-     * language and the pack's coverage. A distinct TYPE, not message
-     * text: the History row and the notification derive their copy from
-     * it, and the wrong-language-empty class must never read as silence.
+     * arms by design (the task's decision), and the wrong-language-empty
+     * class must never read as silence. [language] and [packLanguages]
+     * are ISO codes (the payload surfaces that map typed errors render
+     * them as display names); the [message] itself stays the English
+     * diagnostic text, which is what surfaces showing the raw exception
+     * (the History row, the existing convention) display.
      */
     class LanguageNotAvailable(
         val language: String,

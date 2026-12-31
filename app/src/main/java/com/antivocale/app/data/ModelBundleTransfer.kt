@@ -297,7 +297,13 @@ object ModelBundleTransfer {
                     com.antivocale.app.data.download.CatalogGunzip.requiredFileNames(variant))) {
                     "restored dir failed the catalog validator: $target"
                 }
-            } catch (e: IllegalStateException) {
+            } catch (e: Exception) {
+                // TASK-1409 A2 (review): the comment promises the landed dir
+                // is deleted on ANY failure, but the catch named only
+                // IllegalStateException: a plain IOException from the unpack
+                // (a full disk mid-gunzip) left the half-unpacked dir for
+                // the sweep to orphan. Any failure deletes it; the Cancellation
+                // family cannot arise here (no suspension point inside).
                 target.deleteRecursively()
                 throw e
             }

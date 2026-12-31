@@ -85,6 +85,10 @@ class GateInputsForSelectionTest {
         // A sherpa-family row forces VAD regardless of any path: the selected
         // path argument must only steer the llm row, never other backends.
         val forcedVad = mockk<TranscriptionBackend>(relaxed = true) {
+                // TASK-1409 A2: a relaxed mockk fabricates a child mock for the nullable
+                // gate; the interface default (no per-file gate) must hold.
+                every { fileLanguageGate } returns null
+
             every { id } returns "parakeet"
             every { requiresVadAlignedChunking } returns true
         }
@@ -134,6 +138,10 @@ class GateInputsForSelectionTest {
     @Test
     fun `preCopyGateResolution keys the stamp's model on the llm row only`() = kotlinx.coroutines.runBlocking {
         val parakeet = mockk<TranscriptionBackend>(relaxed = true) {
+                // TASK-1409 A2: a relaxed mockk fabricates a child mock for the nullable
+                // gate; the interface default (no per-file gate) must hold.
+                every { fileLanguageGate } returns null
+
             every { id } returns "parakeet"
             every { requiresVadAlignedChunking } returns false
         }

@@ -69,6 +69,13 @@ class SherpaModelManager private constructor(val entryId: String) {
         suspend fun installedFastEntryId(
             context: android.content.Context,
             excludeBackendId: String?,
+            /** TASK-1409 A2 (review): the per-entry fast-arm eligibility.
+             *  Default: everything installed is eligible. The preferences
+             *  overload wires the TinyASR language gate (suspend: it reads
+             *  the preference flow). Placed BEFORE [fallbackPathFor] so the
+             *  existing trailing-lambda callers keep binding the fallback
+             *  seam. */
+            fastEligible: (suspend (com.antivocale.app.data.catalog.CatalogEntry) -> Boolean) = { true },
             fallbackPathFor: (suspend (String) -> String?)? = null,
         ): String? =
             runCatching {
@@ -87,6 +94,7 @@ class SherpaModelManager private constructor(val entryId: String) {
                             SherpaModelManager.of(entry.id).resolveActiveModelPath(
                                 context, fallbackPath = fallbackPathFor?.invoke(entry.id)) != null
                         }
+                        .filter { entry -> fastEligible(entry) }
                         .minByOrNull { it.defaultVariant.estimatedSizeMB }
                         ?.id
             }.getOrNull()
@@ -110,8 +118,45 @@ class SherpaModelManager private constructor(val entryId: String) {
             context: android.content.Context,
             excludeBackendId: String?,
             preferences: com.antivocale.app.data.PreferencesManager,
-        ): String? = installedFastEntryId(context, excludeBackendId) { entryId ->
-            preferences.sherpaModelPath(entryId).first()
+        ): String? {
+            // ONE preference read for the whole candidate chain (the
+            // fastEligible closure captures the raw string; the TinyASR
+            // rule resolves it per candidate, pure CPU, no DataStore read).
+            val languagePreference = preferences.transcriptionLanguage.first()
+            return installedFastEntryId(
+                context, excludeBackendId,
+                fallbackPathFor = { entryId -> preferences.sherpaModelPath(entryId).first() },
+                fastEligible = { entry ->
+                    tinyasrFastArmEligible(entry.id, languagePreference)
+                })
+        }
+
+        /**
+         * TASK-1409 A2 (review): the TinyASR fast-arm rule. The 37MB pack
+         * wins the smallest-installed arm over every other entry, so
+         * installing it must not silently replace the fast model of anyone
+         * it cannot serve: TinyASR is a candidate only when the resolved
+         * preference is a CONCRETE pin its pack covers. Auto/system (and
+         * the phone sentinel, resolved to no pin by the caller) never
+         * qualify: the fast pass cannot know the heard language, and an
+         * unconfident auto on out-of-pack audio loses the preview to the
+         * typed refusal. Every other entry is unconditionally eligible.
+         */
+        internal fun tinyasrFastArmEligible(
+            entryId: String,
+            languagePreference: String,
+        ): Boolean {
+            if (entryId != BuiltInBackendIds.TINYASR) return true
+            // The phone sentinel resolves to no pin here (the resolver has
+            // no locale): the prudent form, so the fast arm never bets on
+            // an unreadable locale.
+            val pin = TranscriptionLanguagePolicy.resolveOffline(languagePreference)
+            if (pin.isBlank()) return false
+            val entry = BundledCatalog.byId(entryId) ?: return false
+            return TinyAsrLanguageChoice.isCovered(
+                pin,
+                TranscriptionLanguagePolicy.offeredLanguages(modelPath = null, entry = entry)
+                    .toList())
         }
         private val cache = ConcurrentHashMap<String, SherpaModelManager>()
 
