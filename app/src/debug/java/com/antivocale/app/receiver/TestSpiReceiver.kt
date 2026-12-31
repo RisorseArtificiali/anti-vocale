@@ -482,8 +482,11 @@ class TestSpiReceiver : BroadcastReceiver() {
             // TASK-1037: decode_probe2 rides the same async lane (a
             // multi-hour decode cannot live inside the broadcast window).
             // TASK-912: the benchmark op too (a slow model's run).
+            // TASK-1175: the backup ops too (a marathon history export
+            // or a huge archive import; poll op=backup_state).
             if (op == TestSpiOps.OP_IMPORT || op == TestSpiOps.OP_DECODE_PROBE2 ||
-                op == TestSpiOps.OP_BENCHMARK) {
+                op == TestSpiOps.OP_BENCHMARK || op == TestSpiOps.OP_BACKUP_EXPORT ||
+                op == TestSpiOps.OP_BACKUP_IMPORT) {
                 CoroutineScope(appScope.coroutineContext + Dispatchers.IO)
             } else {
                 null

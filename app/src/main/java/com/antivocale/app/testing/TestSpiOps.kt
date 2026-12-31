@@ -40,6 +40,7 @@ import com.antivocale.app.util.MarkdownExport
 import com.antivocale.app.util.SubtitleFormatter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlin.coroutines.coroutineContext
@@ -113,7 +114,9 @@ internal class TestSpiOps(
      *  model, TASK-981). TASK-1037: decode_probe2 rides the same lane (a
      *  multi-hour decode); TASK-912: the benchmark op too (a slow model's
      *  10s-sample run outruns the window; completion polls via
-     *  op=benchmark_state). The launch inherits this scope's context, so the
+     *  op=benchmark_state); TASK-1175: the backup ops too (a marathon
+     *  history export can outrun the window; completion polls via
+     *  op=backup_state). The launch inherits this scope's context, so the
      *  dispatcher stays the owner's choice (the receiver composes IO in; the
      *  unit tests pass Unconfined for deterministic completion). The outcome
      *  lands on the TestSpi logcat channel; completion is polled via
@@ -216,6 +219,7 @@ internal class TestSpiOps(
             OP_MODEL_PRESENT -> modelPresent(entry, value)
             OP_BACKUP_EXPORT -> backupExport(value)
             OP_BACKUP_IMPORT -> backupImport(value)
+            OP_BACKUP_STATE -> backupStateOp()
             OP_SEARCH -> search(value, mode)
             OP_LOG -> insertLog(value, entry)
             OP_LOG_READ -> readLog(value)
@@ -3320,13 +3324,15 @@ internal class TestSpiOps(
      * the Settings flow reports (backup_export_done /
      * backup_export_failed), resolved from R.string so the reply cannot
      * drift from the real outcome, with the failure reason verbatim
-     * beside it. Runs SYNCHRONOUSLY inside the broadcast window, like
-     * bundle_export: a marathon-class history (the TASK-1122 repetition
-     * rows) can outrun the ~300s receiver window the asyncImportScope
-     * KDoc documents (the TASK-984 am_kill class), so keep an eye on
-     * large devices until the async lane lands. Null-under-fakes:
-     * requires the app context and the transcript text store, exactly
-     * like the bundle lane's ops.
+     * beside it. TASK-1175: with the receiver's async scope set (every
+     * real device) this op is FIRE-AND-ACK exactly like op=import: the
+     * validation arms above answer synchronously, the export dispatches
+     * on the scope (a marathon-class history, the TASK-1122 repetition
+     * rows, can outrun the ~300s receiver window the asyncImportScope
+     * KDoc documents, the TASK-984 am_kill class), and the SAME reply
+     * JSON lands later as the outcome line on the SPI channel plus
+     * op=backup_state. Null-under-fakes: requires the app context and
+     * the transcript text store, exactly like the bundle lane's ops.
      */
     private suspend fun backupExport(value: String?): String {
         val op = OP_BACKUP_EXPORT
@@ -3351,36 +3357,36 @@ internal class TestSpiOps(
         // in this op's own namespace, which the next run clears.
         val tmp = File(out.parentFile, out.name + ".tmp")
         if (tmp.exists()) tmp.delete()
-        return try {
-            // TASK-1174: the SAME shared core SettingsViewModel.exportBackup
-            // rides; this op owns only the files-dir lane and the JSON
-            // envelope.
-            val counts = SettingsBackupTransfer.export(
-                java.io.FileOutputStream(tmp), preferences, store)
-            if (!tmp.renameTo(out)) {
-                throw java.io.IOException("rename ${tmp.name} to ${out.name} failed")
+        return dispatchBackupAsync(op, out.name) {
+            try {
+                // TASK-1174: the SAME shared core SettingsViewModel.exportBackup
+                // rides; this op owns only the files-dir lane and the JSON
+                // envelope.
+                val counts = SettingsBackupTransfer.export(
+                    java.io.FileOutputStream(tmp), preferences, store)
+                if (!tmp.renameTo(out)) {
+                    throw java.io.IOException("rename ${tmp.name} to ${out.name} failed")
+                }
+                JSONObject()
+                    .put("op", op)
+                    .put("path", out.absolutePath)
+                    .put("bytes", out.length())
+                    .put("settingsKeys", counts.settingsKeys)
+                    .put("rows", counts.historyRows)
+                    .put("outcome", outcomeName(op, com.antivocale.app.R.string.backup_export_done))
+            } catch (e: CancellationException) {
+                tmp.delete()
+                throw e
+            } catch (e: Exception) {
+                // A failed export leaves no archive behind: a partial zip in
+                // the same lane backup_import reads from would half-apply or
+                // count its missing tail as malformed drops on a later import.
+                tmp.delete()
+                JSONObject()
+                    .put("op", op)
+                    .put("outcome", outcomeName(op, com.antivocale.app.R.string.backup_export_failed))
+                    .put("error", e.message ?: e.javaClass.simpleName)
             }
-            JSONObject()
-                .put("op", op)
-                .put("path", out.absolutePath)
-                .put("bytes", out.length())
-                .put("settingsKeys", counts.settingsKeys)
-                .put("rows", counts.historyRows)
-                .put("outcome", outcomeName(op, com.antivocale.app.R.string.backup_export_done))
-                .toString()
-        } catch (e: CancellationException) {
-            tmp.delete()
-            throw e
-        } catch (e: Exception) {
-            // A failed export leaves no archive behind: a partial zip in
-            // the same lane backup_import reads from would half-apply or
-            // count its missing tail as malformed drops on a later import.
-            tmp.delete()
-            JSONObject()
-                .put("op", op)
-                .put("outcome", outcomeName(op, com.antivocale.app.R.string.backup_export_failed))
-                .put("error", e.message ?: e.javaClass.simpleName)
-                .toString()
         }
     }
 
@@ -3396,7 +3402,10 @@ internal class TestSpiOps(
      * the string resource the Settings flow reports and carries the
      * flow's counters, and the arms the Settings flow cannot reach
      * (missing filename, a non-segment name, a missing file) answer the
-     * error envelope. Null-under-fakes story as backupExport.
+     * error envelope. TASK-1175: fire-and-ack on the async scope like
+     * backupExport (a huge archive's import shares the broadcast-window
+     * risk); poll op=backup_state. Null-under-fakes story as
+     * backupExport.
      */
     private suspend fun backupImport(value: String?): String {
         val op = OP_BACKUP_IMPORT
@@ -3411,45 +3420,134 @@ internal class TestSpiOps(
                 .put("error", "no archive at '${file.absolutePath}'")
                 .toString()
         }
-        return try {
-            when (val outcome = SettingsBackupTransfer.import(
-                { file.inputStream() }, preferences, store)) {
-                ImportOutcome.UnreadableArchive ->
-                    JSONObject()
-                        .put("op", op)
-                        .put("outcome", outcomeName(op, com.antivocale.app.R.string.backup_import_failed))
-                        .put(
-                            "error",
-                            "unreadable archive (not a zip, no manifest, or a newer format version)")
-                        .toString()
-                is ImportOutcome.HistoryFailed ->
-                    JSONObject()
-                        .put("op", op)
-                        .put("outcome", outcomeName(op, com.antivocale.app.R.string.backup_import_history_failed))
-                        .put("error", outcome.cause.message ?: outcome.cause.javaClass.simpleName)
-                        .put("note", "settings applied; the retry is idempotent")
-                        .toString()
-                is ImportOutcome.Success ->
-                    JSONObject()
-                        .put("op", op)
-                        .put("outcome", outcomeName(op, com.antivocale.app.R.string.backup_import_done))
-                        .put("settingsKeys", outcome.settingsKeys)
-                        .put("imported", outcome.imported)
-                        .put("duplicatesDropped", outcome.duplicatesDropped)
-                        .put("malformedDropped", outcome.malformedDropped)
-                        .put("dropped", outcome.dropped)
-                        .toString()
+        return dispatchBackupAsync(op, file.name) {
+            try {
+                when (val outcome = SettingsBackupTransfer.import(
+                    { file.inputStream() }, preferences, store)) {
+                    ImportOutcome.UnreadableArchive ->
+                        JSONObject()
+                            .put("op", op)
+                            .put("outcome", outcomeName(op, com.antivocale.app.R.string.backup_import_failed))
+                            .put(
+                                "error",
+                                "unreadable archive (not a zip, no manifest, or a newer format version)")
+                    is ImportOutcome.HistoryFailed ->
+                        JSONObject()
+                            .put("op", op)
+                            .put("outcome", outcomeName(op, com.antivocale.app.R.string.backup_import_history_failed))
+                            .put("error", outcome.cause.message ?: outcome.cause.javaClass.simpleName)
+                            .put("note", "settings applied; the retry is idempotent")
+                    is ImportOutcome.Success ->
+                        JSONObject()
+                            .put("op", op)
+                            .put("outcome", outcomeName(op, com.antivocale.app.R.string.backup_import_done))
+                            .put("settingsKeys", outcome.settingsKeys)
+                            .put("imported", outcome.imported)
+                            .put("duplicatesDropped", outcome.duplicatesDropped)
+                            .put("malformedDropped", outcome.malformedDropped)
+                            .put("dropped", outcome.dropped)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                JSONObject()
+                    .put("op", op)
+                    .put("outcome", outcomeName(op, com.antivocale.app.R.string.backup_import_failed))
+                    .put("error", e.message ?: e.javaClass.simpleName)
             }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            JSONObject()
-                .put("op", op)
-                .put("outcome", outcomeName(op, com.antivocale.app.R.string.backup_import_failed))
-                .put("error", e.message ?: e.javaClass.simpleName)
-                .toString()
         }
     }
+
+    /**
+     * TASK-1175: the backup ops' shared dispatch lane, the importModel
+     * fire-and-ack shape over the decode_probe2 one-slot state. [run]
+     * builds TODAY's reply JSON (both arms run the SAME body, the
+     * importModel rule): the null-scope arm returns it directly (the
+     * JVM fakes' synchronous story, every existing backup suite), the
+     * scoped arm lands it byte-identical as the outcome line on the SPI
+     * channel plus the op=backup_state frame. ONE slot for BOTH
+     * ops: they write the same store and preferences, so two concurrent
+     * SPI backup dispatches are refused, not raced. The wired
+     * Settings-screen export/import rides the same store WITHOUT this
+     * slot (a residual the import lane closes through its bridge probe;
+     * no backup seam exists yet), disclosed on the task.
+     */
+    private suspend fun dispatchBackupAsync(op: String, fileName: String, run: suspend () -> JSONObject): String {
+        val scope = asyncImportScope ?: return run().toString()
+        // The import lane's ATOMIC guard, not decode_probe2's string probe:
+        // the receiver runs each broadcast on its own IO coroutine, and a
+        // compareAndSet closes the check-then-act window a probe leaves.
+        if (!backupOpInFlight.compareAndSet(false, true)) {
+            throw IllegalArgumentException(
+                "a backup op is already running (poll op=$OP_BACKUP_STATE for its outcome)")
+        }
+        backupOpState.set(backupStateFrame(op, fileName, running = true, error = null).toString())
+        val job = scope.launch {
+            try {
+                val reply = run()
+                // Outcome BEFORE the final frame: the frame flip is what a
+                // poller observes, so publishing the line first gives its
+                // append a happens-before edge (an IO-thread stall between
+                // the two would otherwise race a poller that has already
+                // seen running:false against an empty channel capture).
+                asyncImportOutcome(reply.toString())
+                // The final frame overlays the state fields on the reply
+                // object, so a poller reads the SAME content the outcome
+                // line carries.
+                backupOpState.set(
+                    backupStateFrame(op, fileName, running = false, error = null, base = reply)
+                        .toString())
+            } catch (e: CancellationException) {
+                // The body already deleted its partial; the slot must not
+                // stay wedged (the import lane's finally-clears rule).
+                backupOpState.set(
+                    backupStateFrame(op, fileName, running = false, error = "cancelled").toString())
+                throw e
+            } catch (t: Throwable) {
+                // Only CancellationException and Error reach here (the
+                // body already answered every Exception as its failed
+                // reply); report instead of wedging the slot or dropping
+                // the scope's handler into a loop.
+                backupOpState.set(
+                    backupStateFrame(op, fileName, running = false,
+                        error = t.message ?: t.javaClass.simpleName).toString())
+            }
+        }
+        // Released on the Job, not in the body: a launch that never
+        // starts (the scope's parent cancelled between the CAS and the
+        // dispatch, process teardown mid-broadcast) would otherwise leave
+        // the slot held with no finally to clear it. The handler fires on
+        // every completion path, started or not.
+        job.invokeOnCompletion { backupOpInFlight.set(false) }
+        backupJob = job
+        return ack(op) {
+            put("dispatched", true)
+            put("file", fileName)
+        }
+    }
+
+    /**
+     * One construction site for the state frames: the five stable fields
+     * over an optional reply body (the frame fields win on their own keys,
+     * the reply's outcome fields survive). JSONObject composition, so a
+     * quote inside a filename cannot break the frame the way
+     * decode_probe2's raw-string builder could.
+     */
+    private fun backupStateFrame(
+        op: String,
+        fileName: String,
+        running: Boolean,
+        error: String?,
+        base: JSONObject = JSONObject(),
+    ): JSONObject = base
+        .put("op", OP_BACKUP_STATE)
+        .put("running", running)
+        .put("everRan", true)
+        .put("kind", op)
+        .put("file", fileName)
+        .apply { error?.let { put("error", it) } }
+
+    private fun backupStateOp(): String = backupOpState.get()
 
     /**
      * The backup ops' outcome values are the R.string ENTRY NAMES the
@@ -3919,6 +4017,9 @@ internal class TestSpiOps(
         /** TASK-1173: the SETTINGS history-archive import from a filesDir
          *  name (see backupImport; same lane distinction). */
         const val OP_BACKUP_IMPORT = "backup_import"
+        /** TASK-1175: the backup ops' one-slot state read (both ops share
+         *  the slot; see [backupOpState] and dispatchBackupAsync). */
+        const val OP_BACKUP_STATE = "backup_state"
         const val OP_VOICE_NOTE_STATE = "voice_note_state"
         /** TASK-911: value=<query> mode=literal|similar, the History search
          *  without UI (similar is the TranscriptFuzzySearch arm). */
@@ -3980,6 +4081,36 @@ internal class TestSpiOps(
         private val decodeProbeState = java.util.concurrent.atomic.AtomicReference(
             """{"op":"decode_probe2_state","running":false,"everRan":false}""")
         const val OP_DECODE_PROBE2_STATE = "decode_probe2_state"
+
+        /** TASK-1175: the backup ops' one-slot state, the decodeProbeState
+         *  shape over BOTH ops (an export and an import in flight together
+         *  write the same store and preferences, so the second dispatch is
+         *  refused, not raced). COMPANION for the decodeProbeState reason:
+         *  the receiver builds a fresh TestSpiOps per broadcast, so an
+         *  instance field would hand every poll a fresh initial frame. */
+        private val BACKUP_STATE_INITIAL_FRAME =
+            """{"op":"backup_state","running":false,"everRan":false}"""
+        private val backupOpState = java.util.concurrent.atomic.AtomicReference(BACKUP_STATE_INITIAL_FRAME)
+
+        /** The slot's atomic acquire (the asyncImportInFlight pattern):
+         *  released on the dispatched Job's completion handler, so not
+         *  even a launch that never starts can wedge the lane. */
+        private val backupOpInFlight = AtomicBoolean(false)
+
+        /** The dispatched Job (the headlessImportJob pattern), so the test
+         *  reset can join an orphan a failed test left mid-flight. */
+        @Volatile private var backupJob: kotlinx.coroutines.Job? = null
+
+        /** Test isolation for the JVM async-lane suites (the
+         *  TourStepState.resetForTest precedent; decodeProbeState needs no
+         *  reset because only device runs touch it). Cancel-and-JOIN so an
+         *  orphan's terminal frame cannot land inside the next test. */
+        internal fun resetBackupStateForTest() {
+            kotlinx.coroutines.runBlocking { backupJob?.cancelAndJoin() }
+            backupJob = null
+            backupOpState.set(BACKUP_STATE_INITIAL_FRAME)
+            backupOpInFlight.set(false)
+        }
         /** TASK-1037 phase 3: the resumable-session ops (read / resume / pause). */
         const val OP_SESSION_STATE = "session_state"
         const val OP_SESSION_RESUME = "session_resume"
@@ -4054,7 +4185,7 @@ internal class TestSpiOps(
          * both are intercepted receiver-side before handle() runs, so they
          * live in the receiver's own table.
          */
-        val OPS = listOf(OP_GET, OP_SET, OP_RECORDS, OP_RECORD_DELETE, OP_IDENTITY_CACHE, OP_IMPORT, OP_IMPORT_STATE, OP_IMPORT_CANCEL, OP_IMPORT_RETRY, OP_NOTIFY_MEMORY_ERROR, OP_CLIPBOARD, OP_NOTIFICATIONS, OP_RAM_TIER, OP_MODELS_STATE, OP_UNLOAD, OP_VOICE_NOTE_STATE, OP_MODEL_DOWNLOAD, OP_CLEAR_ORPHANED, OP_BUNDLE_EXPORT, OP_BUNDLE_IMPORT, OP_MODEL_PRESENT, OP_BACKUP_EXPORT, OP_BACKUP_IMPORT, OP_SEARCH, OP_LOG, OP_LOG_READ, OP_LOG_DELETE, OP_VOICE_NOTE_WATERMARK_RESET, OP_VOICE_NOTE_SIMULATE, OP_NOTIFY_TEXT, OP_NOTIFY_ROW, OP_BUBBLE_SPIKE, OP_DECODE_PROBE, OP_DECODE_PROBE2, OP_DECODE_PROBE2_STATE, OP_SESSION_STATE, OP_SESSION_RESUME, OP_SESSION_PAUSE, OP_SESSION_CANCEL, OP_TRANSCRIBE_FILE, OP_RETRANSCRIBE, OP_ASK_PROBE, OP_AUTO_COPY_STATE, OP_RETIRED_MODEL_STATE, OP_RETIRED_MODEL_CHOOSE, OP_EMBED_FILE, OP_WORD_TAP, OP_PLAYBACK_TOGGLE, OP_PLAYBACK_STATE, OP_PLAYBACK_STOP, OP_BENCHMARK, OP_BENCHMARK_STATE, OP_BENCHMARK_CANCEL, OP_TEXT_LINKS, OP_TOAST_READ, OP_SHARE_URI_SHAPE, OP_DIALOG, OP_TOUR, OP_REVISION_PLANT, OP_REVISION_STATE, OP_HELP)
+        val OPS = listOf(OP_GET, OP_SET, OP_RECORDS, OP_RECORD_DELETE, OP_IDENTITY_CACHE, OP_IMPORT, OP_IMPORT_STATE, OP_IMPORT_CANCEL, OP_IMPORT_RETRY, OP_NOTIFY_MEMORY_ERROR, OP_CLIPBOARD, OP_NOTIFICATIONS, OP_RAM_TIER, OP_MODELS_STATE, OP_UNLOAD, OP_VOICE_NOTE_STATE, OP_MODEL_DOWNLOAD, OP_CLEAR_ORPHANED, OP_BUNDLE_EXPORT, OP_BUNDLE_IMPORT, OP_MODEL_PRESENT, OP_BACKUP_EXPORT, OP_BACKUP_IMPORT, OP_BACKUP_STATE, OP_SEARCH, OP_LOG, OP_LOG_READ, OP_LOG_DELETE, OP_VOICE_NOTE_WATERMARK_RESET, OP_VOICE_NOTE_SIMULATE, OP_NOTIFY_TEXT, OP_NOTIFY_ROW, OP_BUBBLE_SPIKE, OP_DECODE_PROBE, OP_DECODE_PROBE2, OP_DECODE_PROBE2_STATE, OP_SESSION_STATE, OP_SESSION_RESUME, OP_SESSION_PAUSE, OP_SESSION_CANCEL, OP_TRANSCRIBE_FILE, OP_RETRANSCRIBE, OP_ASK_PROBE, OP_AUTO_COPY_STATE, OP_RETIRED_MODEL_STATE, OP_RETIRED_MODEL_CHOOSE, OP_EMBED_FILE, OP_WORD_TAP, OP_PLAYBACK_TOGGLE, OP_PLAYBACK_STATE, OP_PLAYBACK_STOP, OP_BENCHMARK, OP_BENCHMARK_STATE, OP_BENCHMARK_CANCEL, OP_TEXT_LINKS, OP_TOAST_READ, OP_SHARE_URI_SHAPE, OP_DIALOG, OP_TOUR, OP_REVISION_PLANT, OP_REVISION_STATE, OP_HELP)
         /** clipboard op cap: keeps the result string far under the binder limit (TASK-506 class). */
         const val CLIPBOARD_TEXT_CAP = 64 * 1024
 
