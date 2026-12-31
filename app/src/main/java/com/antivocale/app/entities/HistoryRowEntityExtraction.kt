@@ -54,8 +54,10 @@ import java.time.ZoneOffset
  * reassembly, never the inline prefix the result column alone holds;
  * LogsViewModel.fullTextOf and the History preview render the same
  * choice). Entity intervals index THAT text, so a future chip layer
- * highlights exactly what the user reads; the adapter computes the
- * string, this package never derives it.
+ * highlights exactly what the user reads; the CALLER derives the string
+ * (the one suspend derivation, LogsViewModel.fullTextOf) and hands it to
+ * the Android adapter as a parameter, because that path is store-backed;
+ * this package never derives it.
  */
 data class HistoryRowExtraction(
     /** The form the ROW SHOWS, per the text rule on the object KDoc: the

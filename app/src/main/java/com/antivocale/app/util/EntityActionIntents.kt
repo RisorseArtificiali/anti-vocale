@@ -1,0 +1,83 @@
+package com.antivocale.app.util
+
+import android.content.Intent
+import android.net.Uri
+import android.provider.CalendarContract
+import com.antivocale.app.entities.EntityAction
+
+/**
+ * TASK-1125 slice 3: the entity-action-to-intent adapter (criterion 6:
+ * STANDARD intents, NO new permission). Every form below was verified against
+ * the current Android documentation on 2026-12-31, not recalled:
+ * developer.android.com/guide/components/intents-common (page updated
+ * 2026-12-24) for ACTION_INSERT on Events.CONTENT_URI with the
+ * CalendarContract time extras, ACTION_VIEW with geo:0,0?q= (every string in
+ * a geo URI encoded), ACTION_DIAL with tel: (ACTION_CALL is the direct-call
+ * variant that requires the CALL_PHONE permission and is banned here by
+ * construction), ACTION_SENDTO with mailto: and ACTION_VIEW with an http(s)
+ * URL; developer.android.com/reference/android/provider/CalendarContract for
+ * EXTRA_EVENT_ALL_DAY ("set this to true to create an all-day event by
+ * default", a boolean extra; the time extras are epoch milliseconds).
+ *
+ * PACKAGE VISIBILITY (Android 11+, verified on
+ * developer.android.com/training/package-visibility the same day): the
+ * filtering affects methods that LIST other apps (queryIntentActivities,
+ * getPackageInfo, getInstalledApplications) and starting another app's
+ * SERVICE, not an implicit startActivity, so fire-and-catch needs no
+ * <queries> entry. A wiring slice that pre-checks resolvability would need
+ * queries for the calendar INSERT, geo, tel and http(s) signatures on API
+ * 30+ (the SENDTO/mailto shape is already covered by the TASK-341 feedback
+ * entry); that addition is deliberately NOT made here, it is the recorded
+ * decision of the follow-up task.
+ *
+ * Nothing here starts an activity: the eventual chip layer owns the launch
+ * and its failure handling, riding the ONE existing open-URL posture
+ * (FeedbackHelper.openUrlOrToast, TASK-693) rather than growing a new one,
+ * and this file only builds the intents, so the whole mapping is
+ * Robolectric-testable with no device.
+ */
+object EntityActionIntents {
+
+    /** The one mapping from a pure [EntityAction] to its standard intent. */
+    fun toIntent(entity: EntityAction): Intent = when (entity) {
+        // entity, not action, on purpose: inside apply the receiver Intent
+        // has its own action property, and a parameter named action would
+        // sit one future edit away from silently binding it.
+        is EntityAction.CalendarEvent -> Intent(Intent.ACTION_INSERT).apply {
+            data = CalendarContract.Events.CONTENT_URI
+            putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, entity.startMs)
+            entity.endMs?.let { putExtra(CalendarContract.EXTRA_EVENT_END_TIME, it) }
+            putExtra(CalendarContract.EXTRA_EVENT_ALL_DAY, entity.allDay)
+        }
+        // The 0,0 form is the documented free-text query: the address is the
+        // search, not a coordinate the transcript never carried.
+        is EntityAction.OpenMap -> Intent(
+            Intent.ACTION_VIEW,
+            Uri.parse("geo:0,0?q=" + Uri.encode(entity.query)),
+        )
+        is EntityAction.DialPhoneNumber -> Intent(
+            Intent.ACTION_DIAL,
+            Uri.parse("tel:" + entity.number),
+        )
+        is EntityAction.WriteEmail -> Intent(
+            Intent.ACTION_SENDTO,
+            Uri.parse("mailto:" + entity.address),
+        )
+        is EntityAction.OpenUrl -> Intent(Intent.ACTION_VIEW, viewUri(entity.url))
+    }
+
+    /**
+     * The URL grammar's normalized value is the text as written, so a www.
+     * form carries no scheme; the documented browser form is an http(s) URL,
+     * and https is the prefix this app's own links use. Scheme presence is
+     * decided GRAMMATICALLY (RFC 3986's scheme production), never through
+     * Uri.parse: AOSP's parser takes the substring before the first colon
+     * with no character validation, so a colon in the path or query
+     * (www.site.org/video?t=12:30) would read as a bogus non-null scheme
+     * and skip the prefix, leaving the intent unresolvable.
+     */
+    private fun viewUri(url: String): Uri =
+        if (HAS_SCHEME.containsMatchIn(url)) Uri.parse(url) else Uri.parse("https://$url")
+
+    private val HAS_SCHEME = Regex("""^[A-Za-z][A-Za-z0-9+.\-]*:""")
+}
