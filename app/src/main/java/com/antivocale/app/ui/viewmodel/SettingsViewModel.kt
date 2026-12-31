@@ -1161,7 +1161,15 @@ class SettingsViewModel @Inject constructor(
                 preferencesManager.transcriptionBackend,
                 preferencesManager.refinementModelBackendId,
                 activeModelRepository.installedBackendsFlow,
-            ) { selected, pin, installed -> Triple(selected, pin, installed) }
+                // TASK-1409 A3: the fast-arm eligibility rides the resolved
+                // language preference too (tinyasrFastArmEligible), so a
+                // language flip must re-probe.
+                preferencesManager.transcriptionLanguage,
+            ) { selected, pin, installed, _ -> Triple(selected, pin, installed) }
+                // TASK-1409 A3: the language input is discarded from the
+                // tuple on purpose; a language-only emission still re-runs
+                // this collector (combine emits on every source change), so
+                // the fast-arm probe re-resolves with identical inputs.
                 .collect { (selected, pin, installed) ->
                     val accurate = pin.takeIf { it.isNotBlank() } ?: selected
                     val fastId =

@@ -8,6 +8,7 @@ import com.antivocale.app.ui.AppNavigation
 import com.antivocale.app.manager.EngineWedgeTimeoutException
 import com.antivocale.app.util.DecodedOfTotalFormat
 import com.antivocale.app.util.LanguageNames
+import com.antivocale.app.util.concatFloatArrays
 import com.antivocale.app.util.SubtitleParser
 import com.antivocale.app.util.onFailureRethrowingCancel
 import com.antivocale.app.audio.AudioDurationPolicy
@@ -146,6 +147,14 @@ class TranscriptionOrchestrator @Inject constructor(
          * included).
          */
         internal const val SESSION_SAMPLE_RATE = 16000
+
+        /**
+         * TASK-1409 A3: the per-file language decision hears the file's
+         * speech head up to this ceiling. The detector clamps its own input
+         * (TinyAsrBackend.LID_SAMPLES, 16000 * 60) inside its companion, so
+         * a probe longer than that bound costs memory, never detection.
+         */
+        private const val DECISION_PROBE_SECONDS = 60
 
         /** TASK-520: map -> reduce recursion budget; partials shrink hard per level. */
         private const val MAX_SUMMARY_LEVELS = 3
@@ -5162,13 +5171,20 @@ class TranscriptionOrchestrator @Inject constructor(
                         // Review F1: on VAD runs the kept duration IS the VAD's
                         // speech confirmation; VAD-off duration proves samples
                         // existed, not speech, so the weak signal never demotes.
+                        // TASK-1409 A3: for a gated backend, PROVEN silence
+                        // never counts toward demotion (the multi-group arms'
+                        // rule). The speechConfirmed computation below reads
+                        // true exactly when the VAD proved the contrary; that
+                        // pre-A3 defect stays for the non-gated engines
+                        // (reviewer directive: annotate, do not touch).
+                        val noSpeech = wholeFileNoSpeech()
                         silentDecodeFailure(
                             backend, 1,
                             vadEnabled && preprocessingResult.totalDurationSeconds > 0.0,
                             // TASK-664: the ladder count rides the failure
                             // context too (the run reached here after it).
                             retriedChunks = ladderRetried,
-                            noSpeech = wholeFileNoSpeech())
+                            noSpeech = noSpeech)
                     }
                 }
                 else -> {
@@ -5194,6 +5210,11 @@ class TranscriptionOrchestrator @Inject constructor(
                             silentDecodeFailure<TranscriptionResult>(
                                 backend, 1,
                                 vadEnabled && preprocessingResult.totalDurationSeconds > 0.0,
+                                // TASK-1409 A3: for a gated backend (only the
+                                // TinyASR per-call policy throws the typed
+                                // suspect) the language-suspect empty never
+                                // counts toward demotion; the rule lives in
+                                // silentDecodeFailure.
                                 noSpeech = true)
                         else -> Result.failure(failure)
                     }
@@ -5226,6 +5247,8 @@ class TranscriptionOrchestrator @Inject constructor(
                     // TASK-1409 A2: the proven-silence verdict for the
                     // all-blank aggregate (the single-chunk arm's rule).
                     vadFoundNoSpeech = preprocessingResult.vadFoundNoSpeech,
+                    // TASK-1409 A3: the language decision's NotInitialized heal.
+                    reEnsureBackend = reEnsureBackend,
                 ))
         }
 
@@ -5389,7 +5412,15 @@ class TranscriptionOrchestrator @Inject constructor(
         noSpeech: Boolean,
         retriedChunks: Int? = null,
     ): Result<T> {
-        if (blankChunks > 0) recordSilentDecodeForDemotion(backend, speechPresent)
+        // TASK-1409 A3: a gated backend's proven-silence and language-suspect
+        // verdicts never count toward demotion, on every path; the verdict
+        // was "the engine cannot hear this", not "the model is broken". The
+        // rule lives HERE so the paths cannot diverge (the per-site flags
+        // the simplify round removed had already grown three variants).
+        val gated = backend.fileLanguageGate != null
+        if (blankChunks > 0 && !(gated && noSpeech)) {
+            recordSilentDecodeForDemotion(backend, speechPresent)
+        }
         return Result.failure(TranscriptionException.NoTranscriptionProduced(
             blankChunks = blankChunks, retriedChunks = retriedChunks, noSpeech = noSpeech))
     }
@@ -5427,12 +5458,63 @@ class TranscriptionOrchestrator @Inject constructor(
          * multi-group arms share, so the twins cannot diverge (the rule a
          * future change edits once). The typed failure inside is terminal
          * for the whole file; the caller folds it into an early return.
+         *
+         * TASK-1409 A3: the probe is the file's SPEECH head, the groups
+         * concatenated from the start up to the ceiling the detector itself
+         * accepts, never the first group alone (a one-second noise head
+         * pinned the whole file wrong). A NotInitialized answer (the engine
+         * unloaded during the bracket-free preprocessing) heals ONCE through
+         * the same reEnsure the chunk decodes use, then re-decides through
+         * the re-read gate (a heal can swap the gated instance).
          */
         private suspend fun decideFileLanguage(
             gate: TranscriptionBackend.FileLanguageGate,
+            backend: TranscriptionBackend,
             chunks: List<FloatArray>,
             sampleRate: Int,
-        ): Result<String> = gate.decide(chunks.first(), sampleRate)
+            reEnsureBackend: (suspend () -> Result<Unit>)?,
+        ): Result<String> {
+            val probe = decisionProbe(chunks, sampleRate)
+            val first = gate.decide(probe, sampleRate)
+            if (first.isSuccess) return first
+            val error = first.exceptionOrNull()!!
+            if (error !is TranscriptionException.NotInitialized || reEnsureBackend == null) {
+                return first
+            }
+            Log.i(TAG, "Per-file language decision hit NotInitialized; re-ensuring the backend")
+            return reEnsureBackend().fold(
+                onSuccess = {
+                    Log.i(TAG, "Backend reloaded; retrying the per-file language decision")
+                    // A heal can swap the gated instance; retry through the
+                    // CURRENT gate (a degenerate swap without one keeps the
+                    // original refusal).
+                    backend.fileLanguageGate?.decide(probe, sampleRate) ?: first
+                },
+                onFailure = { ensureError ->
+                    Log.w(TAG, "Per-file language decision: re-ensure failed", ensureError)
+                    first
+                },
+            )
+        }
+
+        /**
+         * TASK-1409 A3: the decision probe, the groups concatenated from the
+         * start of the file up to [DECISION_PROBE_SECONDS] of audio; the
+         * detector clamps its own input beyond that.
+         */
+        private fun decisionProbe(chunks: List<FloatArray>, sampleRate: Int): FloatArray {
+            if (chunks.isEmpty()) return FloatArray(0)
+            val ceiling = DECISION_PROBE_SECONDS * sampleRate
+            val parts = mutableListOf<FloatArray>()
+            var total = 0
+            for (chunk in chunks) {
+                if (total >= ceiling) break
+                val take = minOf(chunk.size, ceiling - total)
+                parts += if (take == chunk.size) chunk else chunk.copyOfRange(0, take)
+                total += take
+            }
+            return concatFloatArrays(parts)
+        }
 
         /**
          * TASK-1409 A2 (simplify): the ONE gated-decode body both arms (and
@@ -5508,6 +5590,9 @@ class TranscriptionOrchestrator @Inject constructor(
          *  Required: the one caller passes it, so a future caller cannot
          *  silently lose the proven-silence verdict to a default. */
         vadFoundNoSpeech: Boolean,
+        /** TASK-1409 A3: the NotInitialized heal on the per-file language
+         *  decision (the same lambda the chunk decodes use). */
+        reEnsureBackend: (suspend () -> Result<Unit>)? = null,
     ): Result<TranscriptionResult> {
         val chunkCount = chunks.size
         Log.i(TAG, "VAD-segmented progressive path: $chunkCount segments")
@@ -5538,12 +5623,17 @@ class TranscriptionOrchestrator @Inject constructor(
         val gate = backend.fileLanguageGate
         var fileLanguage: String? = null
         if (gate != null && chunks.isNotEmpty()) {
-            fileLanguage = decideFileLanguage(gate, chunks, sampleRate).getOrElse { error ->
-                Log.i(TAG, "Per-file language refused (${error.message}); aborting the run")
-                return Result.failure(error)
-            }
+            fileLanguage =
+                decideFileLanguage(gate, backend, chunks, sampleRate, reEnsureBackend)
+                .getOrElse { error ->
+                    Log.i(TAG, "Per-file language refused (${error.message}); aborting the run")
+                    return Result.failure(error)
+                }
         }
-        val decodeGroup = decodeFor(gate, backend, fileLanguage, sampleRate, prompt)
+        // TASK-1409 A3: the decision's heal can swap the gated instance; the
+        // decode goes through the CURRENT gate, never the captured one.
+        val decodeGroup =
+            decodeFor(backend.fileLanguageGate, backend, fileLanguage, sampleRate, prompt)
 
         for (i in chunks.indices) {
             val segNumber = i + 1
@@ -5636,7 +5726,11 @@ class TranscriptionOrchestrator @Inject constructor(
             // chunks ARE the VAD-selected speech segments, so > 0 is the
             // VAD's own confirmation. The all-FAILED shape below is a decode
             // error, not a silent decode, and never counts.
-            if (failedSegments < chunkCount) {
+            // TASK-1409 A3: the gated blank verdicts below (proven silence,
+            // language-suspect empty) never count toward demotion, aligned
+            // with the parallel and single-piece paths.
+            val gatedBlankVerdict = gate != null && failedSegments == 0
+            if (failedSegments < chunkCount && !gatedBlankVerdict) {
                 // Review F1: the strong signal only; a VAD-off run's
                 // duration proves samples, not speech.
                 recordSilentDecodeForDemotion(backend, vadRequested && audioDurationSeconds > 0)
@@ -5648,8 +5742,11 @@ class TranscriptionOrchestrator @Inject constructor(
                 failedSegments == chunkCount -> Result.failure(
                     IllegalStateException("All $chunkCount segments failed to transcribe"))
                 // TASK-1409 A2: proven silence keeps the no-speech message
-                // (the single-chunk arm's rule).
-                gate != null && vadFoundNoSpeech ->
+                // (the single-chunk arm's rule). TASK-1409 A3: a native error
+                // among the blanks disqualifies the verdict (the parallel
+                // arm's failedChunks == 0 rule), and the silence never
+                // counts toward demotion.
+                gate != null && failedSegments == 0 && vadFoundNoSpeech ->
                     silentDecodeFailure(backend, blankSegments,
                         vadRequested && audioDurationSeconds > 0,
                         retriedChunks = retriedSegments.takeIf { it > 0 },
@@ -5657,8 +5754,9 @@ class TranscriptionOrchestrator @Inject constructor(
                 // TASK-1409 A2: under the per-file gate every blank was a
                 // blank success under a DECIDED language, so the wrong-language
                 // question was settled before any decode; all-blank answers
-                // the same typed verdict as the single-piece path.
-                gate != null -> Result.failure(
+                // the same typed verdict as the single-piece path. A3: the
+                // verdict requires zero real failures, like the parallel arm.
+                gate != null && failedSegments == 0 -> Result.failure(
                     TranscriptionException.EmptyTranscriptLanguageSuspect())
                 // All succeeded empty: a swallowed decode failure looks exactly
                 // like this (GH #96 semantics made it success); name it.
@@ -5769,12 +5867,17 @@ class TranscriptionOrchestrator @Inject constructor(
         val gate = backend.fileLanguageGate
         var fileLanguage: String? = null
         if (gate != null && chunks.isNotEmpty()) {
-            fileLanguage = decideFileLanguage(gate, chunks, sampleRate).getOrElse { error ->
-                Log.i(TAG, "Per-file language refused (${error.message}); aborting the run")
-                return Result.failure(error)
-            }
+            fileLanguage =
+                decideFileLanguage(gate, backend, chunks, sampleRate, reEnsureBackend)
+                .getOrElse { error ->
+                    Log.i(TAG, "Per-file language refused (${error.message}); aborting the run")
+                    return Result.failure(error)
+                }
         }
-        val decodeGroup = decodeFor(gate, backend, fileLanguage, sampleRate, prompt)
+        // TASK-1409 A3: the decision's heal can swap the gated instance; the
+        // decode goes through the CURRENT gate, never the captured one.
+        val decodeGroup =
+            decodeFor(backend.fileLanguageGate, backend, fileLanguage, sampleRate, prompt)
 
         val progressTimerJob = coroutineScope.launch {
             startGlobalProgressTimer(
@@ -6036,6 +6139,8 @@ class TranscriptionOrchestrator @Inject constructor(
                     silentDecodeFailure(backend, blankChunks,
                         vadSegmented && audioDurationSeconds > 0,
                         retriedChunks = retriedChunks.get().takeIf { it > 0 },
+                        // TASK-1409 A3: proven silence never counts toward
+                        // demotion (the rule lives in silentDecodeFailure).
                         noSpeech = true)
                 gate != null && failedChunks == 0 ->
                     Result.failure(TranscriptionException.EmptyTranscriptLanguageSuspect())

@@ -9,6 +9,7 @@ import io.mockk.mockkObject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
@@ -243,5 +244,29 @@ class SettingsViewModelRefinementGateTest : ViewModelTeardownTest() {
         }
         assertTrue(viewModel.refinementGate.value.available)
         assertEquals("sherpa-onnx", viewModel.refinementGate.value.fastBackendId)
+    }
+
+    @Test
+    fun `changing the transcription language re-probes the fast arm`() = runTest {
+        // TASK-1409 A3: the TinyASR eligibility rides the resolved language
+        // preference (tinyasrFastArmEligible), so the gate's combine must
+        // hear the language too. The stub mirrors the real rule: the pack
+        // serves the pin 'it' only; any other resolution locks the gate.
+        coEvery { SherpaModelManager.installedFastEntryId(any(), any(), any<com.antivocale.app.data.PreferencesManager>()) } coAnswers {
+            if (thirdArg<com.antivocale.app.data.PreferencesManager>()
+                    .transcriptionLanguage.first() == "it") "tinyasr" else null
+        }
+        installTwoBackends()
+        fakePrefs._transcriptionBackend.value = "sherpa-onnx"
+        fakePrefs._transcriptionLanguage.value = "it"
+        await("the gate to unlock on the tinyasr arm under the italian pin") {
+            viewModel.refinementGate.value.let { it.fastBackendId == "tinyasr" && it.available }
+        }
+        fakePrefs._transcriptionLanguage.value = "de"
+        await("the gate to re-probe and lock on the pin the pack does not cover") {
+            viewModel.refinementGate.value.fastBackendId == null
+        }
+        assertFalse(viewModel.refinementGate.value.available)
+        assertNull(viewModel.refinementGate.value.fastBackendId)
     }
 }

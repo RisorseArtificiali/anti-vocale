@@ -61,10 +61,13 @@ class TinyAsrBackend @Inject internal constructor(
 ) : TranscriptionBackend {
 
     /** The loaded pack DIR: the backend's residency identity (getModelPath). */
-    private var packDir: String? = null
+    /** TASK-1409 A3: written by load/unload outside the decode mutex; the
+     *  gate/decode reads inside the bracket must observe the reset. */
+    @Volatile private var packDir: String? = null
 
     /** Non-empty identity for the residency comparison: "auto" for detect. */
-    private var languageIdentity: String = TranscriptionLanguagePolicy.PREF_AUTO
+    /** TASK-1409 A3: see [packDir]; cleared and re-set beside it. */
+    @Volatile private var languageIdentity: String = TranscriptionLanguagePolicy.PREF_AUTO
 
     /** The manager's bookkeeping hook, fired from unload (the sherpa shape). */
     @Volatile

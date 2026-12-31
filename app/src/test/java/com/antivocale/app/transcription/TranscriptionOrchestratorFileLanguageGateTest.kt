@@ -14,6 +14,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -53,14 +54,19 @@ class TranscriptionOrchestratorFileLanguageGateTest : TranscriptionOrchestratorT
         data class GroupCall(val firstSample: Float, val decided: String)
 
         val groups = CopyOnWriteArrayList<GroupCall>()
+        val decideInputSizes = CopyOnWriteArrayList<Int>()
         var decideCalls = 0
         var decideAnswer: Result<String> = Result.success("it")
+        /** A3: a FIFO of answers; polled first, falling back to [decideAnswer]. */
+        var decideAnswers: ArrayDeque<Result<String>>? = null
         var answer: (firstSample: Float, decided: String) -> Result<TranscriptionResult> =
             { _, _ -> Result.success(TranscriptionResult(text = "")) }
 
         override suspend fun decide(samples: FloatArray, sampleRate: Int): Result<String> {
             decideCalls++
-            return decideAnswer
+            decideInputSizes += samples.size
+            val queued = decideAnswers?.removeFirstOrNull()
+            return queued ?: decideAnswer
         }
 
         override suspend fun transcribeGroup(
@@ -224,6 +230,86 @@ class TranscriptionOrchestratorFileLanguageGateTest : TranscriptionOrchestratorT
         }
     }
 
+    // ---- A3 point 1: the decision probe is the file's speech, not group one ----
+
+    @Test
+    fun `progressive - the decision probe is the concatenated speech from the start, not the first group`() = runTest {
+        every { preferencesManager.progressiveTranscription } returns flowOf(true)
+        stubVadSegments(listOf(1f, 2f, 3f))
+        stubPerCallDecodes { Result.success(TranscriptionResult(text = "")) }
+        gate.answer = { _, _ ->
+            Result.success(TranscriptionResult(text = "ciao", detectedLanguage = "it"))
+        }
+
+        val scope = progressiveScope()
+        try {
+            val result = scope.runAudio()
+
+            assertTrue("expected success, got ${result.exceptionOrNull()}", result.isSuccess)
+            assertEquals(1, gate.decideCalls)
+            // Three 1000-sample groups at 16 kHz sit far under the 60 s probe
+            // ceiling, so the decision hears ALL of them concatenated, not the
+            // one-second first group a short noise head would leave it.
+            assertEquals("the decision heard the whole head of the file",
+                3000, gate.decideInputSizes.first())
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    // ---- A3 point 2: the NotInitialized heal on the decision ----
+
+    @Test
+    fun `progressive - an engine unloaded during preprocessing is re-ensured and the decision retried`() = runTest {
+        every { preferencesManager.progressiveTranscription } returns flowOf(true)
+        stubVadSegments(listOf(1f, 2f))
+        stubPerCallDecodes { Result.success(TranscriptionResult(text = "")) }
+        gate.decideAnswers = ArrayDeque(listOf(
+            Result.failure(TranscriptionException.NotInitialized()),
+            Result.success("it")))
+        gate.answer = { _, _ ->
+            Result.success(TranscriptionResult(text = "ciao", detectedLanguage = "it"))
+        }
+
+        val scope = progressiveScope()
+        try {
+            val result = scope.runAudio()
+
+            assertTrue("expected the healed run to succeed, got ${result.exceptionOrNull()}",
+                result.isSuccess)
+            assertEquals(2, gate.decideCalls)
+            assertEquals("ciao ciao", result.getOrNull())
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    // ---- A3 point 5: a native error among the blanks is not check-language ----
+
+    @Test
+    fun `progressive - a native error among the blanks is not renamed check-language`() = runTest {
+        every { preferencesManager.progressiveTranscription } returns flowOf(true)
+        stubVadSegments(listOf(1f, 2f, 3f))
+        stubPerCallDecodes {
+            Result.failure(TranscriptionException.EmptyTranscriptLanguageSuspect())
+        }
+        gate.answer = { first, _ ->
+            if (first == 2f) Result.failure(TranscriptionException.NativeError("boom"))
+            else Result.success(TranscriptionResult(text = ""))
+        }
+
+        val scope = progressiveScope()
+        try {
+            val result = scope.runAudio()
+
+            val error = result.exceptionOrNull()
+            assertTrue("blank-with-failures aggregate, got $error",
+                error is TranscriptionOrchestrator.BlankSegmentsException)
+        } finally {
+            scope.cancel()
+        }
+    }
+
     // ---- The parallel path ----
 
     @Test
@@ -295,6 +381,52 @@ class TranscriptionOrchestratorFileLanguageGateTest : TranscriptionOrchestratorT
             val error = result.exceptionOrNull()
             assertTrue("typed check-language verdict, got $error",
                 error is TranscriptionException.EmptyTranscriptLanguageSuspect)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    // ---- A3 point 4: a gated proven-silence verdict never counts toward demotion ----
+
+    @Test
+    fun `parallel - proven silence never counts toward the gated demotion`() = runTest {
+        every { preferencesManager.progressiveTranscription } returns flowOf(false)
+        stubVadSegments(listOf(1f, 2f, 3f), vadFoundNoSpeech = true)
+        stubPerCallDecodes {
+            Result.failure(TranscriptionException.EmptyTranscriptLanguageSuspect())
+        }
+        gate.answer = { _, _ -> Result.success(TranscriptionResult(text = "")) }
+
+        val scope = progressiveScope()
+        try {
+            repeat(2) { scope.runAudio() }
+            // Two proven-silent runs land on the same threshold the real
+            // demoter counts; the verdict was silence, not a broken model.
+            assertFalse("proven silence must not demote the gated backend",
+                silentModelDemoter.isDemoted("whisper"))
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `single chunk - proven silence never counts toward the gated demotion`() = runTest {
+        every { preferencesManager.progressiveTranscription } returns flowOf(false)
+        stubPreprocessing(
+            chunks = listOf(FloatArray(1000) { 0.5f }),
+            totalDurationSeconds = 5.0,
+            isVadSegmented = true,
+            vadFoundNoSpeech = true,
+        )
+        stubPerCallDecodes {
+            Result.failure(TranscriptionException.EmptyTranscriptLanguageSuspect())
+        }
+
+        val scope = progressiveScope()
+        try {
+            repeat(2) { scope.runAudio() }
+            assertFalse("proven silence must not demote the gated backend",
+                silentModelDemoter.isDemoted("whisper"))
         } finally {
             scope.cancel()
         }
