@@ -56,6 +56,39 @@ class ItalianContactGrammarTest {
     }
 
     @Test
+    fun anInternationalWrittenPhoneKeepsThePlusAndEveryDigit() {
+        // Tranche 6c: an explicit + or 00 with a country code other than 39
+        // is a phone in every language. Before this the +33 form surfaced as
+        // the WRONG number: the bare digit-run arm matched from the 3, the
+        // first-digit gate passed, and the plus was lost, so the chip would
+        // dial an Italian mobile. The normalized value carries + and every
+        // digit (8..15, the E.164 total length).
+        val entity = single("Chiamami al +33 6 12 34 56 78 appena arrivi")
+        assertEquals(EntityType.PHONE, entity.type)
+        assertEquals("+33612345678", entity.normalizedValue)
+        assertEquals("+33 6 12 34 56 78", entity.coveredText)
+        val zeros = single("Il numero è 00 44 20 7946 0018, richiamami.")
+        assertEquals(EntityType.PHONE, zeros.type)
+        assertEquals("+442079460018", zeros.normalizedValue)
+        // The 8..15 bound counts the NUMBER, not the prefix: the 00 form is
+        // gated after reading as its + equivalent (review round).
+        val fifteen = single("Ecco: 00 1 212 555 0199 123, richiamami.")
+        assertEquals("+12125550199123", fifteen.normalizedValue)
+        assertTrue(of("fisso 001234567 qui").none { it.type == EntityType.PHONE })
+        // The doubled +00 39 form people type in real contacts stays Italian.
+        val doubled = single("Il numero è +0039 347 5550142, grazie")
+        assertEquals("+393475550142", doubled.normalizedValue)
+    }
+
+    @Test
+    fun aThirtyNinePrefixedFormStaysOnTheItalianGate() {
+        // The international branch never rescues a 39 form: its national
+        // digits keep the 9..13 first-digit-0-or-3 gate even though the
+        // total would fit the E.164 range (tranche 6c decision).
+        assertTrue(of("+39 1 2345678").none { it.type == EntityType.PHONE })
+    }
+
+    @Test
     fun spokenDigitRunsNormalizeToDigits() {
         val entity = single("Il numero dell'idraulico è zero cinque uno, cinque cinque cinque, zero uno nove otto.")
         assertEquals(EntityType.PHONE, entity.type)

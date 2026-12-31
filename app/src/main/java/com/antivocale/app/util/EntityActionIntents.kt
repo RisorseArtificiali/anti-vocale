@@ -4,6 +4,8 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.CalendarContract
 import com.antivocale.app.entities.EntityAction
+import java.time.Instant
+import java.time.ZoneId
 
 /**
  * TASK-1125 slice 3: the entity-action-to-intent adapter (criterion 6:
@@ -17,7 +19,11 @@ import com.antivocale.app.entities.EntityAction
  * construction), ACTION_SENDTO with mailto: and ACTION_VIEW with an http(s)
  * URL; developer.android.com/reference/android/provider/CalendarContract for
  * EXTRA_EVENT_ALL_DAY ("set this to true to create an all-day event by
- * default", a boolean extra; the time extras are epoch milliseconds).
+ * default", a boolean extra; the time extras are epoch milliseconds), read
+ * again 2026-12-31 for the all-day mapping (tranche 6c, TASK-1412): the
+ * Events "Writing to Events" rule "If allDay is set to 1 eventTimezone must
+ * be \"UTC\" and the time must correspond to a midnight boundary", and the
+ * insert requirement "dtend if the event is non-recurring".
  *
  * PACKAGE VISIBILITY (Android 11+, verified on
  * developer.android.com/training/package-visibility the same day): the
@@ -45,8 +51,31 @@ object EntityActionIntents {
         // sit one future edit away from silently binding it.
         is EntityAction.CalendarEvent -> Intent(Intent.ACTION_INSERT).apply {
             data = CalendarContract.Events.CONTENT_URI
-            putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, entity.startMs)
-            entity.endMs?.let { putExtra(CalendarContract.EXTRA_EVENT_END_TIME, it) }
+            if (!entity.allDay) {
+                // A timed mention keeps its zone-local millis; the receiver
+                // attaches its own zone through the event's timezone field.
+                putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, entity.startMs)
+                entity.endMs?.let { putExtra(CalendarContract.EXTRA_EVENT_END_TIME, it) }
+            } else {
+                // The documented all-day convention (see the header): UTC
+                // midnights. The pure entity stays zone-local by design; the
+                // calendar date is recovered here in the device zone, the
+                // same zone the grammar resolved the mention in. A mention
+                // with no end gains the next midnight so the event occupies
+                // exactly its day and the dtend insert requirement holds
+                // (the all-day end is exclusive).
+                val begin = utcMidnightOf(entity.startMs)
+                val endMs = entity.endMs?.let(::utcMidnightOf) ?: (begin + MILLIS_PER_DAY)
+                putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, begin)
+                putExtra(CalendarContract.EXTRA_EVENT_END_TIME, endMs)
+                // The quoted rule's "eventTimezone must be UTC" half has NO
+                // intent surface: CalendarContract's extra list (read
+                // 2026-12-31) carries exactly begin/end/allDay, the column
+                // name is not an extras key, and the intents-common example
+                // sets no timezone. The UTC midnights ARE the intent-surface
+                // expression of that rule; the receiving app writes the row.
+                // (A real insertion is the maintainer's device proof.)
+            }
             putExtra(CalendarContract.EXTRA_EVENT_ALL_DAY, entity.allDay)
         }
         // The 0,0 form is the documented free-text query: the address is the
@@ -85,6 +114,12 @@ object EntityActionIntents {
      */
     private fun viewUri(url: String): Uri =
         if (HAS_WEB_SCHEME.containsMatchIn(url)) Uri.parse(url) else Uri.parse("https://$url")
+
+    /** UTC midnight of the same calendar date [epochMs] carries in the device zone; the stored form is [SourceDay]'s day-only convention. */
+    private fun utcMidnightOf(epochMs: Long): Long =
+        SourceDay.dayStartUtcMs(Instant.ofEpochMilli(epochMs).atZone(ZoneId.systemDefault()).toLocalDate())
+
+    private const val MILLIS_PER_DAY = 86_400_000L
 
     /**
      * Only http and https count as a scheme already present; everything else

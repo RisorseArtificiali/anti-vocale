@@ -339,13 +339,24 @@ class ItalianDateTimeGrammarTest {
     }
 
     @Test
-    fun anIntervalMayCrossMidnight() {
-        // The tranche-6b doubtful case, kept as the honest consequence of
-        // the morning anchor: dieci no longer offers the evening half, so
-        // the span is the long 10:00-24:00 rather than the old 22:00-24:00.
+    fun aWordHourStartBeforeMidnightIsEvening() {
+        // Tranche 6c: the mezzanotte endpoint is a part indication, and the
+        // morning anchor of the bare rule yields to it. A word-hour start in
+        // 9..11 gains its evening half, so dieci is 22:00 again (the
+        // tranche-6b long 10:00-24:00 was the regressions av-fable flagged).
         assertDateTime(
             "Lavoro tra le dieci e la mezzanotte.",
-            millis(2026, 12, 30, 10, 0),
+            millis(2026, 12, 30, 22, 0),
+            expectedEnd = millis(2026, 12, 31, 0, 0),
+        )
+        assertDateTime(
+            "Guardo il film tra le nove e la mezzanotte.",
+            millis(2026, 12, 30, 21, 0),
+            expectedEnd = millis(2026, 12, 31, 0, 0),
+        )
+        assertDateTime(
+            "Il turno finisce tra le undici e la mezzanotte.",
+            millis(2026, 12, 30, 23, 0),
             expectedEnd = millis(2026, 12, 31, 0, 0),
         )
     }
@@ -399,6 +410,31 @@ class ItalianDateTimeGrammarTest {
     @Test
     fun aWeekdayFollowedByAClockWithoutAlleStillMerges() {
         assertDateTime("Venerdì 20:30 da me.", millis(2027, 1, 1, 20, 30), expectedSpan = "Venerdì 20:30")
+    }
+
+    @Test
+    fun aDayPartAfterTheTimeMergesIntoOneEntity() {
+        // Tranche 6c: a day indication AFTER the hour counts like the one
+        // before it (alle nove stasera is 21:00 again, the regression
+        // av-fable flagged), and the merge is ONE entity the other way.
+        assertDateTime("Alle nove stasera c'è la partita.", millis(2026, 12, 30, 21, 0), expectedSpan = "Alle nove stasera")
+        assertDateTime("Alle otto stamattina ho già chiamato.", millis(2026, 12, 30, 8, 0), expectedSpan = "Alle otto stamattina")
+        assertDateTime("Alle dieci domani sera ci vediamo.", millis(2026, 12, 31, 22, 0), expectedSpan = "Alle dieci domani sera")
+        assertDateTime("Alle nove di domani mattina parte il treno.", millis(2026, 12, 31, 9, 0), expectedSpan = "Alle nove di domani mattina")
+    }
+
+    @Test
+    fun textBetweenTheTimeAndTheLaterDayPreventsTheMerge() {
+        // Only spaces, commas and a bare di may sit in the gap; other words
+        // keep the two mentions apart (tranche 6c brief). The day stays its
+        // own all-day row, the time stays standalone at its own reading
+        // (the extractor emits days before standalone times).
+        val entities = extract("Alle nove, se riesci, domani sera chiamami.")
+        assertEquals(2, entities.size)
+        val dayDate = Instant.ofEpochMilli(entities[0].dateTime!!.startMs).atZone(zone).toLocalDate()
+        assertEquals(java.time.LocalDate.of(2026, 12, 31), dayDate)
+        assertNull(entities[0].dateTime!!.endMs)
+        assertEquals(millis(2026, 12, 30, 9, 0), entities[1].dateTime!!.startMs)
     }
 
     // -------------------------------------------------------- false positives

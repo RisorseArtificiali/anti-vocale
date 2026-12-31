@@ -56,7 +56,14 @@ import java.time.temporal.TemporalAdjusters
  *   9..12 anchor their pair to the morning (tra le nove e le undici =
  *   09:00-11:00) and a mixed pair follows its fixed endpoint (tra le otto
  *   e le nove = 08:00-09:00); ties between two dual endpoints still prefer
- *   the afternoon pair.
+ *   the afternoon pair. The morning anchor yields to a mezzanotte partner:
+ *   a word-hour start in 9..11 gains its evening half (tra le dieci e la
+ *   mezzanotte = 22:00-24:00, tranche 6c).
+ * - a day indication may sit BEFORE or AFTER its time (stasera alle nove,
+ *   alle nove stasera, alle nove di domani mattina): both directions merge
+ *   into ONE entity with the day and the part applied; the after-direction
+ *   merges only when nothing but spaces, commas or a bare "di" sits in the
+ *   gap (tranche 6c).
  * - a part-of-day marker may ride on the time itself (alle nove di
  *   mattina), refining the hour exactly like a marker on the day would.
  * - DST goes through java.time ZonedDateTime; its default offset choice on
@@ -187,6 +194,12 @@ object ItalianDateTimeGrammar : TranscriptGrammar {
     private val TIME_SPAN = Regex(
         """$I$WSTART(?:tra|fra)$WS+(?:(?:le$WS+|l')($D{1,2}|$NUMWORD)|(?:(?:la$WS+)?($SPAN_ENDPOINT)))$WS+e$WS+(?:(?:le$WS+|l')($D{1,2}|$NUMWORD)|(?:(?:la$WS+)?($SPAN_ENDPOINT)))(?!$WS*(?:ore|minuti|giorni?|settiman[ae]|mesi|persone|euro)$WEND)""",
     )
+
+    /** The midnight that ENDS the day in minutes-of-day (mezzanotte, a spoken 24). */
+    private const val MIDNIGHT_MINUTES = 1440
+
+    /** An interval endpoint's minute candidates, plus whether the token was a WORD hour anchored to the morning (the bare-hour rule's 9..12 arm). */
+    private data class Endpoint(val minutes: List<Int>, val wordMorningOnly: Boolean)
     // A part marker may follow the time itself (alle nove di mattina); it
     // refines the hour exactly like a marker on the day would (code review
     // finding: without it, alle nove di mattina lands on 21:00).
@@ -206,6 +219,9 @@ object ItalianDateTimeGrammar : TranscriptGrammar {
     private val BARE_CLOCK = Regex("""$I$WSTART($D{1,2}):($D{2})$WEND""")
 
     private val GAP_ONLY = Regex("""[${WS_CHARS},]*""")
+    // The gap a day indication AFTER its time may span (alle nove stasera):
+    // separators, commas and a bare "di", nothing else (tranche 6c).
+    private val AFTER_GAP = Regex("""$I[${WS_CHARS},]*(?:di(?:[${WS_CHARS},]+))?""")
     private val WHITESPACE = Regex("""$WS+""")
 
     override fun extractEntities(transcript: String, context: ExtractionContext): List<ExtractedEntity> {
@@ -228,9 +244,30 @@ object ItalianDateTimeGrammar : TranscriptGrammar {
                 nearestDay = days[dayCursor]
                 dayCursor++
             }
-            val day = nearestDay ?: continue
-            if (!GAP_ONLY.matches(transcript.substring(day.end, time.start))) continue
-            val entity = combinedEntity(transcript, day, time, context.zone) ?: continue
+            val before = nearestDay?.takeIf { GAP_ONLY.matches(transcript.substring(it.end, time.start)) }
+            var pairedDay = before
+            var pairStart = before?.start ?: 0
+            var pairEnd = before?.let { time.end } ?: 0
+            if (before == null) {
+                // A day indication may also FOLLOW its time (alle nove
+                // stasera, tranche 6c): the nearest later day only, and only
+                // over the separator gap, so other text in between keeps the
+                // two mentions apart. Consuming it advances the cursor so a
+                // later time pairs with the consumed day as its before-day,
+                // exactly like a day the time itself had passed.
+                var i = dayCursor
+                while (i < days.size && days[i].start < time.end) i++
+                val later = days.getOrNull(i)
+                if (later != null && AFTER_GAP.matches(transcript.substring(time.end, later.start))) {
+                    pairedDay = later
+                    pairStart = time.start
+                    pairEnd = later.end
+                    dayCursor = i + 1
+                    nearestDay = later
+                }
+            }
+            val day = pairedDay ?: continue
+            val entity = combinedEntity(transcript, day, time, context.zone, pairStart, pairEnd) ?: continue
             entities.add(entity)
             usedDays.add(day)
             usedTimes.add(time)
@@ -331,9 +368,17 @@ object ItalianDateTimeGrammar : TranscriptGrammar {
         for (m in TIME_SPAN.findAll(transcript)) {
             val first = m.groupValues[1].ifEmpty { m.groupValues[2] }
             val second = m.groupValues[3].ifEmpty { m.groupValues[4] }
-            val from = endpointCandidates(first) ?: continue
+            var from = endpointCandidates(first) ?: continue
             val to = endpointCandidates(second) ?: continue
-            val pair = closestAscendingPair(from, to) ?: continue
+            // The mezzanotte endpoint is the part indication the bare-hour
+            // rule yields to (tranche 6c): a word-hour start in 9..11 gains
+            // its evening half, so tra le dieci e la mezzanotte is
+            // 22:00-24:00, not the long morning-to-midnight reading. The
+            // closest-ascending tie-break below then picks the evening pair.
+            if (to.minutes.contains(MIDNIGHT_MINUTES) && from.wordMorningOnly) {
+                from = Endpoint(from.minutes + (from.minutes[0] + 720), false)
+            }
+            val pair = closestAscendingPair(from.minutes, to.minutes) ?: continue
             out += TimeMatch(m.range.first, m.range.last + 1, TimeAnchor.Span(pair.first, pair.second))
         }
         for (m in PREP_WORD_HOUR.findAll(transcript)) {
@@ -379,6 +424,8 @@ object ItalianDateTimeGrammar : TranscriptGrammar {
         day: DayMatch,
         time: TimeMatch,
         zone: ZoneId,
+        start: Int,
+        end: Int,
     ): ExtractedEntity? {
         val dateTime = when (val anchor = day.anchor) {
             is DayAnchor.Fixed -> resolveOn(anchor.date, time.anchor, anchor.part, zone)
@@ -386,8 +433,8 @@ object ItalianDateTimeGrammar : TranscriptGrammar {
         }
         return ExtractedEntity.create(
             transcript = transcript,
-            start = day.start,
-            end = time.end,
+            start = start,
+            end = end,
             type = EntityType.DATE_TIME,
             dateTime = dateTime,
         )
@@ -553,30 +600,34 @@ object ItalianDateTimeGrammar : TranscriptGrammar {
      * Minutes-of-day candidates for an interval endpoint: ambiguous 1..12
      * hours offer both halves, 24h values one; mezzanotte and a spoken 24
      * sit at minute 1440, the midnight that ENDS the day (resolveOn walks
-     * minutes past 1440 onto the next day).
+     * minutes past 1440 onto the next day). wordMorningOnly marks a WORD
+     * hour that the bare rule anchored to the morning: the interval site
+     * may still add its evening half when a mezzanotte partner gives the
+     * part indication (tranche 6c).
      */
-    private fun endpointCandidates(token: String): List<Int>? {
+    private fun endpointCandidates(token: String): Endpoint? {
         val clean = token.trim().lowercase()
-        if (clean == "mezzogiorno") return listOf(12 * 60)
-        if (clean == "mezzanotte") return listOf(1440)
+        if (clean == "mezzogiorno") return Endpoint(listOf(12 * 60), false)
+        if (clean == "mezzanotte") return Endpoint(listOf(MIDNIGHT_MINUTES), false)
         if (clean.contains(':') || clean.contains('.')) {
             val parts = clean.split(':', '.')
             val hour = parts[0].toIntOrNull() ?: return null
             val minute = parts.getOrNull(1)?.toIntOrNull() ?: return null
             if (hour !in 0..23 || minute !in 0..59) return null
-            return listOf(hour * 60 + minute)
+            return Endpoint(listOf(hour * 60 + minute), false)
         }
-        val value = clean.toIntOrNull() ?: ItalianNumberWords.parse(clean) ?: return null
-        val isDigit = clean.toIntOrNull() != null
-        return when (value) {
+        val asDigit = clean.toIntOrNull()
+        val value = asDigit ?: ItalianNumberWords.parse(clean) ?: return null
+        val minutes = when (value) {
             // digits are read as written on the 24h clock (the ambiguity
             // table's digit rule); word hours carry one morning candidate
             // from WORD_HOUR_MORNING_FROM up and both halves below it
-            in 1..12 -> if (isDigit || value >= WORD_HOUR_MORNING_FROM) listOf(value * 60) else listOf(value * 60, (value + 12) * 60)
-            13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23 -> listOf(value * 60)
-            24 -> listOf(1440)
-            else -> null
+            in 1..12 -> if (asDigit != null || value >= WORD_HOUR_MORNING_FROM) listOf(value * 60) else listOf(value * 60, (value + 12) * 60)
+            in 13..23 -> listOf(value * 60)
+            24 -> listOf(MIDNIGHT_MINUTES)
+            else -> return null
         }
+        return Endpoint(minutes, asDigit == null && value >= WORD_HOUR_MORNING_FROM && value < 12)
     }
 
     /**

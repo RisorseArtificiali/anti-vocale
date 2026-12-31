@@ -11,6 +11,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.util.TimeZone
 
 /**
  * TASK-1125 slice 3, criterion 6: every intent is a STANDARD form verified
@@ -31,21 +35,90 @@ class EntityActionIntentsTest {
             EntityAction.CalendarEvent(startMs = 1_767_145_200_000, endMs = 1_767_146_100_000, allDay = false))
         assertEquals(Intent.ACTION_INSERT, intent.action)
         assertEquals(CalendarContract.Events.CONTENT_URI, intent.data)
+        // A timed mention is NOT all-day: the local millis pass through
+        // untouched (the UTC-midnight conversion is all-day only).
         assertEquals(1_767_145_200_000, intent.getLongExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, -1))
         assertEquals(1_767_146_100_000, intent.getLongExtra(CalendarContract.EXTRA_EVENT_END_TIME, -1))
         assertFalse(intent.getBooleanExtra(CalendarContract.EXTRA_EVENT_ALL_DAY, true))
     }
 
+    private fun <T> withTimeZone(name: String, block: () -> T): T {
+        val previous = TimeZone.getDefault()
+        TimeZone.setDefault(TimeZone.getTimeZone(name))
+        try {
+            return block()
+        } finally {
+            TimeZone.setDefault(previous)
+        }
+    }
+
+    private fun localMidnight(year: Int, month: Int, day: Int, zone: ZoneId): Long =
+        LocalDate.of(year, month, day).atStartOfDay(zone).toInstant().toEpochMilli()
+
+    private fun utcMidnight(year: Int, month: Int, day: Int): Long =
+        LocalDate.of(year, month, day).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+
     @Test
-    fun `an all-day point event carries no end extra and the all-day flag`() {
-        val intent = EntityActionIntents.toIntent(
-            EntityAction.CalendarEvent(startMs = 1_767_145_200_000, endMs = null, allDay = true))
-        assertEquals(Intent.ACTION_INSERT, intent.action)
-        assertEquals(1_767_145_200_000, intent.getLongExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, -1))
-        // The point-versus-interval shape must survive the crossing: a
-        // defaulted end would invent a duration the mention never carried.
-        assertFalse(intent.hasExtra(CalendarContract.EXTRA_EVENT_END_TIME))
-        assertTrue(intent.getBooleanExtra(CalendarContract.EXTRA_EVENT_ALL_DAY, false))
+    fun `an all-day event carries utc midnights of the same calendar dates`() {
+        // CalendarContract.Events ("Writing to Events"): "If allDay is set
+        // to 1 eventTimezone must be \"UTC\" and the time must correspond
+        // to a midnight boundary." Winter Rome: a local midnight is 23:00Z
+        // of the previous day, and the intent must say the UTC midnight.
+        withTimeZone("Europe/Rome") {
+            val intent = EntityActionIntents.toIntent(
+                EntityAction.CalendarEvent(
+                    startMs = localMidnight(2026, 1, 10, ZoneId.of("Europe/Rome")),
+                    endMs = localMidnight(2026, 1, 12, ZoneId.of("Europe/Rome")),
+                    allDay = true))
+            assertEquals(utcMidnight(2026, 1, 10), intent.getLongExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, -1))
+            assertEquals(utcMidnight(2026, 1, 12), intent.getLongExtra(CalendarContract.EXTRA_EVENT_END_TIME, -1))
+            assertTrue(intent.getBooleanExtra(CalendarContract.EXTRA_EVENT_ALL_DAY, false))
+        }
+    }
+
+    @Test
+    fun `an all-day event in daylight saving time carries utc midnights`() {
+        // Summer Rome: a local midnight is 22:00Z of the previous day, one
+        // hour further from UTC than in winter, same conversion.
+        withTimeZone("Europe/Rome") {
+            val intent = EntityActionIntents.toIntent(
+                EntityAction.CalendarEvent(
+                    startMs = localMidnight(2026, 7, 5, ZoneId.of("Europe/Rome")),
+                    endMs = null,
+                    allDay = true))
+            assertEquals(utcMidnight(2026, 7, 5), intent.getLongExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, -1))
+            assertEquals(utcMidnight(2026, 7, 6), intent.getLongExtra(CalendarContract.EXTRA_EVENT_END_TIME, -1))
+        }
+    }
+
+    @Test
+    fun `an all-day event west of utc carries utc midnights`() {
+        withTimeZone("America/New_York") {
+            val intent = EntityActionIntents.toIntent(
+                EntityAction.CalendarEvent(
+                    startMs = localMidnight(2026, 1, 10, ZoneId.of("America/New_York")),
+                    endMs = null,
+                    allDay = true))
+            assertEquals(utcMidnight(2026, 1, 10), intent.getLongExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, -1))
+            assertEquals(utcMidnight(2026, 1, 11), intent.getLongExtra(CalendarContract.EXTRA_EVENT_END_TIME, -1))
+        }
+    }
+
+    @Test
+    fun `an all-day single day gains the next midnight as its exclusive end`() {
+        // The Events insert rules require dtend for a non-recurring event
+        // and the all-day end convention is exclusive (the next midnight),
+        // so a mention that carried no end still ships the day-after
+        // midnight: the event occupies exactly its day on any conforming
+        // receiver. The pure entity keeps endMs null.
+        withTimeZone("Europe/Rome") {
+            val intent = EntityActionIntents.toIntent(
+                EntityAction.CalendarEvent(
+                    startMs = localMidnight(2026, 1, 10, ZoneId.of("Europe/Rome")),
+                    endMs = null,
+                    allDay = true))
+            assertEquals(utcMidnight(2026, 1, 11), intent.getLongExtra(CalendarContract.EXTRA_EVENT_END_TIME, -1))
+        }
     }
 
     @Test
