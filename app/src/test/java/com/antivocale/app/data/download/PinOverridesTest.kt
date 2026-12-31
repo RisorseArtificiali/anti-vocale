@@ -27,6 +27,11 @@ class PinOverridesTest {
     private val shaB = "b".repeat(64)
     private val shaC = "c".repeat(64)
 
+    /** The heal-store file names, mirroring PinHeals' STORE_FILE and its
+     *  tmp derivation so the rename forcing seeds the real sibling. */
+    private val healStoreName = "pin-heals.json"
+    private val healTmpName = "$healStoreName.tmp"
+
     private fun entry(key: String, hash: String): JSONObject =
         JSONObject()
             .put("dir", key.substringBefore('/'))
@@ -107,6 +112,96 @@ class PinOverridesTest {
         assertEquals("untouched files pass through", shaC, overlay["g"])
         // A different dir does not inherit the heal.
         assertEquals(shaB, PinHeals.overlay("other", mapOf("f" to shaB))["f"])
+    }
+
+    /**
+     * TASK-1389 AC#1/#2: a refused rename must leave the live healed-pins
+     * file byte-identical (never the torn in-place rewrite), report the
+     * failure to the caller, and keep the in-memory map ahead; the
+     * leftover tmp stays inert because a re-init reads the live file,
+     * never the tmp.
+     *
+     * The rename forcing is TASK-1361's: seeding the tmp sibling lets the
+     * write truncate it (truncating an existing file needs no directory
+     * write), while renaming or deleting entries in a read-only directory
+     * fails. The forcing relies on POSIX owner-permission enforcement, so
+     * it holds under the local and CI runners (non-root JVMs) but would
+     * not under a root JVM.
+     */
+    @Test
+    fun `a refused rename never rewrites the live heal store in place`() {
+        val filesDir = tmp.newFolder()
+        PinHeals.resetForTest(filesDir)
+        assertTrue(PinHeals.recordHeal("d", "f", shaA))
+        val store = File(filesDir, healStoreName)
+        val before = store.readBytes()
+
+        File(filesDir, healTmpName).writeText("")
+        filesDir.setWritable(false)
+        try {
+            assertFalse(PinHeals.recordHeal("d", "f", shaB))
+        } finally {
+            filesDir.setWritable(true)
+        }
+
+        // The live file was never opened for writing.
+        assertTrue(store.readBytes().contentEquals(before))
+        // The in-memory map stays ahead: this process still sees the heal.
+        assertEquals(shaB, PinHeals.healed("d", "f"))
+        // The surviving tmp holds the refused payload: the tmp WRITE
+        // succeeded and it is the rename the storage refused (a tmp that
+        // never landed would still hold the empty seed), the arm
+        // discriminator.
+        assertEquals(shaB, JSONObject(File(filesDir, healTmpName).readText()).optString("d/f"))
+
+        // The refused write left the tmp behind (the read-only directory
+        // blocks even the best-effort delete); a re-init reads the live
+        // file, not the tmp, so only the heal that landed survives.
+        PinHeals.resetForTest(filesDir)
+        assertEquals(shaA, PinHeals.healed("d", "f"))
+        assertTrue(File(filesDir, healTmpName).isFile)
+    }
+
+    /**
+     * TASK-1389 AC#2 tail: the whole-map retry clause of the recordHeal
+     * contract. After a refused write the memory-ahead map lands whole on
+     * the next success: the refused heal itself plus the new one (a
+     * persist that shipped only the delta would lose the refused row).
+     */
+    @Test
+    fun `after a refused rename the next successful heal retries the whole map`() {
+        val filesDir = tmp.newFolder()
+        PinHeals.resetForTest(filesDir)
+        assertTrue(PinHeals.recordHeal("d", "f", shaA))
+
+        File(filesDir, healTmpName).writeText("")
+        filesDir.setWritable(false)
+        try {
+            assertFalse(PinHeals.recordHeal("d", "f", shaB))
+        } finally {
+            filesDir.setWritable(true)
+        }
+
+        assertTrue(PinHeals.recordHeal("d", "g", shaC))
+        PinHeals.resetForTest(filesDir)
+        assertEquals(shaB, PinHeals.healed("d", "f"))
+        assertEquals(shaC, PinHeals.healed("d", "g"))
+    }
+
+    /** TASK-1389 AC#3: init's corrupt-file degradation to empty stays,
+     *  and the next successful heal rewrites the store as parseable JSON. */
+    @Test
+    fun `a corrupt heal store degrades to empty and the next heal rewrites it`() {
+        val filesDir = tmp.newFolder()
+        File(filesDir, healStoreName).writeText("{ not json")
+        PinHeals.resetForTest(filesDir)
+
+        assertNull(PinHeals.healed("d", "f"))
+        assertTrue(PinHeals.recordHeal("d", "f", shaA))
+        assertEquals(shaA, PinHeals.healed("d", "f"))
+        // The rewrite landed as parseable JSON (a re-init reads it back).
+        PinHeals.resetForTest(filesDir)
+        assertEquals(shaA, PinHeals.healed("d", "f"))
     }
 
     @Test

@@ -1,6 +1,7 @@
 package com.antivocale.app.data.download
 
 import android.content.Context
+import android.util.Log
 import com.antivocale.app.util.onFailureRethrowingCancel
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -157,6 +158,7 @@ object PinOverrides {
 object PinHeals {
 
     private const val STORE_FILE = "pin-heals.json"
+    private const val TAG = "PinHeals"
 
     @Volatile private var healed: MutableMap<String, String>? = null
     private var storeFile: File? = null
@@ -213,20 +215,41 @@ object PinHeals {
         init(filesDir)
     }
 
-    fun recordHeal(dir: String, file: String, sha: String) {
+    /**
+     * TASK-1389: tmp+rename or nothing. The live store is NEVER opened for
+     * writing; the writeText fallback this replaces could tear the live
+     * file mid-write and degrade the whole heal baseline to empty at the
+     * next init, the exact crash class the tmp step exists to prevent.
+     *
+     * The caller-visible contract: true means the disk reflects the heal;
+     * false means it does not, and the single Boolean does not distinguish
+     * the causes: an uninitialized store (the heal is dropped outright), a
+     * tmp write that threw (caught and logged below), or a rename the
+     * storage refused twice (one immediate retry, the mandated second
+     * attempt; a same-dir rename rarely recovers back-to-back, but the
+     * retry costs one syscall). In the last two arms the in-memory map
+     * keeps the heal, so this process still consults it and the next
+     * successful recordHeal retries the whole map. On a refused rename the
+     * live file is left byte-identical and the tmp is deleted best-effort
+     * (a leftover is inert: no read path targets the tmp name, and the
+     * next recordHeal overwrites it).
+     */
+    fun recordHeal(dir: String, file: String, sha: String): Boolean {
         synchronized(lock) {
-            val store = storeFile ?: return
-            val map = healed ?: mutableMapOf()
+            val store = storeFile ?: return false
+            val map = healed ?: return false
             map["$dir/$file"] = sha
-            healed = map
-            runCatching {
+            return runCatching {
                 val tmp = File(store.parentFile, "$STORE_FILE.tmp")
                 tmp.writeText(JSONObject(map).toString(2))
-                if (!tmp.renameTo(store)) {
-                    store.writeText(JSONObject(map).toString(2))
-                    tmp.delete()
-                }
-            }
+                // The second renameTo is the deliberate one-retry contract,
+                // not a duplicate: do not collapse it to a single call.
+                if (tmp.renameTo(store) || tmp.renameTo(store)) return@runCatching true
+                tmp.delete()
+                Log.w(TAG, "rename refused twice; live file untouched")
+                false
+            }.onFailure { Log.w(TAG, "write failed", it) }
+                .getOrDefault(false)
         }
     }
 }
