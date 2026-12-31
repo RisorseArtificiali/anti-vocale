@@ -162,6 +162,9 @@ claudedocs/
 whistle.cact
 app/libs/whistle/
 app/src/main/cpp/include/needle.h
+app/libs/tinyasr/
+app/src/main/cpp/include/tinyasr.h
+app/src/main/cpp/include/tinylid.h
 android-arm64/
 android-armv7/
 todo.md

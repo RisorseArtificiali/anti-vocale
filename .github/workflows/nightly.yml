@@ -229,6 +229,22 @@ jobs:
       - name: Fetch whistle engine
         run: ./scripts/fetch-whistle-engine.sh
 
+      # TASK-1408: the TinyASR bridge needs libtinyasr.a per ABI in both
+      # flavors. The Rust version and target list are read out of the
+      # script (the single home of the pin), never restated here.
+      - name: Install Rust and build TinyASR engine
+        run: |
+          if [ -x scripts/build-tinyasr-engine.sh ]; then
+            TOOLCHAIN=$(sed -n 's/^RUST_TOOLCHAIN="\([^"]*\)"$/\1/p' scripts/build-tinyasr-engine.sh)
+            TARGETS=$(grep -oE '^[a-z0-9_-]+:[a-z0-9_-]+:' scripts/build-tinyasr-engine.sh | cut -d: -f1)
+            rustup toolchain install "$TOOLCHAIN" --profile minimal
+            # shellcheck disable=SC2086
+            rustup target add --toolchain "$TOOLCHAIN" $TARGETS
+            ./scripts/build-tinyasr-engine.sh
+          else
+            echo "build-tinyasr-engine.sh absent on this ref (pre-TASK-1408); no engine needed"
+          fi
+
       # TASK-1228: the nightly exercises the Cohere Transcribe lane: fetch
       # the runner binaries so the playStore nightly APKs (and the release
       # smoke build below) package them. Unconditional here, on purpose:

@@ -42,3 +42,29 @@ target_link_libraries(whistle_jni PRIVATE ${BRIDGE_LIBS})
 # support for API 35+ targets. Harmless on 4 KB devices and 32-bit ABIs.
 target_link_options(whistle_jni PRIVATE "-Wl,-z,max-page-size=16384")
 target_include_directories(whistle_jni PRIVATE "${CMAKE_SOURCE_DIR}")
+
+# TASK-1408: the TinyASR JNI bridge over the source-built engine
+# (libtinyasr.a, built by scripts/build-tinyasr-engine.sh at a pinned
+# upstream commit with a pinned Rust version; the .a is gitignored like
+# libneedle.a). Built from source for EVERY ABI in BOTH flavors - there
+# is no stub form: unlike whistle, upstream builds from source, which is
+# what makes F-Droid possible here (TASK-1383 notes). A missing .a fails
+# configure loudly with the command to run; a silent stub would ship an
+# engine that answers nothing at first use.
+set(TINYASR_LIB_DIR "${CMAKE_SOURCE_DIR}/../../../libs/tinyasr/${CMAKE_ANDROID_ARCH_ABI}")
+if(NOT EXISTS "${TINYASR_LIB_DIR}/libtinyasr.a")
+    message(FATAL_ERROR "libtinyasr.a missing for ${CMAKE_ANDROID_ARCH_ABI}: run scripts/build-tinyasr-engine.sh (TASK-1408)")
+endif()
+
+add_library(tinyasr_jni SHARED tinyasr_jni.cpp)
+# Normal archive semantics (NOT --whole-archive): the bridge pulls only
+# the objects defining the functions it calls, and --gc-sections drops
+# the rest - the spike measured ~900 KB/arm64 stripped this way versus
+# 1.9 MB whole-archive (TASK-1383 notes). --build-id=none keeps the .so
+# byte-reproducible alongside the pinned .a inputs.
+target_link_libraries(tinyasr_jni PRIVATE "${TINYASR_LIB_DIR}/libtinyasr.a" log)
+target_link_options(tinyasr_jni PRIVATE
+    "-Wl,-z,max-page-size=16384"
+    "-Wl,--gc-sections"
+    "-Wl,--build-id=none")
+target_include_directories(tinyasr_jni PRIVATE "${CMAKE_SOURCE_DIR}")

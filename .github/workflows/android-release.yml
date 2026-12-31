@@ -258,6 +258,27 @@ jobs:
             echo "fetch-whistle-engine.sh absent on this ref (pre-TASK-853); no engine needed"
           fi
 
+      # TASK-1408: the TinyASR bridge needs libtinyasr.a per ABI in BOTH
+      # flavors (unlike whistle, the engine builds from source, so fdroid
+      # ships the real engine - no stub property). The Rust version and
+      # target list are READ OUT OF THE SCRIPT, never restated here: the
+      # script is the single home of the pin, and a restated copy in CI
+      # is the drift class the pin exists to prevent. Old-ref guard,
+      # same policy as the whistle fetch: a release event on a tag that
+      # predates the script must not 127.
+      - name: Install Rust and build TinyASR engine
+        run: |
+          if [ -x scripts/build-tinyasr-engine.sh ]; then
+            TOOLCHAIN=$(sed -n 's/^RUST_TOOLCHAIN="\([^"]*\)"$/\1/p' scripts/build-tinyasr-engine.sh)
+            TARGETS=$(grep -oE '^[a-z0-9_-]+:[a-z0-9_-]+:' scripts/build-tinyasr-engine.sh | cut -d: -f1)
+            rustup toolchain install "$TOOLCHAIN" --profile minimal
+            # shellcheck disable=SC2086
+            rustup target add --toolchain "$TOOLCHAIN" $TARGETS
+            ./scripts/build-tinyasr-engine.sh
+          else
+            echo "build-tinyasr-engine.sh absent on this ref (pre-TASK-1408); no engine needed"
+          fi
+
       - name: Build fdroid Release APK
         id: fdroid-apk
         # Firebase-free APK for F-Droid / GitHub Releases / sideloading.
