@@ -3852,8 +3852,9 @@ internal fun EntityChipsRow(
     var showAll by remember(log.id) { mutableStateOf(false) }
     val shown = if (showAll) visible else visible.take(MAX_VISIBLE_CHIPS)
     Spacer(modifier = Modifier.height(6.dp))
-    // FlowRow, not Row: the labels are RESOLVED VALUES and a cross-day
-    // interval or a URL easily outgrows the card's width; the metadata row
+    // FlowRow, not Row: a row can carry MORE chips than one line holds
+    // (three visible plus the reveal chip, and every chip is single-line,
+    // tranche 6b), so the overflow wraps chip by chip; the metadata row
     // below the transcript wraps for the same reason. Each wrapped line is
     // one chip tall, so the 28dp chip height survives the wrap.
     FlowRow(
@@ -3871,6 +3872,10 @@ internal fun EntityChipsRow(
                 modifier = Modifier.testTag(TestTags.historyEntityChip(log.taskId, index)),
                 icon = entity.chipIcon(),
                 contentDescription = stringContentDescription(entity, label),
+                // A resolved value can outgrow any width (the long-URL
+                // emulator defect): one line with the ellipsis, the spoken
+                // description keeps the whole label (tranche 6b defect D).
+                singleLineLabel = true,
             )
         }
         val hidden = visible.size - shown.size
@@ -3922,6 +3927,11 @@ private fun stringContentDescription(entity: ExtractedEntity, label: String): St
  * label when the chip's visible text alone would not carry the action
  * (the a11y verb contract: "Aggiungi al calendario: ...", not just a raw
  * date). Both are optional so the two re-run chips stay untouched.
+ * TASK-1125 tranche 6b: [singleLineLabel] clamps the label to one line
+ * with a trailing ellipsis (a long resolved URL wraps inside the 28dp chip
+ * and renders cut in half); the spoken description keeps the FULL label,
+ * and the default keeps the re-run chips' unlimited text exactly as
+ * before.
  */
 @Composable
 private fun RowChipButton(
@@ -3930,6 +3940,7 @@ private fun RowChipButton(
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
     contentDescription: String? = null,
+    singleLineLabel: Boolean = false,
 ) {
     TextButton(
         onClick = onClick,
@@ -3955,6 +3966,8 @@ private fun RowChipButton(
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
+            maxLines = if (singleLineLabel) 1 else Int.MAX_VALUE,
+            overflow = if (singleLineLabel) TextOverflow.Ellipsis else TextOverflow.Clip,
         )
     }
 }

@@ -9,7 +9,9 @@ import java.time.ZoneId
  * its temporal grammar, its spoken-form contact normalization, everything.
  * The registry picks the grammar from the transcript's language tag; a
  * language with no registered grammar is a NORMAL condition (the platform
- * spike's zero-links lesson) and answers an empty list, never an exception.
+ * spike's zero-links lesson): blank answers empty, nonblank answers the
+ * WRITTEN contact forms alone (tranche 6b; the extract contract on
+ * [TranscriptEntityExtractor]), never an exception.
  *
  * AC3 lives here in shape: the reference time the grammar resolves against
  * travels in [ExtractionContext.referenceTimeMs] and is a PARAMETER. No code
@@ -38,16 +40,30 @@ interface TranscriptGrammar {
  * Language matching is by PRIMARY subtag only ("it-IT", "it_IT" and "it" all
  * reach the Italian grammar): entity grammar is a per-language property, and
  * regional variants would multiply near-duplicate grammars for no extraction
- * gain. Blank or unknown tags answer empty. The shared LanguageTags helper
- * (TASK-1400) is the entities package's first dependency on another app
- * package: a declared exception, not a precedent.
+ * gain. A BLANK tag answers empty: no language claimed is the caller's
+ * decision to make (the History-row seam decides what blank means, tranche
+ * 6b). A NONBLANK tag with no grammar answers the WRITTEN contact forms
+ * alone, arbitrated like any grammar's output: only the date grammar and
+ * the spoken forms are Italian, while written phones, emails and URLs are
+ * language-independent surface shapes (the settings copy's promise, and the
+ * emulator-leg defect: a Whisper "en" row kept no link at all). The
+ * entities package's dependencies on other app packages are declared
+ * exceptions, both on util: LanguageTags (TASK-1400) here, and
+ * TranscriptLanguageHeuristic (the tranche-6b language chain,
+ * HistoryRowEntityExtraction).
  */
 class TranscriptEntityExtractor private constructor(
     private val grammars: Map<String, TranscriptGrammar>,
 ) {
     fun extract(transcript: String, context: ExtractionContext, languageTag: String): List<ExtractedEntity> {
-        val grammar = grammars[LanguageTags.primarySubtag(languageTag)] ?: return emptyList()
         if (transcript.isBlank()) return emptyList()
+        val primary = LanguageTags.primarySubtag(languageTag)
+        val grammar = grammars[primary]
+            // A known language with no grammar of its own still owns its
+            // written contacts (tranche 6b); blank stays empty because no
+            // language was claimed at all.
+            ?: return if (primary.isEmpty()) emptyList()
+            else arbitrate(WrittenContactForms.entities(transcript))
         return arbitrate(grammar.extractEntities(transcript, context))
     }
 
@@ -77,9 +93,18 @@ class TranscriptEntityExtractor private constructor(
             return kept
         }
 
+        /**
+         * The shipped DEFAULT language (tranche 6b): what a History row
+         * resolves to when it carries no language at all and the heuristic
+         * stays silent. It must be a language with a registered grammar:
+         * [withShippedGrammars] registers it under this same constant, so
+         * the linkage cannot drift into a written-contacts-only default.
+         */
+        const val DEFAULT_LANGUAGE_TAG = "it"
+
         /** The extractor with every shipped grammar. Today: Italian alone (the maintainer decision of 2026-12-30). */
         fun withShippedGrammars(): TranscriptEntityExtractor =
-            TranscriptEntityExtractor(mapOf("it" to ItalianTranscriptGrammar))
+            TranscriptEntityExtractor(mapOf(DEFAULT_LANGUAGE_TAG to ItalianTranscriptGrammar))
 
         /** For tests and future wiring experiments: an extractor over an explicit grammar set. */
         fun withGrammars(vararg grammars: Pair<String, TranscriptGrammar>): TranscriptEntityExtractor =

@@ -3,13 +3,20 @@ package com.antivocale.app.ui.tabs
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.ContextWrapper
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.antivocale.app.R
 import com.antivocale.app.entities.EntityChipFormatter
@@ -24,6 +31,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowToast
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -37,8 +45,14 @@ import java.util.Locale
  * localized toast. The gate pins ([showsEntityChips]) carry the
  * toggle-off arm: OFF is false BEFORE the extraction lane, so the branch,
  * its lane call and its chips never compose.
+ *
+ * NATIVE graphics (tranche 6b): the long-label pin reads the chip's REAL
+ * text layout through the semantics action Compose installs on every Text;
+ * under Robolectric's default LEGACY mode the shadowed layout reports one
+ * line for everything, which would make that pin vacuous.
  */
 @RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class HistoryEntityChipsRowTest {
 
     @get:Rule
@@ -148,6 +162,54 @@ class HistoryEntityChipsRowTest {
             base.getString(R.string.entity_chips_no_app_toast),
             ShadowToast.getTextOfLatestToast(),
         )
+    }
+
+    @Test
+    fun `a long link renders one line while its description stays full`() {
+        // Tranche 6b defect D: a resolved URL wider than the card used to
+        // wrap inside the 28dp chip and render cut in half. In a narrow box
+        // the URL chip's text stays ONE line (the same height as a short
+        // chip's text), while the spoken description keeps the whole URL.
+        val url = "https://www.example.org/very/long/path/with/many/segments/that/never/fits/one/chip"
+        val urlEntity = ExtractedEntity.create(
+            transcript = url, start = 0, end = url.length,
+            type = EntityType.URL, normalizedValue = url,
+        )!!
+        composeRule.setContent {
+            Box(modifier = Modifier.width(240.dp)) {
+                EntityChipsRow(
+                    log = entry(),
+                    entityChipsOf = { _, _ -> listOf(phoneEntity("7"), urlEntity) },
+                    speakerAnnotated = null,
+                    context = ApplicationProvider.getApplicationContext(),
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        // One line: under Robolectric's NATIVE graphics the semantics action
+        // reports the REAL layout, and the same URL that wraps over three
+        // lines inside the 28dp chip without the clamp (the emulator defect)
+        // lays out one line with the fix.
+        assertEquals(1, lineCountOf(url))
+        val node = composeRule.onAllNodesWithTag(TestTags.historyEntityChip("t1", 1))[0]
+        val expected = ApplicationProvider.getApplicationContext<Context>()
+            .getString(R.string.entity_chips_url_a11y, url)
+        assertTrue(
+            node.fetchSemanticsNode().config.getOrNull(
+                SemanticsProperties.ContentDescription
+            )?.contains(expected) == true,
+        )
+    }
+
+    /** The REAL text layout of one text node, reported by the semantics action Compose installs on every Text. */
+    private fun lineCountOf(text: String): Int {
+        val results = mutableListOf<TextLayoutResult>()
+        composeRule.onNodeWithText(text, useUnmergedTree = true)
+            .fetchSemanticsNode()
+            .config[SemanticsActions.GetTextLayoutResult]
+            .action
+            ?.invoke(results)
+        return requireNotNull(results.firstOrNull()) { "the text node reports its layout" }.lineCount
     }
 
     @Test

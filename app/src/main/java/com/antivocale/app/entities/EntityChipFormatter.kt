@@ -18,10 +18,15 @@ import java.util.Locale
  * dic), with the clock time appended only when the mention carried one
  * ([ResolvedDateTime.hasExplicitTime], the criterion's "no time if
  * hasExplicitTime is false": a day-level mention never grows an hour the
- * speaker never said); an interval ([ResolvedDateTime.endMs]) renders the
- * end joined by the en dash, only the clock time when the end falls on the
- * same calendar day, the full date plus time when it does not (la settimana
- * prossima spans a week). Contacts and links render their normalized value,
+ * speaker never said). An interval ([ResolvedDateTime.endMs]) renders the
+ * end joined by the en dash: a TIMED interval shows only the clock time
+ * when the end falls on the same calendar day, the full date plus time
+ * when it does not; a DAY-LEVEL interval (no explicit time) shows both
+ * calendar days with the end rendered as the last INCLUDED day, because
+ * the resolution's end is the exclusive next-day midnight (la settimana
+ * prossima renders lun 4 gen–dom 10 gen while its calendar action keeps
+ * the exclusive end, the all-day convention the provider expects; tranche
+ * 6b defect C). Contacts and links render their normalized value,
  * the address its covered text, the same shapes the intents fire.
  *
  * The pattern letters are deliberate, not convenience: the weekday-month
@@ -51,7 +56,17 @@ object EntityChipFormatter {
         val date = DateTimeFormatter.ofPattern(DATE_PATTERN, locale)
         val start = Instant.ofEpochMilli(resolution.startMs).atZone(zone)
         val base = start.format(date)
-        if (!resolution.hasExplicitTime) return base
+        if (!resolution.hasExplicitTime) {
+            // A day-level interval travels with the EXCLUSIVE next-day
+            // midnight as its end, so the last day SHOWN is the one before
+            // it, the included day; the calendar action keeps the exclusive
+            // end (the KDoc's label/intent split). Day-level mentions are
+            // the common chip: the clock formatter is built only below.
+            val endDay = resolution.endMs
+                ?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate().minusDays(1) }
+                ?: return base
+            return base + INTERVAL_JOINER + endDay.format(date)
+        }
         val time = DateTimeFormatter.ofPattern(TIME_PATTERN, locale)
         val endTime = resolution.endMs?.let { Instant.ofEpochMilli(it).atZone(zone) }
             ?: return base + SEPARATOR + start.format(time)

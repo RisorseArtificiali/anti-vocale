@@ -126,7 +126,7 @@ class ItalianDateTimeGrammarTest {
         // instead of being swallowed by a leftover (the review case).
         assertDateTime(
             "Riunione lunedì 12 gennaio alle nove.",
-            millis(2027, 1, 12, 21, 0),
+            millis(2027, 1, 12, 9, 0),
             expectedSpan = "lunedì 12 gennaio alle nove",
         )
     }
@@ -231,16 +231,25 @@ class ItalianDateTimeGrammarTest {
     // ---------------------------------------------------------- clock words
 
     @Test
-    fun bareHourWordsAreAfternoon() {
+    fun bareHourWordsOneToEightAreAfternoon() {
         assertDateTime("Ci vediamo alle cinque.", millis(2026, 12, 30, 17, 0), expectedSpan = "alle cinque")
         assertDateTime("Ci troviamo verso le sette.", millis(2026, 12, 30, 19, 0), expectedSpan = "verso le sette")
         assertDateTime("Prima delle otto devo uscire.", millis(2026, 12, 30, 20, 0), expectedSpan = "Prima delle otto")
-        assertDateTime("Dalle nove sono libero.", millis(2026, 12, 30, 21, 0))
         assertDateTime("Intorno alle sette arrivo.", millis(2026, 12, 30, 19, 0))
         // The postposed marker rides on the time and refines the hour:
         // mattina keeps the written hour, sera adds twelve, so the marker
         // and the bare rule agree here but would disagree for mattina.
         assertDateTime("Alle nove di sera usciamo.", millis(2026, 12, 30, 21, 0), expectedSpan = "Alle nove di sera")
+    }
+
+    @Test
+    fun bareHourWordsNineToTwelveStayMorning() {
+        // The tranche-6b split: the approved mockup reads alle nove e mezza
+        // as 09:30, so the high single digits stay where they are written.
+        assertDateTime("Dalle nove sono libero.", millis(2026, 12, 30, 9, 0))
+        assertDateTime("Alle nove e mezza.", millis(2026, 12, 30, 9, 30))
+        assertDateTime("Alle dieci passo io.", millis(2026, 12, 30, 10, 0))
+        assertDateTime("Alle undici ci vediamo.", millis(2026, 12, 30, 11, 0))
     }
 
     @Test
@@ -254,10 +263,10 @@ class ItalianDateTimeGrammarTest {
 
     @Test
     fun hourWordsWithMinutes() {
-        assertDateTime("Alle nove e un quarto.", millis(2026, 12, 30, 21, 15))
+        assertDateTime("Alle nove e un quarto.", millis(2026, 12, 30, 9, 15))
         assertDateTime("Alle sedici e trenta.", millis(2026, 12, 30, 16, 30))
         assertDateTime("All'una e mezza.", millis(2026, 12, 30, 13, 30), expectedSpan = "All'una e mezza")
-        assertDateTime("Alle dieci e venticinque.", millis(2026, 12, 30, 22, 25))
+        assertDateTime("Alle dieci e venticinque.", millis(2026, 12, 30, 10, 25))
         assertDateTime("Alle tre e dieci.", millis(2026, 12, 30, 15, 10))
     }
 
@@ -294,13 +303,26 @@ class ItalianDateTimeGrammarTest {
         )
         assertDateTime(
             "Tra le otto e le nove passo io.",
-            millis(2026, 12, 30, 20, 0),
-            expectedEnd = millis(2026, 12, 30, 21, 0),
+            millis(2026, 12, 30, 8, 0),
+            expectedEnd = millis(2026, 12, 30, 9, 0),
         )
         assertDateTime(
             "Tra le 20 e le 22 cena.",
             millis(2026, 12, 30, 20, 0),
             expectedEnd = millis(2026, 12, 30, 22, 0),
+        )
+    }
+
+    @Test
+    fun wordIntervalsNineToTwelveAnchorTheMorningPair() {
+        // The maintainer's tranche-6b interval examples: nove and undici are
+        // morning endpoints now, so the pair is 09:00-11:00, and the mixed
+        // pair above follows its fixed morning endpoint (the tranche-6b
+        // note records the anchor, not a tie, as the decider).
+        assertDateTime(
+            "Ci vediamo tra le nove e le undici.",
+            millis(2026, 12, 30, 9, 0),
+            expectedEnd = millis(2026, 12, 30, 11, 0),
         )
     }
 
@@ -318,9 +340,12 @@ class ItalianDateTimeGrammarTest {
 
     @Test
     fun anIntervalMayCrossMidnight() {
+        // The tranche-6b doubtful case, kept as the honest consequence of
+        // the morning anchor: dieci no longer offers the evening half, so
+        // the span is the long 10:00-24:00 rather than the old 22:00-24:00.
         assertDateTime(
             "Lavoro tra le dieci e la mezzanotte.",
-            millis(2026, 12, 30, 22, 0),
+            millis(2026, 12, 30, 10, 0),
             expectedEnd = millis(2026, 12, 31, 0, 0),
         )
     }
@@ -367,7 +392,7 @@ class ItalianDateTimeGrammarTest {
     fun aDayBetweenTwoMentionsDoesNotStealTheFarTime() {
         val entities = extract("Domani alle nove e giovedì alle sedici ci siamo.")
         assertEquals(2, entities.size)
-        assertEquals(millis(2026, 12, 31, 21, 0), entities[0].dateTime!!.startMs)
+        assertEquals(millis(2026, 12, 31, 9, 0), entities[0].dateTime!!.startMs)
         assertEquals(millis(2026, 12, 31, 16, 0), entities[1].dateTime!!.startMs)
     }
 
@@ -443,7 +468,7 @@ class ItalianDateTimeGrammarTest {
         // extend a match on both engines, while the rest of ICU's \p{Z}
         // (the em space here) does not, a deliberate narrowing pinned by
         // this refusal (tranche 5b).
-        assertDateTime("Alle\u00A0nove e mezza.", millis(2026, 12, 30, 21, 30))
+        assertDateTime("Alle\u00A0nove e mezza.", millis(2026, 12, 30, 9, 30))
         assertDateTime("Tra\u202Ftre\u202Fgiorni torno.", millis(2027, 1, 2, 0, 0), expectedHasTime = false)
         assertNoEntities("Tra\u2003due\u2003settimane partiamo.")
     }

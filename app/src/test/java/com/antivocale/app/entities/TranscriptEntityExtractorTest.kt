@@ -5,11 +5,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * TASK-1125 slice 1: the language seam. The registry picks the grammar by
- * primary subtag; a language with no grammar is a NORMAL answer (the AC1
- * spike's zero-links lesson) and yields an empty list; nothing here may
- * throw on any tag. Overlapping candidates are resolved leftmost-longest
- * so no surface renders two entities over one span.
+ * TASK-1125 slice 1 (contract updated in tranche 6b): the language seam.
+ * The registry picks the grammar by primary subtag; a language with no
+ * grammar of its own is a NORMAL condition (the AC1 spike's zero-links
+ * lesson) and yields its WRITTEN contact forms alone, while a blank tag
+ * yields nothing; nothing here may throw on any tag. Overlapping
+ * candidates are resolved leftmost-longest so no surface renders two
+ * entities over one span.
  */
 class TranscriptEntityExtractorTest {
 
@@ -27,9 +29,22 @@ class TranscriptEntityExtractorTest {
     }
 
     @Test
-    fun aLanguageWithoutAGrammaAnswersEmptyAndNeverThrows() {
-        for (tag in listOf("en", "en-US", "de", "zh-Hans-CN", "", "   ", "not-a-language")) {
+    fun aBlankTagAnswersEmptyAndNeverThrows() {
+        for (tag in listOf("", "   ")) {
             assertTrue("tag <$tag>", extractor.extract("Ci vediamo domani alle cinque.", context, tag).isEmpty())
+        }
+    }
+
+    @Test
+    fun aKnownLanguageWithoutAGrammarAnswersItsWrittenContactsOnly() {
+        // Tranche 6b: only the date grammar and the spoken forms are
+        // Italian; written phones, emails and URLs are language-independent
+        // surface shapes, so a known non-Italian tag keeps its contacts and
+        // gains no dates (the emulator-leg defect: Whisper "en" rows had no
+        // link at all). Nothing here may throw on any tag shape.
+        for (tag in listOf("en", "en-US", "de", "zh-Hans-CN", "not-a-language")) {
+            val entities = extractor.extract("Call me at 345 678 9012 or see www.example.org.", context, tag)
+            assertEquals("tag <$tag>", listOf(EntityType.PHONE, EntityType.URL), entities.map { it.type })
         }
     }
 

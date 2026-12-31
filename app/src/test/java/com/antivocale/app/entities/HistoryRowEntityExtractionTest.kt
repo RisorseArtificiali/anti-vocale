@@ -182,7 +182,10 @@ class HistoryRowEntityExtractionTest {
      * code (pinned or phone-resolved; the "system" and "phone" sentinels
      * collapse before the write); detectedLanguage is a trimmed code or
      * null. A real pin wins; otherwise the detected code carries; neither
-     * present (or a code with no grammar) answers empty, never throws.
+     * present falls to the tranche-6b chain (heuristic, else the Italian
+     * default), so this SHORT Italian text resolves dates in every
+     * no-language shape; a real non-Italian pin keeps its written contacts
+     * and gains no dates, never throws.
      */
     @Test
     fun languageComesFromTheStoredPinWhenRealElseTheDetectedCode() {
@@ -203,10 +206,10 @@ class HistoryRowEntityExtractionTest {
             Triple("auto", "it", 1),    // no pin: the detected code carries
             Triple(null, "it", 1),      // legacy row with detection
             Triple("", "it", 1),        // blank pin tolerates the detected code
-            Triple("auto", null, 0),    // no pin and no detection
-            Triple(null, null, 0),      // neither field ever set
-            Triple("auto", "", 0),      // blank detection is nothing
-            Triple("de", null, 0),      // a real pin with no grammar: empty, no exception
+            Triple("auto", null, 1),    // no pin, no detection: the Italian default
+            Triple(null, null, 1),      // neither field ever set: the Italian default
+            Triple("auto", "", 1),      // blank detection: the Italian default
+            Triple("de", null, 0),      // a real pin with no grammar: written contacts only, no dates
         )
         for ((pin, detected, expected) in cases) {
             assertEquals(
@@ -215,6 +218,81 @@ class HistoryRowEntityExtractionTest {
                 dateTimes(extractFor(pin, detected)).size,
             )
         }
+    }
+
+    /**
+     * The emulator-leg defect A: Parakeet, the default engine, declares no
+     * language (its pin is stored "auto" and it reports none), so before
+     * tranche 6b the chips answered NOTHING on the default engine. The
+     * short text sits under the heuristic's minimum, so the Italian
+     * DEFAULT carries it.
+     */
+    @Test
+    fun aParakeetRowWithNoLanguageGetsTheItalianDefault() {
+        for (pin in listOf("auto", null)) {
+            val entities = extract(
+                HistoryRowExtraction(
+                    text = "Ci vediamo domani alle nove e mezza.",
+                    timestampMs = Ac1Reference.millis(2026, 12, 30, 10, 0),
+                    languagePin = pin,
+                ),
+            )
+            assertEquals("pin=$pin", 1, dateTimes(entities).size)
+        }
+    }
+
+    /** Over the heuristic's minimum length the detector answers "it" and the same grammar runs, for BOTH no-pin shapes. */
+    @Test
+    fun aLongItalianRowWithoutALanguageStillRunsTheItalianGrammar() {
+        val long = "Ciao, ti scrivo per confermare che ci vediamo domani davanti alla stazione " +
+            "e poi andiamo insieme verso il centro a piedi, va bene per te?"
+        for (pin in listOf("auto", null)) {
+            val entities = extract(
+                HistoryRowExtraction(
+                    text = long,
+                    timestampMs = Ac1Reference.millis(2026, 12, 30, 10, 0),
+                    languagePin = pin,
+                ),
+            )
+            assertEquals("pin=$pin", 1, dateTimes(entities).size)
+        }
+    }
+
+    /**
+     * The maintainer's English case: no stored language, the heuristic
+     * answers "en" (the text clears its margin), so the WRITTEN phone and
+     * link carry and no date is invented. The trailing spoken-email clause
+     * is the discriminator that the heuristic arm really ran: the full
+     * Italian grammar would take "marco chiocciola esempio punto com" as a
+     * spoken EMAIL, the written-only arm must not.
+     */
+    @Test
+    fun anEnglishRowWithoutALanguageGetsWrittenContactsAndNoDates() {
+        val text = "The meeting was set for the team, the demo looks ready, " +
+            "call me at 345 678 9012, see www.example.org, scrivimi a marco chiocciola esempio punto com"
+        for (pin in listOf("auto", null)) {
+            val entities = extract(
+                HistoryRowExtraction(
+                    text = text,
+                    timestampMs = Ac1Reference.millis(2026, 12, 30, 10, 0),
+                    languagePin = pin,
+                ),
+            )
+            assertEquals("pin=$pin", listOf(EntityType.PHONE, EntityType.URL), entities.map { it.type })
+        }
+    }
+
+    /** The stored pin wins over the heuristic and over the text: "en" keeps the written contacts and drops the Italian date. */
+    @Test
+    fun anEnglishPinGetsWrittenContactsWhateverTheTextSays() {
+        val entities = extract(
+            HistoryRowExtraction(
+                text = "Call 345 678 9012 or visit www.example.org, ci vediamo domani.",
+                timestampMs = Ac1Reference.millis(2026, 12, 30, 10, 0),
+                languagePin = "en",
+            ),
+        )
+        assertEquals(listOf(EntityType.PHONE, EntityType.URL), entities.map { it.type })
     }
 
     /** The intervals index the text the row shows, whatever string the adapter passes. */

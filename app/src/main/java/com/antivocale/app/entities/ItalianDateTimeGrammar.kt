@@ -23,10 +23,13 @@ import java.time.temporal.TemporalAdjusters
  *
  * THE AMBIGUITY TABLE (one place, every row pinned by a test in
  * ItalianDateTimeGrammarTest):
- * - a bare hour in WORDS with no part-of-day marker is afternoon: +12 for
- *   hours 1..11 (alle cinque = 17:00, verso le sette = 19:00). A dictated
- *   morning time almost always carries its marker (domattina, di mattina),
- *   while voice-note social times are overwhelmingly afternoon and evening.
+ * - a bare hour in WORDS with no part-of-day marker: hours 1..8 read
+ *   afternoon (+12: alle cinque = 17:00, verso le sette = 19:00), hours
+ *   9..12 stay as written (alle nove e mezza = 09:30). The split is the
+ *   maintainer's tranche-6b decision on the approved mockup: the high
+ *   single digits are working-morning times in practice, and a dictated
+ *   morning time almost always carries its marker anyway (domattina, di
+ *   mattina), while the small hours are the social ones.
  * - a bare hour in DIGITS is read as written on the 24h clock (9.15 =
  *   09:15, alle 17 = 17:00): dictated digits are read off a written time.
  *   The asymmetry is deliberate; the two surface forms carry different
@@ -48,8 +51,12 @@ import java.time.temporal.TemporalAdjusters
  *   mislabels the weekday).
  * - a tra/fra interval is a TIME interval only when its endpoints carry the
  *   article or are clock-like, which structurally excludes quantity ranges
- *   (tra due e tre milioni); it resolves to the closest ascending pair,
- *   ties preferring the afternoon pair for consistency with the bare rule.
+ *   (tra due e tre milioni); it resolves to the closest ascending pair.
+ *   Word endpoints offer both halves only in 1..8 (the bare-hour rule), so
+ *   9..12 anchor their pair to the morning (tra le nove e le undici =
+ *   09:00-11:00) and a mixed pair follows its fixed endpoint (tra le otto
+ *   e le nove = 08:00-09:00); ties between two dual endpoints still prefer
+ *   the afternoon pair.
  * - a part-of-day marker may ride on the time itself (alle nove di
  *   mattina), refining the hour exactly like a marker on the day would.
  * - DST goes through java.time ZonedDateTime; its default offset choice on
@@ -122,6 +129,14 @@ object ItalianDateTimeGrammar : TranscriptGrammar {
     private val MONTH = "(?:${alternation(MONTHS.keys)})"
     private val PART = "(?:${alternation(PARTS.keys)})"
     private const val PROSSIMO = """(?:prossimo|prossima)"""
+
+    /**
+     * The tranche-6b bare word-hour split (the KDoc table's row): a word
+     * hour from this bound stays morning, below it it reads afternoon.
+     * resolveHour and endpointCandidates read this ONE bound so a point
+     * and an interval can never disagree about the same hour.
+     */
+    private const val WORD_HOUR_MORNING_FROM = 9
 
     private fun alternation(words: Set<String>): String = CrossEngineRegex.ciAlternation(words)
 
@@ -457,7 +472,9 @@ object ItalianDateTimeGrammar : TranscriptGrammar {
         rawHour == 12 -> 12
         part == DayPart.MORNING -> rawHour
         part == DayPart.AFTERNOON || part == DayPart.EVENING || part == DayPart.NIGHT -> rawHour + 12
-        fromWords -> rawHour + 12
+        // the table's tranche-6b split (WORD_HOUR_MORNING_FROM): alle nove
+        // e mezza is 09:30 on the approved mockup
+        fromWords -> if (rawHour >= WORD_HOUR_MORNING_FROM) rawHour else rawHour + 12
         else -> rawHour
     }
 
@@ -553,8 +570,9 @@ object ItalianDateTimeGrammar : TranscriptGrammar {
         val isDigit = clean.toIntOrNull() != null
         return when (value) {
             // digits are read as written on the 24h clock (the ambiguity
-            // table's digit rule); word hours 1..12 offer both halves
-            in 1..12 -> if (isDigit) listOf(value * 60) else listOf(value * 60, (value + 12) * 60)
+            // table's digit rule); word hours carry one morning candidate
+            // from WORD_HOUR_MORNING_FROM up and both halves below it
+            in 1..12 -> if (isDigit || value >= WORD_HOUR_MORNING_FROM) listOf(value * 60) else listOf(value * 60, (value + 12) * 60)
             13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23 -> listOf(value * 60)
             24 -> listOf(1440)
             else -> null
@@ -562,11 +580,13 @@ object ItalianDateTimeGrammar : TranscriptGrammar {
     }
 
     /**
-     * The closest ascending pair across two endpoints. Ties prefer the
-     * AFTERNOON pair, consistent with the bare word-hour rule (tra le otto
-     * e le nove = 20:00 to 21:00, the same reading "alle otto" would get).
-     * A chosen endpoint below the start wraps onto the next day, so an
-     * interval that crosses midnight keeps start before end.
+     * The closest ascending pair across two endpoints. Ties between two
+     * dual endpoints prefer the AFTERNOON pair, consistent with the bare
+     * word-hour rule (tra l'una e le due = 13:00 to 14:00, the same reading
+     * "all'una" would get); a 9..12 word endpoint carries one morning
+     * candidate and anchors its pair (tranche 6b). A chosen endpoint below
+     * the start wraps onto the next day, so an interval that crosses
+     * midnight keeps start before end.
      */
     private fun closestAscendingPair(from: List<Int>, to: List<Int>): Pair<Int, Int>? {
         var best: Pair<Int, Int>? = null

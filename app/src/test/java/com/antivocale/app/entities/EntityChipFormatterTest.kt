@@ -65,16 +65,46 @@ class EntityChipFormatterTest {
     }
 
     @Test
-    fun `an interval across days carries both dates and both times`() {
-        // la settimana prossima: Monday to the next Monday, the shape the
-        // slice-1 grammar resolves, so the label never reads as one day.
-        val start = java.time.ZonedDateTime.of(2027, 1, 4, 9, 30, 0, 0, zone).toInstant().toEpochMilli()
-        val end = java.time.ZonedDateTime.of(2027, 1, 11, 9, 30, 0, 0, zone).toInstant().toEpochMilli()
+    fun `a timed interval across midnight carries both dates and both times`() {
+        // The midnight-crossing time span the grammar really produces (tra
+        // le dieci e la mezzanotte): the end lands on the next calendar day,
+        // so both dates carry their own clock time.
+        val start = java.time.ZonedDateTime.of(2027, 1, 4, 10, 0, 0, 0, zone).toInstant().toEpochMilli()
+        val end = java.time.ZonedDateTime.of(2027, 1, 5, 0, 0, 0, 0, zone).toInstant().toEpochMilli()
         val label = EntityChipFormatter.label(
             entity(EntityType.DATE_TIME, dateTime = ResolvedDateTime(start, end, hasExplicitTime = true)),
             zone, Locale.ITALIAN,
         )
-        assertEquals("lun 4 gen, 09:30\u2013lun 11 gen, 09:30", label)
+        assertEquals("lun 4 gen, 10:00\u2013mar 5 gen, 00:00", label)
+    }
+
+    @Test
+    fun `la settimana prossima renders both days from the real sentence and the calendar keeps the exclusive end`() {
+        // Tranche 6b defect C: the week is a DAY-LEVEL interval, and the old
+        // test modeled it with hasExplicitTime = true, a shape the grammar
+        // never produces for a week. This pin starts from the real sentence
+        // through the shipped grammar at the corpus reference (Wednesday
+        // 2026-12-30): the label shows the start and the last INCLUDED day,
+        // while the calendar action keeps its UNCHANGED exclusive end (the
+        // zone-local midnights slice 3 ships; whether all-day extras should
+        // carry UTC midnights per the CalendarContract convention is the
+        // tracked follow-up, not this tranche's change).
+        val extracted = ItalianTranscriptGrammar.extractEntities(
+            "Ci sentiamo la settimana prossima.",
+            Ac1Reference.context(),
+        )
+        val week = extracted.single()
+        assertEquals("lun 4 gen\u2013dom 10 gen", EntityChipFormatter.label(week, zone, Locale.ITALIAN))
+        val action = EntityActions.forEntity(week) as EntityAction.CalendarEvent
+        assertEquals(
+            java.time.ZonedDateTime.of(2027, 1, 4, 0, 0, 0, 0, zone).toInstant().toEpochMilli(),
+            action.startMs,
+        )
+        assertEquals(
+            java.time.ZonedDateTime.of(2027, 1, 11, 0, 0, 0, 0, zone).toInstant().toEpochMilli(),
+            action.endMs,
+        )
+        assertEquals(true, action.allDay)
     }
 
     @Test

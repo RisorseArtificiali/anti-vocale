@@ -1,5 +1,6 @@
 package com.antivocale.app.entities
 
+import com.antivocale.app.util.TranscriptLanguageHeuristic
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
@@ -38,15 +39,24 @@ import java.time.ZoneOffset
  * the reference it will see under a day-only origin is the start of the
  * known day, the all-day convention.
  *
- * THE LANGUAGE: the row's stored pin when it is a real code, else what the
- * backend reported hearing. The pin column's value space was read on the
+ * THE LANGUAGE (tranche 6b chain): the row's stored pin when it is a real
+ * code, else what the backend reported hearing, else the heuristic over
+ * the text itself; a language that still stays unknown answers the Italian
+ * DEFAULT, because the Italian date forms are specific enough that running
+ * them on another language's text finds nothing rather than something
+ * wrong, and a short message does not carry enough evidence for the
+ * heuristic (the emulator leg: Parakeet, the default engine, declares no
+ * language at all, so without this chain the feature answers nothing for
+ * most rows). The heuristic gates EXTRACTION only: nothing here pins,
+ * persists or surfaces a language, and a wrong guess costs at most missed
+ * chips, never a wrong one. The pin column's value space was read on the
  * writer (TranscriptionOrchestrator.resolvedLanguagePin, mirrored in the
  * LogEntity KDoc): null on legacy rows, "auto" when no pin was in force,
  * or a language code (the pinned code, or the resolved phone language).
  * The "system" and "phone" preference sentinels collapse before the
  * write, so they never reach the column; a code the seam has no grammar
- * for is a NORMAL empty answer (the platform spike's zero-links lesson),
- * never an exception.
+ * for answers its WRITTEN contact forms (the extractor's own tranche-6b
+ * contract), never an exception.
  *
  * THE TEXT: [HistoryRowExtraction.text] is the form the ROW SHOWS (the
  * speaker-annotated derivation when the row carries labels, else the full
@@ -88,7 +98,7 @@ object HistoryRowEntityExtraction {
         shipped.extract(
             row.text,
             ExtractionContext(referenceTimeMs = referenceTimeMs(row, zone), zone = zone),
-            languageTag = rowLanguageTag(row),
+            languageTag = resolvedLanguageTag(row),
         )
 
     /** The reference-instant rule above: origin when present (day-only decoded through UTC), else the transcription moment. */
@@ -99,10 +109,24 @@ object HistoryRowEntityExtraction {
         return day.atStartOfDay(zone).toInstant().toEpochMilli()
     }
 
-    /** The language rule above: a real stored pin wins, else the detected code; blank means no language and answers empty. */
+    /** The language rule above: a real stored pin wins, else the detected code; blank means no language claimed. */
     private fun rowLanguageTag(row: HistoryRowExtraction): String {
         val pin = row.languagePin?.trim().orEmpty()
         if (pin.isNotEmpty() && pin != STORED_PIN_AUTO) return pin
         return row.detectedLanguage?.trim().orEmpty()
+    }
+
+    /**
+     * The tranche-6b chain: the stored fields, else the heuristic over the
+     * text, else the shipped Italian default (the extractor's own constant,
+     * pinned to a registered grammar). The heuristic is the util package's
+     * JVM-pure micro-detector (the second declared dependency of this
+     * package on util, beside LanguageTags), and it gates extraction only.
+     */
+    private fun resolvedLanguageTag(row: HistoryRowExtraction): String {
+        val stored = rowLanguageTag(row)
+        if (stored.isNotEmpty()) return stored
+        return TranscriptLanguageHeuristic.detect(row.text)
+            ?: TranscriptEntityExtractor.DEFAULT_LANGUAGE_TAG
     }
 }
