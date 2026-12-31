@@ -1,6 +1,7 @@
 package com.antivocale.app.data
 
 import android.content.res.AssetManager
+import com.antivocale.app.util.LanguageTags
 
 /**
  * TASK-929: the in-app changelog reads the SAME release notes the store
@@ -99,8 +100,11 @@ object ReleaseNotes {
         val wanted = locale.trim().replace('_', '-').lowercase()
         if (wanted.isEmpty()) return null
         tags.firstOrNull { it.lowercase() == wanted }?.let { return it }
-        val language = wanted.substringBefore('-')
-        return tags.firstOrNull { it.substringBefore('-').lowercase() == language }
+        // primarySubtag is wider than the old per-tag cut (it also trims and
+        // cuts underscores); identity holds because TAG_LINE admits
+        // letters-only tags, so widening that regex needs this re-checked.
+        val language = LanguageTags.primarySubtag(wanted)
+        return tags.firstOrNull { LanguageTags.primarySubtag(it) == language }
     }
 
     private fun isBullet(line: String) = BULLET_PREFIXES.any { line.startsWith(it) }

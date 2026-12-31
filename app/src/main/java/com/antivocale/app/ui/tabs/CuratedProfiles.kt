@@ -2,6 +2,7 @@ package com.antivocale.app.ui.tabs
 
 import androidx.annotation.StringRes
 import com.antivocale.app.R
+import com.antivocale.app.util.LanguageTags
 
 /**
  * GH #70 (v1 static seeds): per-language curated recommendations shown in the
@@ -151,7 +152,6 @@ object CuratedProfiles {
      */
     fun forLanguage(tag: String?): Profile? {
         if (tag.isNullOrBlank()) return null
-        val primary = tag.trim().lowercase().substringBefore('-').substringBefore('_')
-        return byLanguage[primary]
+        return byLanguage[LanguageTags.primarySubtag(tag)]
     }
 }

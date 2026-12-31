@@ -1,5 +1,6 @@
 package com.antivocale.app.entities
 
+import com.antivocale.app.util.LanguageTags
 import java.time.ZoneId
 
 /**
@@ -37,13 +38,15 @@ interface TranscriptGrammar {
  * Language matching is by PRIMARY subtag only ("it-IT", "it_IT" and "it" all
  * reach the Italian grammar): entity grammar is a per-language property, and
  * regional variants would multiply near-duplicate grammars for no extraction
- * gain. Blank or unknown tags answer empty.
+ * gain. Blank or unknown tags answer empty. The shared LanguageTags helper
+ * (TASK-1400) is the entities package's first dependency on another app
+ * package: a declared exception, not a precedent.
  */
 class TranscriptEntityExtractor private constructor(
     private val grammars: Map<String, TranscriptGrammar>,
 ) {
     fun extract(transcript: String, context: ExtractionContext, languageTag: String): List<ExtractedEntity> {
-        val grammar = grammars[primarySubtag(languageTag)] ?: return emptyList()
+        val grammar = grammars[LanguageTags.primarySubtag(languageTag)] ?: return emptyList()
         if (transcript.isBlank()) return emptyList()
         val sorted = grammar.extractEntities(transcript, context)
             .sortedWith(compareBy({ it.start }, { -(it.end - it.start) }))
@@ -56,13 +59,6 @@ class TranscriptEntityExtractor private constructor(
             if (!overlaps) kept.add(candidate)
         }
         return kept
-    }
-
-    private fun primarySubtag(languageTag: String): String {
-        val trimmed = languageTag.trim()
-        if (trimmed.isEmpty()) return ""
-        val first = trimmed.substringBefore('-').substringBefore('_')
-        return first.lowercase()
     }
 
     companion object {
