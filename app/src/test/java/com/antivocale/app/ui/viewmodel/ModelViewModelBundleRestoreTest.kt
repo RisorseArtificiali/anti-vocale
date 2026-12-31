@@ -83,6 +83,12 @@ class ModelViewModelBundleRestoreTest : ViewModelTeardownTest() {
     /** The qwen3-shaped fixture the restore test pins the catalog onto. */
     private lateinit var qwen3SourceDir: File
 
+    /** TASK-1409: the tinyasr-shaped fixture (gz + unpacked trio). */
+    private lateinit var tinyasrGunzipSourceDir: File
+
+    /** The fixture payloads behind [tinyasrGunzipSourceDir]'s gz files. */
+    private lateinit var tinyasrGunzipPayloads: Map<String, ByteArray>
+
     private fun hashFile(f: File) = BundleImportTestSupport.hashFile(f)
 
     @Before
@@ -105,6 +111,10 @@ class ModelViewModelBundleRestoreTest : ViewModelTeardownTest() {
         nextCatalogJson = patchCatalogPins(realCatalogJson, "qwen3-asr", pinsOf(qwen3SourceDir))
         nextCatalogJson = patchCatalogPins(
             nextCatalogJson, "nemotron-streaming", pinsOf(nemotronStreamingSourceDir()))
+        // TASK-1409: the tinyasr fixture re-pins BOTH the gz archives and
+        // their gunzip targets (name + sha256 + size) onto fixture bytes.
+        tinyasrGunzipSourceDir = tinyasrGunzipSourceDir()
+        nextCatalogJson = patchTinyasrGunzipPins(nextCatalogJson)
         val assetManager = mockk<android.content.res.AssetManager>(relaxed = true)
         every { assetManager.open(any()) } answers {
             ByteArrayInputStream(nextCatalogJson.toByteArray(Charsets.UTF_8))
@@ -209,6 +219,52 @@ class ModelViewModelBundleRestoreTest : ViewModelTeardownTest() {
         }
     }
 
+    /**
+     * TASK-1409: the tinyasr pack shape - three gz archives with their
+     * unpacked targets beside them (an installed dir exports both). The
+     * VAD payload leads with the ONNX first byte so structural passes
+     * accept it.
+     */
+    private fun tinyasrGunzipSourceDir(): File = runBlocking {
+        withContext(Dispatchers.IO) {
+            val tzf = ByteArray(64) { (it % 251).toByte() }
+            val vad = ByteArray(2048) { if (it == 0) 8 else (it % 241).toByte() }
+            val lid = ByteArray(48) { (it % 239).toByte() }
+            tinyasrGunzipPayloads = mapOf(
+                "en-es-it-pt.tzf" to tzf, "silero_vad.onnx" to vad, "tinylid.bin" to lid)
+            val dir = newTempDir("tinyasr-gunzip-src")
+            for ((name, payload) in tinyasrGunzipPayloads) {
+                val gz = java.io.ByteArrayOutputStream()
+                java.util.zip.GZIPOutputStream(gz).use { it.write(payload) }
+                File(dir, "$name.gz").writeBytes(gz.toByteArray())
+                File(dir, name).writeBytes(payload)
+            }
+            dir
+        }
+    }
+
+    /** Re-pins the tinyasr entry's gz shas AND gunzip targets onto the fixture. */
+    private fun patchTinyasrGunzipPins(catalogJson: String): String {
+        val catalog = org.json.JSONObject(catalogJson)
+        val entry = catalog.getJSONArray("models")
+            .let { arr -> (0 until arr.length()).map { arr.getJSONObject(it) } }
+            .first { it.optString("id") == "tinyasr" }
+        val files = entry.getJSONArray("variants").getJSONObject(0).getJSONArray("files")
+        (0 until files.length()).forEach { i ->
+            val file = files.getJSONObject(i)
+            val target = file.getJSONObject("gunzip")
+            val payload = tinyasrGunzipPayloads.getValue(target.getString("name"))
+            // The gz pin hashes the archive bytes; the target pin hashes
+            // the unpacked payload (both staged by the fixture builder).
+            file.put("sha256", hashFile(java.io.File(tinyasrGunzipSourceDir, file.getString("name"))))
+            target.put(
+                "sha256",
+                hashFile(java.io.File(tinyasrGunzipSourceDir, target.getString("name"))))
+            target.put("size", payload.size.toLong())
+        }
+        return catalog.toString()
+    }
+
     /** Re-pins every file of [entryId]'s variants onto [pins] (fixture bytes). */
     private fun patchCatalogPins(catalogJson: String, entryId: String, pins: Map<String, String>): String {
         val catalog = org.json.JSONObject(catalogJson)
@@ -295,6 +351,83 @@ class ModelViewModelBundleRestoreTest : ViewModelTeardownTest() {
         // The restore never touches preferences (the TASK-797 alias stays dead).
         assertEquals(null, fakePrefs._sherpaModelPath("qwen3-asr").value)
     }
+
+    // ---- (g) TASK-1409: the gunzip entry's restore arms ----
+
+    @Test
+    fun `a gunzip bundle with its unpacked artifacts restores onto the built-in dir`() = runTest {
+        // The installed-dir export carries gz AND unpacked bytes: the
+        // gunzip targets ride pinsMatch as pin-checked optional members.
+        importBundle(bundleFrom(
+            tinyasrGunzipSourceDir, "",
+            entryId = "tinyasr", variantDir = "tinyasr-en-es-it-pt"))
+        await("gunzip restore finished") {
+            viewModel.externalImportState.value == ModelViewModel.ExternalImportState.Idle &&
+                tinyasrRestoredDir().isDirectory
+        }
+        assertTrue(storedRecords().isEmpty())
+        // The usable-file vocabulary: the unpacked trio exists and the
+        // manager's validator (requiredFileNames) accepts the dir.
+        assertTrue(File(tinyasrRestoredDir(), "en-es-it-pt.tzf").isFile)
+        assertTrue(File(tinyasrRestoredDir(), "silero_vad.onnx").isFile)
+        assertTrue(File(tinyasrRestoredDir(), "tinylid.bin").isFile)
+        assertTrue(SherpaModelManager.of("tinyasr").isValidModelDir(tinyasrRestoredDir()))
+    }
+
+    @Test
+    fun `a gz-only gunzip bundle rebuilds its unpacked artifacts at restore`() = runTest {
+        // A gz-only export still pin-matches (the targets are optional
+        // members); the restore runs the shared installer and the
+        // unpacked trio comes back from the archives.
+        val gzOnly = stageGzOnlyDir("tinyasr-gz-only")
+        importBundle(bundleFrom(
+            gzOnly, "", entryId = "tinyasr", variantDir = "tinyasr-en-es-it-pt"))
+        await("gz-only restore finished") {
+            viewModel.externalImportState.value == ModelViewModel.ExternalImportState.Idle &&
+                File(tinyasrRestoredDir(), "tinylid.bin").isFile
+        }
+        assertTrue(SherpaModelManager.of("tinyasr").isValidModelDir(tinyasrRestoredDir()))
+        // The rebuilt VAD matches the pinned unpacked bytes (the sha gate
+        // the installer enforces).
+        assertEquals(
+            hashFile(File(tinyasrGunzipSourceDir, "silero_vad.onnx")),
+            hashFile(File(tinyasrRestoredDir(), "silero_vad.onnx")))
+    }
+
+    @Test
+    fun `a gunzip bundle with stale unpacked artifacts does not restore`() = runTest {
+        // Fresh archives, STALE unpacked bytes: the target pin check
+        // refuses the pinsMatch, so no built-in restore happens (the
+        // blank modelType has no external slot either; the state ends in
+        // the honest failure, not a half-restored dir).
+        val stale = stageGzOnlyDir("tinyasr-stale", staleUnpacked = true)
+        importBundle(bundleFrom(
+            stale, "", entryId = "tinyasr", variantDir = "tinyasr-en-es-it-pt"))
+        await("stale bundle rejected") {
+            viewModel.externalImportState.value is ModelViewModel.ExternalImportState.Error
+        }
+        assertFalse(tinyasrRestoredDir().isDirectory)
+    }
+
+    /** A dir holding ONLY the fixture's gz archives (and, with [staleUnpacked],
+     *  unpacked bytes that match no pin: the stale-artifact rejection fixture).
+     *  The writes ride Dispatchers.IO (the io-guard contract under ui/). */
+    private fun stageGzOnlyDir(name: String, staleUnpacked: Boolean = false): File =
+        runBlocking {
+            withContext(Dispatchers.IO) {
+                val dir = newTempDir(name)
+                for (target in tinyasrGunzipPayloads.keys) {
+                    File(dir, "$target.gz").writeBytes(
+                        File(tinyasrGunzipSourceDir, "$target.gz").readBytes())
+                    if (staleUnpacked) File(dir, target).writeBytes(ByteArray(32) { 7 })
+                }
+                dir
+            }
+        }
+
+    private fun tinyasrRestoredDir(): File =
+        File(SherpaModelManager.of("tinyasr").getModelStorageDir(mockContext),
+            "tinyasr-en-es-it-pt")
 
     // ---- (a2) the blank-modelType entry (review R1) ----
 

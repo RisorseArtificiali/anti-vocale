@@ -185,6 +185,12 @@
     <string name="benchmark_unsupported_engine">قياس الأداء غير مدعوم لهذا المحرك</string>
     <string name="model_info_best_for_whistle">أسرع بدء تشغيل على الجهاز: %1$d ميغابايت، %2$d لغات، أول نص فوري</string>
     <string name="model_info_notes_whistle">دقة الكلمات أقل من Parakeet في الإيطالية؛ وقد تتحول الموسيقى إلى نص مكتوب (لا يحتوي المحرك على مرشّح للموسيقى)</string>
+    <string name="tinyasr_name">TinyASR (%1$d ميغابايت)</string>
+    <string name="tinyasr_description">نحو %1$d ميغابايت • سريع جدًا • الإنجليزية والإسبانية والإيطالية والبرتغالية • أقل دقة من Parakeet</string>
+    <string name="model_info_best_for_tinyasr">خفيف وسريع: حزمة %1$d ميغابايت، تحميل شبه فوري، لغة واحدة لكل مقطع صوتي</string>
+    <string name="model_info_notes_tinyasr">الدقة أقل من Parakeet؛ الصوت باللغة الخاطئة يعود فارغًا، فحدّد اللغة عندما تعرفها</string>
+    <string name="tinyasr_language_not_available">لا يستطيع TinyASR الكتابة بـ %1$s: الحزمة المثبتة تغطي %2$s. اختر لغة مغطاة أو بدّل المحرك.</string>
+    <string name="tinyasr_no_text_check_language">لم يُتعرف على أي نص. إذا كان الصوت بلغة أخرى، فحدّدها من الإعدادات أو بدّل المحرك.</string>
     <string name="gigaam_download">تنزيل GigaAM</string>
     <string name="gigaam_downloaded">تم تنزيل %1$s بنجاح</string>
     <string name="gigaam_deleted">تم حذف %1$s</string>

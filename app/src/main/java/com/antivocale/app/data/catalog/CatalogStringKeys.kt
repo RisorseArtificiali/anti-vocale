@@ -48,6 +48,8 @@ object CatalogStringKeys {
         "gigaam_v3_title" to R.string.gigaam_v3_title,
         "gigaam_v3_description" to R.string.gigaam_v3_description,
         "whistle_name" to R.string.whistle_name,
+        "tinyasr_name" to R.string.tinyasr_name,
+        "tinyasr_description" to R.string.tinyasr_description,
         "llm_backend_name" to R.string.llm_backend_name,
         "gemma_advanced_features_description" to R.string.gemma_advanced_features_description,
         "model_title_gemma_4_e2b" to R.string.model_title_gemma_4_e2b,

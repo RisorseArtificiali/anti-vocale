@@ -193,6 +193,12 @@
     <string name="benchmark_unsupported_engine">Suorituskykytestausta ei tueta tälle moottorille</string>
     <string name="model_info_best_for_whistle">Nopein käynnistys tällä laitteella: %1$d Mt, %2$d kieltä, ensimmäinen teksti heti</string>
     <string name="model_info_notes_whistle">Sanatarkkuus on italian kielessä heikompi kuin Parakeetilla; musiikki voi tulla tunnistetuksi tekstiksi (moottorissa ei ole musiikkisuodatinta)</string>
+    <string name="tinyasr_name">TinyASR (%1$d Mt)</string>
+    <string name="tinyasr_description">noin %1$d Mt • Erittäin nopea • Englanti, espanja, italia ja portugali • vähemmän tarkka kuin Parakeet</string>
+    <string name="model_info_best_for_tinyasr">Kevyt ja nopea: %1$d Mt paketti, lähes heti ladattu, yksi kieli ääntä kohden</string>
+    <string name="model_info_notes_tinyasr">Tarkkuus jää Parakeetin alle; väärällä kielellä ääni palautuu tyhjänä, joten aseta kieli kun tiedät sen</string>
+    <string name="tinyasr_language_not_available">TinyASR ei voi transkriboida kielellä %1$s: asennettu paketti kattaa kielet %2$s. Valitse katettu kieli tai vaihda moottoria.</string>
+    <string name="tinyasr_no_text_check_language">Tekstiä ei tunnistettu. Jos ääni on toisella kielellä, aseta kieli asetuksista tai vaihda moottoria.</string>
     <string name="gigaam_download">Lataa GigaAM</string>
     <string name="gigaam_downloaded">Lataus onnistui: %1$s</string>
     <string name="gigaam_deleted">%1$s poistettu</string>

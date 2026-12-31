@@ -178,6 +178,7 @@ Tapping a notification is where reading starts: by default a translucent half-sc
 | **Whisper Medium** | ~949MB | 99 | Largest non-distilled variant, slower than Turbo |
 | **Distil Italian** | ~984MB | Italian | Fastest Whisper variant, optimized for Italian |
 | **Whistle** | ~17MB | 7 | Tiny English-first engine, fastest startup (ARM64) |
+| **TinyASR** | ~37MB | 4 | Small and fast pack (en/es/it/pt) with built-in language identification; less accurate than Parakeet |
 
 ### ASR (Transducer)
 

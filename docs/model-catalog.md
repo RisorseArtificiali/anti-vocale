@@ -70,6 +70,15 @@ Tiny English-first engine from Cactus Compute: the smallest bundled model by far
 - Original model: [Cactus-Compute/whistle](https://huggingface.co/Cactus-Compute/whistle)
 - Kotlin side: `WhistleNative` in `transcription/` (TASK-853); the JNI symbol contract is pinned by `WhistleJniSymbolSetTest`
 
+### TinyASR (Telegram)
+
+Small and fast multilingual engine from Telegram Messenger: one pack per language group, a built-in spoken-language identifier (tinylid) picks the language of each audio when you leave it on automatic, and word timings come out for subtitles. Deliberately less accurate than Parakeet: it trades quality for a light pack and a near-instant load. One language per recognition; speech in a language the pack does not cover comes back empty rather than wrong, so the app says which language it heard and asks you to choose.
+
+- Size: 37 MB download (about 78 MB on disk: the .gz archives stay beside the unpacked files); languages: English, Spanish, Italian, Portuguese
+- Original model: [TelegramMessenger/TinyASR](https://huggingface.co/TelegramMessenger/TinyASR), Apache-2.0, downloaded at the pinned revision `0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239` (never `main`)
+- The three pack files ship gzipped and are unpacked at install with their own sha256 pins: a damaged pack would load and decode wrong text with no error, so both the archives and the unpacked bytes are verified before the engine sees them (re-pin note: the unpacked `silero_vad.onnx` must keep leading with the ONNX `ir_version` byte, because the app's structural check reads it)
+- Engine built from source for all three ABIs in both flavors (TASK-1408, `scripts/build-tinyasr-engine.sh`); Kotlin side `TinyAsrNative` in `transcription/` (TASK-1409); the JNI symbol contract is pinned by `TinyAsrJniSymbolSetTest`
+
 ### Gemma (LLM)
 
 A full language model rather than a dedicated transcriber: the only bundled model that can also summarize, reformat, and post-process the transcript, driven by a customizable prompt in Settings. Runs via LiteRT-LM; see the [user guide](user-guide/) for prompting.

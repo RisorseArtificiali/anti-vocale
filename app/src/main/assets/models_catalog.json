@@ -999,6 +999,75 @@
       ]
     },
     {
+      "id": "tinyasr",
+      "runtime": "offline",
+      "modelType": "",
+      "family": "",
+      "display": {
+        "resourceKey": "tinyasr_name",
+        "sizePlaceholder": true
+      },
+      "description": {
+        "resourceKey": "tinyasr_description",
+        "sizePlaceholder": true
+      },
+      "storageDir": "tinyasr",
+      "flags": {
+        "passLanguage": true,
+        "skipMetadataCheck": true
+      },
+      "languages": [
+        "en",
+        "es",
+        "it",
+        "pt"
+      ],
+      "variants": [
+        {
+          "name": "en-es-it-pt",
+          "title": {
+            "resourceKey": "tinyasr_name",
+            "sizePlaceholder": true
+          },
+          "dirName": "tinyasr-en-es-it-pt",
+          "estimatedSizeMB": 37,
+          "source": {
+            "kind": "url",
+            "template": "https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/{file}"
+          },
+          "files": [
+            {
+              "name": "en-es-it-pt.tzf.gz",
+              "sha256": "7f2dcfcf16abd076769291aff538afa48ae08697c1ec69b90c7b9896f28b2e20",
+              "gunzip": {
+                "name": "en-es-it-pt.tzf",
+                "sha256": "93d31b5893148bc52012611ad0075fd84d1b51eee5b32bac8fca39fa1c8afdf3",
+                "size": 36923569
+              }
+            },
+            {
+              "name": "silero_vad.onnx.gz",
+              "sha256": "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13",
+              "gunzip": {
+                "name": "silero_vad.onnx",
+                "sha256": "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31",
+                "size": 2204103
+              }
+            },
+            {
+              "name": "tinylid.bin.gz",
+              "sha256": "40237963d6012b31ac8a62a3efe887f0a1a1a07ed6dd99bf0b3e48b739029876",
+              "gunzip": {
+                "name": "tinylid.bin",
+                "sha256": "fd4535843d26625a3267b5ca269e145007c62188da718672930bb409653e64bc",
+                "size": 4443098
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
       "id": "cohere-transcribe",
       "runtime": "litertlm",
       "modelType": "",

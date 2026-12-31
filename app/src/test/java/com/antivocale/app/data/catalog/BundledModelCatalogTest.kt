@@ -26,12 +26,12 @@ class BundledModelCatalogTest {
         ModelCatalogJson.parseCatalog(asset().readText())
 
     @Test
-    fun `catalog covers exactly the eight built-in backends with unique ids`() {
+    fun `catalog covers exactly the nine built-in backends with unique ids`() {
         val models = catalog()
         // TASK-853: five sherpa entries + the whistle engine entry + the
         // Cohere speech2text entry (TASK-1161; downloaded through the same
-        // catalog channel).
-        assertEquals(8, models.size)
+        // catalog channel) + the TinyASR engine entry (TASK-1409).
+        assertEquals(9, models.size)
         assertEquals(BuiltInBackendIds.ALL.toSet(), models.map { it.id }.toSet())
     }
 
@@ -84,6 +84,37 @@ class BundledModelCatalogTest {
     fun `whistle carries exactly one variant`() {
         val whistle = catalog().first { it.id == "whistle" }
         assertEquals(1, whistle.variants.size)
+    }
+
+    /**
+     * TASK-1409: the TinyASR pack entry. One variant, three gz files
+     * EVERY one pinned (gz AND its uncompressed target: a damaged pack
+     * can load and decode wrong text with no error), the url source
+     * pinned to a full commit revision (never main), and the four pack
+     * languages on the entry.
+     */
+    @Test
+    fun `tinyasr pins its gz files, their unpacked targets and an immutable revision`() {
+        val tinyasr = catalog().first { it.id == BuiltInBackendIds.TINYASR }
+        assertEquals(1, tinyasr.variants.size)
+        val variant = tinyasr.variants.single()
+        assertEquals(setOf("en", "es", "it", "pt"), tinyasr.languages.toSet())
+        assertEquals(3, variant.files.size)
+        for (f in variant.files) {
+            assertEquals("${f.name}: gz pinned", 64, f.sha256!!.length)
+            val target = f.gunzip
+            assertEquals("${f.name}: unpacked target declared", true, target != null)
+            assertEquals("${f.name}: unpacked sha pinned", 64, target!!.sha256.length)
+            assertTrue("${f.name}: unpacked size pinned", target.sizeBytes > 0)
+            assertTrue("${f.name}: ends with gz", f.name.endsWith(".gz"))
+        }
+        assertEquals("url", variant.source.kind)
+        val template = variant.source.template!!
+        // The TASK-1318 immutability grammar: a full commit revision, so
+        // the health check accepts the resolve/ URL.
+        assertTrue("revision pinned, never main",
+            Regex("/resolve/[0-9a-f]{40}/").containsMatchIn(template))
+        assertTrue("TelegramMessenger repo", template.contains("TelegramMessenger/TinyASR"))
     }
 
     @Test
@@ -244,6 +275,7 @@ class BundledModelCatalogTest {
             assertTrue("${m.id}: modelType required",
                 m.modelType.isNotBlank() || m.isStreaming ||
                     m.id == BuiltInBackendIds.WHISTLE ||
+                    m.id == BuiltInBackendIds.TINYASR ||
                     m.id == BuiltInBackendIds.COHERE_TRANSCRIBE ||
                     m.id == com.antivocale.app.transcription.LlmTranscriptionBackend.BACKEND_ID)
             assertTrue("${m.id}: variants", m.variants.isNotEmpty())

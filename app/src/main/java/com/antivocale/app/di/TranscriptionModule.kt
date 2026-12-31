@@ -8,6 +8,9 @@ import com.antivocale.app.transcription.BuiltInBackendIds
 import com.antivocale.app.transcription.LlmTranscriptionBackend
 import com.antivocale.app.transcription.RemoteOmnivoiceBackend
 import com.antivocale.app.transcription.SherpaBackend
+import com.antivocale.app.transcription.TinyAsrBackend
+import com.antivocale.app.transcription.TinyAsrEngine
+import com.antivocale.app.transcription.TinyAsrNative
 import com.antivocale.app.transcription.TranscriptionBackend
 import com.antivocale.app.transcription.WhistleBackend
 import kotlinx.coroutines.CoroutineScope
@@ -50,6 +53,21 @@ class TranscriptionModule {
             @ApplicationScope scope: CoroutineScope,
             preferences: PreferencesManager,
         ): TranscriptionBackend = WhistleBackend(scope, preferences)
+
+        // TASK-1409: the TinyASR engine seam and its backend. The
+        // separate engine binding exists so the backend's discipline is
+        // JVM-testable with a fake engine (the seam's own KDoc).
+        @Provides
+        @Singleton
+        internal fun provideTinyAsrEngine(): TinyAsrEngine = TinyAsrNative
+
+        @Provides
+        @IntoSet
+        @Singleton
+        internal fun provideTinyAsrBackend(
+            @ApplicationScope scope: CoroutineScope,
+            engine: TinyAsrEngine,
+        ): TranscriptionBackend = TinyAsrBackend(scope, engine)
 
         @Provides
         @IntoSet

@@ -248,12 +248,13 @@ class ModelMetricsTest {
     @Test
     fun `a build-hidden entry cannot win a badge the visible cards cannot show`() {
         // The stub-whistle build: whistle is filtered from the tab, so the
-        // compactness badge moves to the smallest VISIBLE download (gigaam
-        // v4, 248 MB) instead of silently vanishing.
+        // compactness badge moves to the smallest VISIBLE download (TASK-1409:
+        // tinyasr's 37 MB pack, ahead of gigaam v4's 248 MB) instead of
+        // silently vanishing.
         val visible = bundledCatalogEntriesForTest().map { it.id }.filter { it != "whistle" }.toSet()
         val winners = MetricAwards.variantWinners(visible)
         assertEquals(
-            setOf(VariantKey("gigaam", "v4")),
+            setOf(VariantKey("tinyasr", "en-es-it-pt")),
             winners.filterValues { MetricAward.COMPACTNESS in it }.keys,
         )
     }

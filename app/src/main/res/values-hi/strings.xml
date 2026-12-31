@@ -184,6 +184,12 @@
     <string name="benchmark_unsupported_engine">इस इंजन के लिए बेंचमार्क समर्थित नहीं है</string>
     <string name="model_info_best_for_whistle">डिवाइस पर सबसे तेज़ शुरुआत: %1$dMB, %2$d भाषाएँ, तुरंत पहला टेक्स्ट</string>
     <string name="model_info_notes_whistle">इटालियन में Parakeet से कम सटीक; संगीत टेक्स्ट बन सकता है (कोई संगीत फ़िल्टर नहीं)</string>
+    <string name="tinyasr_name">TinyASR (%1$d MB)</string>
+    <string name="tinyasr_description">~%1$dMB • बहुत तेज़ • अंग्रेज़ी, स्पैनिश, इतालवी और पुर्तगाली • Parakeet से कम सटीक</string>
+    <string name="model_info_best_for_tinyasr">हल्का और तेज़: %1$d MB का पैक, लगभग तुरंत लोड, हर ऑडियो के लिए एक भाषा</string>
+    <string name="model_info_notes_tinyasr">सटीकता Parakeet से कम है; गलत भाषा का ऑडियो खाली लौटता है, इसलिए भाषा पता हो तो उसे सेट करें</string>
+    <string name="tinyasr_language_not_available">TinyASR %1$s में ट्रांसक्राइब नहीं कर सकता: इंस्टॉल किया पैक %2$s कवर करता है। कवर की गई भाषा चुनें या इंजन बदलें।</string>
+    <string name="tinyasr_no_text_check_language">कोई टेक्स्ट नहीं पहचाना गया। अगर ऑडियो किसी और भाषा में है, तो उसे सेटिंग में सेट करें या इंजन बदलें।</string>
     <string name="gigaam_download">GigaAM डाउनलोड करें</string>
     <string name="gigaam_downloaded">%1$s सफलतापूर्वक डाउनलोड हुआ</string>
     <string name="gigaam_deleted">%1$s मिटाया गया</string>

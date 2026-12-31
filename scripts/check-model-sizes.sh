@@ -91,6 +91,10 @@ PREFIXED['model_info_best_for_qwen3'] = ['count']
 # TASK-1161: the Cohere best-for claim carries only the variant size (its
 # language count would render 1 for every per-language variant).
 PREFIXED['model_info_best_for_cohere_transcribe'] = ['size']
+# TASK-1409: the TinyASR best-for claim carries only the variant size
+# (its 4 languages sit in the ru/pl/uk plural-unsafe band, TASK-948, so
+# no count slot ships with the pack).
+PREFIXED['model_info_best_for_tinyasr'] = ['size']
 # claim-text digits that are NOT catalog data (model names, layer counts)
 DIGIT_ALLOWLIST = {
     'whisper_turbo_description': ['3'],        # "large-v3"

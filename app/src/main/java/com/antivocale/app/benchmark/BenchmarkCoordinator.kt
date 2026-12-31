@@ -157,7 +157,8 @@ class BenchmarkCoordinator @Inject constructor(
             // displaced any warm engine, so the id gets the whistle refusal
             // instead; the Cohere ENTRY id keeps its exec lane above (it
             // resolves THROUGH the llm backend, never as this id).
-            if (BuiltInBackendIds.isWhistle(backendId) || BuiltInBackendIds.isLlm(backendId)) {
+            if (BuiltInBackendIds.isWhistle(backendId) || BuiltInBackendIds.isTinyAsr(backendId) ||
+                BuiltInBackendIds.isLlm(backendId)) {
                 if (!cancelled()) {
                     _state.value = BenchmarkState.Error(
                         appContext.getString(R.string.benchmark_unsupported_engine))

@@ -15,6 +15,8 @@ object BuiltInBackendIds {
     const val GIGAAM = "gigaam"
     /** TASK-853: the Cactus Whistle engine (own Needle runtime, 17MB). */
     const val WHISTLE = "whistle"
+    /** TASK-1409: Telegram's TinyASR (own engine, source-built libtinyasr). */
+    const val TINYASR = "tinyasr"
     /** TASK-1161: the Cohere Transcribe 2 Nano speech2text exec lane. */
     const val COHERE_TRANSCRIBE = "cohere-transcribe"
 
@@ -34,7 +36,7 @@ object BuiltInBackendIds {
      * (the registry routes it), not sherpa-derived.
      */
     val ALL: List<String> = listOf(
-        PARAKEET, WHISPER, QWEN3_ASR, NEMOTRON, GIGAAM, WHISTLE, COHERE_TRANSCRIBE,
+        PARAKEET, WHISPER, QWEN3_ASR, NEMOTRON, GIGAAM, WHISTLE, TINYASR, COHERE_TRANSCRIBE,
         com.antivocale.app.transcription.LlmTranscriptionBackend.BACKEND_ID)
 
     /**
@@ -97,6 +99,16 @@ object BuiltInBackendIds {
      */
     fun isWhistle(id: String): Boolean =
         id == WHISTLE
+
+    /**
+     * TASK-1409: the ONE is-TinyASR predicate, the [isWhistle] pattern:
+     * the engine-refusal gates (the benchmark harness builds a sherpa
+     * config; this backend's own engine would hit the config-type check
+     * only after displacing the warm engine) route through here so the
+     * raw id compare has one owner.
+     */
+    fun isTinyAsr(id: String): Boolean =
+        id == TINYASR
 
     /**
      * TASK-865/C: whether [id]'s card and switch affordances are hidden on

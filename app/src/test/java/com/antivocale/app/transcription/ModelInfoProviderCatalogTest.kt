@@ -82,6 +82,24 @@ class ModelInfoProviderCatalogTest {
         assertEquals(listOf("size"), declared)
     }
 
+    @Test
+    fun `the tinyasr best-for claim declares its size slot only`() {
+        // TASK-1409: the pack's 4 languages sit in the ru/pl/uk
+        // plural-unsafe band (TASK-948), so the claim carries the size
+        // only. Same bash-guard pair pin as whistle's and cohere's.
+        val info = ModelInfoProvider.getInfoByDirName("tinyasr-en-es-it-pt")
+            ?: error("tinyasr model info missing")
+        assertEquals(
+            "the tinyasr best-for string carries %1\$d size only",
+            listOf(PlaceholderSlot.SIZE),
+            info.bestForPlaceholders,
+        )
+        val declared = Regex("PREFIXED\\['model_info_best_for_tinyasr'\\] = \\[(.*?)\\]")
+            .find(RepoFiles.readText("scripts/check-model-sizes.sh"))
+            ?.groupValues?.get(1)?.split(',')?.map { it.trim().trim('\'') }
+        assertEquals(listOf("size"), declared)
+    }
+
     private fun parseRealCatalog() =
         runCatching { ModelCatalogJson.parseCatalog(catalogAsset().readText()) }.getOrThrow()
 

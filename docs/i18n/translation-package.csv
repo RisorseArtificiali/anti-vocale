@@ -183,6 +183,12 @@ whistle_description,"~%1$dMB • Very fast • %2$d languages, detected automati
 benchmark_unsupported_engine,Benchmarking is not supported for this engine,plain,
 model_info_best_for_whistle,"Fastest on-device start: %1$d MB, %2$d languages, instant first text",formatted,"keep verbatim: ['%1$d', '%2$d']"
 model_info_notes_whistle,Word accuracy trails Parakeet on Italian; music can transcribe as text (the engine has no music filter),plain,
+tinyasr_name,TinyASR (%1$d MB),formatted,keep verbatim: ['%1$d']
+tinyasr_description,"~%1$dMB • Very fast • English, Spanish, Italian and Portuguese • less accurate than Parakeet",formatted,keep verbatim: ['%1$d']
+model_info_best_for_tinyasr,"Light and quick: %1$d MB pack, near-instant load, one language per audio",formatted,keep verbatim: ['%1$d']
+model_info_notes_tinyasr,"Accuracy trails Parakeet; audio in the wrong language comes back empty, so set the language when you know it",plain,
+tinyasr_language_not_available,TinyASR cannot transcribe in %1$s: the installed pack covers %2$s. Pick a covered language or switch engines.,formatted,"keep verbatim: ['%1$s', '%2$s']"
+tinyasr_no_text_check_language,"No text recognized. If the audio is in another language, set it in Settings or switch engines.",plain,
 gigaam_download,Download GigaAM,plain,
 gigaam_downloaded,%1$s downloaded successfully,formatted,keep verbatim: ['%1$s']
 gigaam_deleted,%1$s deleted,formatted,keep verbatim: ['%1$s']

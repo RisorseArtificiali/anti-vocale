@@ -122,7 +122,8 @@ class ModelSizePlaceholderGuardTest {
         "qwen3_asr_0_6b_description", "qwen3_asr_description",
         "nemotron_description", "gigaam_description", "gigaam_v3_description",
         "whistle_description", "cohere_transcribe_description",
-        "qwen3_asr_title", "whistle_name",
+        "tinyasr_description",
+        "qwen3_asr_title", "whistle_name", "tinyasr_name",
     )
 
     private fun sizeOf(entryId: String, variantName: String): Long =

@@ -192,10 +192,17 @@ object ModelBundleTransfer {
         fun pinsMatch(variant: CatalogVariant): Boolean {
             val fileNames = variant.files.map { it.name }.toSet()
             val supplementNames = variant.supplements.map { it.name }.toSet()
+            // TASK-1409: a gunzip variant's dir legitimately carries the
+            // UNPACKED artifacts beside the gz files (the exporter pins
+            // every file in the dir); they are optional members exactly
+            // like supplements, pin-checked against their own gunzip pin
+            // when the bundle carries them.
+            val gunzipNames = variant.files.mapNotNull { it.gunzip?.name }.toSet()
             val keys = params.filePins.keys
-            // Every catalog file present, nothing outside files+supplements,
-            // no undeclared supplement slotting in where a file belongs.
-            if (keys - supplementNames != fileNames) return false
+            // Every catalog file present, nothing outside
+            // files+supplements+gunzip targets, no undeclared member
+            // slotting in where a file belongs.
+            if (keys - supplementNames - gunzipNames != fileNames) return false
             // Files are guaranteed present by the key-set rule; a supplement
             // is pin-checked only when the bundle carries it (an install that
             // never armed biasing legitimately exports without one).
@@ -207,7 +214,13 @@ object ModelBundleTransfer {
                 val bundlePin = params.filePins[catalogFile.name] ?: return false
                 return bundlePin in accepted
             }
+            fun gunzipTargetPinIsAccepted(catalogFile: CatalogFile): Boolean {
+                val target = catalogFile.gunzip ?: return true
+                val bundlePin = params.filePins[target.name] ?: return true
+                return bundlePin.equals(target.sha256, ignoreCase = true)
+            }
             return variant.files.all(::bundlePinIsAccepted) &&
+                variant.files.all(::gunzipTargetPinIsAccepted) &&
                 variant.supplements.filter { it.name in keys }.all(::bundlePinIsAccepted)
         }
 
@@ -268,12 +281,20 @@ object ModelBundleTransfer {
                 error("cannot move the restored files into $target")
             }
             try {
+                // TASK-1409: a gunzip variant's unpacked artifacts may be
+                // absent from the bundle (a gz-only export still pins-match);
+                // the shared installer rebuilds them from the restored gz
+                // files, same gates as the download path.
+                com.antivocale.app.data.download.CatalogGunzip.install(target, variant)
                 // The validator pass is expected (the pins matched and the
                 // sidecar absence folds to complete in CatalogModelValidator);
                 // a failure is a plumbing bug and fails loudly rather than
                 // shipping a junk dir (the failure deletes the landed dir so
-                // the sweep has nothing to orphan).
-                check(CatalogModelValidator.isValidModelDir(target, variant.files.map { it.name })) {
+                // the sweep has nothing to orphan). Gunzip variants validate
+                // against the UNPACKED names (the usable-file vocabulary).
+                check(CatalogModelValidator.isValidModelDir(
+                    target,
+                    com.antivocale.app.data.download.CatalogGunzip.requiredFileNames(variant))) {
                     "restored dir failed the catalog validator: $target"
                 }
             } catch (e: IllegalStateException) {

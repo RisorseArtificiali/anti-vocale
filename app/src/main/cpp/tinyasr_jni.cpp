@@ -14,6 +14,13 @@
  * mutex, so every entry point is serialized; a second load replaces the
  * first (tinyasr_free on the old one) only while no call is in flight.
  *
+ * TASK-1409: ONE open file transcription (begin / push / finish /
+ * close), also under the engine mutex but held PER PIECE: the backend
+ * feeds the audio in pieces and can cancel between them, and a load or
+ * free landing between pieces closes the file BEFORE touching the
+ * models (the file borrows the models' state; the file always dies
+ * first).
+ *
  * PANIC=ABORT (upstream profile): a Rust panic aborts the process and
  * cannot be caught. The engine's own robustness was measured in the
  * TASK-1408 spike (robustness-3112): malformed packs and anomalous
@@ -35,12 +42,30 @@ namespace {
 
 std::mutex g_engine_mutex;
 /* g_err has its own small mutex: lastError() must stay readable while a
- * transcription holds g_engine_mutex for minutes (a watchdog polling the
+ * transcription piece holds g_engine_mutex (a watchdog polling the
  * reason parks on g_engine_mutex otherwise). Lock order is always
  * engine -> err, never the reverse. */
 std::mutex g_err_mutex;
 tinyasr_models *g_models = nullptr;
 TinylidModel *g_lid = nullptr;
+/* TASK-1409: the ONE open file transcription. NULL when none. The mutex
+ * is held PER PIECE (begin / push / finish / close), never across a
+ * whole transcription, so a Kotlin cancellation between pieces and a
+ * load / free landing between pieces both get the mutex within one
+ * piece's decode. Every path that touches g_models first closes (or
+ * replaces) g_file: a tinyasr_file holds borrowed state of its models,
+ * so the file ALWAYS dies before the models (the load and free arms
+ * below, and begin's replace-on-second-start). */
+tinyasr_file *g_file = nullptr;
+
+/* The one rule every g_file writer shares: close the open transcription
+ * (idempotent). Caller holds g_engine_mutex. */
+static void close_open_file() {
+    if (g_file != nullptr) {
+        tinyasr_file_free(g_file);
+        g_file = nullptr;
+    }
+}
 
 /* Engine-written error reason, valid until the next engine call (the
  * engine mutex guarantees no concurrent write from engine calls;
@@ -93,15 +118,13 @@ bool read_file(const std::string &path, std::vector<uint8_t> &out) {
 }
 
 constexpr size_t kErrLen = sizeof g_err;
-/* 30 s of 16 kHz mono float per push: the header's "chunks of audio"
- * cadence; the engine's sliding window bounds its own RAM regardless. */
-constexpr size_t kPushSamples = 16000u * 30u;
 
-/* Drain every ready piece into the output framing (one JSON array per
- * line; the pieces are JSON documents, so raw newlines inside them are
- * escaped and the line split stays unambiguous). */
-void drain_pieces(tinyasr_file *f, std::string &out) {
-    while (const char *piece = tinyasr_file_next(f)) {
+/* Drain every ready piece of the OPEN file into the output framing (one
+ * JSON array per line; the pieces are JSON documents, so raw newlines
+ * inside them are escaped and the line split stays unambiguous).
+ * Caller holds g_engine_mutex and g_file != nullptr. */
+void drain_pieces(std::string &out) {
+    while (const char *piece = tinyasr_file_next(g_file)) {
         if (piece[0] == '\0') continue;  // an empty piece would parse as a blank line
         out += '\n';
         out += piece;
@@ -118,13 +141,16 @@ extern "C" {
  *
  * Loads the recognizer pack from disk via tinyasr_load_file (the
  * streaming loader: the .tzf is read tensor by tensor and never held
- * whole in RAM). Replaces any loaded model. Returns false on failure;
- * the reason is in lastError() immediately after.
+ * whole in RAM). Replaces any loaded model. A load while a
+ * transcription is open closes the file FIRST (a tinyasr_file borrows
+ * its models' state; the file always dies before the models). Returns
+ * false on failure; the reason is in lastError() immediately after.
  */
 JNIEXPORT jboolean JNICALL
 Java_com_antivocale_app_transcription_TinyAsrNative_loadNative(
         JNIEnv *env, jclass, jstring asr_path, jstring vad_path) {
     std::lock_guard<std::mutex> lock(g_engine_mutex);
+    close_open_file();
     std::string asr = jstring_to_std(env, asr_path);
     std::string vad = jstring_to_std(env, vad_path);
     if (asr.empty() || vad.empty()) {
@@ -176,60 +202,115 @@ Java_com_antivocale_app_transcription_TinyAsrNative_languagesNative(
 
 /*
  * Class:     com_antivocale_app_transcription_TinyAsrNative
- * Method:    transcribeNative (pcm, lang, beam)[B
+ * Method:    beginNative (lang, beam)Ljava/lang/String;
  *
- * Whole-audio recognition through the tinyasr_file_* sliding-window API
- * (bounded RAM even for hour-long input). pcm: mono float 16 kHz.
- * lang: exactly one of languages(); the engine never guesses. beam: the
- * full-context beam width (1 = greedy, 0 = the engine default of 4).
- *
- * Output bytes, UTF-8, newline-joined lines: line 1 is the file's own
- * language code (tinyasr_file_lang), each following line a JSON array
- * of {"text","start","end"} word objects as tinyasr_file_next emits
- * them. Null on any failure (not loaded, unknown language, engine
- * error); the reason is in lastError(). The engine returns no text and
- * no error for speech in the wrong language (spike-measured): Kotlin
- * owns the empty-result policy, not this bridge.
+ * TASK-1409: opens ONE piecewise file transcription (the chunked
+ * replacement of the removed whole-array transcribeNative: an hour of
+ * audio in one FloatArray was ~230MB of heap and the call could not be
+ * interrupted). lang: exactly one of languages(); the engine never
+ * guesses. beam: the full-context beam width (1 = greedy, 0 = the
+ * engine default of 4). A begin while another transcription is open
+ * closes that one FIRST (one active transcription; the backend's mutex
+ * makes this unreachable in practice, the bridge stays safe anyway).
+ * Returns the file's own language code (tinyasr_file_lang, ASCII), or
+ * null on failure with the reason in lastError().
  */
-JNIEXPORT jbyteArray JNICALL
-Java_com_antivocale_app_transcription_TinyAsrNative_transcribeNative(
-        JNIEnv *env, jclass, jfloatArray pcm, jstring lang, jint beam) {
+JNIEXPORT jstring JNICALL
+Java_com_antivocale_app_transcription_TinyAsrNative_beginNative(
+        JNIEnv *env, jclass, jstring lang, jint beam) {
     std::lock_guard<std::mutex> lock(g_engine_mutex);
     if (g_models == nullptr) {
         set_err("no model loaded");
         return nullptr;
     }
+    close_open_file();
     std::string language = jstring_to_std(env, lang);
-    jsize n = env->GetArrayLength(pcm);
-    jfloat *samples = env->GetFloatArrayElements(pcm, nullptr);
-    if (samples == nullptr) { set_err("out of memory"); return nullptr; }
     char err[kErrLen] = "";
     // jint -1 would wrap into a uint32 beam; the engine's 0 is its default.
     int clamped_beam = beam < 0 ? 0 : beam;
-    tinyasr_file *f = tinyasr_file_new(g_models, language.c_str(),
-                                       static_cast<uint32_t>(clamped_beam), err, kErrLen);
-    if (f == nullptr) {
-        env->ReleaseFloatArrayElements(pcm, samples, JNI_ABORT);
+    g_file = tinyasr_file_new(g_models, language.c_str(),
+                              static_cast<uint32_t>(clamped_beam), err, kErrLen);
+    if (g_file == nullptr) {
         set_err(err);
         return nullptr;
     }
-    const char *file_lang = tinyasr_file_lang(f);
-    std::string out = file_lang != nullptr ? file_lang : "";
-    size_t off = 0;
-    while (off < static_cast<size_t>(n)) {
-        size_t chunk = kPushSamples < static_cast<size_t>(n) - off
-                           ? kPushSamples
-                           : static_cast<size_t>(n) - off;
-        tinyasr_file_push(f, samples + off, chunk);
-        off += chunk;
-        drain_pieces(f, out);
+    const char *file_lang = tinyasr_file_lang(g_file);
+    clear_err();
+    return env->NewStringUTF(file_lang != nullptr ? file_lang : "");
+}
+
+/*
+ * Class:     com_antivocale_app_transcription_TinyAsrNative
+ * Method:    pushNative (pcm)[B
+ *
+ * Feeds one piece of mono 16 kHz float audio to the open transcription
+ * (the Kotlin caller sizes the piece, ~30s) and returns every word
+ * piece the engine has ready: UTF-8 bytes, one JSON array of
+ * {"text","start","end"} word objects per line, times in seconds from
+ * the transcription's start. Empty bytes when nothing is ready yet.
+ * Null on failure (no open transcription); the reason is in
+ * lastError(). The mutex is held only for THIS piece, so a Kotlin
+ * cancellation between pieces and a load / free landing between pieces
+ * both wait at most one piece.
+ */
+JNIEXPORT jbyteArray JNICALL
+Java_com_antivocale_app_transcription_TinyAsrNative_pushNative(
+        JNIEnv *env, jclass, jfloatArray pcm) {
+    std::lock_guard<std::mutex> lock(g_engine_mutex);
+    if (g_file == nullptr) {
+        set_err("no transcription open");
+        return nullptr;
     }
-    tinyasr_file_finish(f);
-    drain_pieces(f, out);
-    tinyasr_file_free(f);
+    jsize n = env->GetArrayLength(pcm);
+    jfloat *samples = env->GetFloatArrayElements(pcm, nullptr);
+    if (samples == nullptr) { set_err("out of memory"); return nullptr; }
+    tinyasr_file_push(g_file, samples, static_cast<size_t>(n));
     env->ReleaseFloatArrayElements(pcm, samples, JNI_ABORT);
+    std::string out;
+    drain_pieces(out);
     clear_err();
     return string_as_bytes(env, out);
+}
+
+/*
+ * Class:     com_antivocale_app_transcription_TinyAsrNative
+ * Method:    finishNative ()[B
+ *
+ * Ends the audio of the open transcription and returns the final ready
+ * word pieces (same line framing as pushNative). The transcription
+ * STAYS OPEN: closeNative owns its lifetime, so a Kotlin finally can
+ * always close what finish ended. Null on failure (nothing open).
+ */
+JNIEXPORT jbyteArray JNICALL
+Java_com_antivocale_app_transcription_TinyAsrNative_finishNative(
+        JNIEnv *env, jclass) {
+    std::lock_guard<std::mutex> lock(g_engine_mutex);
+    if (g_file == nullptr) {
+        set_err("no transcription open");
+        return nullptr;
+    }
+    tinyasr_file_finish(g_file);
+    std::string out;
+    drain_pieces(out);
+    clear_err();
+    return string_as_bytes(env, out);
+}
+
+/*
+ * Class:     com_antivocale_app_transcription_TinyAsrNative
+ * Method:    closeNative ()V
+ *
+ * Closes the open transcription and releases it. Idempotent; safe at
+ * any point (after finish, after a cancelled push sequence, after a
+ * failed begin). This is the ONE owner of the file's lifetime next to
+ * begin's replace rule.
+ */
+JNIEXPORT void JNICALL
+Java_com_antivocale_app_transcription_TinyAsrNative_closeNative(
+        JNIEnv *, jclass) {
+    std::lock_guard<std::mutex> lock(g_engine_mutex);
+    close_open_file();
+    clear_err();
 }
 
 /*
@@ -340,13 +421,17 @@ Java_com_antivocale_app_transcription_TinyAsrNative_lidDetectNative(
  * Class:     com_antivocale_app_transcription_TinyAsrNative
  * Method:    freeNative ()V
  *
- * Releases both models. Safe to call twice: the pointers are null
- * after, and the engine's own NULL-tolerant contract covers the rest.
+ * Releases both models. The open transcription dies FIRST (the
+ * file-before-models rule; a free landing between two pieces of a
+ * cancelled-during transcription leaves no dangling file). Safe to
+ * call twice: the pointers are null after, and the engine's own
+ * NULL-tolerant contract covers the rest.
  */
 JNIEXPORT void JNICALL
 Java_com_antivocale_app_transcription_TinyAsrNative_freeNative(
         JNIEnv *, jclass) {
     std::lock_guard<std::mutex> lock(g_engine_mutex);
+    close_open_file();
     if (g_models != nullptr) tinyasr_free(g_models);
     g_models = nullptr;
     if (g_lid != nullptr) tinylid_free(g_lid);

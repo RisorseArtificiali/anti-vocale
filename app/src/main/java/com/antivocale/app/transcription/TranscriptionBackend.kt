@@ -273,6 +273,50 @@ sealed class BackendConfig {
         /** ISO code among the engine's seven, or blank = detect. */
         val language: String = "",
     ) : BackendConfig()
+
+    /**
+     * TASK-1409: the TinyASR engine. The three UNPACKED files of the
+     * installed pack (the gz archives stay beside them); [threads] is
+     * the app's inference-thread preference; [language] is the
+     * passLanguage resolution (blank/auto = tinylid chooses, a concrete
+     * code wins and must be one of the pack's).
+     */
+    data class TinyAsrConfig(
+        val asrPath: String,
+        val vadPath: String,
+        val lidPath: String,
+        val threads: Int,
+        val language: String = "",
+    ) : BackendConfig() {
+        companion object {
+            /**
+             * The ONE derivation of which unpacked file plays which
+             * engine role (the .tzf pack, the .onnx VAD, the .bin lid
+             * model), from the variant's gunzip targets; the loader
+             * knows nothing about file names. Null when the variant
+             * does not carry exactly one of each (a catalog bug the
+             * loaders answer with their not-initialized verdict).
+             */
+            fun forPackDir(
+                dir: String,
+                variant: com.antivocale.app.data.catalog.CatalogVariant,
+                threads: Int,
+                language: String,
+            ): TinyAsrConfig? {
+                val names = com.antivocale.app.data.download.CatalogGunzip
+                    .targets(variant).map { it.second.name }
+                fun role(ext: String): String? =
+                    names.singleOrNull { it.endsWith(ext) }
+                return TinyAsrConfig(
+                    asrPath = java.io.File(dir, role(".tzf") ?: return null).absolutePath,
+                    vadPath = java.io.File(dir, role(".onnx") ?: return null).absolutePath,
+                    lidPath = java.io.File(dir, role(".bin") ?: return null).absolutePath,
+                    threads = threads,
+                    language = language,
+                )
+            }
+        }
+    }
 }
 
 /**
@@ -440,6 +484,33 @@ sealed class TranscriptionException(message: String, cause: Throwable? = null) :
      */
     class RemoteServerError(val statusCode: Int, val serverDetail: String) :
         TranscriptionException("Remote server error HTTP $statusCode: $serverDetail")
+
+    /**
+     * TASK-1409: TinyASR cannot serve [language]: the user pinned a code
+     * the installed pack does not cover, or tinylid confidently heard a
+     * language no installed pack covers (probability at least
+     * [TinyAsrLanguageChoice.CONFIDENT_PROBABILITY]). One type for both
+     * arms by design (the task's decision): the message names the
+     * language and the pack's coverage. A distinct TYPE, not message
+     * text: the History row and the notification derive their copy from
+     * it, and the wrong-language-empty class must never read as silence.
+     */
+    class LanguageNotAvailable(
+        val language: String,
+        val packLanguages: List<String>,
+    ) : TranscriptionException(
+        "TinyASR cannot transcribe in $language (pack covers ${packLanguages.joinToString(",")})")
+
+    /**
+     * TASK-1409: the decode succeeded but produced no words. For this
+     * engine an empty result is the signature of a WRONG LANGUAGE (the
+     * 1408 spike: Italian audio under language=en returned no text and
+     * no error), so the message invites checking the language instead of
+     * claiming no speech ([NoTranscriptionProduced] keeps that claim for
+     * the engines where it is honest).
+     */
+    class EmptyTranscriptLanguageSuspect :
+        TranscriptionException("No words recognized; the language may be wrong")
 }
 
 

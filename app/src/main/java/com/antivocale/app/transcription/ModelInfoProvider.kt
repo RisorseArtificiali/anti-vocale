@@ -176,6 +176,25 @@ object ModelInfoProvider {
                 performanceNotes = R.string.model_info_notes_whistle
             ))
 
+            // TASK-1409: Telegram's TinyASR (three unpacked files from the
+            // gz pack; every ABI, both flavors).
+            put("tinyasr-en-es-it-pt", ModelInfo(
+                architectureType = ArchitectureType.ENCODER_DECODER,
+                recommendedThreads = 2..4,
+                quantizationLevel = "INT4",
+                isArm64Only = false,
+                supportsProgressiveTranscription = false,
+                vadRecommended = false,
+                benchmarkWer = null,
+                relativeSpeed = null,
+                // Size slot only: the pack's 4 languages sit in the
+                // plural-unsafe band of ru/pl/uk (TASK-948), so no count
+                // slot ships until the plurals audit.
+                bestFor = R.string.model_info_best_for_tinyasr,
+                bestForPlaceholders = listOf(PlaceholderSlot.SIZE),
+                performanceNotes = R.string.model_info_notes_tinyasr
+            ))
+
             // TASK-1161: the Cohere speech2text exec lane. All fourteen
             // per-language variants share one info row: the bundles differ
             // only in the pinned decoder prompt. arm64-only because the

@@ -67,6 +67,7 @@ class BackendRegistryTest {
         BuiltInBackendIds.NEMOTRON,
         BuiltInBackendIds.GIGAAM,
         BuiltInBackendIds.WHISTLE,
+        BuiltInBackendIds.TINYASR,
         BuiltInBackendIds.COHERE_TRANSCRIBE,
         LlmTranscriptionBackend.BACKEND_ID,
         RemoteOmnivoiceBackend.BACKEND_ID,
@@ -140,7 +141,8 @@ class BackendRegistryTest {
         // whistle (TASK-853, catalog-download entry, no alias yet). A third
         // blank must fail here, not pass silently.
         assertEquals(
-            setOf(RemoteOmnivoiceBackend.BACKEND_ID, BuiltInBackendIds.WHISTLE),
+            setOf(RemoteOmnivoiceBackend.BACKEND_ID, BuiltInBackendIds.WHISTLE,
+                BuiltInBackendIds.TINYASR),
             registry.backends.filter { it.shareAlias.isBlank() }.map { it.backendId }.toSet())
     }
 

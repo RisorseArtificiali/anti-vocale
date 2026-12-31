@@ -1168,6 +1168,12 @@
     <string name="model_info_best_for_cohere_transcribe">この言語でデバイス上で測定した最高品質（約%1$d MB）</string>
     <string name="model_info_notes_cohere">自言語のみでデコードし、内蔵ランナーはクリップ全体を30秒ウィンドウで処理します；アプリのスレッド設定は適用されません</string>
     <string name="model_info_notes_whistle">イタリア語ではWhistleの単語精度はParakeetに及びません。音楽がテキストとして文字起こされる場合があります（エンジンが音を単語として扱うため）</string>
+    <string name="tinyasr_name">TinyASR（%1$d MB）</string>
+    <string name="tinyasr_description">約%1$dMB • 非常に高速 • 英語、スペイン語、イタリア語、ポルトガル語 • Parakeet より精度は低い</string>
+    <string name="model_info_best_for_tinyasr">軽量で高速：%1$d MB のパック、ほぼ瞬時にロード、音声ごとに一つの言語</string>
+    <string name="model_info_notes_tinyasr">精度は Parakeet に及ばない。誤った言語の音声は空で返るため、言語がわかるときは設定してください</string>
+    <string name="tinyasr_language_not_available">TinyASR は %1$s で文字起こしできません：インストールされたパックは %2$s をカバーしています。カバーされる言語を選ぶか、エンジンを変えてください。</string>
+    <string name="tinyasr_no_text_check_language">テキストが認識されませんでした。音声が別の言語の場合は、設定で言語を指定するかエンジンを変えてください。</string>
     <string name="device_tier_line">端末RAM: %1$d GB、%2$s</string>
     <string name="device_tier_constrained">エントリークラス</string>
     <string name="device_tier_standard">ミドルクラス</string>

@@ -213,6 +213,12 @@
     <string name="benchmark_unsupported_engine">מדד ביצועים אינו נתמך עבור מנוע זה</string>
     <string name="model_info_best_for_whistle">ההתחלה המהירה ביותר במכשיר: %1$d מ״ב, %2$d שפות, טקסט ראשון מיידי</string>
     <string name="model_info_notes_whistle">דיוק נמוך מ-Parakeet באיטלקית; מוזיקה עשויה להיתמלל כטקסט (אין מסנן מוזיקה)</string>
+    <string name="tinyasr_name">TinyASR (%1$d מ״ב)</string>
+    <string name="tinyasr_description">~%1$d מ״ב • מהיר מאוד • אנגלית, ספרדית, איטלקית ופורטוגזית • פחות מדויק מ־Parakeet</string>
+    <string name="model_info_best_for_tinyasr">קל ומהיר: חבילה של %1$d מ״ב, טעינה כמעט מיידית, שפה אחת לכל אודיו</string>
+    <string name="model_info_notes_tinyasr">הדיוק נמוך מ־Parakeet; אודיו בשפה הלא נכונה חוזר ריק, לכן קבעו את השפה כשהיא ידועה</string>
+    <string name="tinyasr_language_not_available">‏TinyASR אינו יכול לתמלל ב-%1$s: החבילה המותקנת מכסה את %2$s. בחרו שפה מכוסה או החליפו מנוע.</string>
+    <string name="tinyasr_no_text_check_language">לא זוהה טקסט. אם האודיו בשפה אחרת, קבעו אותה בהגדרות או החליפו מנוע.</string>
     <string name="gigaam_download">הורדת GigaAM</string>
     <string name="gigaam_downloaded">%1$s הורד בהצלחה</string>
     <string name="gigaam_deleted">%1$s נמחק</string>

@@ -219,6 +219,17 @@ class TranscriptionOrchestrator @Inject constructor(
                     context.getString(R.string.error_model_unavailable)
                 is TranscriptionException.NoTranscriptionProduced ->
                     context.getString(blankDecodeErrorMessageRes(error))
+                // TASK-1409: the two TinyASR language-verdict messages. The
+                // wrong-language class must never read as silence (the
+                // 1408 spike: Italian audio under language=en returned no
+                // text and no error).
+                is TranscriptionException.LanguageNotAvailable ->
+                    context.getString(
+                        R.string.tinyasr_language_not_available,
+                        error.language,
+                        error.packLanguages.joinToString(", "))
+                is TranscriptionException.EmptyTranscriptLanguageSuspect ->
+                    context.getString(R.string.tinyasr_no_text_check_language)
                 // TASK-681: the LAN-offload failure classes; each carries its
                 // own advice (budget tripped, box unreachable, server said no)
                 // instead of the generic failure string.
@@ -2716,6 +2727,10 @@ class TranscriptionOrchestrator @Inject constructor(
                 // fallthrough would build a sherpa DIRECTORY config for a
                 // single .cact FILE.
                 BuiltInBackendIds.WHISTLE -> loadWhistleBackend(context, languageOverride, onSiblingSwitch)
+                // TASK-1409: the tinyasr arm is NAMED for the same reason
+                // whistle's is: the registry fallthrough would build a
+                // sherpa DIRECTORY config for a three-file own-engine pack.
+                BuiltInBackendIds.TINYASR -> loadTinyAsrBackend(context, languageOverride, onSiblingSwitch)
                 // The LLM backend ("llm") stores its model in the generic preference.
                 LlmTranscriptionBackend.BACKEND_ID -> loadLlmBackend(context, onSiblingSwitch)
                 // TASK-1164 slice 2, the NAMED load arm (kept deliberately:
@@ -2904,21 +2919,15 @@ class TranscriptionOrchestrator @Inject constructor(
         // in the catalog, pinned in BundledModelCatalogTest), so neither
         // lane marks today; the rule stays generic for a future second
         // variant.
-        val autoResolutionVariantDrift = if (resolvedDir != savedDir) {
-            // The DESCRIPTOR owns the write (the loadCatalogBackend
-            // convention): one home per backend for path storage.
-            backendRegistry.byBackendId(BuiltInBackendIds.WHISTLE)
-                ?.saveModelPath?.invoke(preferencesManager, resolvedDir)
-            armOrFlagAutoResolutionDrift(
-                entry, BuiltInBackendIds.WHISTLE, savedDir, resolvedDir, onSiblingSwitch)
-        } else {
-            false
-        }
-        val languagePref = languageOverride ?: preferencesManager.transcriptionLanguage.first()
-        val language = TranscriptionLanguagePolicy.resolveForEntry(
-            phoneLanguage = com.antivocale.app.util.LocaleManager.phoneLanguage(context),
-            preference = languagePref,
-            entry = entry)
+        // TASK-1381/1384: the shared auto-resolution drift arm (the ONE
+        // strict recognizer collapses every current whistle heal to the
+        // no-drift case, pinned in BundledModelCatalogTest; the rule
+        // stays generic for a future second variant).
+        val whistleDescriptor = backendRegistry.byBackendId(BuiltInBackendIds.WHISTLE)
+            ?: return Result.failure(TranscriptionException.NotInitialized())
+        val autoResolutionVariantDrift = armAutoResolutionDrift(
+            entry, whistleDescriptor, savedDir, resolvedDir, onSiblingSwitch)
+        val language = resolveEntryLanguage(context, entry, languageOverride)
         val load = backendManager.setActiveBackend(
             backendId = BuiltInBackendIds.WHISTLE,
             context = context,
@@ -2927,16 +2936,141 @@ class TranscriptionOrchestrator @Inject constructor(
                 language = language,
             )
         )
-        // TASK-1381: the twin of the catalog tail (the single-variant catalog
-        // keeps the branch dark today, a premise pinned in
-        // BundledModelCatalogTest): success stamps, failure falls back to the
-        // one-shot flag.
-        if (autoResolutionVariantDrift) {
+        // TASK-1381: the shared drift tail (the single-variant catalog keeps
+        // the branch dark today, a premise pinned in
+        // BundledModelCatalogTest).
+        return stampAutoResolutionDrift(
+            BuiltInBackendIds.WHISTLE, autoResolutionVariantDrift, load, onSiblingSwitch)
+    }
+
+    /**
+     * TASK-1409: the TinyASR loader, the whistle shape. The saved path is
+     * the variant DIR; the three UNPACKED file names (asr pack, Silero
+     * VAD, tinylid) are CATALOG DATA derived ONCE by the config's own
+     * pack-role factory. The language is the passLanguage resolution; a
+     * pin the pack does not cover fails HERE, before any backend is
+     * displaced (the task's decision: the typed error, never a silent
+     * fallback). A typed corruption/missing verdict from the backend's
+     * pre-native gate rides the SAME heal chain as the generic catalog
+     * loader.
+     */
+    private suspend fun loadTinyAsrBackend(
+        context: Context,
+        languageOverride: String?,
+        /** TASK-909/904/1381: sibling-switch stamp (see ensureBackendLoaded). */
+        onSiblingSwitch: (suspend () -> Unit)? = null,
+    ): Result<Unit> {
+        val entry = BundledCatalog.byId(BuiltInBackendIds.TINYASR)
+            ?: return Result.failure(TranscriptionException.NotInitialized())
+        val descriptor = backendRegistry.byBackendId(BuiltInBackendIds.TINYASR)
+            ?: return Result.failure(TranscriptionException.NotInitialized())
+        val savedDir = descriptor.modelPathFlow(preferencesManager).first()
+        val variant = entry.variantForSavedPath(savedDir)
+        val language = resolveEntryLanguage(context, entry, languageOverride)
+        // The pin-not-covered verdict BEFORE any load (the task's
+        // decision: same typed error as the heard-language mismatch; the
+        // catalog's variant languages are the pre-native source of the
+        // pack's coverage).
+        val packLanguages = entry.languagesFor(variant)
+        if (language.isNotBlank() &&
+            packLanguages.none { it.equals(language, ignoreCase = true) }
+        ) {
+            return Result.failure(
+                TranscriptionException.LanguageNotAvailable(language, packLanguages))
+        }
+        val threads = preferencesManager.threadCount.first()
+        fun configFor(dir: String): BackendConfig.TinyAsrConfig? {
+            // The variant is re-derived PER DIR: the heal's sibling retry
+            // (and a future second variant's auto-resolution) must name
+            // ITS files, not the entry-time variant's (unreachable with
+            // today's single variant, pinned in BundledModelCatalogTest;
+            // an unrecognized dir keeps the entry-time resolution, the
+            // pre-extraction behavior).
+            val perDir = entry.recognizedVariantForSavedPath(dir) ?: variant
+            return BackendConfig.TinyAsrConfig.forPackDir(dir, perDir, threads, language)
+        }
+        val resolvedDir = when {
+            !savedDir.isNullOrBlank() && SherpaModelManager.of(BuiltInBackendIds.TINYASR)
+                .isValidModelPath(savedDir) -> savedDir
+            else -> SherpaModelManager.of(BuiltInBackendIds.TINYASR)
+                .resolveActiveModelPath(context, fallbackPath = savedDir)
+        } ?: return Result.failure(TranscriptionException.NotInitialized())
+        val autoResolutionVariantDrift =
+            armAutoResolutionDrift(entry, descriptor, savedDir, resolvedDir, onSiblingSwitch)
+        suspend fun loadOn(dir: String): Result<Unit> {
+            val config = configFor(dir)
+                ?: return Result.failure(TranscriptionException.NotInitialized())
+            return backendManager.setActiveBackend(
+                backendId = BuiltInBackendIds.TINYASR,
+                context = context,
+                config = config)
+        }
+        val load = loadOn(resolvedDir)
+        loadWithTypedHeal(context, descriptor, resolvedDir, onSiblingSwitch, ::loadOn, load)
+            ?.let { return it }
+        return stampAutoResolutionDrift(
+            BuiltInBackendIds.TINYASR, autoResolutionVariantDrift, load, onSiblingSwitch)
+    }
+
+    /**
+     * TASK-1409 (simplify): the loader-shared drift arm, extracted from
+     * its third copy (the whistle, tinyasr and generic catalog loaders
+     * carried it verbatim). Persists a resolution's variant takeover and
+     * arms the drift tell; false when saved already names the resolved
+     * dir.
+     */
+    private suspend fun armAutoResolutionDrift(
+        entry: com.antivocale.app.data.catalog.CatalogEntry,
+        descriptor: BackendDescriptor,
+        savedDir: String?,
+        resolvedDir: String,
+        onSiblingSwitch: (suspend () -> Unit)?,
+    ): Boolean {
+        if (resolvedDir == savedDir) return false
+        // The DESCRIPTOR owns the write (the loadCatalogBackend
+        // convention): one home per backend for path storage.
+        descriptor.saveModelPath(preferencesManager, resolvedDir)
+        // The ARM's verdict IS the drift flag: a resolution onto the SAME
+        // variant (the single-variant collapses, an unrecognized retired
+        // dirName) is no drift to tell, and armOrFlagAutoResolutionDrift
+        // answers exactly that (its return value, which the pre-extraction
+        // copies assigned; dropping it stamped same-variant takeovers).
+        return armOrFlagAutoResolutionDrift(
+            entry, descriptor.backendId, savedDir, resolvedDir, onSiblingSwitch)
+    }
+
+    /**
+     * TASK-1409 (simplify): the loader-shared drift tail. On success the
+     * row is told and no flag debt may survive; on failure the stamp
+     * never happened, so the debt falls back to the one-shot flag (the
+     * TASK-1358 "a failed load keeps the next row's mark" rule).
+     */
+    private suspend fun stampAutoResolutionDrift(
+        backendId: String,
+        drifted: Boolean,
+        load: Result<Unit>,
+        onSiblingSwitch: (suspend () -> Unit)?,
+    ): Result<Unit> {
+        if (drifted) {
             if (load.isSuccess) onSiblingSwitch?.invoke()
-            else preferencesManager.armHealedPathDrift(BuiltInBackendIds.WHISTLE)
+            else preferencesManager.armHealedPathDrift(backendId)
         }
         return load
     }
+
+    /**
+     * TASK-1409 (simplify): the loader-shared entry-language resolution
+     * (the preference read with the request-side override, resolved
+     * through the ONE policy every config-builder site shares).
+     */
+    private suspend fun resolveEntryLanguage(
+        context: Context,
+        entry: com.antivocale.app.data.catalog.CatalogEntry,
+        languageOverride: String?,
+    ): String = TranscriptionLanguagePolicy.resolveForEntry(
+        phoneLanguage = com.antivocale.app.util.LocaleManager.phoneLanguage(context),
+        preference = languageOverride ?: preferencesManager.transcriptionLanguage.first(),
+        entry = entry)
 
     /**
      * TASK-1241: the 1.19.x download-completion bug stored the variant
@@ -3217,27 +3351,17 @@ class TranscriptionOrchestrator @Inject constructor(
         // stamps THIS request's row at the load's success tail below on a
         // callback lane or arms the one-shot flag on a callback-less lane,
         // and the same variant in another directory marks nothing.
-        val autoResolutionVariantDrift = if (resolvedPath != savedPath) {
-            descriptor.saveModelPath(preferencesManager, resolvedPath)
-            armOrFlagAutoResolutionDrift(
-                entry, descriptor.backendId, savedPath, resolvedPath, onSiblingSwitch)
-        } else {
-            false
-        }
+        val autoResolutionVariantDrift = armAutoResolutionDrift(
+            entry, descriptor, savedPath, resolvedPath, onSiblingSwitch)
         // Language wiring is catalog data: languageOption (online Nemotron) passes "auto"
         // or a code per stream; passLanguage (offline Whisper) maps "auto" to "" so the
         // model auto-detects and passes a concrete code through; everything else gets "".
         // Single-language variants (Distil-IT) are forced later in SherpaBackend, which
         // keeps winning over this resolution. TASK-546 AC3: a per-request override
         // speaks the same vocabulary and replaces the read, never the stored value.
-        val languagePref = languageOverride ?: preferencesManager.transcriptionLanguage.first()
-        val language = TranscriptionLanguagePolicy.resolveForEntry(
-            // TASK-547: the phone-locale pin needs the DEVICE locale (the
-            // system one, not the app locale); LocaleManager owns that read.
-            phoneLanguage = com.antivocale.app.util.LocaleManager.phoneLanguage(context),
-            entry = entry,
-            preference = languagePref,
-        )
+        // TASK-547 note: the shared resolver reads the DEVICE locale (the
+        // system one, not the app locale) for the phone pin.
+        val language = resolveEntryLanguage(context, entry, languageOverride)
         val label = entry.resourceTitlePair()
             ?.let { (resId, args) -> context.placeholderAwareString(resId, args) }
             ?: (entry.display as? CatalogDisplay.Literal)?.text.orEmpty()
@@ -3250,73 +3374,12 @@ class TranscriptionOrchestrator @Inject constructor(
             modelType = entry.modelType,
         )
         val load = loadOn(resolvedPath)
-        // TASK-660 layer 2: the self-heal. Only the typed corruption verdict
-        // deletes anything; a generic load failure (OOM, NNAPI, wedge, missing
-        // metadata) must leave the model dir on disk. TASK-885: a typed
-        // MISSING verdict heals identically: a vanished catalog file never
-        // returns on its own, so the dir goes and the Models tab re-offers
-        // the download. When the heal itself fails (the dir could not be
-        // deleted) the row must NOT claim the files were removed, so the
-        // failure is downgraded to the generic message (review F3).
-        val loadFailure = load.exceptionOrNull()
-        if (loadFailure is TranscriptionException.CorruptModelFiles ||
-            loadFailure is TranscriptionException.MissingModelFiles
-        ) {
-            when (val heal = healModelDir(context, descriptor, resolvedPath)) {
-                HealOutcome.DeletionFailed -> return Result.failure(
-                    TranscriptionException.ModelLoadError(
-                        "model dir could not be removed: $resolvedPath"))
-                // TASK-1351 (condition a): the dir belongs to an update
-                // (in flight in this process, or a crash leftover the
-                // startup recovery will settle). The heal defers and fails
-                // closed: no deletion, no rebuild, no re-download offer
-                // until the twins are gone.
-                HealOutcome.DeferredToRecovery -> return Result.failure(
-                    updateTwinDeferralError(File(resolvedPath)))
-                // TASK-904: a sibling JUST took over the saved path, so the
-                // triggering request retries the load ONCE on it instead of
-                // failing: the user asked for a transcription, and a usable
-                // model now exists. On retry success the request completes
-                // with no error row at all (the switch was transparent).
-                is HealOutcome.Sibling -> {
-                    // TASK-1358: the same stamp-less-lane rule as the
-                    // llm/cohere heals (the fast pass and the completing
-                    // resume reach this arm without a callback). Armed
-                    // BEFORE the retry: the saved path already moved, so a
-                    // failed retry (a transient load failure) must not lose
-                    // the next row's mark.
-                    if (onSiblingSwitch == null) {
-                        preferencesManager.armHealedPathDrift(descriptor.backendId)
-                    }
-                    val retry = loadOn(heal.path)
-                    val retryFailure = retry.exceptionOrNull()
-                    if (retryFailure != null) {
-                        // Bounded: NO nested heal here. The saved path (the
-                        // sibling) gets its own heal chain on the NEXT
-                        // request; self-limiting, one variant per request.
-                        // Review F2: the re-raise carries NO sibling flag.
-                        // The 887 sibling copy says "no download is needed",
-                        // a health claim that is FALSE in exactly this arm
-                        // (the sibling just failed validation); the plain
-                        // healed copy names the actual remedy (the chain
-                        // completes to a re-download offer next request).
-                        return Result.failure(
-                            when (retryFailure) {
-                                is TranscriptionException.CorruptModelFiles ->
-                                    TranscriptionException.CorruptModelFiles(retryFailure.detail)
-                                is TranscriptionException.MissingModelFiles ->
-                                    TranscriptionException.MissingModelFiles(retryFailure.detail)
-                                else -> retryFailure
-                            })
-                    }
-                    // TASK-909/904: stamp the switch on the row (the note
-                    // renders on the success History entry).
-                    onSiblingSwitch?.invoke()
-                    return retry
-                }
-                HealOutcome.NoSibling -> return load
-            }
-        }
+        // TASK-1409: the typed-heal chain (the TASK-660 layer-2 block,
+        // extracted so the named tinyasr arm rides the SAME semantics
+        // instead of copying it). Null = no typed verdict, the caller's
+        // own tail keeps flowing.
+        loadWithTypedHeal(context, descriptor, resolvedPath, onSiblingSwitch, ::loadOn, load)
+            ?.let { return it }
         // TASK-1381: the current-row stamp for a variant drift the resolution
         // itself healed (the TASK-1358 adjacent defect). On success the row is
         // told and no flag debt may survive (the Sibling retry path above
@@ -3328,11 +3391,72 @@ class TranscriptionOrchestrator @Inject constructor(
         // (review F1; TASK-1358's "a failed load keeps the next row's mark").
         // The typed heal-chain early returns above stay outside this fallback:
         // the sibling-retry failure keeps its TASK-1358 callback-lane shape.
-        if (autoResolutionVariantDrift) {
-            if (load.isSuccess) onSiblingSwitch?.invoke()
-            else preferencesManager.armHealedPathDrift(descriptor.backendId)
+        return stampAutoResolutionDrift(
+            descriptor.backendId, autoResolutionVariantDrift, load, onSiblingSwitch)
+    }
+
+    /**
+     * TASK-1409: the typed-heal chain extracted from the generic catalog
+     * loader's tail (TASK-660 layer 2, widened by TASK-885/904/1351/1358)
+     * so the NAMED tinyasr arm rides the same semantics instead of a
+     * copy. Runs only when [load] failed with a typed corruption or
+     * missing verdict; every branch returns that load's definitive
+     * result, and null means "no typed verdict, keep flowing" (the
+     * caller's own tail owns that case). [loadOn] retries a sibling on
+     * its fresh path exactly once.
+     */
+    private suspend fun loadWithTypedHeal(
+        context: Context,
+        descriptor: BackendDescriptor,
+        resolvedPath: String,
+        onSiblingSwitch: (suspend () -> Unit)?,
+        loadOn: suspend (String) -> Result<Unit>,
+        load: Result<Unit>,
+    ): Result<Unit>? {
+        val loadFailure = load.exceptionOrNull()
+        if (loadFailure !is TranscriptionException.CorruptModelFiles &&
+            loadFailure !is TranscriptionException.MissingModelFiles
+        ) {
+            return null
         }
-        return load
+        when (val heal = healModelDir(context, descriptor, resolvedPath)) {
+            HealOutcome.DeletionFailed -> return Result.failure(
+                TranscriptionException.ModelLoadError(
+                    "model dir could not be removed: $resolvedPath"))
+            HealOutcome.DeferredToRecovery -> return Result.failure(
+                updateTwinDeferralError(File(resolvedPath)))
+            is HealOutcome.Sibling -> {
+                // TASK-1358: the stamp-less-lane rule (the fast pass and
+                // the completing resume reach this arm without a
+                // callback). Armed BEFORE the retry: the saved path
+                // already moved, so a failed retry (a transient load
+                // failure) must not lose the next row's mark.
+                if (onSiblingSwitch == null) {
+                    preferencesManager.armHealedPathDrift(descriptor.backendId)
+                }
+                val retry = loadOn(heal.path)
+                val retryFailure = retry.exceptionOrNull()
+                if (retryFailure != null) {
+                    // Bounded: NO nested heal here. The saved path (the
+                    // sibling) gets its own heal chain on the NEXT
+                    // request; self-limiting, one variant per request.
+                    // Review F2: the re-raise carries NO sibling flag
+                    // (the plain healed copy names the actual remedy).
+                    return Result.failure(
+                        when (retryFailure) {
+                            is TranscriptionException.CorruptModelFiles ->
+                                TranscriptionException.CorruptModelFiles(retryFailure.detail)
+                            is TranscriptionException.MissingModelFiles ->
+                                TranscriptionException.MissingModelFiles(retryFailure.detail)
+                            else -> retryFailure
+                        })
+                }
+                // TASK-909/904: stamp the switch on the row.
+                onSiblingSwitch?.invoke()
+                return retry
+            }
+            HealOutcome.NoSibling -> return load
+        }
     }
 
     /**

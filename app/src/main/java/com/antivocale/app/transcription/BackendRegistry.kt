@@ -237,7 +237,7 @@ class BackendRegistry @Inject constructor(
         )
     }
 
-    /** The nine enabled static backends in canonical order (default backend first). */
+    /** The ten enabled static backends in canonical order (default backend first). */
     private val staticBackends: List<BackendDescriptor> by lazy {
         buildList {
             for (entryId in BuiltInBackendIds.ALL) {
@@ -245,10 +245,15 @@ class BackendRegistry @Inject constructor(
                 // display) but its descriptor is hand-written: the sherpa
                 // descriptor's path accessors and display derivation are
                 // sherpa-specific (SherpaModelManager, CatalogVariantUi).
+                // TASK-1409: tinyasr joins the same shape (own engine,
+                // catalog download, saved path = the variant DIR).
                 add(
-                    if (entryId == BuiltInBackendIds.WHISTLE) whistleDescriptor()
-                    else if (entryId == LlmTranscriptionBackend.BACKEND_ID) llmDescriptor()
-                    else catalogDescriptor(entryId))
+                    when (entryId) {
+                        BuiltInBackendIds.WHISTLE -> whistleDescriptor()
+                        BuiltInBackendIds.TINYASR -> tinyAsrDescriptor()
+                        LlmTranscriptionBackend.BACKEND_ID -> llmDescriptor()
+                        else -> catalogDescriptor(entryId)
+                    })
             }
             add(remoteOmnivoiceDescriptor())
         }
@@ -322,6 +327,27 @@ class BackendRegistry @Inject constructor(
         clearModelPath = { it.clearSherpaModelPath(BuiltInBackendIds.WHISTLE) },
         accentColorRes = accentColorByBackendId[BuiltInBackendIds.WHISTLE]
             ?: R.color.share_shortcut_llm,
+    )
+
+    /**
+     * TASK-1409: Telegram's TinyASR, the whistle shape (own engine,
+     * hand-written descriptor, no share alias). RTF from the 1408 phone
+     * probe: 81 s of Italian audio decoded in 1.70 s on the RMX3853
+     * (~48x real time) but 8.75 s pinned to three slow cores (~9x), the
+     * cheap-phone stand-in; 15f keeps the cold-start estimate safely
+     * pessimistic without pinning the app to Parakeet's band. The saved
+     * path is the keyed sherpa preference family holding the variant
+     * DIR (every backend's convention).
+     */
+    private fun tinyAsrDescriptor(): BackendDescriptor = BackendDescriptor(
+        backendId = BuiltInBackendIds.TINYASR,
+        shareAlias = "",
+        displayNameResId = R.string.tinyasr_name,
+        rtfEstimate = 15f,
+        modelPathFlow = { it.sherpaModelPath(BuiltInBackendIds.TINYASR) },
+        saveModelPath = { prefs, path -> prefs.saveSherpaModelPath(BuiltInBackendIds.TINYASR, path) },
+        clearModelPath = { it.clearSherpaModelPath(BuiltInBackendIds.TINYASR) },
+        accentColorRes = R.color.share_shortcut_llm,
     )
 
     private fun llmDescriptor(): BackendDescriptor = BackendDescriptor(

@@ -212,6 +212,12 @@
     <string name="benchmark_unsupported_engine">محک برای این موتور پشتیبانی نمی‌شود</string>
     <string name="model_info_best_for_whistle">سریع‌ترین شروع روی دستگاه: %1$d مگابایت، %2$d زبان، متن اول فوری</string>
     <string name="model_info_notes_whistle">دقت کمتر از Parakeet در ایتالیایی؛ موسیقی می‌تواند به متن تبدیل شود (بدون فیلتر موسیقی)</string>
+    <string name="tinyasr_name">TinyASR (%1$d مگابایت)</string>
+    <string name="tinyasr_description">~%1$d مگابایت • بسیار سریع • انگلیسی، اسپانیایی، ایتالیایی و پرتغالی • دقیق‌تر از Parakeet نیست</string>
+    <string name="model_info_best_for_tinyasr">سبک و سریع: بسته %1$d مگابایتی، بارگذاری تقریباً فوری، یک زبان برای هر صدا</string>
+    <string name="model_info_notes_tinyasr">دقت کمتر از Parakeet است؛ صدای با زبان اشتباه خالی برمی‌گردد، پس وقتی زبان را می‌دانید مشخصش کنید</string>
+    <string name="tinyasr_language_not_available">TinyASR نمی‌تواند به %1$s رونویسی کند: بسته نصب‌شده %2$s را پوشش می‌دهد. یک زبان پوشش‌داده را انتخاب کنید یا موتور را عوض کنید.</string>
+    <string name="tinyasr_no_text_check_language">متنی تشخیص داده نشد. اگر صدا به زبان دیگری است، آن را در تنظیمات تعیین کنید یا موتور را عوض کنید.</string>
     <string name="gigaam_download">دانلود GigaAM</string>
     <string name="gigaam_downloaded">%1$s دانلود شد</string>
     <string name="gigaam_deleted">%1$s حذف شد</string>

@@ -235,6 +235,12 @@
     <string name="benchmark_unsupported_engine">Benchmarking is not supported for this engine</string>
     <string name="model_info_best_for_whistle">Fastest on-device start: %1$d MB, %2$d languages, instant first text</string>
     <string name="model_info_notes_whistle">Word accuracy trails Parakeet on Italian; music can transcribe as text (the engine has no music filter)</string>
+    <string name="tinyasr_name">TinyASR (%1$d MB)</string>
+    <string name="tinyasr_description">~%1$dMB • Very fast • English, Spanish, Italian and Portuguese • less accurate than Parakeet</string>
+    <string name="model_info_best_for_tinyasr">Light and quick: %1$d MB pack, near-instant load, one language per audio</string>
+    <string name="model_info_notes_tinyasr">Accuracy trails Parakeet; audio in the wrong language comes back empty, so set the language when you know it</string>
+    <string name="tinyasr_language_not_available">TinyASR cannot transcribe in %1$s: the installed pack covers %2$s. Pick a covered language or switch engines.</string>
+    <string name="tinyasr_no_text_check_language">No text recognized. If the audio is in another language, set it in Settings or switch engines.</string>
     <string name="gigaam_download">Download GigaAM</string>
     <string name="gigaam_downloaded">%1$s downloaded successfully</string>
     <string name="gigaam_deleted">%1$s deleted</string>

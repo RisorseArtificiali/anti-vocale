@@ -31,6 +31,10 @@ class ModelAudioLimitCatalogTest {
         // TASK-853: whole-clip (the engine windows past 30s internally), no
         // declared cap: NoKnownLimit.
         "whistle" to AudioLimit.NoKnownLimit,
+        // TASK-1409: the same shape (own sliding window, whole clip, no
+        // declared cap; the whole-file PCM memory ceiling applies as for
+        // whistle).
+        "tinyasr" to AudioLimit.NoKnownLimit,
         // TASK-1161: the Cohere speech2text lane takes the whole clip (the
         // runner windows 30s internally, the whistle shape): NoKnownLimit.
         "cohere-transcribe" to AudioLimit.NoKnownLimit,

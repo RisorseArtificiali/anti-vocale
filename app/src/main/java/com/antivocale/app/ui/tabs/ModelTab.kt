@@ -2043,6 +2043,7 @@ private fun CatalogModelSection(
                     // cohere arm since TASK-912; BenchmarkViewModel is the
                     // thin relay).
                     onBenchmarkClick = if (BuiltInBackendIds.isWhistle(entry.id)
+                        || BuiltInBackendIds.isTinyAsr(entry.id)
                         || BuiltInBackendIds.isLlm(entry.id)) null else {
                         {
                         val path = SherpaModelDownloader.of(entry.id).getModelPath(context, variant.variantName)

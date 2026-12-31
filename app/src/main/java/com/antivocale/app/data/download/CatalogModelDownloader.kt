@@ -84,20 +84,42 @@ class CatalogModelDownloader private constructor(
         delegate.deleteModel(context, VARIANT_KEY)
 
     private fun buildConfig(): SherpaOnnxModelConfig<String> {
-        val repo = variant.source.repo
-            ?: throw IllegalArgumentException(
-                "entry ${entry.id} variant ${variant.name}: built-in download requires a HuggingFace repo")
+        // TASK-1409: a url-kind source (a pinned-revision template)
+        // resolves its own per-file URLs and needs no repo; every other
+        // entry keeps the repo grammar.
+        val urlForFile = if (variant.source.isUrlTemplate) {
+            { fileName: String -> variant.source.resolveUrl(fileName) }
+        } else {
+            null
+        }
+        if (urlForFile == null) requireNotNull(variant.source.repo) {
+            "entry ${entry.id} variant ${variant.name}: built-in download requires a HuggingFace repo"
+        }
         val fileNames = variant.files.map { it.name }
+        // TASK-1409: a gunzip-bearing variant is USABLE when the
+        // UNPACKED names exist (requiredFileNames folds to the plain
+        // names for gunzip-less variants); its install hook unpacks them
+        // after the gz pins verified.
+        val gunzip = CatalogGunzip.targets(variant).isNotEmpty()
         return SherpaOnnxModelConfig(
             tag = "CatalogModelDownloader:${entry.id}/${variant.name}",
             modelDirNames = mapOf(VARIANT_KEY to variant.dirName),
             hfFileNames = mapOf(VARIANT_KEY to fileNames),
             estimatedSizeMB = { variant.estimatedSizeMB },
             modelStorageDir = { context -> File(context.filesDir, entry.storageDir ?: entry.id) },
-            isValidModel = { dir -> CatalogModelValidator.isValidModelDir(dir, fileNames) },
+            isValidModel = { dir ->
+                CatalogModelValidator.isValidModelDir(
+                    dir, CatalogGunzip.requiredFileNames(variant))
+            },
             ensureParentDirs = entry.flags.ensureParentDirs,
             expectedSha256 = buildExpectedSha256(),
-            hfRepoNames = mapOf(VARIANT_KEY to repo),
+            hfRepoNames = variant.source.repo?.let { r -> mapOf(VARIANT_KEY to r) } ?: emptyMap(),
+            urlForFile = urlForFile,
+            install = if (gunzip) {
+                { dir -> CatalogGunzip.install(dir, variant) }
+            } else {
+                null
+            },
         )
     }
 

@@ -162,6 +162,12 @@
     <string name="benchmark_unsupported_engine">O benchmark nao e suportado para este motor</string>
     <string name="model_info_best_for_whistle">Início mais rápido no dispositivo: %1$d MB, %2$d idiomas, primeiro texto imediato</string>
     <string name="model_info_notes_whistle">Precisão menor que Parakeet em italiano; música pode virar texto (sem filtro musical)</string>
+    <string name="tinyasr_name">TinyASR (%1$d MB)</string>
+    <string name="tinyasr_description">~%1$dMB • Muito rápido • Inglês, espanhol, italiano e português • menos preciso que o Parakeet</string>
+    <string name="model_info_best_for_tinyasr">Leve e rápido: pacote de %1$d MB, carregamento quase instantâneo, um idioma por áudio</string>
+    <string name="model_info_notes_tinyasr">Precisão abaixo do Parakeet; áudio no idioma errado volta vazio, então defina o idioma quando souber</string>
+    <string name="tinyasr_language_not_available">O TinyASR não pode transcrever em %1$s: o pacote instalado cobre %2$s. Escolha um idioma coberto ou troque de engine.</string>
+    <string name="tinyasr_no_text_check_language">Nenhum texto reconhecido. Se o áudio estiver em outro idioma, defina-o nas Configurações ou troque de engine.</string>
     <string name="gigaam_download">Baixar GigaAM</string>
     <string name="gigaam_downloaded">%1$s baixado</string>
     <string name="gigaam_deleted">%1$s excluído</string>

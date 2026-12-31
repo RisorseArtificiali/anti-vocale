@@ -219,6 +219,12 @@
     <string name="benchmark_unsupported_engine">Бенчмарк не підтримується для цього рушія</string>
     <string name="model_info_best_for_whistle">Найшвидший старт на пристрої: %1$d МБ, %2$d мов, миттєвий перший текст</string>
     <string name="model_info_notes_whistle">Точність нижча за Parakeet на італійській; музика може розпізнатися як текст (без музичного фільтра)</string>
+    <string name="tinyasr_name">TinyASR (%1$d МБ)</string>
+    <string name="tinyasr_description">~%1$d МБ • Дуже швидко • Англійська, іспанська, італійська та португальська • менш точний за Parakeet</string>
+    <string name="model_info_best_for_tinyasr">Легкий і швидкий: пакет %1$d МБ, майже миттєве завантаження, одна мова на запис</string>
+    <string name="model_info_notes_tinyasr">Точність нижча за Parakeet; запис чужою мовою повертається порожньою, тож задайте мову, якщо вона відома</string>
+    <string name="tinyasr_language_not_available">TinyASR не може розпізнати %1$s: встановлений пакет охоплює %2$s. Виберіть підтримувану мову або інший рушій.</string>
+    <string name="tinyasr_no_text_check_language">Текст не розпізнано. Якщо запис іншою мовою, задайте її в налаштуваннях або змініть рушій.</string>
     <string name="gigaam_download">Завантажити GigaAM</string>
     <string name="gigaam_downloaded">%1$s успішно завантажено</string>
     <string name="gigaam_deleted">%1$s видалено</string>

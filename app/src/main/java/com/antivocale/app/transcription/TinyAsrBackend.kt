@@ -1,0 +1,423 @@
+package com.antivocale.app.transcription
+
+import android.content.Context
+import android.util.Log
+import com.antivocale.app.data.PreferencesManager
+import com.antivocale.app.data.catalog.BundledCatalog
+import com.antivocale.app.data.download.CatalogGunzip
+import com.antivocale.app.data.download.CatalogModelValidator
+import com.antivocale.app.di.ApplicationScope
+import com.antivocale.app.util.NativeKeepAlive
+import com.antivocale.app.util.onFailureRethrowingCancel
+import java.io.File
+import java.util.concurrent.atomic.AtomicLong
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+/**
+ * TASK-1409: the TinyASR backend (Telegram's engine, source-built
+ * libtinyasr through [TinyAsrNative]). The whistle shape (own engine,
+ * process-global, single instance): keyed saved path, keep-alive idle
+ * unload, epoch-guarded deferred reset.
+ *
+ * AUDIO: the engine windows long input itself (~2-3 MiB sliding
+ * window), so [maxChunkDurationSeconds] is null and the orchestrator's
+ * whole-file path hands the WHOLE clip; the backend then feeds it to
+ * the bridge in [PUSH_SAMPLES] pieces with a cancellation check between
+ * pieces (the 1408 note: an hour of audio in one uninterrupted call
+ * could not be cancelled; per-piece mutex holds bound the wait to one
+ * piece's decode).
+ *
+ * ONE transcription at a time: [transcribeMutex] serializes decodes on
+ * this backend, and the bridge's begin-replaces-any-open-file rule is
+ * the second wall (a stray concurrent begin would close the previous
+ * file, whose next piece then fails cleanly in [TinyAsrEngine.lastError]
+ * instead of touching a dangling pointer).
+ *
+ * LANGUAGE: one per recognition, chosen by [TinyAsrLanguageChoice]
+ * (pin wins; auto runs tinylid twice, over every language it knows and
+ * over the pack's, ~40ms per run on 30s of speech, measured in the
+ * tinylid header's cost note). The used language rides the result like
+ * Whisper's, and an EMPTY decode is the typed
+ * [TranscriptionException.EmptyTranscriptLanguageSuspect] (a wrong
+ * language looks like silence to this engine, never "no speech").
+ *
+ * Threads: the app's preference ([BackendConfig.TinyAsrConfig.threads]);
+ * no core pinning in this tranche (the header's recommendation stays a
+ * follow-up).
+ */
+@Singleton
+class TinyAsrBackend @Inject internal constructor(
+    @ApplicationScope private val appScope: CoroutineScope,
+    private val engine: TinyAsrEngine,
+) : TranscriptionBackend {
+
+    /** The loaded pack DIR: the backend's residency identity (getModelPath). */
+    private var packDir: String? = null
+
+    /** Non-empty identity for the residency comparison: "auto" for detect. */
+    private var languageIdentity: String = TranscriptionLanguagePolicy.PREF_AUTO
+
+    /** The manager's bookkeeping hook, fired from unload (the sherpa shape). */
+    @Volatile
+    private var autoUnloadCallback: (() -> Unit)? = null
+
+    /**
+     * Bumped at every load ATTEMPT (the whistle discipline): a
+     * drain-release captured at an older epoch is retired instead of
+     * freeing the engine under a fresh load (unload -> immediate
+     * re-initialize is the orchestrator's standard reload sequence).
+     */
+    private val loadEpoch = AtomicLong(0)
+
+    /** ONE decode at a time: the engine holds one open transcription. */
+    private val transcribeMutex = Mutex()
+
+    /**
+     * ONE monitor for the instance lifetime (never nulled): workInFlight
+     * stays truthful through the drain window, so isBusy cannot answer
+     * false while a native decode is still in flight.
+     */
+    private val keepAlive = NativeKeepAlive(
+        scope = appScope,
+        tag = TAG,
+        defaultTimeoutMinutes = PreferencesManager.DEFAULT_KEEP_ALIVE_TIMEOUT,
+        // The sherpa shape: the idle fire runs the FULL unload (state
+        // flip + callback + re-armable), not a bare reset.
+        onIdleUnload = { runCatching { unload() } },
+    )
+
+    override val id: String = BuiltInBackendIds.TINYASR
+    override val displayName: String = "TinyASR"
+    override val supportsAudio: Boolean = true
+    override val supportsText: Boolean = false
+
+    /** Whole-clip: the engine windows past 30 s itself. */
+    override val maxChunkDurationSeconds: Int? = null
+    override val requiresVadAlignedChunking: Boolean = false
+    override val transcribesWholeContainer: Boolean = false
+    override val trimsDegenerateRepetition: Boolean = false
+
+    override suspend fun initialize(context: Context, config: BackendConfig): Result<Unit> {
+        val cfg = (config as? BackendConfig.TinyAsrConfig)
+            ?: return Result.failure(IllegalArgumentException(
+                "TinyAsrBackend requires BackendConfig.TinyAsrConfig (got ${config.javaClass.simpleName})"))
+        val dir = File(cfg.asrPath).parent
+            ?: return Result.failure(TranscriptionException.ModelLoadError(
+                "TinyASR pack path has no directory: ${cfg.asrPath}"))
+        if (!engine.available) {
+            return Result.failure(TranscriptionException.ModelLoadError(
+                "TinyASR engine unavailable on this ABI: " + engine.lastError()))
+        }
+        // The already-loaded guard (the sherpa shape): a redundant
+        // initialize must not re-load the pack.
+        if (isReady() && packDir == dir) {
+            return Result.success(Unit)
+        }
+        // TASK-1409 AC2: the pre-native gate. A damaged pack can load
+        // and decode wrong text with no error (the 1408 spike), so the
+        // UNPACKED bytes are pinned-checked BEFORE any engine call; a
+        // typed corruption/missing verdict lets the orchestrator's heal
+        // delete and re-offer the download.
+        withContext(Dispatchers.IO) { gatePackBytes(cfg) }?.let { return it }
+        return runCatching<Unit> {
+            keepAlive.withWork {
+                val epochAtLoad = loadEpoch.incrementAndGet()
+                try {
+                    withContext(Dispatchers.IO) {
+                        if (!engine.load(cfg.asrPath, cfg.vadPath)) {
+                            throw TranscriptionException.ModelLoadError(
+                                "TinyASR load failed: " + engine.lastError())
+                        }
+                        // The lid model ships with the pack and auto mode
+                        // needs it; a pack whose lid cannot load is a
+                        // broken install, not a degraded mode (the pin
+                        // above already passed, so this is an engine
+                        // refusal).
+                        if (!engine.loadLanguageId(cfg.lidPath, cfg.vadPath)) {
+                            throw TranscriptionException.ModelLoadError(
+                                "TinyASR language-id load failed: " + engine.lastError())
+                        }
+                        engine.setThreads(cfg.threads)
+                        // The TWO language-coverage sources must agree:
+                        // the loader's pre-native pin check reads the
+                        // catalog, the decode-time defense reads the
+                        // engine; a drift between them would let one arm
+                        // pass a pin the other refuses. Fail the load
+                        // loudly instead (review nit: one-time assert).
+                        gateLanguageAgreement(dir)
+                    }
+                } catch (t: Throwable) {
+                    requestGuardedResetAtDrain(epochAtLoad)
+                    throw t
+                }
+            }
+            packDir = dir
+            languageIdentity = cfg.language.ifBlank { TranscriptionLanguagePolicy.PREF_AUTO }
+            keepAlive.start()
+            Log.i(TAG, "loaded pack $dir threads=${cfg.threads}")
+        }.onFailureRethrowingCancel()
+    }
+
+    override suspend fun transcribeAudio(
+        samples: FloatArray,
+        sampleRate: Int,
+        prompt: String,
+    ): Result<TranscriptionResult> = transcribeMutex.withLock {
+        keepAlive.withWork {
+            // The owner discipline: the readiness gate and the language
+            // read belong INSIDE the bracket (the whistle review's rule);
+            // an unload landing after this read waits for THIS bracket.
+            if (packDir == null) {
+                return@withWork Result.failure(TranscriptionException.NotInitialized())
+            }
+            val decision = withContext(Dispatchers.IO) { chooseLanguage(samples) }
+            val language = when (decision) {
+                is TinyAsrLanguageChoice.Decision.NotAvailable ->
+                    return@withWork Result.failure(
+                        TranscriptionException.LanguageNotAvailable(
+                            decision.language, decision.packLanguages))
+                is TinyAsrLanguageChoice.Decision.Use -> decision.language
+            }
+            val words = withContext(Dispatchers.IO) { decode(samples, language) }
+            return@withWork words.fold(
+                onSuccess = { result ->
+                    if (result.words.isEmpty()) {
+                        // Wrong language looks like silence to this engine:
+                        // never report "no speech" (the 1408 spike's rule).
+                        Result.failure(TranscriptionException.EmptyTranscriptLanguageSuspect())
+                    } else {
+                        Log.i(TAG, "decoded ${samples.size / sampleRate}s lang=${result.language} " +
+                            "words=${result.words.size}")
+                        Result.success(TranscriptionResult(
+                            text = result.words.joinToString(" ") { it.text }.trim(),
+                            tokens = result.words.map {
+                                TimedToken(
+                                    text = it.text,
+                                    startMs = (it.startSec * 1000).toLong(),
+                                    endMs = (it.endSec * 1000).toLong())
+                            },
+                            // The used language on the row, through the ONE
+                            // normalization every backend's chip flows
+                            // through (the engine's own code is already
+                            // bare; the normalizer keeps the contract).
+                            detectedLanguage = TranscriptionResult
+                                .normalizedDetectedLanguage(result.language),
+                        ))
+                    }
+                },
+                onFailure = { Result.failure(it) })
+        }
+    }
+
+    override suspend fun generateText(prompt: String): Result<String> =
+        Result.failure(UnsupportedOperationException("TinyASR is audio-only"))
+
+    /** Residency by Kotlin state (a JNI isReady would block behind a decode). */
+    override fun isReady(): Boolean = packDir != null
+
+    override fun isAudioSupported(): Boolean = engine.available && isReady()
+
+    override fun unload() {
+        keepAlive.stop()
+        packDir = null
+        languageIdentity = TranscriptionLanguagePolicy.PREF_AUTO
+        // The engine is process-global and SINGLE: a deferred free from a
+        // previous life must never destroy a FRESH load, and the free
+        // itself closes any open transcription BEFORE the models (the
+        // bridge's file-before-models rule).
+        requestGuardedResetAtDrain(loadEpoch.get())
+        autoUnloadCallback?.invoke()
+        Log.i(TAG, "unloaded")
+    }
+
+    override fun setOnAutoUnloadCallback(callback: (() -> Unit)?) {
+        autoUnloadCallback = callback
+    }
+
+    override fun setKeepAliveTimeout(minutes: Int) {
+        keepAlive.setTimeoutSystemSync(minutes)
+    }
+
+    override fun isBusy(): Boolean = keepAlive.workInFlightCount() > 0
+
+    /** The pack DIR (the saved-path convention every surface assumes). */
+    override fun getModelPath(): String? = packDir
+
+    override fun getConfiguredLanguage(): String = languageIdentity
+
+    /**
+     * TASK-1409 (review): the loaded engine's language codes must match
+     * the catalog variant's list (case-insensitive, order-free); the
+     * typed pin refusal answers one coverage vocabulary either way.
+     * Skipped for a dir naming no catalog variant (no claim to check).
+     */
+    private fun gateLanguageAgreement(dir: String) {
+        val variant = BundledCatalog.byId(BuiltInBackendIds.TINYASR)
+            ?.recognizedVariantForSavedPath(File(dir).absolutePath) ?: return
+        val catalog = variant.languages
+            .ifEmpty { BundledCatalog.byId(BuiltInBackendIds.TINYASR)?.languages.orEmpty() }
+            .map { it.lowercase() }.toSet()
+        val engineSet = engine.languages().map { it.lowercase() }.toSet()
+        check(catalog == engineSet) {
+            "TinyASR pack languages disagree with the catalog " +
+                "(catalog=$catalog engine=$engineSet): the pin check and the " +
+                "decode-time defense would answer different coverage"
+        }
+    }
+
+    /**
+     * TASK-1409 AC2: the pre-native content gate. The three config paths
+     * must exist (typed missing verdict), the dir passes the shared
+     * structural checks, and when the dir name matches a catalog variant
+     * (every production load: the loader derives the paths from the
+     * catalog) the UNPACKED bytes are pinned-checked before any engine
+     * call. A dir name matching no variant hashes NOTHING (the sherpa
+     * gate's convention for path-configured loads): structural checks
+     * only.
+     */
+    private fun gatePackBytes(cfg: BackendConfig.TinyAsrConfig): Result<Unit>? {
+        val d = File(cfg.asrPath).parentFile
+        if (d == null || !d.isDirectory) {
+            return Result.failure(TranscriptionException.MissingModelFiles(
+                "pack dir gone: ${cfg.asrPath}"))
+        }
+        val missing = listOf("pack" to cfg.asrPath, "vad" to cfg.vadPath, "lid" to cfg.lidPath)
+            .filter { !File(it.second).isFile }
+            .map { it.first }
+        if (missing.isNotEmpty()) {
+            return Result.failure(TranscriptionException.MissingModelFiles(
+                "missing pack files: ${missing.joinToString()}"))
+        }
+        // The strict dirName lookup (the TASK-1384 twin the registry and
+        // isValidModelDir use): an unrecognized dir claims no variant, so
+        // no pins hash (the sherpa gate's convention for path loads).
+        val variant = BundledCatalog.byId(BuiltInBackendIds.TINYASR)
+            ?.recognizedVariantForSavedPath(d.absolutePath)
+        // A gunzip target carries exactly ONE sha by construction (no
+        // history), so the single-sha adapter is the correct gate here
+        // (its KDoc warns CATALOG file pins, which must compose the
+        // healed acceptance sets instead).
+        val pins = variant?.let { v ->
+            CatalogGunzip.targets(v).associate { (_, target) -> target.name to target.sha256 }
+        } ?: emptyMap()
+        val verdict = ModelDirIntegrity.split(ModelDirIntegrity.verify(d, pins))
+        if (verdict.anyFailure) {
+            // The shared readability semantics (the TASK-482 rule): an
+            // unreadable dir is a transient IO failure, never corruption,
+            // so it never routes into a heal that deletes files.
+            return Result.failure(
+                if (verdict.unreadable.isNotEmpty()) TranscriptionException.ModelLoadError(
+                    "pack dir unreadable: " +
+                        verdict.unreadable.joinToString { it.reason })
+                else TranscriptionException.CorruptModelFiles(
+                    verdict.corrupt.joinToString { "${it.file.name}: ${it.reason}" }))
+        }
+        return null
+    }
+
+    /** The measured language policy, on the IO dispatcher (two tinylid runs in auto). */
+    private fun chooseLanguage(samples: FloatArray): TinyAsrLanguageChoice.Decision {
+        val pack = engine.languages()
+        // The pin is the raw identity minus the auto sentinel (no engine
+        // mapping happens for this backend, so the identity IS the pin).
+        val pinned = languageIdentity.takeIf { it != TranscriptionLanguagePolicy.PREF_AUTO }
+        if (pinned != null) {
+            // Design point 1: the pin wins and tinylid never runs.
+            return TinyAsrLanguageChoice.choose(pinned, pack, null, null)
+        }
+        // tinylid hears only the first 30 s of SPEECH and its header says
+        // "a minute from the start of a recording is enough": capping the
+        // input keeps the JNI boundary copy bounded on hour-long clips
+        // (the whole-array churn this tranche exists to remove) and stops
+        // the VAD walking minutes of leading silence.
+        val lidInput = if (samples.size > LID_SAMPLES) {
+            samples.copyOfRange(0, LID_SAMPLES)
+        } else {
+            samples
+        }
+        return TinyAsrLanguageChoice.choose(
+            pinned = null,
+            packLanguages = pack,
+            detectedEveryLanguage = engine.detectLanguage(lidInput, ""),
+            detectedAmongPack = engine.detectLanguage(lidInput, pack.joinToString(",")),
+        )
+    }
+
+    /**
+     * The piecewise decode: begin, [PUSH_SAMPLES] pieces with a
+     * cancellation check between them, finish; the finally ALWAYS closes
+     * the transcription (a cancelled or failed decode leaves no open
+     * file for the next one to trip on).
+     */
+    private suspend fun decode(
+        samples: FloatArray,
+        language: String,
+    ): Result<DecodeOutcome> = try {
+        withContext(Dispatchers.IO) {
+            val fileLanguage = engine.beginTranscription(language, BEAM)
+                ?: return@withContext Result.failure<DecodeOutcome>(
+                    TranscriptionException.NativeError(
+                        "TinyASR begin failed: " + engine.lastError()))
+            val words = mutableListOf<TinyAsrEngine.Word>()
+            var off = 0
+            while (off < samples.size) {
+                val end = minOf(off + PUSH_SAMPLES, samples.size)
+                val pushed = engine.pushChunk(samples.copyOfRange(off, end))
+                    ?: return@withContext Result.failure<DecodeOutcome>(
+                        TranscriptionException.NativeError(
+                            "TinyASR decode failed: " + engine.lastError()))
+                words += pushed
+                off = end
+                // The cancellation point: one piece's decode is the bound.
+                currentCoroutineContext().ensureActive()
+            }
+            words += engine.finishTranscription()
+                ?: return@withContext Result.failure<DecodeOutcome>(
+                    TranscriptionException.NativeError(
+                        "TinyASR finish failed: " + engine.lastError()))
+            Result.success(DecodeOutcome(words, fileLanguage))
+        }
+    } finally {
+        withContext(Dispatchers.IO + NonCancellable) {
+            engine.closeTranscription()
+        }
+    }
+
+    private data class DecodeOutcome(
+        val words: List<TinyAsrEngine.Word>,
+        val language: String,
+    )
+
+    /**
+     * The ONE guarded deferred reset: a release captured at epoch X frees
+     * the engine only while X is still the current load generation (the
+     * whistle discipline; the bridge closes any open transcription
+     * before the models).
+     */
+    private fun requestGuardedResetAtDrain(capturedEpoch: Long) {
+        keepAlive.requestDrainRelease {
+            if (loadEpoch.get() == capturedEpoch) engine.free()
+        }
+    }
+
+    private companion object {
+        const val TAG = "TinyAsrBackend"
+        /** The engine's own default beam (quality; the 1408 phone probe:
+         * beam 4 is 1.70s vs beam 1's 1.31s for 81s of audio). */
+        const val BEAM = 4
+        /** 30 s of 16 kHz mono float per piece: the header's chunk cadence. */
+        const val PUSH_SAMPLES = 16000 * 30
+        /** The lid input cap: the first minute covers the 30 s of speech
+         * tinylid actually hears (its header's own guidance). */
+        const val LID_SAMPLES = 16000 * 60
+    }
+}

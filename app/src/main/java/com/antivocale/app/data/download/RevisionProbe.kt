@@ -166,13 +166,25 @@ object RevisionProbe {
      * two derivations drift apart. Null = no comparable/fetchable branch
      * form (the caller stays silent on the probe side, fails fast on the
      * download side).
+     *
+     * TASK-1409: a VARIANT-level url source pinned to a commit revision
+     * (the TinyASR pack: the template resolves at a frozen commit, never
+     * main) has NO branch form on purpose: the update flow does not
+     * understand gunzip entries (the twin swap replaces the archives, not
+     * the unpacked bytes the gate pins), and the maintainer's pin says
+     * this app version ships exactly those bytes. File-level urls
+     * (external manifests) keep the TASK-1226 rewrite.
      */
     fun branchUrlFor(
         variant: com.antivocale.app.data.catalog.CatalogVariant,
         file: com.antivocale.app.data.catalog.CatalogFile,
     ): String? {
         val resolveUrl = file.url
-            ?: runCatching { variant.source.resolveUrl(file.name) }.getOrNull()
+            ?: run {
+                val u = runCatching { variant.source.resolveUrl(file.name) }.getOrNull()
+                    ?: return null
+                if (variant.source.isUrlTemplate && COMMIT_REVISION.containsMatchIn(u)) null else u
+            }
             ?: return null
         return branchUrl(resolveUrl)
     }

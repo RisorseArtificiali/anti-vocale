@@ -218,6 +218,12 @@
     <string name="benchmark_unsupported_engine">Benchmarken wordt voor deze engine niet ondersteund</string>
     <string name="model_info_best_for_whistle">Snelste start op het apparaat: %1$d MB, %2$d talen, direct eerste tekst</string>
     <string name="model_info_notes_whistle">Minder nauwkeurig dan Parakeet in het Italiaans; muziek kan als tekst verschijnen (geen muziekfilter)</string>
+    <string name="tinyasr_name">TinyASR (%1$d MB)</string>
+    <string name="tinyasr_description">~%1$dMB • Zeer snel • Engels, Spaans, Italiaans en Portugees • minder nauwkeurig dan Parakeet</string>
+    <string name="model_info_best_for_tinyasr">Licht en snel: pakket van %1$d MB, vrijwel direct geladen, één taal per audio</string>
+    <string name="model_info_notes_tinyasr">Minder nauwkeurig dan Parakeet; audio in de verkeerde taal blijft leeg, stel de taal dus in als je die kent</string>
+    <string name="tinyasr_language_not_available">TinyASR kan niet transcriberen in %1$s: het geïnstalleerde pakket dekt %2$s. Kies een gedekte taal of wissel van engine.</string>
+    <string name="tinyasr_no_text_check_language">Geen tekst herkend. Als de audio in een andere taal is, stel die dan in de instellingen in of wissel van engine.</string>
     <string name="gigaam_download">GigaAM downloaden</string>
     <string name="gigaam_downloaded">%1$s succesvol gedownload</string>
     <string name="gigaam_deleted">%1$s verwijderd</string>

@@ -146,7 +146,10 @@ class SherpaModelManager private constructor(val entryId: String) {
     fun isValidModelDir(dir: File): Boolean {
         if (!dir.isDirectory) return false
         val variant = entry().variants.firstOrNull { it.dirName == dir.name } ?: return false
-        val fileNames = variant.files.map { it.name }
+        // TASK-1409: a gunzip-bearing variant is usable when its
+        // UNPACKED names exist (requiredFileNames folds to the plain
+        // names for gunzip-less variants, one shape for both).
+        val fileNames = com.antivocale.app.data.download.CatalogGunzip.requiredFileNames(variant)
         if (!CatalogModelValidator.isValidModelDir(dir, fileNames)) return false
         // tokenizer/ subdirectory requirement (e.g. Qwen3-ASR).
         if (fileNames.any { it.startsWith("tokenizer/") } && !File(dir, "tokenizer").isDirectory) return false

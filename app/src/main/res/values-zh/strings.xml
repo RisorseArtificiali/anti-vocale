@@ -185,6 +185,12 @@
     <string name="benchmark_unsupported_engine">此引擎不支持基准测试</string>
     <string name="model_info_best_for_whistle">本机启动最快：%1$d MB、%2$d 种语言、首段文字即时输出</string>
     <string name="model_info_notes_whistle">在意大利语上的词准确率不及 Parakeet；音乐可能被转写成文字（该引擎没有音乐过滤器）</string>
+    <string name="tinyasr_name">TinyASR（%1$d MB）</string>
+    <string name="tinyasr_description">~%1$dMB • 极速 • 英语、西班牙语、意大利语、葡萄牙语 • 精度低于 Parakeet</string>
+    <string name="model_info_best_for_tinyasr">轻量快速：%1$d MB 包，近乎即时加载，每段音频一种语言</string>
+    <string name="model_info_notes_tinyasr">精度低于 Parakeet；语言不符的音频会返回空结果，已知语言时请手动设定</string>
+    <string name="tinyasr_language_not_available">TinyASR 无法以 %1$s 转写：已安装的包仅覆盖 %2$s。请选择已覆盖的语言或更换引擎。</string>
+    <string name="tinyasr_no_text_check_language">未识别出文字。如果音频是其他语言，请在设置中指定该语言或更换引擎。</string>
     <string name="gigaam_download">下载 GigaAM</string>
     <string name="gigaam_downloaded">%1$s 下载成功</string>
     <string name="gigaam_deleted">%1$s 已删除</string>

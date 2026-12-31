@@ -136,6 +136,42 @@ class RevisionProbeTest {
         assertNull(RevisionProbe.parseContentSha256("W/\"weak-string\""))
     }
 
+    // ---- branchUrlFor (TASK-1409) ----
+
+    @Test
+    fun `a variant url source pinned to a commit revision has no branch form`() {
+        // The TinyASR pack's template resolves at a frozen commit, never
+        // main: no update offers, no main-by-the-side-door (and the twin
+        // swap does not understand gunzip entries).
+        val variant = com.antivocale.app.data.catalog.CatalogVariant(
+            name = "v",
+            dirName = "tinyasr-test",
+            estimatedSizeMB = 1,
+            source = com.antivocale.app.data.catalog.CatalogSource(
+                kind = "url",
+                template = "https://huggingface.co/TelegramMessenger/TinyASR/resolve/" +
+                    "0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/{file}"),
+            files = listOf(com.antivocale.app.data.catalog.CatalogFile(
+                name = "en-es-it-pt.tzf.gz", sha256 = "0".repeat(64))))
+        assertNull(RevisionProbe.branchUrlFor(variant, variant.files.single()))
+    }
+
+    @Test
+    fun `a file-level frozen url keeps the task-1226 branch rewrite`() {
+        val variant = com.antivocale.app.data.catalog.CatalogVariant(
+            name = "v",
+            dirName = "d",
+            estimatedSizeMB = 1,
+            source = com.antivocale.app.data.catalog.CatalogSource(
+                kind = "huggingface", repo = "o/r"),
+            files = listOf(com.antivocale.app.data.catalog.CatalogFile(
+                name = "f.onnx",
+                url = "https://huggingface.co/o/r/resolve/" + "9".repeat(40) + "/f.onnx")))
+        assertEquals(
+            "https://huggingface.co/o/r/resolve/main/f.onnx",
+            RevisionProbe.branchUrlFor(variant, variant.files.single()))
+    }
+
     // ---- branchUrl ----
 
     @Test

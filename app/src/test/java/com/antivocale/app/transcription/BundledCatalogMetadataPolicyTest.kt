@@ -56,6 +56,9 @@ class BundledCatalogMetadataPolicyTest {
         // TASK-1161: the Cohere speech2text lane is a litertlm container
         // executed via omni_runner; same non-ONNX reasoning as llm.
         "cohere-transcribe" to "litertlm speech2text container: not ONNX, no sherpa encoder (TASK-1161)",
+        // TASK-1409: the TinyASR engine loads its own .tzf container; no
+        // sherpa encoder exists to scan (the whistle reasoning).
+        "tinyasr" to "not an ONNX model: the .tzf container loads through the engine's own JNI",
         "llm" to "not an ONNX model: the .litertlm container has no sherpa encoder",
     )
 
@@ -109,6 +112,7 @@ class BundledCatalogMetadataPolicyTest {
             // Cohere speech2text lane are litertlm containers (TASK-1161).
             "whisper" to Policy.SKIPPED,
             "whistle" to Policy.SKIPPED,
+            "tinyasr" to Policy.SKIPPED,
             "cohere-transcribe" to Policy.SKIPPED,
             "llm" to Policy.SKIPPED,
         )

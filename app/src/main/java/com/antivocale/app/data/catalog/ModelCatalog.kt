@@ -267,6 +267,9 @@ object ModelCatalogJson {
                 name = name,
                 sha256 = sha,
                 repo = repo,
+                gunzip = raw.optJSONObject("gunzip")?.let {
+                    parseGunzip(it, "entry $entryId variant $variantName", name)
+                },
                 pinHistory = parsePinHistory(
                     raw.optJSONArray("history"),
                     "entry $entryId variant $variantName",
@@ -277,6 +280,35 @@ object ModelCatalogJson {
         }
         else -> throw IllegalArgumentException(
             "entry $entryId variant $variantName: files must be strings or objects")
+    }
+
+    /** TASK-1409: the wire keys a gunzip target may carry (PR #28's rule). */
+    private val KNOWN_GUNZIP_KEYS = setOf("name", "sha256", "size")
+
+    /**
+     * TASK-1409: a gz file's uncompressed target, {name, sha256, size},
+     * strict (unknown keys rejected like dead flags). The size feeds the
+     * installer's space check; the sha256 is the gate a damaged-but-
+     * loadable pack cannot pass (the 1408 spike: one damaged pack decoded
+     * a third of the text with no error).
+     */
+    private fun parseGunzip(o: JSONObject, scope: String, fileName: String): CatalogGunzipTarget {
+        val unknown = o.keys().asSequence().filterNot { it in KNOWN_GUNZIP_KEYS }.toList()
+        require(unknown.isEmpty()) {
+            "$scope file $fileName: gunzip target carries unknown key(s): ${unknown.joinToString()}"
+        }
+        val name = o.getString("name")
+        val sha = o.getString("sha256")
+        require(sha.length == 64 && sha.all { it in "0123456789abcdefABCDEF" }) {
+            "$scope file $fileName: gunzip sha256 is not 64-hex"
+        }
+        require(name != fileName) {
+            "$scope file $fileName: gunzip target name must differ from the gz name"
+        }
+        require(!o.isNull("size") && o.getLong("size") > 0) {
+            "$scope file $fileName: gunzip target needs a positive size (the installer's space check)"
+        }
+        return CatalogGunzipTarget(name = name, sha256 = sha, sizeBytes = o.getLong("size"))
     }
 
     /** External files: url + sha256 (64 hex) + size are all mandatory. */
@@ -498,6 +530,13 @@ data class CatalogSource(
     val repo: String? = null,
     val template: String? = null,
 ) {
+    /**
+     * TASK-1409: the ONE predicate for the url-template kind (a
+     * pinned-revision source), so new comparison sites stop spelling the
+     * raw string.
+     */
+    val isUrlTemplate: Boolean get() = kind == "url"
+
     init {
         require(kind == "huggingface" || kind == "url") { "unknown source kind: $kind" }
         if (kind == "huggingface") {
@@ -530,6 +569,20 @@ data class CatalogPin(
     val size: Long? = null,
 )
 
+/**
+ * TASK-1409: the uncompressed artifact a downloaded .gz must become
+ * before the model is usable (TinyASR ships .tzf.gz/.onnx.gz/.bin.gz;
+ * the engine loads the uncompressed files). [sha256] and [sizeBytes]
+ * pin the UNCOMPRESSED bytes: the installer's space check uses the
+ * size, and the sha is the only gate a gz that decompresses into
+ * damaged-but-loadable bytes cannot pass.
+ */
+data class CatalogGunzipTarget(
+    val name: String,
+    val sha256: String,
+    val sizeBytes: Long,
+)
+
 /** One file of a variant: destination name (may include a subdir), optional pin/size. */
 data class CatalogFile(
     val name: String,
@@ -541,6 +594,9 @@ data class CatalogFile(
      *  Nemotron's bpe.vocab sits on our mirror while the model stays on
      *  csukuangfj2's repo). */
     val repo: String? = null,
+    /** TASK-1409: the uncompressed target this gz installs (see
+     * [CatalogGunzipTarget]); null on plain files. */
+    val gunzip: CatalogGunzipTarget? = null,
     /**
      * TASK-1226 slice 1: superseded revisions of this file's bytes, newest
      * first, at most [ModelCatalogJson.MAX_PIN_HISTORY]. Downloads and

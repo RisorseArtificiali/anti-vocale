@@ -211,7 +211,11 @@ class SherpaOnnxModelDownloader<V>(
                             Log.i(config.tag, "Downloading: $fileName")
 
                             val downloadConfig = DownloadConfig(
-                                url = HfUrls.fileUrl(config.hfRepoNames[variant] ?: "pantinor/$modelDirName", fileName),
+                                // TASK-1409: a url-kind source (pinned-revision
+                                // template) resolves its own URLs; the repo
+                                // grammar stays the default.
+                                url = config.urlForFile?.invoke(fileName)
+                                    ?: HfUrls.fileUrl(config.hfRepoNames[variant] ?: "pantinor/$modelDirName", fileName),
                                 tempFile = targetFile,
                                 targetFile = targetFile,
                                 estimatedSizeBytes = 0L,
@@ -329,6 +333,35 @@ class SherpaOnnxModelDownloader<V>(
             }
         }
 
+        // TASK-1409: the gz install (TinyASR): streaming decompression of
+        // every gunzip-declared file into its pinned uncompressed target,
+        // AFTER the gz pins verified and BEFORE the structural and
+        // completeness passes (both speak the uncompressed vocabulary for
+        // these entries). A failure is the hash-mismatch class: the error
+        // state, the dir cleanup and the failed result.
+        if (config.install != null) {
+            try {
+                config.install.invoke(modelDir)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: CatalogGunzip.InsufficientStorage) {
+                // The unpack ceiling: the archives are downloaded and
+                // hash-verified, so the dir is KEPT (the TASK-482
+                // unreadable convention); the next attempt skips the
+                // re-download and goes straight to the unpack.
+                val errorMsg = "Install failed: ${e.message}"
+                Log.e(config.tag, errorMsg)
+                onStateChange(DownloadState.Error(errorMsg, e))
+                return@withContext Result.failure(e)
+            } catch (e: Exception) {
+                val errorMsg = "Install failed: ${e.message}"
+                Log.e(config.tag, errorMsg)
+                onStateChange(DownloadState.Error(errorMsg, e))
+                modelDir.deleteRecursively()
+                return@withContext Result.failure(e)
+            }
+        }
+
         // TASK-305: structural validation for variants WITHOUT sha256 pins (most of
         // the catalog): truncated/corrupt files die here with an actionable message
         // instead of surfacing as an opaque native model-format error later.
@@ -435,4 +468,16 @@ data class SherpaOnnxModelConfig<V>(
     val expectedSha256: Map<V, Map<String, String>> = emptyMap(),
     /** Full "owner/repo" overrides for variants that don't live under the default "pantinor/" namespace. */
     val hfRepoNames: Map<V, String> = emptyMap(),
+    /**
+     * TASK-1409: per-file URL resolver for url-kind catalog sources (a
+     * pinned-revision template). Null keeps the HuggingFace repo grammar
+     * every existing entry uses.
+     */
+    val urlForFile: ((fileName: String) -> String)? = null,
+    /**
+     * TASK-1409: post-verification install hook (the gz unpack) for
+     * variants that declare gunzip targets; runs on IO inside the
+     * download's critical section and throws on failure.
+     */
+    val install: (suspend (File) -> Unit)? = null,
 )
