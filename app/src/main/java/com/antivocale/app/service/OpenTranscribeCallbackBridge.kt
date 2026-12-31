@@ -132,6 +132,7 @@ class OpenTranscribeCallbackBridge(private val emitter: OpenTranscribeEmitter) :
         isMemoryFailure: Boolean,
         isDecodeError: Boolean,
         noSpeech: Boolean,
+        isDownloadOfferError: Boolean,
     ) {
         if (!terminalDelivered.compareAndSet(false, true)) return
         val type: Byte = when {

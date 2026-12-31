@@ -11,6 +11,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -225,6 +226,94 @@ class TranscriptionOrchestratorFileLanguageGateTest : TranscriptionOrchestratorT
             val error = result.exceptionOrNull()
             assertTrue("typed check-language verdict, got $error",
                 error is TranscriptionException.EmptyTranscriptLanguageSuspect)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    // ---- B1: the streaming pipeline arm (the A2-deferred gate) ----
+
+    /** The pipeline fixture: VAD off engages the streaming pipeline. */
+    private fun stubPipelineStream() {
+        every { preferencesManager.vadEnabled } returns flowOf(false)
+        // The pipeline reads the toggle before its first chunk; an unstubbed
+        // relaxed Flow explodes on first() (the modelPath trap).
+        every { preferencesManager.progressiveTranscription } returns flowOf(false)
+        every {
+            audioPreprocessor.prepareAudioStream(
+                inputPath = any(),
+                maxChunkDurationSeconds = any(),
+                context = any(),
+                enableVad = any(),
+                availableRamBytes = any(),
+                maxHeapBytes = any())
+        } returns flow {
+            emit(AudioPreprocessor.StreamEvent.Header(
+                AudioPreprocessor.StreamHeader(
+                    sampleRate = 16000,
+                    totalDurationSeconds = 10.0,
+                    expectedChunkCount = 2
+                )
+            ))
+            emit(AudioPreprocessor.StreamEvent.Chunk(
+                AudioPreprocessor.StreamChunk(
+                    samples = FloatArray(3) { it.toFloat() },
+                    sampleRate = 16000,
+                    chunkIndex = 0,
+                    isLast = false
+                )
+            ))
+            emit(AudioPreprocessor.StreamEvent.Chunk(
+                AudioPreprocessor.StreamChunk(
+                    samples = FloatArray(3) { it.toFloat() },
+                    sampleRate = 16000,
+                    chunkIndex = 1,
+                    isLast = true
+                )
+            ))
+        }
+    }
+
+    @Test
+    fun `pipeline - the file language is decided once and threaded to every chunk`() = runTest {
+        orchestrator.emptyChunkRecoveryEnabled = false
+        stubPipelineStream()
+        stubPerCallDecodes { Result.success(TranscriptionResult(text = "ciao", detectedLanguage = "it")) }
+        gate.decideAnswer = Result.success("it")
+        gate.answer = { _, _ -> Result.success(TranscriptionResult(text = "ciao")) }
+
+        val scope = progressiveScope()
+        try {
+            val result = scope.runAudio()
+
+            assertTrue("expected success, got ${result.exceptionOrNull()}", result.isSuccess)
+            assertEquals("the decision ran once at the first chunk", 1, gate.decideCalls)
+            assertEquals("every chunk decoded under the file's decided language",
+                listOf("it", "it"), gate.groups.map { it.decided })
+            // The per-call policy (whose decode would not be gate-routed) never ran.
+            coVerify(exactly = 0) { backend.transcribeAudio(any(), any(), any()) }
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `pipeline - a typed refusal is the terminal verdict for the stint`() = runTest {
+        stubPipelineStream()
+        stubPerCallDecodes {
+            Result.failure(TranscriptionException.LanguageNotAvailable("de", listOf("en", "es", "it", "pt")))
+        }
+        gate.decideAnswer = Result.failure(
+            TranscriptionException.LanguageNotAvailable("de", listOf("en", "es", "it", "pt")))
+
+        val scope = progressiveScope()
+        try {
+            val result = scope.runAudio()
+
+            val error = result.exceptionOrNull()
+            assertTrue("typed refusal, got $error",
+                error is TranscriptionException.LanguageNotAvailable)
+            assertEquals("no chunk decoded", 0, gate.groups.size)
         } finally {
             scope.cancel()
         }

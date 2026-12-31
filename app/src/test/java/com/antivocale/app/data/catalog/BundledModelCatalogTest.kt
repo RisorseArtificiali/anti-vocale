@@ -87,34 +87,115 @@ class BundledModelCatalogTest {
     }
 
     /**
-     * TASK-1409: the TinyASR pack entry. One variant, three gz files
-     * EVERY one pinned (gz AND its uncompressed target: a damaged pack
-     * can load and decode wrong text with no error), the url source
-     * pinned to a full commit revision (never main), and the four pack
-     * languages on the entry.
+     * TASK-1409 B1: the TinyASR pack entry. One variant per engine pack at
+     * the pinned revision (38 of them), three gz files EVERY one pinned
+     * (gz AND its uncompressed target: a damaged pack can load and decode
+     * wrong text with no error), the url source pinned to a full commit
+     * revision (never main), the default pack named in flags, and each
+     * variant's languages exactly the codes the ENGINE declares for that
+     * pack (the post-load agreement gate must hold for all of them).
      */
     @Test
     fun `tinyasr pins its gz files, their unpacked targets and an immutable revision`() {
         val tinyasr = catalog().first { it.id == BuiltInBackendIds.TINYASR }
-        assertEquals(1, tinyasr.variants.size)
-        val variant = tinyasr.variants.single()
-        assertEquals(setOf("en", "es", "it", "pt"), tinyasr.languages.toSet())
-        assertEquals(3, variant.files.size)
-        for (f in variant.files) {
-            assertEquals("${f.name}: gz pinned", 64, f.sha256!!.length)
-            val target = f.gunzip
-            assertEquals("${f.name}: unpacked target declared", true, target != null)
-            assertEquals("${f.name}: unpacked sha pinned", 64, target!!.sha256.length)
-            assertTrue("${f.name}: unpacked size pinned", target.sizeBytes > 0)
-            assertTrue("${f.name}: ends with gz", f.name.endsWith(".gz"))
+        assertEquals(38, tinyasr.variants.size)
+        assertEquals("en-es-it-pt", tinyasr.flags.defaultVariant)
+        assertEquals("en-es-it-pt", tinyasr.variants.first().name)
+        for (variant in tinyasr.variants) {
+            assertEquals("${variant.name}: three gz files", 3, variant.files.size)
+            assertTrue("${variant.name}: languages declared", variant.languages.isNotEmpty())
+            for (f in variant.files) {
+                assertEquals("${variant.name}/${f.name}: gz pinned", 64, f.sha256!!.length)
+                val target = f.gunzip
+                assertEquals("${variant.name}/${f.name}: unpacked target declared", true, target != null)
+                assertEquals("${variant.name}/${f.name}: unpacked sha pinned", 64, target!!.sha256.length)
+                assertTrue("${variant.name}/${f.name}: unpacked size pinned", target.sizeBytes > 0)
+                assertTrue("${variant.name}/${f.name}: ends with gz", f.name.endsWith(".gz"))
+            }
+            assertEquals("${variant.name}: url source", "url", variant.source.kind)
+            // The TASK-1318 immutability grammar: a full commit revision, so
+            // the health check accepts the resolve/ URL.
+            assertTrue("${variant.name}: revision pinned, never main",
+                Regex("/resolve/[0-9a-f]{40}/").containsMatchIn(variant.source.template!!))
+            assertTrue(variant.source.template!!.contains("TelegramMessenger/TinyASR"))
+            assertEquals("tinyasr-${variant.name}", variant.dirName)
+            assertTrue(variant.estimatedSizeMB > 0)
         }
-        assertEquals("url", variant.source.kind)
-        val template = variant.source.template!!
-        // The TASK-1318 immutability grammar: a full commit revision, so
-        // the health check accepts the resolve/ URL.
-        assertTrue("revision pinned, never main",
-            Regex("/resolve/[0-9a-f]{40}/").containsMatchIn(template))
-        assertTrue("TelegramMessenger repo", template.contains("TelegramMessenger/TinyASR"))
+    }
+
+    /**
+     * TASK-1409 B1 proof: engine-catalog language parity for EVERY variant.
+     * The expected sets are the codes the engine itself declared when each
+     * pack was loaded (tinyasr_bench langs, 2026-12-31, pinned revision);
+     * the runtime post-load gate refuses any drift, this test refuses a
+     * catalog edit that would make it refuse.
+     */
+    @Test
+    fun `tinyasr variant languages equal the engine-declared sets for every pack`() {
+        val engineDeclared = mapOf(
+            "am" to listOf("am"),
+            "ar" to listOf("ar", "ar-EG", "ar-Levantine", "ar-Gulf", "ar-IQ", "ar-MA",
+                "ar-DZ", "ar-TN", "ar-LY", "ar-SD", "ar-YE", "ar-MR"),
+            "be" to listOf("be"),
+            "bg-sr-hr-bs-sl-mk" to listOf("bg", "sr", "sr_latn", "hr", "bs", "sl", "mk"),
+            "bn" to listOf("bn"),
+            "el" to listOf("el"),
+            "en-es-it-pt" to listOf("en", "es", "it", "pt"),
+            "en-fa" to listOf("en", "fa"),
+            "en-km" to listOf("en", "km"),
+            "en-ru-uk" to listOf("en", "ru", "uk"),
+            "fa" to listOf("fa"),
+            "fr-de" to listOf("fr", "de"),
+            "gu-bn-pa-si-or-as" to listOf("gu", "bn", "pa", "si", "or", "as"),
+            "he" to listOf("he"),
+            "hi-mr-ur" to listOf("hi", "hi-Deva", "mr", "mr-Deva", "ur"),
+            "hu-fi-et" to listOf("hu", "fi", "et"),
+            "id-ms" to listOf("id", "ms"),
+            "ja" to listOf("ja", "ja-Hira", "ja-Kana"),
+            "ka-hy" to listOf("ka", "hy"),
+            "kk-ky" to listOf("kk", "ky"),
+            "ko" to listOf("ko"),
+            "ku" to listOf("ku-Kurmanji", "ku-Sorani"),
+            "lt-lv" to listOf("lt", "lv"),
+            "mn" to listOf("mn"),
+            "my" to listOf("my"),
+            "nl-sv-no-da-is-af" to listOf("nl", "sv", "no-Bokmål", "no-Nynorsk", "da", "is", "af"),
+            "pl-cs-sk" to listOf("pl", "cs", "sk"),
+            "ro-sq" to listOf("ro", "sq"),
+            "ta-te-kn-ml" to listOf("ta", "te", "kn", "ml"),
+            "tg" to listOf("tg"),
+            "th-lo" to listOf("th", "lo"),
+            "tk" to listOf("tk"),
+            "tr-az" to listOf("tr", "az"),
+            "tt-ba" to listOf("tt", "ba"),
+            "uz" to listOf("en", "uz-Latn", "uz-Latin-Russian", "uz-Cyrl"),
+            "vi" to listOf("vi"),
+            "yue" to listOf("yue"),
+            "zh" to listOf("zh-Hans", "zh-Hant"),
+        )
+        val tinyasr = catalog().first { it.id == BuiltInBackendIds.TINYASR }
+        assertEquals(engineDeclared.keys, tinyasr.variants.map { it.name }.toSet())
+        for (variant in tinyasr.variants) {
+            assertEquals(
+                "${variant.name}: engine languages",
+                engineDeclared.getValue(variant.name).map { it.lowercase() }.toSet(),
+                variant.languages.map { it.lowercase() }.toSet())
+        }
+        // The shared files (VAD, lid) carry the SAME pins in every variant
+        // (the duplication choice): drift between copies would silently
+        // make one variant's VAD or lid untrustworthy. The PACK file's own
+        // name differs by design.
+        fun sharedPins(v: com.antivocale.app.data.catalog.CatalogVariant) =
+            v.files.filter { !it.name.endsWith(".tzf.gz") }.map { it.name to it.sha256 }
+        val defaultShared = sharedPins(tinyasr.defaultVariant)
+        for (variant in tinyasr.variants) {
+            assertEquals(
+                "${variant.name}: shared-file pins match the default pack",
+                defaultShared, sharedPins(variant))
+            assertEquals(
+                "${variant.name}: exactly one pack file",
+                1, variant.files.count { it.name.endsWith(".tzf.gz") })
+        }
     }
 
     @Test

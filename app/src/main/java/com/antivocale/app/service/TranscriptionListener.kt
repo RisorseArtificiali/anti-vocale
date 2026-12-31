@@ -102,5 +102,9 @@ interface TranscriptionListener {
         isDecodeError: Boolean = false,
         /** TASK-1105: the run had conclusive no-speech evidence; the notification picks the honest title. */
         noSpeech: Boolean = false,
+        /** TASK-1409 B1: the failure is a TinyASR download offer (the heard
+         *  language is covered only by a NON-installed pack); the error
+         *  notification's action opens the Models screen. */
+        isDownloadOfferError: Boolean = false,
     )
 }

@@ -121,8 +121,14 @@ class TinyAsrBackend @Inject internal constructor(
                 "TinyASR engine unavailable on this ABI: " + engine.lastError()))
         }
         // The already-loaded guard (the sherpa shape): a redundant
-        // initialize must not re-load the pack.
-        if (isReady() && packDir == dir) {
+        // initialize must not re-load the pack. TASK-1409 B1 (review): the
+        // configured LANGUAGE is part of the identity (a same-dir initialize
+        // under a different pin would silently keep decoding in the old
+        // one; unreachable through today's orchestrator, which unloads on
+        // languageMismatch first, but the guard must not lie).
+        if (isReady() && packDir == dir &&
+            languageIdentity == cfg.language.ifBlank { TranscriptionLanguagePolicy.PREF_AUTO }
+        ) {
             return Result.success(Unit)
         }
         // TASK-1409 AC2: the pre-native gate. A damaged pack can load

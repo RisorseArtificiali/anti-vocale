@@ -50,6 +50,8 @@ object CatalogStringKeys {
         "whistle_name" to R.string.whistle_name,
         "tinyasr_name" to R.string.tinyasr_name,
         "tinyasr_description" to R.string.tinyasr_description,
+        "tinyasr_variant_title" to R.string.tinyasr_variant_title,
+        "tinyasr_variant_description" to R.string.tinyasr_variant_description,
         "llm_backend_name" to R.string.llm_backend_name,
         "gemma_advanced_features_description" to R.string.gemma_advanced_features_description,
         "model_title_gemma_4_e2b" to R.string.model_title_gemma_4_e2b,

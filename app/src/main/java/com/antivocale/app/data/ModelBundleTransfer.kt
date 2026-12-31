@@ -297,6 +297,13 @@ object ModelBundleTransfer {
                     com.antivocale.app.data.download.CatalogGunzip.requiredFileNames(variant))) {
                     "restored dir failed the catalog validator: $target"
                 }
+            } catch (e: com.antivocale.app.data.download.CatalogGunzip.InsufficientStorage) {
+                // TASK-1409 B1 (review): the gunzip contract KEEPS the dir on
+                // insufficient storage (the verified gz archives stay, the
+                // next attempt unpacks only), mirroring the downloader's
+                // install arm; the generic delete below would discard the
+                // transferred bytes and force a full re-transfer.
+                throw e
             } catch (e: Exception) {
                 // TASK-1409 A2 (review): the comment promises the landed dir
                 // is deleted on ANY failure, but the catch named only

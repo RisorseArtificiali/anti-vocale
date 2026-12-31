@@ -36,6 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.antivocale.app.R
 import com.antivocale.app.data.catalog.formatArgs
+import com.antivocale.app.data.catalog.formatLanguageListArg
 import com.antivocale.app.transcription.ArchitectureType
 import com.antivocale.app.transcription.LanguageFlags
 import com.antivocale.app.transcription.ModelInfo
@@ -168,7 +169,11 @@ private fun RecommendationsSection(variant: ModelVariant, info: ModelInfo) {
                 text = placeholderAwareStringResource(
                     info.bestFor,
                     info.bestForPlaceholders.formatArgs(
-                        variant.estimatedSizeMB, variant.supportedLanguageCodes.size),
+                        variant.estimatedSizeMB, variant.supportedLanguageCodes.size,
+                        // No best-for row declares the LANGS slot today; the
+                        // arg is still stated (the default was dropped so a
+                        // future LANGS claim cannot silently render empty).
+                        variant.supportedLanguageCodes.toList().formatLanguageListArg()),
                 ),
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.SemiBold,

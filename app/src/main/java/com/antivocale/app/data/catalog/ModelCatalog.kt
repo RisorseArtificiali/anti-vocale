@@ -1,5 +1,8 @@
 package com.antivocale.app.data.catalog
 
+import com.antivocale.app.util.LanguageNames
+import com.antivocale.app.util.LanguageTags
+
 import com.antivocale.app.data.HfUrls
 import com.antivocale.app.data.ModelFamily
 import com.antivocale.app.transcription.ModelFamilySupport
@@ -462,6 +465,7 @@ object ModelCatalogJson {
                 listOfNotNull(
                     PlaceholderSlot.SIZE.takeIf { raw.optBoolean("sizePlaceholder", false) },
                     PlaceholderSlot.COUNT.takeIf { raw.optBoolean("countPlaceholder", false) },
+                    PlaceholderSlot.LANGS.takeIf { raw.optBoolean("langsPlaceholder", false) },
                 ),
             )
             else CatalogDisplay.Literal(raw.optString("text", ""))
@@ -488,20 +492,38 @@ object ModelCatalogJson {
  * this order and [CatalogDisplay.Resource] rejects any other order, so an
  * args/placeholder mismatch is unrepresentable in code.
  */
-enum class PlaceholderSlot { SIZE, COUNT }
+enum class PlaceholderSlot { SIZE, COUNT, LANGS }
 
 /**
  * The ONE slot-to-value mapping: the args come back in slot order, reading
  * whatever size and count the caller's scope owns (the catalog entry/variant
  * via CatalogVariantUi; the model-info overlay's own variant, TASK-947).
+ * The LANGS slot (TASK-1409 B1) formats the languages argument: deduped
+ * BASE-language endonyms in declaration order (LanguageNames' native-name
+ * policy, locale-independent, so the mapping stays pure), joined with a
+ * comma. A pack whose codes are script variants of one language (ar, zh,
+ * ja) names the language once, not twelve times.
  */
-internal fun List<PlaceholderSlot>.formatArgs(sizeMB: Long, count: Int): List<Any> =
+internal fun List<PlaceholderSlot>.formatArgs(
+    sizeMB: Long,
+    count: Int,
+    /** The LANGS slot's PREBUILT value (one [formatLanguageListArg] per
+     *  immutable code set; the callers cache it). */
+    langsArg: String,
+): List<Any> =
     map { slot ->
         when (slot) {
             PlaceholderSlot.SIZE -> sizeMB
             PlaceholderSlot.COUNT -> count
+            PlaceholderSlot.LANGS -> langsArg
         }
     }
+
+/** The LANGS slot's value: deduped base-language endonyms, ", "-joined. */
+internal fun List<String>.formatLanguageListArg(): String =
+    map { LanguageTags.primarySubtag(it) }
+        .distinct()
+        .joinToString(", ") { LanguageNames.nativeLanguageName(it) }
 
 /**
  * One way to surface a display string. Built-in entries use [CatalogDisplay.Resource]

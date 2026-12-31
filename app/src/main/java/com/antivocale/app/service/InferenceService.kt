@@ -1949,6 +1949,7 @@ class InferenceService : Service(), TranscriptionListener {
         isMemoryFailure: Boolean,
         isDecodeError: Boolean,
         noSpeech: Boolean,
+        isDownloadOfferError: Boolean,
     ) {
         sendErrorReply(taskId, errorCode, errorMessage)
         forgetRequester(taskId)
@@ -1966,7 +1967,8 @@ class InferenceService : Service(), TranscriptionListener {
             // with the memory-protection state), so errorMessage is final.
             errorMessage,
             isMemoryFailure = isMemoryFailure,
-            noSpeech = noSpeech)
+            noSpeech = noSpeech,
+            isDownloadOfferError = isDownloadOfferError)
     }
 
     // ---- Broadcast Replies ----
@@ -2242,10 +2244,10 @@ class InferenceService : Service(), TranscriptionListener {
         Log.i(TAG, "Updated notification with queue hint: $queuedCount queued")
     }
 
-    private fun showErrorNotification(errorMessage: String, isMemoryFailure: Boolean, noSpeech: Boolean) {
+    private fun showErrorNotification(errorMessage: String, isMemoryFailure: Boolean, noSpeech: Boolean, isDownloadOfferError: Boolean = false) {
         // TASK-625: composition lives in ResultNotificationFactory (both error
         // surfaces and the TEST_SPI simulate op share this one builder).
-        val notification = resultNotificationFactory.errorNotification(errorMessage, isMemoryFailure, noSpeech)
+        val notification = resultNotificationFactory.errorNotification(errorMessage, isMemoryFailure, noSpeech, isDownloadOfferError)
 
         val id = ResultNotificationFactory.nextNotificationId()
         notificationManager.notify(id, notification)

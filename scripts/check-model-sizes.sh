@@ -78,9 +78,11 @@ for m in catalog['models']:
             disp = holder.get(dk, {})
             key = disp.get('resourceKey') if isinstance(disp, dict) else None
             if key and isinstance(key, str):
-                # The same canonical order the app parser derives (size, count).
+                # The same canonical order the app parser derives (size,
+                # count, langs: TASK-1409 B1 added the language-list slot).
                 slots = [s for s, flag in (('size', 'sizePlaceholder'),
-                                           ('count', 'countPlaceholder')) if disp.get(flag)]
+                                           ('count', 'countPlaceholder'),
+                                           ('langs', 'langsPlaceholder')) if disp.get(flag)]
                 if slots:
                     PREFIXED[key] = slots
 # Non-catalog slotted claims (no catalog display declares them): the whistle
@@ -113,16 +115,18 @@ for p in sorted((repo / 'app/src/main/res').glob('values*/strings.xml')):
         if body is None:
             errors.append(f'{p.relative_to(repo)}: {name} missing')
             continue
+        # The kind each slot renders as: size/count are integers, the
+        # TASK-1409 B1 langs slot is the localized language-list string.
+        spec = lambda i, slot: f'%{i + 1}${"d" if slot in ("size", "count") else "s"}'
         stripped = body
-        for i in range(len(slots) + 1):
-            stripped = stripped.replace(f'%{i + 1}$d', '')
         for i, slot in enumerate(slots):
-            if f'%{i + 1}$d' not in body:
-                errors.append(f'{p.relative_to(repo)}: {name} lost the %{i + 1}$d {slot} specifier')
-        stray = f'%{len(slots) + 1}$d'
+            if spec(i, slot) not in body:
+                errors.append(f'{p.relative_to(repo)}: {name} lost the {spec(i, slot)} {slot} specifier')
+            stripped = stripped.replace(spec(i, slot), '')
+        stray = f'%{len(slots) + 1}$'
         if stray in body:
-            errors.append(f'{p.relative_to(repo)}: {name} carries a stray {stray} the catalog '
-                          f'does not declare (renders as a literal "{stray}")')
+            errors.append(f'{p.relative_to(repo)}: {name} carries a stray {stray} specifier the '
+                          f'catalog does not declare (renders as literal text)')
         allowed = DIGIT_ALLOWLIST.get(name, [])
         # ASCII digits only: \d would match a locale's native-digit rendering
         # of an allowlisted literal (fa/hi) and fail a correct translation.

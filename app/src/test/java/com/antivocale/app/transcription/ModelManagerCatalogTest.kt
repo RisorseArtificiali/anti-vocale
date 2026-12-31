@@ -376,4 +376,67 @@ class ModelManagerCatalogTest {
                     context, null, preferencesWithLanguage("pt")))
         }
     }
+
+    // TASK-1409 B1 (A3 item 6.1 closed): the per-run language OVERRIDE joins
+    // the eligibility vocabulary, and any INSTALLED pack's coverage counts.
+
+    @Test
+    fun `a per-run override makes tinyasr eligible when the preference is auto`() {
+        installVariant(BuiltInBackendIds.WHISPER, "sherpa-onnx-whisper-small", "whisper")
+        installTinyAsrPack()
+        kotlinx.coroutines.runBlocking {
+            // Preference auto: ineligible without the override.
+            assertEquals(
+                BuiltInBackendIds.WHISPER,
+                SherpaModelManager.installedFastEntryId(context, null, preferencesWithLanguage("")))
+            // The forced single-run language is covered: the smallest arm
+            // may serve it.
+            assertEquals(
+                BuiltInBackendIds.TINYASR,
+                SherpaModelManager.installedFastEntryId(
+                    context, null, preferencesWithLanguage(""), languageOverride = "it"))
+        }
+    }
+
+    @Test
+    fun `a per-run override excludes tinyasr when it is not covered`() {
+        installVariant(BuiltInBackendIds.WHISPER, "sherpa-onnx-whisper-small", "whisper")
+        installTinyAsrPack()
+        kotlinx.coroutines.runBlocking {
+            // The preference alone would qualify; the override wins and
+            // excludes the arm.
+            assertEquals(
+                BuiltInBackendIds.WHISPER,
+                SherpaModelManager.installedFastEntryId(
+                    context, null, preferencesWithLanguage("pt"), languageOverride = "de"))
+        }
+    }
+
+    @Test
+    fun `any installed pack's coverage qualifies the fast arm`() {
+        installVariant(BuiltInBackendIds.WHISPER, "sherpa-onnx-whisper-small", "whisper")
+        installTinyAsrPack()
+        // A SECOND pack (zh; the default en-es-it-pt does not cover zh).
+        val entry = BundledCatalog.byId(BuiltInBackendIds.TINYASR)!!
+        val zh = entry.variant("zh")!!
+        File(context.filesDir, "tinyasr/${zh.dirName}").let { dir ->
+            dir.mkdirs()
+            com.antivocale.app.data.download.CatalogGunzip.requiredFileNames(zh).forEach { name ->
+                File(dir, name).writeText("mock-model-bytes")
+            }
+        }
+        kotlinx.coroutines.runBlocking {
+            // The base-language rule maps a bare zh pin into the zh pack.
+            assertEquals(
+                BuiltInBackendIds.TINYASR,
+                SherpaModelManager.installedFastEntryId(
+                    context, null, preferencesWithLanguage("zh")))
+            // A language only a NON-installed pack covers does not qualify
+            // (de sits in fr-de, not installed): no silent refusal arm.
+            assertEquals(
+                BuiltInBackendIds.WHISPER,
+                SherpaModelManager.installedFastEntryId(
+                    context, null, preferencesWithLanguage("de")))
+        }
+    }
 }

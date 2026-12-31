@@ -6,6 +6,7 @@ import com.antivocale.app.transcription.BackendDescriptor
 import com.antivocale.app.transcription.BackendRegistry
 import com.antivocale.app.transcription.BuiltInBackendIds
 import com.antivocale.app.transcription.LlmTranscriptionBackend
+import com.antivocale.app.transcription.SherpaModelManager
 import com.antivocale.app.transcription.TranscriptionLanguagePolicy
 import com.antivocale.app.transcription.variantAwareDisplayName
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -75,6 +76,18 @@ class ActiveModelRepository @Inject constructor(
                         records.firstOrNull { it.id == id }
                             ?: return@combine emptySet())
                 }
+                // TASK-1409 B1: TinyASR offers the UNION of its INSTALLED
+                // packs' languages (a pin covered by any installed pack is
+                // servable: the load resolves the covering pack), through
+                // the ONE coverage owner the fast-arm rule shares. Every
+                // other entry keeps the saved-variant derivation. The
+                // coverage walk (a directory stat per pack, ~1-5 ms warm,
+                // tinyasr-active pickers only) runs on the collector's
+                // context by this repository's design: the synchronous
+                // derivations are the contract every picker suite pins
+                // (reviewed trade-off, /simplify round).
+                active.backendId == BuiltInBackendIds.TINYASR ->
+                    SherpaModelManager.tinyasrCoverage(context)
                 else -> TranscriptionLanguagePolicy.offeredLanguages(
                     modelPath = active.modelPath,
                     entry = BundledCatalog.byId(active.backendId),

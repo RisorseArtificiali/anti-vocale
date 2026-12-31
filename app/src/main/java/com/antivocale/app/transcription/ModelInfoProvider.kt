@@ -39,6 +39,23 @@ data class ModelInfo(
 
 object ModelInfoProvider {
 
+    /** TASK-1409 B1: the ONE info row every tinyasr pack dirName shares. */
+    private val tinyasrInfo: ModelInfo by lazy {
+        ModelInfo(
+            architectureType = ArchitectureType.ENCODER_DECODER,
+            recommendedThreads = 2..4,
+            quantizationLevel = "INT4",
+            isArm64Only = false,
+            supportsProgressiveTranscription = false,
+            vadRecommended = false,
+            benchmarkWer = null,
+            relativeSpeed = null,
+            bestFor = R.string.model_info_best_for_tinyasr,
+            bestForPlaceholders = listOf(PlaceholderSlot.SIZE),
+            performanceNotes = R.string.model_info_notes_tinyasr
+        )
+    }
+
     private val infoMap: Map<String, ModelInfo> by lazy {
         // Shared across the storage-dir and the catalog variant dir-names.
         val parakeetInfo = ModelInfo(
@@ -176,25 +193,6 @@ object ModelInfoProvider {
                 performanceNotes = R.string.model_info_notes_whistle
             ))
 
-            // TASK-1409: Telegram's TinyASR (three unpacked files from the
-            // gz pack; every ABI, both flavors).
-            put("tinyasr-en-es-it-pt", ModelInfo(
-                architectureType = ArchitectureType.ENCODER_DECODER,
-                recommendedThreads = 2..4,
-                quantizationLevel = "INT4",
-                isArm64Only = false,
-                supportsProgressiveTranscription = false,
-                vadRecommended = false,
-                benchmarkWer = null,
-                relativeSpeed = null,
-                // Size slot only: the pack's 4 languages sit in the
-                // plural-unsafe band of ru/pl/uk (TASK-948), so no count
-                // slot ships until the plurals audit.
-                bestFor = R.string.model_info_best_for_tinyasr,
-                bestForPlaceholders = listOf(PlaceholderSlot.SIZE),
-                performanceNotes = R.string.model_info_notes_tinyasr
-            ))
-
             // TASK-1161: the Cohere speech2text exec lane. All fourteen
             // per-language variants share one info row: the bundles differ
             // only in the pinned decoder prompt. arm64-only because the
@@ -241,7 +239,7 @@ object ModelInfoProvider {
         }
     }
 
-    fun getInfo(variant: ModelVariant): ModelInfo? = infoMap[variant.dirName]
+    fun getInfo(variant: ModelVariant): ModelInfo? = infoForDirName(variant.dirName)
 
     /**
      * String-keyed seam for the catalog-parity tests: they pin that every
@@ -250,5 +248,16 @@ object ModelInfoProvider {
      * string since TASK-364 moved the audio-limit join onto catalog flags.
      */
     @androidx.annotation.VisibleForTesting
-    fun getInfoByDirName(dirName: String): ModelInfo? = infoMap[dirName]
+    fun getInfoByDirName(dirName: String): ModelInfo? = infoForDirName(dirName)
+
+    private fun infoForDirName(dirName: String): ModelInfo? =
+        infoMap[dirName] ?: tinyasrInfoFor(dirName)
+
+    /**
+     * TASK-1409 B1: every tinyasr PACK dirName (38 of them, the storageDir
+     * prefix) shares ONE info row, resolved by prefix instead of 38 map
+     * rows (the Cohere shared-row precedent).
+     */
+    private fun tinyasrInfoFor(dirName: String): ModelInfo? =
+        if (dirName.startsWith("tinyasr-")) tinyasrInfo else null
 }

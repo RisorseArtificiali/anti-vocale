@@ -220,6 +220,11 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
             every { supportsAudio } returns true
             every { maxChunkDurationSeconds } returns 30
             every { displayName } returns "Whisper"
+            // TASK-1409 B1: the pipeline consults the gate now; a relaxed
+            // mockk fabricates a non-null child mock for the nullable
+            // property (the A2 trap), which would route every decode
+            // through a fabricated gate.
+            every { fileLanguageGate } returns null
         }
         every { backendManager.hasActiveBackend() } returns true
         every { backendManager.getActiveBackend() } returns backend

@@ -184,10 +184,15 @@ benchmark_unsupported_engine,Benchmarking is not supported for this engine,plain
 model_info_best_for_whistle,"Fastest on-device start: %1$d MB, %2$d languages, instant first text",formatted,"keep verbatim: ['%1$d', '%2$d']"
 model_info_notes_whistle,Word accuracy trails Parakeet on Italian; music can transcribe as text (the engine has no music filter),plain,
 tinyasr_name,TinyASR (%1$d MB),formatted,keep verbatim: ['%1$d']
-tinyasr_description,"~%1$dMB • Very fast • English, Spanish, Italian and Portuguese • less accurate than Parakeet",formatted,keep verbatim: ['%1$d']
+tinyasr_variant_title,TinyASR · %1$s,formatted,keep verbatim: ['%1$s']
+tinyasr_variant_description,~%1$d MB pack for %2$s,formatted,"keep verbatim: ['%1$d', '%2$s']"
+tinyasr_pack_not_installed,"TinyASR heard %1$s, but no installed pack covers it. A pack for %1$s (about %2$d MB) can be downloaded from the Models screen.",formatted,"keep verbatim: ['%1$s', '%2$d']"
+error_action_download_pack,Download pack,plain,
+tinyasr_description,"Small and fast: ~%1$d MB per pack, one language group per pack, with languages the other engines do not cover.",formatted,keep verbatim: ['%1$d']
 model_info_best_for_tinyasr,"Light and quick: %1$d MB pack, near-instant load, one language per audio",formatted,keep verbatim: ['%1$d']
-model_info_notes_tinyasr,"Accuracy trails Parakeet; audio in the wrong language comes back empty, so set the language when you know it",plain,
-tinyasr_language_not_available,TinyASR cannot transcribe in %1$s: the installed pack covers %2$s. Pick a covered language or switch engines.,formatted,"keep verbatim: ['%1$s', '%2$s']"
+model_info_notes_tinyasr,"Quality varies by language; where Parakeet covers a language, it is usually the more accurate choice. Audio in the wrong language comes back empty, so set the language when you know it.",plain,
+tinyasr_language_not_available,TinyASR cannot transcribe in %1$s: the installed packs cover %2$s. Pick a covered language or switch engines.,formatted,"keep verbatim: ['%1$s', '%2$s']"
+tinyasr_language_not_available_no_pack,TinyASR cannot transcribe in %1$s: no pack is installed. Download one from the Models screen or switch engines.,formatted,keep verbatim: ['%1$s']
 tinyasr_no_text_check_language,"No text recognized. If the audio is in another language, set it in Settings or switch engines.",plain,
 gigaam_download,Download GigaAM,plain,
 gigaam_downloaded,%1$s downloaded successfully,formatted,keep verbatim: ['%1$s']

@@ -141,11 +141,15 @@ class ResultNotificationFactory(private val context: Context) {
         errorMessage: String,
         memoryAction: Boolean,
         noSpeech: Boolean = false,
+        /** TASK-1409 B1: the TinyASR download-offer shape: the action (and
+         *  the content intent) open the Models screen, where the offered
+         *  pack's card sits. No download is ever automatic. */
+        downloadOffer: Boolean = false,
     ): Notification {
-        val launch = if (memoryAction) {
-            settingsRowPendingIntent(AppNavigation.ROW_KEY_MEMORY_PROTECTION)
-        } else {
-            plainLaunchPendingIntent()
+        val launch = when {
+            downloadOffer -> modelsTabPendingIntent()
+            memoryAction -> settingsRowPendingIntent(AppNavigation.ROW_KEY_MEMORY_PROTECTION)
+            else -> plainLaunchPendingIntent()
         }
         val builder = NotificationCompat.Builder(context, AppNotificationChannel.TRANSCRIPTION_RESULT.id)
             // TASK-1105: the honest title rides the classification boolean,
@@ -161,6 +165,13 @@ class ResultNotificationFactory(private val context: Context) {
             builder.addAction(
                 android.R.drawable.ic_menu_set_as,
                 context.getString(R.string.error_open_memory_protection_setting),
+                launch
+            )
+        }
+        if (downloadOffer) {
+            builder.addAction(
+                android.R.drawable.ic_menu_save,
+                context.getString(R.string.error_action_download_pack),
                 launch
             )
         }

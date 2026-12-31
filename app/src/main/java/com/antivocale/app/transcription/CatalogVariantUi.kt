@@ -7,6 +7,7 @@ import com.antivocale.app.data.catalog.CatalogStringKeys
 import com.antivocale.app.data.catalog.CatalogVariant
 import com.antivocale.app.data.catalog.PlaceholderSlot
 import com.antivocale.app.data.catalog.formatArgs
+import com.antivocale.app.data.catalog.formatLanguageListArg
 
 /**
  * TASK-946: the ONE owner of placeholder rendering policy. A display's slot
@@ -36,7 +37,8 @@ fun CatalogEntry.resourceTitlePair(): Pair<Int, List<Any>>? =
 
 private fun CatalogEntry.displayFormatArgs(display: CatalogDisplay?): List<Any> {
     val slots = (display as? CatalogDisplay.Resource)?.placeholders ?: return emptyList()
-    return slots.formatArgs(defaultVariant.estimatedSizeMB, languages.size)
+    return slots.formatArgs(
+        defaultVariant.estimatedSizeMB, languages.size, languages.formatLanguageListArg())
 }
 
 
@@ -80,16 +82,30 @@ data class CatalogVariantUi(
 ) : ModelVariant {
 
     /**
+     * The LANGS slot's value, computed ONCE per variant (the /simplify
+     * round): the joined endonym list walks ICU per code, and the Models
+     * tab re-reads the args on every recomposition; the codes are
+     * immutable per variant, so the string is too.
+     */
+    private val languageListArg: String =
+        supportedLanguageCodes.toList().formatLanguageListArg()
+
+    /**
      * The variant-scoped members of the placeholder policy: each slot reads
      * the variant's OWN truth (its size; its language set, the narrower
-     * truth a variant can declare).
+     * truth a variant can declare; the LANGS slot the cached endonym
+     * list).
      */
     override val descriptionFormatArgs: List<Any>
-        get() = descriptionPlaceholders.formatArgs(estimatedSizeMB, supportedLanguageCodes.size)
+        get() = descriptionPlaceholders.formatArgs(
+            estimatedSizeMB, supportedLanguageCodes.size,
+            languageListArg)
 
     /** The title twin (an inherited or own title may declare slots). */
     override val titleFormatArgs: List<Any>
-        get() = titlePlaceholders.formatArgs(estimatedSizeMB, supportedLanguageCodes.size)
+        get() = titlePlaceholders.formatArgs(
+            estimatedSizeMB, supportedLanguageCodes.size,
+            languageListArg)
 
 
     companion object {

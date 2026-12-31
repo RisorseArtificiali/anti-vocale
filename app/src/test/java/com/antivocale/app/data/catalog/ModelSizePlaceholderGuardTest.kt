@@ -124,6 +124,9 @@ class ModelSizePlaceholderGuardTest {
         "whistle_description", "cohere_transcribe_description",
         "tinyasr_description",
         "qwen3_asr_title", "whistle_name", "tinyasr_name",
+        // TASK-1409 B1: the per-variant title (langs slot) and the
+        // per-variant description (size + langs).
+        "tinyasr_variant_title", "tinyasr_variant_description",
     )
 
     private fun sizeOf(entryId: String, variantName: String): Long =
@@ -145,11 +148,15 @@ class ModelSizePlaceholderGuardTest {
                 val size = sizeOf(target.entryId, target.variantName)
                 val raw = c.getString(target.res)
                 // One positional specifier per declared slot, none beyond.
+                // TASK-1409 B1: the langs slot renders a STRING list, the
+                // others render integers; the specifier kind follows.
+                fun specAt(i: Int, slot: PlaceholderSlot) =
+                    "%${i + 1}\$" + (if (slot == PlaceholderSlot.LANGS) "s" else "d")
                 target.slots.forEachIndexed { i, slot ->
-                    assertTrue("$tag: ${target.res} lost the %${i + 1}\$d ${slot} specifier: $raw",
-                        raw.contains("%${i + 1}\$d"))
+                    assertTrue("$tag: ${target.res} lost the ${specAt(i, slot)} ${slot} specifier: $raw",
+                        raw.contains(specAt(i, slot)))
                 }
-                val stray = "%${target.slots.size + 1}\$d"
+                val stray = "%${target.slots.size + 1}\$"
                 assertTrue("$tag: ${target.res} carries a stray $stray specifier the catalog " +
                     "does not declare (renders as literal text): $raw", !raw.contains(stray))
                 // fa and friends render the FORMATTED values in the locale's
@@ -157,12 +164,21 @@ class ModelSizePlaceholderGuardTest {
                 // String.format the app renders with.
                 // The shared mapping (TASK-946/947): the test certifies
                 // strings against exactly what production formats with.
-                val args: List<Any> = target.slots.formatArgs(size, target.languages.size)
+                val args: List<Any> = target.slots.formatArgs(
+                    size, target.languages.size, target.languages.formatLanguageListArg())
                 val formatted = c.getString(target.res, *args.toTypedArray())
                 target.slots.forEachIndexed { i, slot ->
-                    val digits = String.format(Locale.forLanguageTag(tag), "%d", args[i])
-                    assertTrue("$tag: ${target.res} formatted without the catalog $slot value " +
-                        "$digits: $formatted", formatted.contains(digits))
+                    // The langs slot's arg is the joined language list; the
+                    // others are integers compared through the locale's own
+                    // digit rendering (the fa note above).
+                    if (slot == PlaceholderSlot.LANGS) {
+                        assertTrue("$tag: ${target.res} formatted without the langs list " +
+                            "${args[i]}: $formatted", formatted.contains(args[i].toString()))
+                    } else {
+                        val digits = String.format(Locale.forLanguageTag(tag), "%d", args[i])
+                        assertTrue("$tag: ${target.res} formatted without the catalog $slot value " +
+                            "$digits: $formatted", formatted.contains(digits))
+                    }
                 }
             }
         }

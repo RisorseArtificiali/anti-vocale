@@ -550,6 +550,20 @@ sealed class TranscriptionException(message: String, cause: Throwable? = null) :
         "TinyASR cannot transcribe in $language (pack covers ${packLanguages.joinToString(",")})")
 
     /**
+     * TASK-1409 B1: the heard (or pinned) language IS covered by the
+     * catalog, but only by a pack variant that is NOT installed. The
+     * payload names that variant and its size so the error message and
+     * the notification's download offer (models tab) can point at it.
+     * No download is ever automatic.
+     */
+    class LanguagePackNotInstalled(
+        val language: String,
+        val variantName: String,
+        val sizeMB: Long,
+    ) : TranscriptionException(
+        "TinyASR heard $language; pack $variantName (~${sizeMB} MB) covers it but is not installed")
+
+    /**
      * TASK-1409: the decode succeeded but produced no words. For this
      * engine an empty result is the signature of a WRONG LANGUAGE (the
      * 1408 spike: Italian audio under language=en returned no text and

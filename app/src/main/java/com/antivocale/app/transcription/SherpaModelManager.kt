@@ -118,17 +118,64 @@ class SherpaModelManager private constructor(val entryId: String) {
             context: android.content.Context,
             excludeBackendId: String?,
             preferences: com.antivocale.app.data.PreferencesManager,
+            /** TASK-1409 B1: the per-run language override; when present it
+             *  IS the language the tinyasr arm would serve, so it wins over
+             *  the preference in the eligibility rule. */
+            languageOverride: String? = null,
         ): String? {
             // ONE preference read for the whole candidate chain (the
             // fastEligible closure captures the raw string; the TinyASR
             // rule resolves it per candidate, pure CPU, no DataStore read).
-            val languagePreference = preferences.transcriptionLanguage.first()
+            val languagePreference = languageOverride
+                ?: preferences.transcriptionLanguage.first()
+            // Loop-invariant: the union of the INSTALLED packs' languages
+            // (TASK-1409 B1: any installed pack counts; the load resolves
+            // the covering one). One walk per fast-arm resolution.
+            val tinyasrCoverage = tinyasrCoverage(context)
             return installedFastEntryId(
                 context, excludeBackendId,
                 fallbackPathFor = { entryId -> preferences.sherpaModelPath(entryId).first() },
                 fastEligible = { entry ->
-                    tinyasrFastArmEligible(entry.id, languagePreference)
+                    tinyasrFastArmEligible(entry.id, languagePreference, tinyasrCoverage)
                 })
+        }
+
+        /**
+         * TASK-1409 B1: the union of the INSTALLED TinyASR packs' catalog
+         * languages (valid dirs only). One directory stat answers the
+         * nothing-installed case (every user without a tinyasr pack).
+         */
+        internal fun tinyasrInstalledLanguages(
+            context: android.content.Context,
+        ): Set<String> {
+            val entry = com.antivocale.app.data.catalog.BundledCatalog
+                .byId(BuiltInBackendIds.TINYASR) ?: return emptySet()
+            val manager = of(BuiltInBackendIds.TINYASR)
+            // runCatching: an unreadable filesDir (a Context double without
+            // one) answers NO coverage, never poisons the collectors that
+            // derive from this on a dispatcher.
+            return runCatching {
+                val storage = manager.getModelStorageDir(context)
+                if (!storage.isDirectory) return@runCatching emptySet<String>()
+                entry.variants
+                    .filter { manager.isValidModelDir(java.io.File(storage, it.dirName)) }
+                    .flatMap { entry.languagesFor(it) }
+                    .toSet()
+            }.getOrDefault(emptySet())
+        }
+
+        /**
+         * TASK-1409 B1 (simplify): the ONE coverage derivation the
+         * eligibility rule and the Settings picker share: the installed
+         * union, else the entry-level list (the single-pack shape this rule
+         * shipped with before the second pack existed).
+         */
+        internal suspend fun tinyasrCoverage(context: android.content.Context): Set<String> {
+            val entry = com.antivocale.app.data.catalog.BundledCatalog
+                .byId(BuiltInBackendIds.TINYASR) ?: return emptySet()
+            return tinyasrInstalledLanguages(context).ifEmpty {
+                TranscriptionLanguagePolicy.offeredLanguages(modelPath = null, entry = entry)
+            }
         }
 
         /**
@@ -145,6 +192,10 @@ class SherpaModelManager private constructor(val entryId: String) {
         internal fun tinyasrFastArmEligible(
             entryId: String,
             languagePreference: String,
+            /** TASK-1409 B1: the INSTALLED packs' coverage. Null (tests,
+             *  callers without a Context) falls back to the entry-level
+             *  list, the single-pack shape this rule shipped with. */
+            installedLanguages: Set<String>? = null,
         ): Boolean {
             if (entryId != BuiltInBackendIds.TINYASR) return true
             // The phone sentinel resolves to no pin here (the resolver has
@@ -153,10 +204,9 @@ class SherpaModelManager private constructor(val entryId: String) {
             val pin = TranscriptionLanguagePolicy.resolveOffline(languagePreference)
             if (pin.isBlank()) return false
             val entry = BundledCatalog.byId(entryId) ?: return false
-            return TinyAsrLanguageChoice.isCovered(
-                pin,
-                TranscriptionLanguagePolicy.offeredLanguages(modelPath = null, entry = entry)
-                    .toList())
+            val coverage = installedLanguages
+                ?: TranscriptionLanguagePolicy.offeredLanguages(modelPath = null, entry = entry)
+            return TinyAsrLanguageChoice.isCovered(pin, coverage.toList())
         }
         private val cache = ConcurrentHashMap<String, SherpaModelManager>()
 

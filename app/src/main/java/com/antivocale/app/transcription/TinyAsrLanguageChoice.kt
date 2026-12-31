@@ -1,5 +1,7 @@
 package com.antivocale.app.transcription
 
+import com.antivocale.app.util.LanguageTags
+
 /**
  * TASK-1409: the ONE pure decision of which language a TinyASR
  * recognition runs in, per the measured design on the task notes
@@ -59,9 +61,41 @@ object TinyAsrLanguageChoice {
      * trim the pin arm applies). TASK-1409 A2 (simplify): the ONE membership
      * rule; the fast-arm eligibility gate and the loader's refusal helper
      * ask here, so a normalization added to one site cannot miss the others.
+     *
+     * TASK-1409 B1: a shared BASE language covers too. The 38 packs declare
+     * script and dialect codes the engine echoes ("zh-Hans", "no-Bokmål",
+     * "sr_latn", "ja-Kana"), while a user's pin and the phone-language
+     * resolution can carry the bare language; an exact code or a shared
+     * base (the part before the first "-" or "_") both count. Declared
+     * residual: a code whose base spelling differs entirely (an ISO 639-3
+     * echo) still misses; the typed refusal then names the pack honestly.
      */
     fun isCovered(code: String, packLanguages: List<String>): Boolean =
-        packLanguages.any { it.equals(code.trim(), ignoreCase = true) }
+        // One pass, hoisted (the /simplify round): exact or shared base.
+        engineCodeFor(code, packLanguages) != null
+
+    /**
+     * The ENGINE's code for a wanted language: the exact code first, else
+     * the first declared code sharing its base language (engine order).
+     * [beginTranscription] needs a code of [isCovered]'s pack list, never
+     * the caller's spelling. The base derivation is the ONE shared
+     * normalization [LanguageTags.primarySubtag] (the ignoreCase compares
+     * make its lowercase identical for every verdict).
+     *
+     * Declared residual: a BARE base code whose pack declares both scripts
+     * picks the FIRST in engine order (pin "zh" -> "zh-Hans" in the zh
+     * pack). The picker offers the full engine codes, so a bare code
+     * arrives only through the phone-language resolution; a script-aware
+     * bare-code picker would need the locale's script, its own follow-up.
+     */
+    internal fun engineCodeFor(code: String, packLanguages: List<String>): String? {
+        val trimmed = code.trim()
+        val base = LanguageTags.primarySubtag(trimmed)
+        return packLanguages.firstOrNull { it.equals(trimmed, ignoreCase = true) }
+            ?: packLanguages.firstOrNull {
+                LanguageTags.primarySubtag(it).equals(base, ignoreCase = true)
+            }
+    }
 
     fun choose(
         pinned: String?,
@@ -74,8 +108,7 @@ object TinyAsrLanguageChoice {
             // requested one); the defensive arm keeps the function total.
             return Decision.NotAvailable(pinned.orEmpty(), packLanguages)
         }
-        fun inPack(code: String): String? =
-            packLanguages.firstOrNull { it.equals(code, ignoreCase = true) }
+        fun inPack(code: String): String? = engineCodeFor(code, packLanguages)
         if (!pinned.isNullOrBlank()) {
             val engineCode = inPack(pinned.trim())
             return if (engineCode != null) Decision.Use(engineCode)

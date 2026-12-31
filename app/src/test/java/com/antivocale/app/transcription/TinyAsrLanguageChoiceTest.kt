@@ -3,6 +3,8 @@ package com.antivocale.app.transcription
 import com.antivocale.app.transcription.TinyAsrLanguageChoice.Decision
 import com.antivocale.app.transcription.TinyAsrLanguageChoice.Verdict
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -115,4 +117,42 @@ class TinyAsrLanguageChoiceTest {
             detectedAmongPack = null)
         assertEquals(Decision.NotAvailable("", emptyList()), d)
     }
+
+    // TASK-1409 B1: base-language coverage. The 38 packs declare script
+    // and dialect codes the engine echoes (zh-Hans, no-Bokmål, sr_latn,
+    // ja-Kana), while a user's pin and the phone-language resolution can
+    // carry the bare language. A shared BASE language covers.
+
+    @Test
+    fun `a bare-code pin covers a script-variant pack code`() {
+        val zhPack = listOf("zh-Hans", "zh-Hant")
+        val d = TinyAsrLanguageChoice.choose(
+            pinned = "zh",
+            packLanguages = zhPack,
+            detectedEveryLanguage = null,
+            detectedAmongPack = null)
+        // The ENGINE's own code wins: beginTranscription needs a code of
+        // languages(), not the caller's spelling.
+        assertEquals(Decision.Use("zh-Hans"), d)
+    }
+
+    @Test
+    fun `isCovered matches the base language either way`() {
+        assertTrue(TinyAsrLanguageChoice.isCovered("zh", listOf("zh-Hans", "zh-Hant")))
+        assertTrue(TinyAsrLanguageChoice.isCovered("sr", listOf("bg", "sr_latn", "hr")))
+        assertTrue(TinyAsrLanguageChoice.isCovered("ja-Kana", listOf("ja", "ja-Hira")))
+        assertFalse(TinyAsrLanguageChoice.isCovered("zh", listOf("en", "es", "it", "pt")))
+    }
+
+    @Test
+    fun `a heard base code maps into the pack's engine code`() {
+        val d = TinyAsrLanguageChoice.choose(
+            pinned = null,
+            packLanguages = zhPack(),
+            detectedEveryLanguage = Verdict("zh-Hans", 0.95f),
+            detectedAmongPack = null)
+        assertEquals(Decision.Use("zh-Hans"), d)
+    }
+
+    private fun zhPack() = listOf("zh-Hans", "zh-Hant")
 }

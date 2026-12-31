@@ -168,7 +168,18 @@ internal fun variantAwareDisplayName(
     val variant = entry.variants.firstOrNull { it.dirName == dirName } ?: return family
     val variantUi = CatalogVariantUi.of(entry.id, variant.name)
     val variantTitle = context.variantTitle(variantUi)
-    return if (variantTitle.contains(family, ignoreCase = true)) variantTitle else "$family $variantTitle"
+    // TASK-1409 B1: a variant title that already LEADS with the family's
+    // name must not be prefixed with the family label again, but only when
+    // the family label's parenthetical is a SIZE note ("TinyASR (37 MB)"),
+    // never when it qualifies the engine ("Gemma (LiteRT-LM)", whose
+    // qualifier must survive the composition).
+    val familyName = family.substringBefore(" (").trim()
+    val parentheticalIsSize = family.substringAfter(" (", "")
+        .let { it.isNotEmpty() && it.first().isDigit() }
+    return if (variantTitle.contains(family, ignoreCase = true) ||
+        (parentheticalIsSize && familyName.isNotBlank() &&
+            variantTitle.startsWith(familyName, ignoreCase = true))
+    ) variantTitle else "$family $variantTitle"
 }
 
 /**
