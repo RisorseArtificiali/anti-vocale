@@ -2569,6 +2569,47 @@ class TranscriptionOrchestrator @Inject constructor(
         return variantDrift
     }
 
+    /**
+     * TASK-1125 slice 5: the address pass's model lane, the production
+     * adapter from the app's Gemma route to the address engine's
+     * [AddressModel] seam. It is the SAME bracket the punctuation and
+     * summary passes ride, in the same order: the no-Gemma gate (a failed
+     * Result naming the missing model, the op's own ask_probe wording), the
+     * [ensureBackendLoaded] backend swap (which unloads a resident ASR
+     * backend first, so the two engines are never resident together), and
+     * the active backend handed out as the seam, a method reference over
+     * [TranscriptionBackend.generateText]. LOADING STAYS OUTSIDE the pass
+     * budget exactly as for those passes: their [LlmBudget.PassClock] is
+     * created after the swap, so the wall wraps only the generation, and
+     * this method does not sit under any budget at all (the caller
+     * measures the two phases separately, which is why the debug probe
+     * reports loadMs and generationMs apart). RELEASE is the passes' own
+     * policy: the LLM stays resident after the call and the idle keep-alive
+     * owns its unload (the next request's backend swap unloads it first,
+     * the designed recovery).
+     *
+     * Mutual exclusion: generations on the engine serialize on LlmManager's
+     * conversationMutex, the mechanism every pass shares. An IN-PIPELINE
+     * caller (a future wiring inside processRequest, after the transcript
+     * is complete) rides the request queue's serialization like the passes;
+     * an OUT-OF-BAND caller (the debug probe) must gate itself on
+     * InferenceService's isTranscribing BEFORE calling, because the swap
+     * below would pull a resident engine out from under a running
+     * transcription. Disclosed residual of that gate: it is check-then-act,
+     * so a request starting inside the window unloads the probe's model
+     * mid-pass; the probe degrades to the engine's MODEL_FAILED outcome
+     * while the request itself re-ensures its own backend per request and
+     * is never corrupted.
+     */
+    suspend fun activeAddressModel(context: Context): Result<AddressModel> = runCatching {
+        if (preferencesManager.modelPath.first().isNullOrBlank()) {
+            error("no Gemma model configured (set key=model_path or op=get paths.llm reports the current one)")
+        }
+        ensureBackendLoaded(context, LlmTranscriptionBackend.BACKEND_ID).getOrThrow()
+        val llm = backendManager.getActiveBackend() ?: error("LLM backend not active after load")
+        AddressModel { prompt -> llm.generateText(prompt) }
+    }.onFailureRethrowingCancel()
+
     private suspend fun ensureBackendLoaded(
         context: Context,
         backendOverride: String? = null,

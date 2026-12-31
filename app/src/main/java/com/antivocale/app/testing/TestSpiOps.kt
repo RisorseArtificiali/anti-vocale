@@ -9,6 +9,10 @@ import com.antivocale.app.data.ExternalModelImporter
 import com.antivocale.app.data.ExternalModelStore
 import com.antivocale.app.data.ModelFamily
 import com.antivocale.app.data.local.toLogEntry
+import com.antivocale.app.entities.ExtractionContext
+import com.antivocale.app.entities.TranscriptEntityExtractor
+import com.antivocale.app.transcription.AddressExtractionEngine
+import com.antivocale.app.transcription.AddressModel
 import com.antivocale.app.transcription.ModelFamilySupport
 import com.antivocale.app.data.PreferencesManager
 import com.antivocale.app.data.SettingsBackupTransfer
@@ -176,6 +180,15 @@ internal class TestSpiOps(
      * the shared unit fakes keeps the arm's pre-1378 shape (the same
      * null-under-fakes story as the params above). */
     private val llmLaneRetirement: com.antivocale.app.receiver.RetiredModelCleanup.LlmLaneRetirement? = null,
+    /** TASK-1125 slice 5: op=address_probe's model lane, the orchestrator's
+     * own [com.antivocale.app.transcription.AddressModel] adapter (the SAME
+     * load bracket the punctuation and summary passes ride; loading outside
+     * the pass budget, engine left resident after). A suspend-lambda seam,
+     * not the orchestrator itself: the JVM suite fakes the lane without
+     * constructing the orchestrator. Null under the shared unit fakes
+     * answers the not-wired error envelope (the same story as the params
+     * above). */
+    private val addressModelLoader: (suspend (android.content.Context) -> Result<AddressModel>)? = null,
 ) {
     /** TASK-974: the record_delete op runs the shared delete semantics over
      *  the same store+preferences pair every other op uses. */
@@ -252,6 +265,8 @@ internal class TestSpiOps(
             OP_RETIRED_MODEL_CHOOSE -> retiredModelChoose(value)
             OP_EMBED_FILE -> embedFile(value)
             OP_TEXT_LINKS -> textLinks(value, entry, locales)
+            OP_ADDRESS_PROBE -> addressProbe(value, entry, locales)
+            OP_ADDRESS_PROBE_STATE -> addressProbeStateOp()
             OP_TOAST_READ -> toastRead()
             OP_SHARE_URI_SHAPE -> shareUriShape()
             OP_DIALOG -> dialogOp(value, entry)
@@ -3558,6 +3573,194 @@ internal class TestSpiOps(
         requireContext(op).resources.getResourceEntryName(res)
 
     /**
+     * TASK-1125 slice 5 (criterion 4's device leg): op=address_probe runs
+     * the address engine with the REAL Gemma on the async dispatch lane
+     * (the TASK-1175 fire-and-ack shape; a model load plus a generation
+     * cannot live inside the broadcast window). value = the transcript
+     * text, entry = the reference instant in epoch millis (the same
+     * convention as text_links; OPTIONAL here, absent = the moment the
+     * async run starts, and the reply reports the instant actually used
+     * so a relative-day rerun is reproducible), locales = the existing
+     * text_links extra reused as the GRAMMAR language hint (the first
+     * tag; absent or blank = "it", the only shipped grammar). The run is
+     * the grammar first, then the engine over the orchestrator's own
+     * AddressModel adapter (loading outside the pass budget, the same
+     * bracket the punctuation and summary passes ride); the reply lands
+     * as the outcome line on the SPI channel and as op=address_probe_state.
+     * Guards, all BEFORE the slot so a refused dispatch changes nothing:
+     * usage, entry parse, the input cap, locale-tag validation, the lane
+     * wired, a Context, Gemma configured (the ask_probe wording family),
+     * no transcription running and no benchmark running (the
+     * mutual-exclusion declaration: the adapter's backend swap would pull
+     * a resident engine out from under a live decode; see the orchestrator
+     * adapter's KDoc for the check-then-act residual).
+     */
+    private suspend fun addressProbe(text: String?, entry: String?, localesExtra: String?): String {
+        if (text.isNullOrBlank()) {
+            throw IllegalArgumentException(
+                "usage: op=address_probe value=<text> [entry=<reference time epoch millis>] " +
+                    "[locales=<comma separated BCP 47 tags, the grammar language hint; default it]")
+        }
+        val referenceMillis = if (entry.isNullOrBlank()) {
+            null
+        } else {
+            entry.toLongOrNull()
+                ?: throw IllegalArgumentException(
+                    "entry must be reference-time epoch millis, got '$entry'")
+        }
+        if (text.length > TEXT_LINKS_INPUT_CAP) {
+            throw IllegalArgumentException(
+                "text is ${text.length} chars; address_probe accepts at most $TEXT_LINKS_INPUT_CAP")
+        }
+        // The same parser and the same refusal as text_links: an invalid
+        // tag answers the error envelope naming it, never a silent
+        // fallback, so a measurement knows which grammar ran.
+        val languageTag = if (!localesExtra.isNullOrBlank()) {
+            // parseLocalesExtra either throws naming the invalid tag or
+            // returns a list with at least one parsed locale, so get(0)
+            // needs no fallback: the ONLY default is the absent-extra arm.
+            parseLocalesExtra(localesExtra).get(0).toLanguageTag()
+        } else {
+            "it"
+        }
+        val loader = addressModelLoader
+            ?: throw IllegalArgumentException(
+                "address model lane not wired (debug receiver passes the orchestrator's adapter)")
+        val context = requireContext(OP_ADDRESS_PROBE)
+        if (preferences.modelPath.first().isNullOrBlank()) {
+            throw IllegalArgumentException(
+                "no Gemma model configured (the address probe needs the Gemma engine; " +
+                    "set key=model_path or op=get paths.llm reports the current one)")
+        }
+        if (com.antivocale.app.service.InferenceService.isTranscribing.value) {
+            throw IllegalStateException(
+                "a transcription is running; wait for it to finish " +
+                    "(the probe swaps the active backend to Gemma)")
+        }
+        // The benchmark decodes on the SAME shared backend singletons
+        // without setting isTranscribing (code review's cross-op finding):
+        // the probe's swap would unload its engine mid-measurement, so a
+        // running benchmark refuses the dispatch too, the backup lane's
+        // cross-op slot class. Null under the shared unit fakes (the
+        // benchmarkCoordinator param story).
+        benchmarkCoordinator?.let { coordinator ->
+            if (coordinator.state.value is com.antivocale.app.benchmark.BenchmarkState.Running) {
+                throw IllegalStateException(
+                    "a benchmark is running (poll op=benchmark_state; " +
+                        "the probe would unload its engine mid-measurement)")
+            }
+        }
+        return dispatchAddressProbeAsync {
+            // The run-start moment only when the caller passed none (a
+            // debug-tool clock read inside the async body; the pure core
+            // stays clock-free).
+            val reference = referenceMillis ?: System.currentTimeMillis()
+            val loadStart = System.nanoTime()
+            val loaded = loader(context).getOrElse { e ->
+                // A failed load never enters the engine: an error reply
+                // with NO outcome field (the outcome names the ENGINE's
+                // typed arms; the engine has not run).
+                return@dispatchAddressProbeAsync JSONObject()
+                    .put("op", OP_ADDRESS_PROBE)
+                    .put("error", "model load failed: ${e.message ?: e.javaClass.simpleName}")
+            }
+            val loadMs = (System.nanoTime() - loadStart) / 1_000_000L
+            // The timing and raw-capture seam: the wrapper sits at the
+            // AddressModel boundary, so generationMs measures exactly the
+            // generate calls (the engine's parsing is excluded) and the
+            // raw response is what the model really said, including the
+            // lines the substring gate then dropped as hallucinations.
+            // The engine itself, its prompt and its budget are untouched.
+            var generationNanos = 0L
+            val rawResponses = mutableListOf<String>()
+            val timedModel = AddressModel { prompt ->
+                val start = System.nanoTime()
+                val result = loaded.generateText(prompt)
+                generationNanos += System.nanoTime() - start
+                result.onSuccess { rawResponses += it }
+                result
+            }
+            val zone = java.time.ZoneId.systemDefault()
+            val grammarEntities = TranscriptEntityExtractor.withShippedGrammars()
+                .extract(text, ExtractionContext(reference, zone), languageTag)
+            val result = AddressExtractionEngine(timedModel).extract(text, grammarEntities)
+            val entities = JSONArray()
+            for (entity in result.entities) {
+                entities.put(
+                    JSONObject().put("type", entity.type.name)
+                        .put("start", entity.start)
+                        .put("end", entity.end)
+                        .put("coveredText", entity.coveredText))
+            }
+            val raw = rawResponses.joinToString("\n")
+            JSONObject()
+                .put("op", OP_ADDRESS_PROBE)
+                .put("outcome", result.outcome.name)
+                .put("entityCount", result.entities.size)
+                .put("entities", entities)
+                .put("rawModelResponse", raw.take(ADDRESS_PROBE_RAW_CAP))
+                .put("rawTruncated", raw.length > ADDRESS_PROBE_RAW_CAP)
+                .put("loadMs", loadMs)
+                .put("generationMs", generationNanos / 1_000_000L)
+                .put("language", languageTag)
+                // Offset form, not ZonedDateTime.toString(): the bracketed
+                // zone id breaks strict ISO parsers (text_links' rule, the
+                // comment at its own referenceTime site).
+                .put("referenceTime",
+                    java.time.Instant.ofEpochMilli(reference).atZone(zone)
+                        .toOffsetDateTime().toString())
+        }
+    }
+
+    /**
+     * The probe's async lane, the dispatchBackupAsync shape over its OWN
+     * slot and state (a probe is not a backup: the two lanes never block
+     * each other). One op, so the frame carries no kind field.
+     */
+    private suspend fun dispatchAddressProbeAsync(run: suspend () -> JSONObject): String {
+        val scope = asyncImportScope ?: return run().toString()
+        if (!addressProbeInFlight.compareAndSet(false, true)) {
+            throw IllegalArgumentException(
+                "an address probe is already running (poll op=$OP_ADDRESS_PROBE_STATE for its outcome)")
+        }
+        addressProbeState.set(addressProbeFrame(running = true).toString())
+        val job = scope.launch {
+            try {
+                val reply = run()
+                // Outcome line BEFORE the final frame flip (the backup
+                // lane's happens-before rule for a poller).
+                asyncImportOutcome(reply.toString())
+                addressProbeState.set(
+                    addressProbeFrame(running = false, base = reply).toString())
+            } catch (e: CancellationException) {
+                addressProbeState.set(
+                    addressProbeFrame(running = false, error = "cancelled").toString())
+                throw e
+            } catch (t: Throwable) {
+                addressProbeState.set(
+                    addressProbeFrame(running = false,
+                        error = t.message ?: t.javaClass.simpleName).toString())
+            }
+        }
+        job.invokeOnCompletion { addressProbeInFlight.set(false) }
+        addressProbeJob = job
+        return ack(OP_ADDRESS_PROBE) { put("dispatched", true) }
+    }
+
+    /** The state frame over an optional reply body (backupStateFrame's shape). */
+    private fun addressProbeFrame(
+        running: Boolean,
+        error: String? = null,
+        base: JSONObject = JSONObject(),
+    ): JSONObject = base
+        .put("op", OP_ADDRESS_PROBE_STATE)
+        .put("running", running)
+        .put("everRan", true)
+        .apply { error?.let { put("error", it) } }
+
+    private fun addressProbeStateOp(): String = addressProbeState.get()
+
+    /**
      * TASK-625 trial tool: posts the production memory-failure error
      * notification (the exact ResultNotificationFactory builder both error
      * surfaces use) so the Open-setting action can be exercised on device
@@ -3914,8 +4117,8 @@ internal class TestSpiOps(
             "usage",
             "am broadcast -n com.antivocale.app.debug/com.antivocale.app.receiver.TestSpiReceiver " +
                 "-a com.antivocale.app.TEST_SPI --es op=<${OPS.joinToString("|")}> " +
-                "[--es key=<setKey> --es value=<newValue>] [--es entry=<catalogId> (sherpa_path/model_download/clear_orphaned) or <epoch-millis> reference time (text_links)] " +
-                "[--es locales=<comma separated BCP 47 tags> (text_links locale hint; absent or blank = device locales)] " +
+                "[--es key=<setKey> --es value=<newValue>] [--es entry=<catalogId> (sherpa_path/model_download/clear_orphaned) or <epoch-millis> reference time (text_links, address_probe)] " +
+                "[--es locales=<comma separated BCP 47 tags> (text_links locale hint; absent or blank = device locales; address_probe grammar language, default it)] " +
                 "[--es url=<entry-or-repo url> (import only)] [--es family=<ModelFamily> (import only, optional override)] "
             + "[--es model_type=<subtype> (import only, CTC: nemo_ctc/zipformer_ctc/omnilingual_ctc/paraformer)]")
         .put(
@@ -4101,6 +4304,34 @@ internal class TestSpiOps(
          *  reset can join an orphan a failed test left mid-flight. */
         @Volatile private var backupJob: kotlinx.coroutines.Job? = null
 
+        /** TASK-1125 slice 5: the address probe's one-slot state, the
+         *  backupOpState shape over its own lane (COMPANION for the same
+         *  reason: the receiver builds a fresh TestSpiOps per broadcast). */
+        private val ADDRESS_PROBE_STATE_INITIAL_FRAME =
+            """{"op":"address_probe_state","running":false,"everRan":false}"""
+        private val addressProbeState = java.util.concurrent.atomic.AtomicReference(
+            ADDRESS_PROBE_STATE_INITIAL_FRAME)
+
+        /** The probe slot's atomic acquire (the backupOpInFlight pattern). */
+        private val addressProbeInFlight = AtomicBoolean(false)
+
+        /** The dispatched Job (the backupJob pattern), for the test reset. */
+        @Volatile private var addressProbeJob: kotlinx.coroutines.Job? = null
+
+        /** Test isolation, the resetBackupStateForTest pattern. */
+        internal fun resetAddressProbeStateForTest() {
+            kotlinx.coroutines.runBlocking { addressProbeJob?.cancelAndJoin() }
+            addressProbeJob = null
+            addressProbeState.set(ADDRESS_PROBE_STATE_INITIAL_FRAME)
+            addressProbeInFlight.set(false)
+        }
+
+        /** TASK-1125 slice 5: the raw model response cap in the probe's
+         *  reply (the binder discipline; a repetition-loop answer is the
+         *  TASK-506 class, and the raw text exists to eyeball dropped
+         *  hallucinations, not to carry the whole model stream). */
+        internal const val ADDRESS_PROBE_RAW_CAP = 4096
+
         /** Test isolation for the JVM async-lane suites (the
          *  TourStepState.resetForTest precedent; decodeProbeState needs no
          *  reset because only device runs touch it). Cancel-and-JOIN so an
@@ -4130,6 +4361,11 @@ internal class TestSpiOps(
         const val OP_ASK_PROBE = "ask_probe"
         const val OP_EMBED_FILE = "embed_file"
         const val OP_TEXT_LINKS = "text_links"
+        /** TASK-1125 slice 5: the address engine on a REAL Gemma (the
+         *  criterion 4 device leg); async, poll op=address_probe_state. */
+        const val OP_ADDRESS_PROBE = "address_probe"
+        /** TASK-1125 slice 5: the address probe's one-slot state read. */
+        const val OP_ADDRESS_PROBE_STATE = "address_probe_state"
         /** TASK-1159 slice E: no extras; the last user-visible toast's
          *  message, read back from the recording ToastCompat keeps in debug
          *  builds (see [toastRead] for the envelope and the snackbar
@@ -4185,7 +4421,7 @@ internal class TestSpiOps(
          * both are intercepted receiver-side before handle() runs, so they
          * live in the receiver's own table.
          */
-        val OPS = listOf(OP_GET, OP_SET, OP_RECORDS, OP_RECORD_DELETE, OP_IDENTITY_CACHE, OP_IMPORT, OP_IMPORT_STATE, OP_IMPORT_CANCEL, OP_IMPORT_RETRY, OP_NOTIFY_MEMORY_ERROR, OP_CLIPBOARD, OP_NOTIFICATIONS, OP_RAM_TIER, OP_MODELS_STATE, OP_UNLOAD, OP_VOICE_NOTE_STATE, OP_MODEL_DOWNLOAD, OP_CLEAR_ORPHANED, OP_BUNDLE_EXPORT, OP_BUNDLE_IMPORT, OP_MODEL_PRESENT, OP_BACKUP_EXPORT, OP_BACKUP_IMPORT, OP_BACKUP_STATE, OP_SEARCH, OP_LOG, OP_LOG_READ, OP_LOG_DELETE, OP_VOICE_NOTE_WATERMARK_RESET, OP_VOICE_NOTE_SIMULATE, OP_NOTIFY_TEXT, OP_NOTIFY_ROW, OP_BUBBLE_SPIKE, OP_DECODE_PROBE, OP_DECODE_PROBE2, OP_DECODE_PROBE2_STATE, OP_SESSION_STATE, OP_SESSION_RESUME, OP_SESSION_PAUSE, OP_SESSION_CANCEL, OP_TRANSCRIBE_FILE, OP_RETRANSCRIBE, OP_ASK_PROBE, OP_AUTO_COPY_STATE, OP_RETIRED_MODEL_STATE, OP_RETIRED_MODEL_CHOOSE, OP_EMBED_FILE, OP_WORD_TAP, OP_PLAYBACK_TOGGLE, OP_PLAYBACK_STATE, OP_PLAYBACK_STOP, OP_BENCHMARK, OP_BENCHMARK_STATE, OP_BENCHMARK_CANCEL, OP_TEXT_LINKS, OP_TOAST_READ, OP_SHARE_URI_SHAPE, OP_DIALOG, OP_TOUR, OP_REVISION_PLANT, OP_REVISION_STATE, OP_HELP)
+        val OPS = listOf(OP_GET, OP_SET, OP_RECORDS, OP_RECORD_DELETE, OP_IDENTITY_CACHE, OP_IMPORT, OP_IMPORT_STATE, OP_IMPORT_CANCEL, OP_IMPORT_RETRY, OP_NOTIFY_MEMORY_ERROR, OP_CLIPBOARD, OP_NOTIFICATIONS, OP_RAM_TIER, OP_MODELS_STATE, OP_UNLOAD, OP_VOICE_NOTE_STATE, OP_MODEL_DOWNLOAD, OP_CLEAR_ORPHANED, OP_BUNDLE_EXPORT, OP_BUNDLE_IMPORT, OP_MODEL_PRESENT, OP_BACKUP_EXPORT, OP_BACKUP_IMPORT, OP_BACKUP_STATE, OP_SEARCH, OP_LOG, OP_LOG_READ, OP_LOG_DELETE, OP_VOICE_NOTE_WATERMARK_RESET, OP_VOICE_NOTE_SIMULATE, OP_NOTIFY_TEXT, OP_NOTIFY_ROW, OP_BUBBLE_SPIKE, OP_DECODE_PROBE, OP_DECODE_PROBE2, OP_DECODE_PROBE2_STATE, OP_SESSION_STATE, OP_SESSION_RESUME, OP_SESSION_PAUSE, OP_SESSION_CANCEL, OP_TRANSCRIBE_FILE, OP_RETRANSCRIBE, OP_ASK_PROBE, OP_AUTO_COPY_STATE, OP_RETIRED_MODEL_STATE, OP_RETIRED_MODEL_CHOOSE, OP_EMBED_FILE, OP_WORD_TAP, OP_PLAYBACK_TOGGLE, OP_PLAYBACK_STATE, OP_PLAYBACK_STOP, OP_BENCHMARK, OP_BENCHMARK_STATE, OP_BENCHMARK_CANCEL, OP_TEXT_LINKS, OP_ADDRESS_PROBE, OP_ADDRESS_PROBE_STATE, OP_TOAST_READ, OP_SHARE_URI_SHAPE, OP_DIALOG, OP_TOUR, OP_REVISION_PLANT, OP_REVISION_STATE, OP_HELP)
         /** clipboard op cap: keeps the result string far under the binder limit (TASK-506 class). */
         const val CLIPBOARD_TEXT_CAP = 64 * 1024
 

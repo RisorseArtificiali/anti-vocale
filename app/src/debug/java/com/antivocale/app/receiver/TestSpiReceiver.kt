@@ -97,6 +97,12 @@ class TestSpiReceiver : BroadcastReceiver() {
     @Inject
     lateinit var shareShortcutManager: com.antivocale.app.data.ShareShortcutManager
 
+    // TASK-1125 slice 5: op=address_probe's model lane, the orchestrator's
+    // own adapter (the SAME load bracket the punctuation and summary
+    // passes ride; no second owner of the Gemma engine).
+    @Inject
+    lateinit var transcriptionOrchestrator: com.antivocale.app.transcription.TranscriptionOrchestrator
+
     companion object {
         /** TASK-984: single-sourced in TestSpiOps (the async import arm in
          *  main logs on the same channel; a twin literal there could drift
@@ -484,9 +490,11 @@ class TestSpiReceiver : BroadcastReceiver() {
             // TASK-912: the benchmark op too (a slow model's run).
             // TASK-1175: the backup ops too (a marathon history export
             // or a huge archive import; poll op=backup_state).
+            // TASK-1125 slice 5: address_probe too (a Gemma load plus a
+            // generation; poll op=address_probe_state).
             if (op == TestSpiOps.OP_IMPORT || op == TestSpiOps.OP_DECODE_PROBE2 ||
                 op == TestSpiOps.OP_BENCHMARK || op == TestSpiOps.OP_BACKUP_EXPORT ||
-                op == TestSpiOps.OP_BACKUP_IMPORT) {
+                op == TestSpiOps.OP_BACKUP_IMPORT || op == TestSpiOps.OP_ADDRESS_PROBE) {
                 CoroutineScope(appScope.coroutineContext + Dispatchers.IO)
             } else {
                 null
@@ -511,7 +519,11 @@ class TestSpiReceiver : BroadcastReceiver() {
             // holder, built from the same singletons the confirm activity
             // injects, so the op's free matches the dialog's Delete.
             llmLaneRetirement = com.antivocale.app.receiver.RetiredModelCleanup.LlmLaneRetirement(
-                modelActivator, shareTargetManager, shareShortcutManager))
+                modelActivator, shareTargetManager, shareShortcutManager),
+            // TASK-1125 slice 5: the address probe's model lane, the
+            // orchestrator's own adapter over the SAME Gemma route the
+            // punctuation and summary passes ride.
+            addressModelLoader = { ctx -> transcriptionOrchestrator.activeAddressModel(ctx) })
         val key = intent.getStringExtra(EXTRA_KEY)
         val value = intent.getStringExtra(EXTRA_VALUE)
         val entry = intent.getStringExtra(EXTRA_ENTRY)
