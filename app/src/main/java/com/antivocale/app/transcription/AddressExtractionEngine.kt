@@ -1,5 +1,6 @@
 package com.antivocale.app.transcription
 
+import com.antivocale.app.entities.CrossEngineRegex
 import com.antivocale.app.entities.ExtractedEntity
 import com.antivocale.app.entities.EntityType
 import com.antivocale.app.entities.TranscriptEntityExtractor
@@ -124,10 +125,12 @@ class AddressExtractionEngine(
 
         private fun prompt(transcript: String): String = ChunkPromptPolicy.finalPrompt(INSTRUCTION, transcript)
 
-        /** A leading bullet or "N." / "N)" numbering plus whitespace: the model's list formatting, not address text. */
-        private val LIST_MARKER = Regex("""^(?:[-*\u2022]|\d{1,3}[.)])\s+""")
+        /** A leading bullet or "N." / "N)" numbering plus whitespace: the model's list formatting, not address text.
+         *  The digits are pinned to [0-9] and the whitespace to CrossEngineRegex.WS so the class is the
+         *  same on the JVM and on Android's ICU engine. */
+        private val LIST_MARKER = Regex("""^(?:[-*\u2022]|${CrossEngineRegex.ASCII_DIGIT}{1,3}[.)])${CrossEngineRegex.WS}+""")
 
-        private val TOKEN_SPLIT = Regex("""\s+""")
+        private val TOKEN_SPLIT = Regex("""${CrossEngineRegex.WS}+""")
 
         /** The trimmed, marker-stripped, deduplicated candidate lines of a model response, in order.
          *  A line without any letter or digit (a bullet whose address is missing, a stray dash) is
@@ -144,20 +147,23 @@ class AddressExtractionEngine(
         /**
          * The transcript interval of the FIRST occurrence of [candidate],
          * tolerating case and whitespace-run differences, or null when the
-         * candidate is not in the transcript. The pattern escapes the
-         * candidate's tokens and joins them with \s+ under the inline
-         * "(?iu)" flags (UNICODE_CASE is mandatory: Kotlin's RegexOption
-         * IGNORE_CASE is ASCII-only and would stop folding accented Italian,
-         * the slice-1 lesson), so the match lands directly on the ORIGINAL
-         * transcript and the interval is transcript-native with no index
-         * mapping. A hit that starts or ends inside a word (a "via Roma"
-         * inside "travia Roma") is rejected by the letter-or-digit boundary
-         * check.
+         * candidate is not in the transcript. Each token goes through
+         * [CrossEngineRegex.ci] (metacharacters escaped, every accented
+         * letter spelled as its lowercase/uppercase pair) and the tokens are
+         * joined with the pinned whitespace class, under the ONE inline
+         * flag (?i). No flag carries Unicode behavior: Android's ICU engine
+         * throws on the U inline flag, and its lowercase u is a no-op there,
+         * so a flag-carried fold would either crash the device or diverge
+         * from the JVM battery (the tranche 5b lesson). The match lands
+         * directly on the ORIGINAL transcript and the interval is
+         * transcript-native with no index mapping. A hit that starts or ends
+         * inside a word (a "via Roma" inside "travia Roma") is rejected by
+         * the letter-or-digit boundary check.
          */
         private fun transcriptSpanOf(transcript: String, candidate: String): Pair<Int, Int>? {
             val tokens = TOKEN_SPLIT.split(candidate.trim()).filter { it.isNotEmpty() }
             if (tokens.isEmpty()) return null
-            val pattern = Regex("(?iu)" + tokens.joinToString("\\s+") { Regex.escape(it) })
+            val pattern = Regex("(?i)" + tokens.joinToString("${CrossEngineRegex.WS}+") { CrossEngineRegex.ci(it) })
             var at = 0
             while (true) {
                 val match = pattern.find(transcript, at) ?: return null

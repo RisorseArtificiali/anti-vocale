@@ -77,6 +77,20 @@ class AddressExtractionEngineTest {
     }
 
     @Test
+    fun `an accented-case candidate is admitted with the transcript's own text`() = runTest {
+        // The tranche 5b pin: case tolerance is spelled into the pattern
+        // (a lowercase/uppercase pair per accented letter, no fold flag,
+        // which Android's ICU engine rejects on the U form), so a candidate
+        // that capitalizes the accent still matches, and the covered text
+        // stays the transcript's own.
+        val transcript = "ci vediamo in via Niccolò Tartaglia 7 al massimo"
+        val model = FakeModel { Result.success("VIA NICCOLÒ TARTAGLIA 7") }
+        val result = engine(model).extract(transcript, emptyList())
+        assertEquals(AddressPassOutcome.COMPLETED, result.outcome)
+        assertEquals("via Niccolò Tartaglia 7", result.entities.single().coveredText)
+    }
+
+    @Test
     fun `a whitespace-run difference keeps the transcript's span`() = runTest {
         val transcript = "arrivo in via   verdi 8 verso le sette"
         val model = FakeModel { Result.success("via verdi 8") }

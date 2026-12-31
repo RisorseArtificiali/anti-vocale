@@ -16,37 +16,56 @@ package com.antivocale.app.entities
  */
 object ItalianContactGrammar {
 
+    // The cross-engine constructs come from CrossEngineRegex (see its KDoc):
+    // no flag carries Unicode behavior, so the JVM battery and the device
+    // see the same classes (tranche 5b).
+    private const val WSTART = CrossEngineRegex.WORD_START
+    private const val WS = CrossEngineRegex.WS
+    private const val WS_CHARS = CrossEngineRegex.WS_CHARS
+    private const val WORD_CHARS = CrossEngineRegex.WORD_CHARS
+    private const val ASCII_DIGIT = CrossEngineRegex.ASCII_DIGIT
+
+    // The spoken country prefix, its accented capital spelled by ci() like
+    // every other accented literal (the fold rule's ONE owner).
+    private val PIU = CrossEngineRegex.ci("più")
+
     // Written phone: digit groups (2 to 7 digits) separated by spaces, dots or
     // dashes, or one long run, optionally under a written +39/0039 prefix.
+    // The digits are pinned to ASCII_DIGIT (this pattern never carried a
+    // Unicode flag, and the dialing path cannot use non-ASCII digits).
     // Generous on purpose: the digit-count, first-digit and word-boundary
     // validation below is the real gate (9..13 national digits starting 0 or 3).
-    private val WRITTEN_PHONE = Regex("""(?:\+\s?39|00\s?39)\s?(?:\d[\s.\-]*){6,13}|\d(?:[\s.\-]*\d){8,12}""")
+    private val WRITTEN_PHONE = Regex("""(?:\+$WS?39|00$WS?39)$WS?(?:$ASCII_DIGIT[${WS_CHARS}.\-]*){6,13}|$ASCII_DIGIT(?:[${WS_CHARS}.\-]*$ASCII_DIGIT){8,12}""")
 
     // Spoken phone: a run of at least 9 digit words, commas and spaces
     // allowed between them, optionally opened by a spoken or written Italian
-    // country prefix. "otto e trenta" never matches: trenta is not a digit
-    // word and the run breaks at any non-digit word.
+    // country prefix. The uppercase U is spelled into the prefix class:
+    // under a bare (?i) the JVM folds ASCII only, so [uù] alone would drop
+    // "PIÙ" on the JVM while ICU matched it. "otto e trenta" never matches:
+    // trenta is not a digit word and the run breaks at any non-digit word.
     private val SPOKEN_PHONE = Regex(
-        """(?i)(?:pi[uù]\s+(?:trentanove|39)[\s,]+)?(?:zero|uno|due|tre|quattro|cinque|sei|sette|otto|nove)(?:[\s,]+(?:zero|uno|due|tre|quattro|cinque|sei|sette|otto|nove)){8,}""",
+        """(?i)(?:$PIU$WS+(?:trentanove|39)[${WS_CHARS},]+)?(?:zero|uno|due|tre|quattro|cinque|sei|sette|otto|nove)(?:[${WS_CHARS},]+(?:zero|uno|due|tre|quattro|cinque|sei|sette|otto|nove)){8,}""",
     )
 
     private val WRITTEN_EMAIL = Regex("""[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}""")
 
     // Spoken email: one or more local labels, the word chiocciola, then a
     // domain of two or more labels whose separator is the spoken word punto.
-    // The final label must be letters (checked in code) so "punto it" parses
-    // and "punto 3" does not.
+    // The labels are the [\p{L}\p{N}_-] class: a plain \w would be ASCII on
+    // the JVM and Unicode on ICU, so accented Italian labels ("più") matched
+    // on the phone and not in the battery. The final label must be letters
+    // (checked in code) so "punto it" parses and "punto 3" does not.
     private val SPOKEN_EMAIL = Regex(
-        """(?i)[\w-]+(?:\s+punto\s+[\w-]+)*\s+chiocciola\s+[\w-]+(?:\s+punto\s+[\w-]+)+""",
+        """(?i)[${WORD_CHARS}-]+(?:$WS+punto$WS+[${WORD_CHARS}-]+)*$WS+chiocciola$WS+[${WORD_CHARS}-]+(?:$WS+punto$WS+[${WORD_CHARS}-]+)+""",
     )
 
-    private val WRITTEN_URL = Regex("""\bhttps?://[^\s,;]+|\bwww\.[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+(?:/[^\s,;]*)?""")
+    private val WRITTEN_URL = Regex("""${WSTART}https?://[^${WS_CHARS},;]+|${WSTART}www\.[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+(?:/[^${WS_CHARS},;]*)?""")
 
-    private val PLUS_PREFIX = Regex("""^\+\s?39""")
-    private val ZEROS_PREFIX = Regex("""^00\s?39""")
-    private val SPOKEN_PREFIX = Regex("""^pi[uù]\s+(?:trentanove|39)[\s,]+""")
-    private val SPOKEN_SEPARATORS = Regex("""[\s,]+""")
-    private val WHITESPACE = Regex("""\s+""")
+    private val PLUS_PREFIX = Regex("""^\+$WS?39""")
+    private val ZEROS_PREFIX = Regex("""^00$WS?39""")
+    private val SPOKEN_PREFIX = Regex("""^$PIU$WS+(?:trentanove|39)[${WS_CHARS},]+""")
+    private val SPOKEN_SEPARATORS = Regex("""[${WS_CHARS},]+""")
+    private val WHITESPACE = Regex("""$WS+""")
 
     /** Contacts in [transcript]: PHONE, EMAIL and URL entities with normalized values, in any order. */
     fun extract(transcript: String): List<ExtractedEntity> {

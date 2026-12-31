@@ -70,6 +70,15 @@ class ItalianContactGrammarTest {
     }
 
     @Test
+    fun spokenPhonePrefixWithAccentedCapitalsNormalizes() {
+        // The tranche 5b pin: the uppercase U is spelled into the prefix
+        // class because a bare (?i) folds ASCII only on the JVM, so the
+        // all-caps shout normalizes exactly like its lowercase form.
+        val entity = single("Il numero è PIÙ TRENTANOVE TRE TRE NOVE DUE DUE DUE DUE DUE DUE SETTE.")
+        assertEquals("+393392222227", entity.normalizedValue)
+    }
+
+    @Test
     fun numberPairsAndShortRunsNeverSurface() {
         for (text in listOf(
             "il codice del cancello è 12 34",

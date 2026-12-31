@@ -425,6 +425,30 @@ class ItalianDateTimeGrammarTest {
     }
 
     @Test
+    fun accentedCapitalsAtTheWordBoundaryMatchLikeTheirLowercaseForms() {
+        // The tranche 5b pin: the word boundary is a lookaround over the
+        // Unicode classes and the accented capital is spelled into the
+        // pattern (no fold flag, which Android's ICU engine rejects), so the
+        // all-caps form resolves exactly where the lowercase one does, with
+        // the accent sitting at the span edge in every case.
+        assertDateTime("Ci vediamo MERCOLEDÌ.", millis(2027, 1, 6, 0, 0), expectedHasTime = false)
+        assertDateTime("VENERDÌ sera c'è la cena.", millis(2027, 1, 1, 0, 0), expectedHasTime = false, expectedSpan = "VENERDÌ sera")
+        assertDateTime("LUNEDÌ 12 inizia il corso.", millis(2027, 1, 12, 0, 0), expectedHasTime = false, expectedSpan = "LUNEDÌ 12")
+    }
+
+    @Test
+    fun thePinnedWhitespaceSetAdmitsTheTypographySpacesAndNothingBeyond() {
+        // The whitespace class is pinned, not inherited from \s: the two
+        // typography spaces an ASR transcript can carry (U+00A0, U+202F)
+        // extend a match on both engines, while the rest of ICU's \p{Z}
+        // (the em space here) does not, a deliberate narrowing pinned by
+        // this refusal (tranche 5b).
+        assertDateTime("Alle\u00A0nove e mezza.", millis(2026, 12, 30, 21, 30))
+        assertDateTime("Tra\u202Ftre\u202Fgiorni torno.", millis(2027, 1, 2, 0, 0), expectedHasTime = false)
+        assertNoEntities("Tra\u2003due\u2003settimane partiamo.")
+    }
+
+    @Test
     fun anUnresolvableFormStaysSilentRatherThanGuessing() {
         assertNoEntities("Fra un mese ci siamo.") // month durations are out of scope
         assertNoEntities("Il giovedì vado in palestra.") // the recurring sense is out of scope

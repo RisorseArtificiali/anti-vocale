@@ -84,12 +84,23 @@ object ItalianDateTimeGrammar : TranscriptGrammar {
     private data class DayMatch(val start: Int, val end: Int, val anchor: DayAnchor)
     private data class TimeMatch(val start: Int, val end: Int, val anchor: TimeAnchor)
 
-    // Regex fragments. Raw strings, no escaping; IGNORE_CASE at compile time.
-    // WEEKDAYS, MONTHS and PARTS are the ONE source per family: the regex
-    // alternation is derived from the same map the decoder reads, so a
-    // spelling accepted for matching can never drift from the spelling the
-    // decoder knows (both accented and accentless forms are keys).
-    private val NUMWORD = ItalianNumberWords.regexAlternation()
+    // Regex fragments. Raw strings, no escaping; the ONE inline flag is (?i)
+    // (see the comment on I). WEEKDAYS, MONTHS and PARTS are the ONE source
+    // per family: the regex alternation is derived from the same map the
+    // decoder reads, so a spelling accepted for matching can never drift
+    // from the spelling the decoder knows (both accented and accentless
+    // forms are keys). Every cross-engine construct (boundary lookarounds,
+    // whitespace, digits, accent case pairs) comes from CrossEngineRegex.
+    private const val WSTART = CrossEngineRegex.WORD_START
+    private const val WEND = CrossEngineRegex.WORD_END
+    private const val WS = CrossEngineRegex.WS
+    private const val WS_CHARS = CrossEngineRegex.WS_CHARS
+    private const val D = CrossEngineRegex.DECIMAL_DIGIT
+
+    // The ci pass is applied HERE, not inside regexAlternation(): the word
+    // table's own test pins the raw alternation shape, and the grammar is
+    // the only regex consumer of it.
+    private val NUMWORD = CrossEngineRegex.ciAlternation(ItalianNumberWords.regexAlternation().split('|'))
     private val WEEKDAYS: Map<String, DayOfWeek> = mapOf(
         "lunedì" to DayOfWeek.MONDAY, "lunedi" to DayOfWeek.MONDAY,
         "martedì" to DayOfWeek.TUESDAY, "martedi" to DayOfWeek.TUESDAY,
@@ -112,70 +123,75 @@ object ItalianDateTimeGrammar : TranscriptGrammar {
     private val PART = "(?:${alternation(PARTS.keys)})"
     private const val PROSSIMO = """(?:prossimo|prossima)"""
 
-    private fun alternation(words: Set<String>): String = words.sortedByDescending { it.length }.joinToString("|")
+    private fun alternation(words: Set<String>): String = CrossEngineRegex.ciAlternation(words)
 
     // Time prepositions, longest first. No bare "a" by design (see the KDoc).
     private const val PREP =
-        """(?:prima\s+delle|prima\s+dell'|intorno\s+alle|intorno\s+a|fino\s+alle|fino\s+all'|verso\s+le|verso\s+l'|dopo\s+le|dopo\s+l'|intorno|dalle|dall'|all'|alle|verso)"""
+        """(?:prima$WS+delle|prima$WS+dell'|intorno$WS+alle|intorno$WS+a|fino$WS+alle|fino$WS+all'|verso$WS+le|verso$WS+l'|dopo$WS+le|dopo$WS+l'|intorno|dalle|dall'|all'|alle|verso)"""
 
-    private val MINUTES = """(?:mezza|un\s+quarto|$NUMWORD)"""
+    private val MINUTES = """(?:mezza|un$WS+quarto|$NUMWORD)"""
     private const val MEZZO = """(?:mezzogiorno|mezzanotte)"""
-    private val ENDPOINT = """(?:\d{1,2}[:.]\d{2}|\d{1,2}|$MEZZO|$NUMWORD)"""
+    private val ENDPOINT = """(?:$D{1,2}[:.]$D{2}|$D{1,2}|$MEZZO|$NUMWORD)"""
 
-    // The inline (?iuU) matters: U makes \b and \w aware of accented
-    // letters, and without it every weekday ending in ì (mercoledì said
-    // bare) loses the trailing word boundary, because ASCII \w does not
-    // contain ì; u makes the case fold cover accented capitals too.
-    private const val I = "(?iuU)"
+    // The ONE inline flag is (?i). Android's regex engine is ICU-backed and
+    // THROWS on the U inline flag (UNICODE_CHARACTER_CLASS): the slice-1
+    // prefix that also carried it never initialized on the device at all
+    // (tranche 5b, found on the phone). Its lowercase u is accepted there
+    // only as a no-op, because ICU's (?i) already folds Unicode; on the JVM
+    // a bare (?i) folds ASCII only. The cross-engine behavior is therefore
+    // spelled INTO the pattern text, all of it from CrossEngineRegex: the
+    // word-boundary lookarounds, the pinned whitespace and digit classes,
+    // and the lowercase/uppercase pairs on every accented literal.
+    private const val I = "(?i)"
 
-    private val WEEK_NEXT = Regex("""$I\b(?:la\s+)?(?:settimana\s+prossima|prossima\s+settimana)\b""")
+    private val WEEK_NEXT = Regex("""$I$WSTART(?:la$WS+)?(?:settimana$WS+prossima|prossima$WS+settimana)$WEND""")
     private val RELATIVE = Regex(
-        """$I\b(dopodomani|stamattina|stasera|stanotte|domattina|domani|oggi|ieri)(?:\s+($PART))?\b""",
+        """$I$WSTART(dopodomani|stamattina|stasera|stanotte|domattina|domani|oggi|ieri)(?:$WS+($PART))?$WEND""",
     )
     // The bare weekday never matches behind the article "il", which in
     // Italian marks the RECURRING sense (il giovedì, every Thursday, out of
     // scope); with prossimo or a day number present the article is harmless.
-    private val WEEKDAY_ONLY = Regex("""$I(?<!il\s)\b($WEEKDAY)(?:\s+($PART))?\b""")
-    private val WEEKDAY_PROSS = Regex("""$I\b($WEEKDAY)\s+$PROSSIMO(?:\s+($PART))?\b""")
+    private val WEEKDAY_ONLY = Regex("""$I(?<!il$WS)$WSTART($WEEKDAY)(?:$WS+($PART))?$WEND""")
+    private val WEEKDAY_PROSS = Regex("""$I$WSTART($WEEKDAY)$WS+$PROSSIMO(?:$WS+($PART))?$WEND""")
     // The lookahead keeps a digit endpoint from being carved out of a longer
     // digit run ("lunedì 1230" must not become day 12); a clock-shaped
     // endpoint such as venerdì 20:30 is accepted here and discarded by
     // dayOfMonthOf, which leaves the bare weekday free to pair with the
     // clock. Only a separator AND a digit after the endpoint disqualify, so
     // a sentence-final "lunedì 12." keeps its day-of-month.
-    private val WEEKDAY_DOM = Regex("""$I\b($WEEKDAY)(?:\s+$PROSSIMO)?(?:\s+($PART))?\s+($ENDPOINT)(?![\d:.]\d)(?:\s+($MONTH))?\b""")
-    private val DAY_MONTH = Regex("""$I\b(\d{1,2}|$NUMWORD)\s+($MONTH)\b""")
-    private val THIS_MONTH = Regex("""$I\b(\d{1,2}|$NUMWORD)\s+di\s+questo\s+mese\b""")
-    private val DURATION = Regex("""$I\b(?:tra|fra)\s+(?:un|$NUMWORD|\d{1,2})\s+(?:giorni|giorno|settimane|settimana)\b""")
+    private val WEEKDAY_DOM = Regex("""$I$WSTART($WEEKDAY)(?:$WS+$PROSSIMO)?(?:$WS+($PART))?$WS+($ENDPOINT)(?![${D}:.]$D)(?:$WS+($MONTH))?$WEND""")
+    private val DAY_MONTH = Regex("""$I$WSTART($D{1,2}|$NUMWORD)$WS+($MONTH)$WEND""")
+    private val THIS_MONTH = Regex("""$I$WSTART($D{1,2}|$NUMWORD)$WS+di$WS+questo$WS+mese$WEND""")
+    private val DURATION = Regex("""$I$WSTART(?:tra|fra)$WS+(?:un|$NUMWORD|$D{1,2})$WS+(?:giorni|giorno|settimane|settimana)$WEND""")
     // A tra/fra interval is a TIME interval only when its endpoints carry
     // the article (tra le dieci e mezzogiorno) or are themselves clock-like
     // (hh:mm, mezzogiorno, mezzanotte): quantity ranges (tra due e tre
     // milioni, tra 5 e 10 anni, tra dieci e venti gradi) never carry the
     // article, so the shape itself separates the two (code review finding).
-    private const val SPAN_ENDPOINT = """(?:\d{1,2}[:.]\d{2}|$MEZZO)"""
+    private const val SPAN_ENDPOINT = """(?:$D{1,2}[:.]$D{2}|$MEZZO)"""
     private val TIME_SPAN = Regex(
-        """$I\b(?:tra|fra)\s+(?:(?:le\s+|l')(\d{1,2}|$NUMWORD)|(?:(?:la\s+)?($SPAN_ENDPOINT)))\s+e\s+(?:(?:le\s+|l')(\d{1,2}|$NUMWORD)|(?:(?:la\s+)?($SPAN_ENDPOINT)))(?!\s*(?:ore|minuti|giorni?|settiman[ae]|mesi|persone|euro)\b)""",
+        """$I$WSTART(?:tra|fra)$WS+(?:(?:le$WS+|l')($D{1,2}|$NUMWORD)|(?:(?:la$WS+)?($SPAN_ENDPOINT)))$WS+e$WS+(?:(?:le$WS+|l')($D{1,2}|$NUMWORD)|(?:(?:la$WS+)?($SPAN_ENDPOINT)))(?!$WS*(?:ore|minuti|giorni?|settiman[ae]|mesi|persone|euro)$WEND)""",
     )
     // A part marker may follow the time itself (alle nove di mattina); it
     // refines the hour exactly like a marker on the day would (code review
     // finding: without it, alle nove di mattina lands on 21:00).
     private const val POSTPART =
-        """(?:di\s+(?:mattina|pomeriggio|sera|notte)|del\s+(?:mattino|pomeriggio)|della\s+sera)"""
-    private val PREP_WORD_HOUR = Regex("""$I\b($PREP)\s*(?:l')?($NUMWORD)\b(?:\s+e\s+($MINUTES))?(?:\s+($POSTPART))?""")
-    private val PREP_MEZZO = Regex("""$I\b($PREP)\s*(?:l')?($MEZZO)(?:\s+e\s+($MINUTES))?""")
+        """(?:di$WS+(?:mattina|pomeriggio|sera|notte)|del$WS+(?:mattino|pomeriggio)|della$WS+sera)"""
+    private val PREP_WORD_HOUR = Regex("""$I$WSTART($PREP)$WS*(?:l')?($NUMWORD)$WEND(?:$WS+e$WS+($MINUTES))?(?:$WS+($POSTPART))?""")
+    private val PREP_MEZZO = Regex("""$I$WSTART($PREP)$WS*(?:l')?($MEZZO)(?:$WS+e$WS+($MINUTES))?""")
     // The bare mezzogiorno/mezzanotte forms optionally consume the single
     // preposition "a" (domani a mezzogiorno must merge into one entity);
     // the full preposition set stays on PREP_MEZZO, and "a" alone never
     // introduces numbers, so this cannot eat a false positive.
-    private val BARE_MEZZO = Regex("""$I\b(?:a\s+)?($MEZZO)(?:\s+e\s+($MINUTES))?\b""")
-    private val PREP_DIGIT_HOUR = Regex("""$I\b($PREP)\s*(?:l')?(\d{1,2})(?:[:.](\d{2}))?\b""")
+    private val BARE_MEZZO = Regex("""$I$WSTART(?:a$WS+)?($MEZZO)(?:$WS+e$WS+($MINUTES))?$WEND""")
+    private val PREP_DIGIT_HOUR = Regex("""$I$WSTART($PREP)$WS*(?:l')?($D{1,2})(?:[:.]($D{2}))?$WEND""")
     // Bare clocks keep the colon only: the dotted form travels behind a
     // preposition (PREP_DIGIT_HOUR), because a bare 12.50 is a price far
     // more often than a time (code review finding).
-    private val BARE_CLOCK = Regex("""$I\b(\d{1,2}):(\d{2})\b""")
+    private val BARE_CLOCK = Regex("""$I$WSTART($D{1,2}):($D{2})$WEND""")
 
-    private val GAP_ONLY = Regex("""[\s,]*""")
-    private val WHITESPACE = Regex("""\s+""")
+    private val GAP_ONLY = Regex("""[${WS_CHARS},]*""")
+    private val WHITESPACE = Regex("""$WS+""")
 
     override fun extractEntities(transcript: String, context: ExtractionContext): List<ExtractedEntity> {
         val zoned = Instant.ofEpochMilli(context.referenceTimeMs).atZone(context.zone)
