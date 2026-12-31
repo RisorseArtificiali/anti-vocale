@@ -170,4 +170,31 @@ class LlmBudgetTest {
         // HistoryTab's caption mapping and the Room rows key on this exact token.
         assertEquals("timeout", SummaryPolicy.SKIP_REASON_TIMEOUT)
     }
+
+    /** TASK-1125 slice 4: the seam-shaped core the address engine rides. */
+
+    @Test
+    fun `the seam-shaped wall fails a hung lambda typed`() = runTest {
+        val outcome = LlmBudget.generateWithBudget("p", 5_000, pass = "Test") {
+            awaitCancellation(); Result.success("x")
+        }
+        assertTrue(outcome.exceptionOrNull() is LlmBudget.PassTimeoutException)
+        assertNull(outcome.getOrNull())
+    }
+
+    @Test
+    fun `the seam-shaped wall forwards the prompt and passes a completion through`() = runTest {
+        var received: String? = null
+        val outcome = LlmBudget.generateWithBudget("p", 5_000, pass = "Test") {
+            received = it; Result.success("  polished text  ")
+        }
+        assertEquals("p", received)
+        assertEquals("  polished text  ", outcome.getOrNull())
+    }
+
+    @Test
+    fun `the address-extraction budget sits beside the other pass budgets`() {
+        // Calibration placeholder pinned so a recalibration is a conscious edit.
+        assertEquals(30_000L, LlmBudget.ADDRESS_EXTRACTION_BUDGET_MS)
+    }
 }

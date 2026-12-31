@@ -48,20 +48,35 @@ class TranscriptEntityExtractor private constructor(
     fun extract(transcript: String, context: ExtractionContext, languageTag: String): List<ExtractedEntity> {
         val grammar = grammars[LanguageTags.primarySubtag(languageTag)] ?: return emptyList()
         if (transcript.isBlank()) return emptyList()
-        val sorted = grammar.extractEntities(transcript, context)
-            .sortedWith(compareBy({ it.start }, { -(it.end - it.start) }))
-        val kept = ArrayList<ExtractedEntity>(sorted.size)
-        for (candidate in sorted) {
-            // kept spans are disjoint with strictly increasing ends (same
-            // sort as the grammar's arbiter), so only the last kept one can
-            // overlap the candidate; one compare, no rescan
-            val overlaps = kept.isNotEmpty() && candidate.start < kept.last().end
-            if (!overlaps) kept.add(candidate)
-        }
-        return kept
+        return arbitrate(grammar.extractEntities(transcript, context))
     }
 
     companion object {
+        /**
+         * THE one overlap arbiter (slice 1's rule, TASK-1125 slice 4 exposed
+         * it for the model-backed address engine): candidates sorted by
+         * position, longest first at the same start; a candidate overlapping
+         * the last kept span is dropped, so the result is disjoint and
+         * position-sorted and no surface renders two entities over one span.
+         * Grammar entities and model candidates compete with no source
+         * preference; at an identical span the earlier entry of the input
+         * list wins (stable sort), and the address engine feeds the grammar
+         * entities first so a deterministic span is never displaced by a
+         * model guess.
+         */
+        fun arbitrate(candidates: List<ExtractedEntity>): List<ExtractedEntity> {
+            val sorted = candidates.sortedWith(compareBy({ it.start }, { -(it.end - it.start) }))
+            val kept = ArrayList<ExtractedEntity>(sorted.size)
+            for (candidate in sorted) {
+                // kept spans are disjoint with strictly increasing ends, so
+                // only the last kept one can overlap the candidate; one
+                // compare, no rescan
+                val overlaps = kept.isNotEmpty() && candidate.start < kept.last().end
+                if (!overlaps) kept.add(candidate)
+            }
+            return kept
+        }
+
         /** The extractor with every shipped grammar. Today: Italian alone (the maintainer decision of 2026-12-30). */
         fun withShippedGrammars(): TranscriptEntityExtractor =
             TranscriptEntityExtractor(mapOf("it" to ItalianTranscriptGrammar))

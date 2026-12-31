@@ -44,6 +44,11 @@ object LlmBudget {
      *  take minutes. */
     const val SUMMARY_BUDGET_MS = 120_000L
 
+    /** TASK-1125: budget for the address-extraction pass, one short
+     *  generation over the transcript, so the cleanup shape fits. Calibration
+     *  placeholder like its siblings, not a measurement. */
+    const val ADDRESS_EXTRACTION_BUDGET_MS = 30_000L
+
     /**
      * TASK-666.2 review F3: the ONE guarded-generation shape both
      * multi-chunk passes use (the summary map stage and the chunked
@@ -97,8 +102,22 @@ object LlmBudget {
         prompt: String,
         budgetMs: Long,
         pass: String,
+    ): Result<String> = generateWithBudget(prompt, budgetMs, pass) { llm.generateText(it) }
+
+    /**
+     * TASK-1125: the seam-shaped core of the budget wall. The
+     * [TranscriptionBackend] overload above delegates here, so a caller whose
+     * model seam is a bare suspend function (the address engine's
+     * [AddressModel]) rides the SAME mechanism (typed timeout, breadcrumb,
+     * cancel propagation) instead of growing a parallel timeout owner.
+     */
+    suspend fun generateWithBudget(
+        prompt: String,
+        budgetMs: Long,
+        pass: String,
+        generate: suspend (String) -> Result<String>,
     ): Result<String> = try {
-        withTimeout(budgetMs) { llm.generateText(prompt) }
+        withTimeout(budgetMs) { generate(prompt) }
     } catch (e: TimeoutCancellationException) {
         val typed = PassTimeoutException(pass, budgetMs)
         // Review R1b/R6: the wording stays pass-level-neutral (a map-chunk

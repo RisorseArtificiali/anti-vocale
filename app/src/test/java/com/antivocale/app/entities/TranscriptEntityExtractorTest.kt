@@ -62,4 +62,28 @@ class TranscriptEntityExtractorTest {
         assertEquals(listOf(EntityType.PHONE, EntityType.DATE_TIME), entities.map { it.type })
         assertTrue(entities[0].start < entities[1].start)
     }
+
+    /** TASK-1125 slice 4 exposed slice 1's arbiter for the address engine; these two pins are the public contract. */
+
+    @Test
+    fun arbitrateKeepsDisjointSpansSortedByPosition() {
+        val transcript = "aaaaaaaaaa bbbbbbbbbb"
+        val dt = ResolvedDateTime(1L, null, hasExplicitTime = false)
+        val address = ExtractedEntity.create(transcript, 11, 21, EntityType.ADDRESS)!!
+        val earlier = ExtractedEntity.create(transcript, 0, 10, EntityType.DATE_TIME, dateTime = dt)!!
+        val kept = TranscriptEntityExtractor.arbitrate(listOf(address, earlier))
+        assertEquals(listOf(0 to 10, 11 to 21), kept.map { it.start to it.end })
+    }
+
+    @Test
+    fun arbitratePrefersTheEarlierListEntryAtAnIdenticalSpan() {
+        val transcript = "via verdi 8"
+        val first = ExtractedEntity.create(transcript, 0, 10, EntityType.ADDRESS)!!
+        val second = ExtractedEntity.create(transcript, 0, 10, EntityType.ADDRESS)!!
+        val kept = TranscriptEntityExtractor.arbitrate(listOf(first, second))
+        assertEquals(1, kept.size)
+        // Reference identity, not equals: the two candidates are structurally
+        // equal, so only === proves the EARLIER input entry survived.
+        assertTrue(kept.single() === first)
+    }
 }
