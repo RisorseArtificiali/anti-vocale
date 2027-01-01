@@ -55,8 +55,20 @@ object TinyAsrLanguageChoice {
          * The language that cannot be served: the heard language (auto,
          * probability at least the threshold) or the user's pin. The
          * pack's languages ride along for the message.
+         *
+         * TASK-1409 B1-fix2 (review rule 3): [belowThresholdVerdict]
+         * marks the ONE arm whose remedy is a pack switch born from a
+         * below-threshold verdict (another INSTALLED pack covers the
+         * heard language): only that arm's failed switch may return to
+         * the previous pack and decode its default. A pin or a confident
+         * hearing keeps its honest failure (decoding a certainly-wrong
+         * language is worse than failing).
          */
-        data class NotAvailable(val language: String, val packLanguages: List<String>) : Decision
+        data class NotAvailable(
+            val language: String,
+            val packLanguages: List<String>,
+            val belowThresholdVerdict: Boolean = false,
+        ) : Decision
     }
 
     /**
@@ -95,6 +107,15 @@ object TinyAsrLanguageChoice {
      */
     internal fun engineCodeFor(code: String, packLanguages: List<String>): String? =
         TranscriptionLanguagePolicy.coercePin(code, packLanguages.toSet())
+
+    /**
+     * TASK-1409 B1-fix2 (/simplify round): the deterministic default of a
+     * pack (engine order), the ONE rule both the no-speech fallback below
+     * and the orchestrator's failed-switch return read, so the two cannot
+     * drift.
+     */
+    fun deterministicDefault(packLanguages: List<String>): String? =
+        packLanguages.firstOrNull()
 
     fun choose(
         pinned: String?,
@@ -143,13 +164,22 @@ object TinyAsrLanguageChoice {
             // Not in the loaded pack but covered by another INSTALLED pack:
             // the switchable refusal (the payload is the installed union,
             // review rule 7b, so the message names every servable language).
+            // TASK-1409 B1-fix2 (review rule 3, declared): this arm applies
+            // NO probability gate, by construction rather than by omission:
+            // it only runs BELOW [CONFIDENT_PROBABILITY] (a confident
+            // every-language verdict already refused above), so the
+            // threshold governing this choice is exactly "any non-blank
+            // verdict among the installed languages". A wrong guess here
+            // costs one pack switch that decodes in the covering pack, not
+            // a wrong-language decode in the loaded one.
             if (isCovered(heard, installedLanguages)) {
-                return Decision.NotAvailable(heard, installedLanguages)
+                return Decision.NotAvailable(heard, installedLanguages,
+                    belowThresholdVerdict = true)
             }
         }
         // No speech, an unconfident verdict, or detection unavailable:
-        // the pack's own first language (engine order), the honest
-        // deterministic default for an engine that never guesses.
-        return Decision.Use(packLanguages.first())
+        // the pack's own deterministic default, the honest fallback for an
+        // engine that never guesses.
+        return Decision.Use(deterministicDefault(packLanguages)!!)
     }
 }

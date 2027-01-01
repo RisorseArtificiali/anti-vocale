@@ -433,6 +433,53 @@ class TranscriptionOrchestratorLanguageTest : TranscriptionOrchestratorTestBase(
     }
 
     /**
+     * TASK-1409 B1-fix2 (review rule 1, the chip): the row records the pin
+     * AFTER the destination's reduction. A pin chosen under TinyASR (whose
+     * packs cover am) and then run under Nemotron decodes AUTO: the chip
+     * must say auto, not claim the Amharic conditioning the engine never
+     * applied.
+     */
+    @Test
+    fun `a pin the active engine coerces away records auto on the row`() = runTest {
+        val backend = stubStreamingBackend(BuiltInBackendIds.NEMOTRON, "Nemotron")
+        stubDefaultWhisperPreferences()
+        every { preferencesManager.transcriptionBackend } returns flowOf(BuiltInBackendIds.NEMOTRON)
+        every { preferencesManager.sherpaModelPath(BuiltInBackendIds.NEMOTRON) } returns
+            flowOf("/models/nemotron")
+        every { preferencesManager.transcriptionLanguage } returns flowOf("am")
+        stubWholeFileDecode(backend, "ciao")
+        stubSingleChunkAudioStream()
+        coEvery { backendManager.setActiveBackend(any(), any(), any()) } returns Result.success(Unit)
+
+        runSingleChunkAudio("pin-am-nemotron-row", languageOverride = null, scope = this)
+
+        coVerify(atLeast = 1) {
+            logDao.updateRunTerminal(any(), match { it.languagePin == TranscriptionLanguagePolicy.PREF_AUTO })
+        }
+        coVerify(exactly = 0) { logDao.updateRunTerminal(any(), match { it.languagePin == "am" }) }
+    }
+
+    /**
+     * TASK-1409 B1-fix2 (review rule 1, the chip): a pin the destination
+     * REDUCES records the reduced spelling (the Bokmal phone shows the
+     * code the whisper table actually runs), never the raw preference.
+     */
+    @Test
+    fun `a reduced pin records the reduced code on the row`() = runTest {
+        val backend = stubWhisperBackend()
+        stubDefaultWhisperPreferences()
+        every { preferencesManager.transcriptionLanguage } returns flowOf("nb")
+        stubWholeFileDecode(backend, "ciao")
+        stubSingleChunkAudioStream()
+        coEvery { backendManager.setActiveBackend(any(), any(), any()) } returns Result.success(Unit)
+
+        runSingleChunkAudio("pin-nb-whisper-row", languageOverride = null, scope = this)
+
+        coVerify(atLeast = 1) { logDao.updateRunTerminal(any(), match { it.languagePin == "no" }) }
+        coVerify(exactly = 0) { logDao.updateRunTerminal(any(), match { it.languagePin == "nb" }) }
+    }
+
+    /**
      * Matrix 4: forcedLanguage (SherpaBackend, untouched) wins over anything
      * the policy resolves for the single-language Distil-IT variant.
      */

@@ -108,7 +108,7 @@ class TinyAsrLanguageChoiceTest {
             detectedEveryLanguage = Verdict("fr", 0.4f),
             detectedAmongInstalled = Verdict("fr", 0.6f),
             installedLanguages = union)
-        assertEquals(Decision.NotAvailable("fr", union), d)
+        assertEquals(Decision.NotAvailable("fr", union, belowThresholdVerdict = true), d)
 
         // A verdict nothing installed covers (the defensive arm): the
         // loaded pack's deterministic first language stands.

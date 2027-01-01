@@ -39,4 +39,41 @@ object LanguageTags {
     /** Whether two tags name the same language under [comparisonBase]. */
     fun sameLanguage(a: String, b: String): Boolean =
         comparisonBase(a) == comparisonBase(b)
+
+    /**
+     * TASK-1409 B1-fix2 (review rule 1, the cheap region/script tier): the
+     * subtags a tag carries past its primary, lowercased, hyphen and
+     * underscore both split ("zh-Hans-TW" -> [hans, tw], "sr_latn" ->
+     * [latn]); the primary rides along so the Norwegian pair can name its
+     * written form by the primary alone ("nn" IS Nynorsk).
+     */
+    private fun variantSubtags(tag: String): Set<String> =
+        tag.trim().lowercase().split('-', '_').toSet()
+
+    /**
+     * TASK-1409 B1-fix2: whether [pin] carries a script or region subtag
+     * that names the variant [offered] spells, both under one comparison
+     * base. The closed pair table covers the forms the shipped packs and
+     * the platform actually produce (review-named): the Chinese script
+     * split by region (TW/HK write Hant), the Norwegian written forms, the
+     * Latin-script Serbian spelling, and the identity script pairs so a
+     * pin carrying both script and region still lands on its script.
+     * Everything else answers false: dialect names and other regions keep
+     * the coarser base tiers (declared residual; the explicit picker
+     * choice of script and dialect is tracked as its own task).
+     */
+    private val variantAffinityPairs: Map<String, String> = mapOf(
+        "tw" to "hant", "hk" to "hant",
+        "hant" to "hant", "hans" to "hans",
+        "nn" to "nynorsk", "nynorsk" to "nynorsk",
+        "nb" to "bokmål", "bokmål" to "bokmål",
+        "latn" to "latn",
+    )
+
+    fun variantAffinity(pin: String, offered: String): Boolean {
+        if (!sameLanguage(pin, offered)) return false
+        val offeredSubtags = variantSubtags(offered) - comparisonBase(offered)
+        if (offeredSubtags.isEmpty()) return false
+        return variantSubtags(pin).any { p -> variantAffinityPairs[p] in offeredSubtags }
+    }
 }

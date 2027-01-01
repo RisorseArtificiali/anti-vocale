@@ -378,21 +378,113 @@ class TranscriptionLanguagePolicyTest {
             TranscriptionLanguagePolicy.pinState("ku-Arab", setOf("en")))
     }
 
+    // ---- TASK-1409 B1-fix2 (review rule 1): the ONE comparison ladder ----
+
+    /**
+     * The ladder's tier order, on the shipped spellings: the exact code,
+     * then the script or region affinity (the pin carries a subtag naming
+     * the variant the pack spells), then the comparison base as an exact
+     * code, then the first code sharing the base. The result always
+     * belongs to the offered vocabulary.
+     */
+    @Test
+    fun `coercePin walks exact, affinity, base-as-exact, then first-shared-base`() {
+        // Exact wins over everything.
+        assertEquals("nn", TranscriptionLanguagePolicy.coercePin("nn", setOf("nn", "no")))
+        assertEquals("zh-Hant", TranscriptionLanguagePolicy.coercePin("zh-Hant", setOf("zh-Hans", "zh-Hant")))
+        // Affinity: a region or script subtag picks the pack's matching
+        // variant BEFORE any base-tier code (the shipped zh pack declares
+        // both scripts; sr-Latn must not collapse onto the bare Cyrillic
+        // "sr").
+        assertEquals("zh-Hant", TranscriptionLanguagePolicy.coercePin(
+            "zh-TW", linkedSetOf("zh-Hans", "zh-Hant")))
+        assertEquals("zh-Hant", TranscriptionLanguagePolicy.coercePin(
+            "zh-HK", linkedSetOf("zh-Hans", "zh-Hant")))
+        assertEquals("zh-Hans", TranscriptionLanguagePolicy.coercePin(
+            "zh-Hans-TW", linkedSetOf("zh-Hans", "zh-Hant")))
+        assertEquals("sr_latn", TranscriptionLanguagePolicy.coercePin(
+            "sr-Latn", linkedSetOf("sr", "sr_latn")))
+        // The Norwegian pair: nn is Nynorsk and nb is Bokmal on the packs
+        // that spell both, whatever the declaration order.
+        assertEquals("no-Nynorsk", TranscriptionLanguagePolicy.coercePin(
+            "nn", linkedSetOf("no-Bokmål", "no-Nynorsk")))
+        assertEquals("no-Bokmål", TranscriptionLanguagePolicy.coercePin(
+            "nb", linkedSetOf("no-Bokmål", "no-Nynorsk")))
+        // Base-as-exact: the base as a LITERAL offered code beats an
+        // earlier code that merely shares the base.
+        assertEquals("no", TranscriptionLanguagePolicy.coercePin("nb", linkedSetOf("nn", "no")))
+        assertEquals("he", TranscriptionLanguagePolicy.coercePin("iw", linkedSetOf("he")))
+        assertEquals("id", TranscriptionLanguagePolicy.coercePin("in", linkedSetOf("id")))
+        // First-shared-base stays the last tier.
+        assertEquals("zh-Hans", TranscriptionLanguagePolicy.coercePin(
+            "zh", linkedSetOf("zh-Hans", "zh-Hant")))
+        assertEquals("no-Bokmål", TranscriptionLanguagePolicy.coercePin(
+            "no", linkedSetOf("no-Bokmål", "no-Nynorsk")))
+        // Nothing matches: null (detection), never an invented code.
+        assertEquals(null, TranscriptionLanguagePolicy.coercePin("gsw", Language.WHISPER_MULTILINGUAL))
+    }
+
+    /**
+     * The shipped bundled-Whisper order regression: the multilingual
+     * variants declare nn BEFORE no, and a Bokmal phone (nb) used to pick
+     * nn because it merely shared the base. The base-as-exact tier answers
+     * "no" (the review's named case).
+     */
+    @Test
+    fun `a Bokmal phone resolves to no on the bundled whisper vocabulary`() {
+        val bundledOrder = linkedSetOf("nn", "no")
+        assertEquals("no", TranscriptionLanguagePolicy.coercePin("nb", bundledOrder))
+        // And through the entry resolution the shipped variant drives.
+        val known = Language.WHISPER_MULTILINGUAL
+        val entry = whisperEntry(variant("sherpa-onnx-whisper-small", known.toList()))
+        assertEquals("no", TranscriptionLanguagePolicy.resolveForEntry(
+            entry, "nb", knownLanguages = known))
+        // nn is itself an offered code there: exact beats every later tier.
+        assertEquals("nn", TranscriptionLanguagePolicy.resolveForEntry(
+            entry, "nn", knownLanguages = known))
+        // A Traditional-Chinese region pin keeps the bare multilingual zh.
+        assertEquals("zh", TranscriptionLanguagePolicy.resolveForEntry(
+            entry, "zh-TW", knownLanguages = known))
+    }
+
     // ---- TASK-1409 B1-fix (review rule 1b): never an unknown code to a
     // native engine (sherpa-onnx's Whisper decoder exits the process on a
     // language its lang2id table does not know) ----
 
     @Test
-    fun `externalOverride reduces a pin the record does not know`() {
+    fun `externalOverride answers the resolved pin, never a record-list coercion`() {
         val record = externalRecordOf(ModelFamily.WHISPER).copy(
             languages = listOf("it", "de"))
-        // The exact code passes.
+        // The pin resolution is passthrough: the DESTINATION's own
+        // vocabulary (the whisper table for this family) owns the fold, so
+        // a record list that spells a code the engine would EXIT on (the
+        // B1-fix regression: pt coerced onto a record's pt-BR) can never
+        // replace the user's pin here.
         assertEquals("it", TranscriptionLanguagePolicy.externalOverride(record, "it"))
-        // An engine spelling reduces to the base the record declares.
-        assertEquals("de", TranscriptionLanguagePolicy.externalOverride(record, "de-AT"))
-        // A language the record cannot serve detects instead of passing raw.
-        assertEquals("", TranscriptionLanguagePolicy.externalOverride(record, "zh-Hans"))
-        assertEquals("", TranscriptionLanguagePolicy.externalOverride(record, "el"))
+        assertEquals("de-AT", TranscriptionLanguagePolicy.externalOverride(record, "de-AT"))
+        assertEquals("zh-Hans", TranscriptionLanguagePolicy.externalOverride(record, "zh-Hans"))
+        assertEquals("el", TranscriptionLanguagePolicy.externalOverride(record, "el"))
+        // The B1-fix regression, named by the review: a pin the record
+        // spells as a region variant used to come back AS the variant and
+        // exit the process; the pin passes as the user spelled it.
+        val ptRecord = externalRecordOf(ModelFamily.WHISPER).copy(
+            languages = listOf("en", "pt-BR"))
+        assertEquals("pt", TranscriptionLanguagePolicy.externalOverride(ptRecord, "pt"))
+    }
+
+    /**
+     * TASK-1409 B1-fix2 (review rule 1): an EMPTY record list means the
+     * language set is UNKNOWN, not empty: a family whose engine only logs
+     * and degrades (canary, sensevoice at the pinned sherpa commit) keeps
+     * the pin it used to lose, and the strict family keeps losing it only
+     * to its OWN vocabulary check, never to the empty list.
+     */
+    @Test
+    fun `an empty record list is unknown, not empty`() {
+        val emptyWhisper = externalRecordOf(ModelFamily.WHISPER)
+        assertEquals("it", TranscriptionLanguagePolicy.externalOverride(emptyWhisper, "it"))
+        val emptyCanary = externalRecordOf(ModelFamily.CANARY)
+        assertEquals("de", TranscriptionLanguagePolicy.externalOverride(emptyCanary, "de"))
     }
 
     @Test

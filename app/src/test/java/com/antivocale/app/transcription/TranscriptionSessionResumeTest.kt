@@ -62,76 +62,7 @@ class TranscriptionSessionResumeTest : TranscriptionOrchestratorTestBase() {
      * does at its dispatcher switch: a write from a cancelled coroutine
      * throws CancellationException instead of landing (TASK-1071).
      */
-    private class FakeSessionDao : SessionDao {
-        val sessions = mutableMapOf<String, TranscriptionSessionEntity>()
-        val upserts = mutableListOf<TranscriptionSessionEntity>()
-        val chunks = mutableMapOf<String, MutableList<SessionChunkEntity>>()
-
-        private suspend fun room() = currentCoroutineContext().ensureActive()
-
-        override suspend fun upsertSession(session: TranscriptionSessionEntity) {
-            room()
-            // TASK-1230: every payload in order. The sessions map is the LIVE
-            // state (a completed session deletes its row), so the engaged
-            // identity is only observable through this record.
-            upserts.add(session)
-            sessions[session.taskId] = session
-            // TASK-1111: the engaged/frozen cap is observable even after the
-            // row's terminal delete (a completed session removes its row).
-            session.chunkCapSeconds?.let { chunkCaps[session.taskId] = it }
-        }
-
-        override suspend fun getSession(taskId: String): TranscriptionSessionEntity? {
-            room()
-            return sessions[taskId]
-        }
-
-        override suspend fun getActiveSessions(): List<TranscriptionSessionEntity> {
-            room()
-            return sessions.values.filter { it.state in setOf("ACTIVE", "COMPLETING") }
-        }
-
-        override suspend fun getPausedSessions(): List<TranscriptionSessionEntity> {
-            room()
-            return sessions.values.filter { it.state.startsWith("PAUSED") }
-        }
-
-        override suspend fun getLiveSourcePaths(): List<String> {
-            room()
-            return sessions.values.map { it.filePath }
-        }
-
-        /** TASK-1111: the ratchet's persisted caps, keyed by task id. */
-        val chunkCaps = mutableMapOf<String, Int>()
-
-        override suspend fun updateChunkCapSeconds(taskId: String, cap: Int) {
-            room()
-            chunkCaps[taskId] = cap
-            sessions[taskId]?.let { sessions[taskId] = it.copy(chunkCapSeconds = cap) }
-        }
-
-        override suspend fun deleteSessionRow(taskId: String) {
-            room()
-            sessions.remove(taskId)
-        }
-
-        override suspend fun deleteChunksOf(taskId: String) {
-            room()
-            chunks.remove(taskId)
-        }
-
-        override suspend fun insertChunk(chunk: SessionChunkEntity) {
-            room()
-            chunks.getOrPut(chunk.taskId) { mutableListOf() }.add(chunk)
-        }
-
-        override suspend fun getChunks(taskId: String): List<SessionChunkEntity> {
-            room()
-            return chunks[taskId]?.sortedBy { it.startSample } ?: emptyList()
-        }
-    }
-
-    private val sessionDao = FakeSessionDao()
+    private val sessionDao = RecordingSessionDao()
     private lateinit var backend: TranscriptionBackend
 
     // Phase 6 device-leg finding: the fixture must be HONEST (header

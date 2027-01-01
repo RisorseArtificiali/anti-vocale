@@ -214,9 +214,8 @@ class TinyAsrBackend @Inject internal constructor(
                     val identity = languageIdentity
                     val decision = withContext(Dispatchers.IO) { chooseLanguage(samples, identity) }
                     when (decision) {
-                        is TinyAsrLanguageChoice.Decision.NotAvailable -> Result.failure(
-                            TranscriptionException.LanguageNotAvailable(
-                                decision.language, decision.packLanguages))
+                        is TinyAsrLanguageChoice.Decision.NotAvailable ->
+                            Result.failure(decision.toTypedException())
                         is TinyAsrLanguageChoice.Decision.Use -> Result.success(decision.language)
                     }
                 }
@@ -230,6 +229,16 @@ class TinyAsrBackend @Inject internal constructor(
             ): Result<TranscriptionResult> =
                 transcribeWithLanguage(samples, sampleRate, prompt, decidedLanguage)
         }
+
+    /**
+     * TASK-1409 B1-fix2 (/simplify round): the ONE Decision-to-exception
+     * translation (both the gate and the per-call policy answered it in
+     * lockstep before); the arm marker rides along under the same name as
+     * the exception's field.
+     */
+    private fun TinyAsrLanguageChoice.Decision.NotAvailable.toTypedException() =
+        TranscriptionException.LanguageNotAvailable(
+            language, packLanguages, belowThresholdVerdict)
 
     /**
      * The ONE decode body behind [transcribeAudio] and the gate's
@@ -263,9 +272,7 @@ class TinyAsrBackend @Inject internal constructor(
                 val decision = withContext(Dispatchers.IO) { chooseLanguage(samples, identity) }
                 language = when (decision) {
                     is TinyAsrLanguageChoice.Decision.NotAvailable ->
-                        return@withWork Result.failure(
-                            TranscriptionException.LanguageNotAvailable(
-                                decision.language, decision.packLanguages))
+                        return@withWork Result.failure(decision.toTypedException())
                     is TinyAsrLanguageChoice.Decision.Use -> decision.language
                 }
             }

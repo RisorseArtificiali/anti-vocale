@@ -66,6 +66,12 @@ interface SessionDao {
     @Query("UPDATE transcription_sessions SET chunkCapSeconds = :cap WHERE taskId = :taskId")
     suspend fun updateChunkCapSeconds(taskId: String, cap: Int)
 
+    /** TASK-1409 B1-fix2 (review rule 4): an engaged session's frozen
+     *  model path follows a mid-run pack switch (the resume gate compares
+     *  it against the CURRENT saved path). */
+    @Query("UPDATE transcription_sessions SET modelPath = :modelPath, updatedAtMs = :updatedAtMs WHERE taskId = :taskId")
+    suspend fun updateModelPath(taskId: String, modelPath: String, updatedAtMs: Long)
+
     @Query("DELETE FROM session_chunks WHERE taskId = :taskId")
     suspend fun deleteChunksOf(taskId: String)
 

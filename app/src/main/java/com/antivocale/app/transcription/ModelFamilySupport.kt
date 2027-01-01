@@ -156,12 +156,59 @@ sealed interface ModelFamilySupport {
     val family: ModelFamily
 
     /**
+     * TASK-1409 B1-fix2 (review rule 1): the DESTINATION engine's
+     * authoritative language vocabulary, read off the pinned sherpa-onnx
+     * source (commit 4d40f91e): Whisper EXITS the process on an unknown
+     * code, so it declares the strict whisper table; canary and
+     * sense-voice only log and degrade, so they are lenient; every other
+     * family never reads the language. This ONE declaration drives
+     * [languageCapable], the picker's offered set, the pin gate and the
+     * [finalConfigLanguage] fold, so no two sites can disagree about what
+     * "the model's languages" means. Default [DestinationVocabulary.None]:
+     * a family that starts reading the language must declare a vocabulary
+     * or stay honestly incapable.
+     */
+    val languageVocabulary: DestinationVocabulary get() = DestinationVocabulary.None
+
+    /**
      * TASK-462: whether this family's engine conditions on a language pin
      * (Whisper forced decoding, SenseVoice, Canary). Drives the external
      * picker's offered set and the override gate; transducer/moonshine
-     * auto-detect and stay false.
+     * auto-detect and stay false. TASK-1409 B1-fix2: DERIVED from
+     * [languageVocabulary] (the one declaration), never overridden.
      */
-    val languageCapable: Boolean get() = false
+    val languageCapable: Boolean get() = languageVocabulary != DestinationVocabulary.None
+
+    /**
+     * TASK-1409 B1-fix2: the record's OWN default language when no pin
+     * resolves (the import-time working language): the family's option
+     * key, then its declared list, then the family's floor. Unvalidated
+     * import metadata by itself: [finalConfigLanguage] is what checks it
+     * against the destination's vocabulary. Default "" (detection).
+     */
+    fun languageDefault(record: ExternalModelRecord): String = ""
+
+    /**
+     * TASK-1409 B1-fix2 (review rule 1): the FINAL language value this
+     * family's config carries: the resolved pin, or the record's own
+     * [languageDefault] when the pin is blank, folded through
+     * [languageVocabulary]. A strict destination coerces the value onto
+     * its table or answers "" (detection): never an unknown code to an
+     * engine that exits the process, whatever source proposed it. A
+     * lenient destination passes both the pin and the default through as
+     * spelled. ONE owner: [buildModelConfig] and the residency
+     * comparison's expected side ([TranscriptionLanguagePolicy.externalConfigLanguage])
+     * both read this, so the resident engine and the expected language
+     * can never disagree about the fold.
+     */
+    fun finalConfigLanguage(record: ExternalModelRecord, languageOverride: String): String =
+        when (val vocabulary = languageVocabulary) {
+            is DestinationVocabulary.None -> ""
+            is DestinationVocabulary.Lenient ->
+                languageOverride.ifBlank { languageDefault(record) }
+            is DestinationVocabulary.Strict -> TranscriptionLanguagePolicy.coercePin(
+                languageOverride.ifBlank { languageDefault(record) }, vocabulary.codes) ?: ""
+        }
 
     /**
      * Mel-band count the recognizer's FeatureConfig must carry. Every family
@@ -490,7 +537,10 @@ object TransducerSupport : ModelFamilySupport {
  * a key (key-presence, not value).
  *
  * Language: [options]["whisper.language"], falling back to [languages][0], then
- * "" (auto; sherpa-onnx performs no language validation per desktop spike).
+ * "" (auto), ALL validated against the strict whisper table by
+ * [finalConfigLanguage] (the desktop spike's "no language validation" claim
+ * died on the pinned source: the greedy decoder exits the process on a
+ * lang2id miss).
  * Task: [options]["whisper.task"] defaulting to "transcribe".
  * tailPaddings stays at the sherpa default (-1).
  *
@@ -498,7 +548,25 @@ object TransducerSupport : ModelFamilySupport {
  */
 object WhisperSupport : ModelFamilySupport {
     override val family: ModelFamily = ModelFamily.WHISPER
-        override val languageCapable: Boolean = true
+
+    /**
+     * TASK-1409 B1-fix2: the STRICT table. sherpa's whisper greedy decoder
+     * resolves the CONFIGURED language through lang2id and calls
+     * SHERPA_ONNX_EXIT(-1) on a miss (offline-whisper-greedy-search-decoder.cc
+     * at the pinned commit 4d40f91e), so the final config value must be
+     * blank or belong to [Language.WHISPER_MULTILINGUAL] (the table the
+     * TASK-944 audit pinned to the shipped all_language_codes metadata).
+     * Declared residual: a hypothetical export whose lang2id differs from
+     * the multilingual table; the table is what every real whisper export
+     * ships.
+     */
+    override val languageVocabulary: DestinationVocabulary =
+        DestinationVocabulary.Strict(Language.WHISPER_MULTILINGUAL)
+
+    override fun languageDefault(record: ExternalModelRecord): String =
+        record.options[ModelFamilySupport.OPTION_WHISPER_LANGUAGE]
+            ?: record.languages.firstOrNull()
+            ?: ""
 
     override fun requiredRoles(): List<String> = listOf(
         SherpaBackend.CANONICAL_ENCODER,
@@ -531,13 +599,11 @@ object WhisperSupport : ModelFamilySupport {
         provider: String,
         languageOverride: String,
     ): OfflineModelConfig {
-        // TASK-462: a request-resolved pin wins; the record's option and the
-        // languages list stay the defaults (detection when nothing pins).
-        val language = languageOverride.ifBlank {
-            record.options[ModelFamilySupport.OPTION_WHISPER_LANGUAGE]
-                ?: record.languages.firstOrNull()
-                ?: ""
-        }
+        // TASK-1409 B1-fix2: ONE fold. The pin, the record's own option and
+        // the record's first declared language all pass the strict whisper
+        // table here (the config value is what the engine validates
+        // literally); detection when nothing survives it.
+        val language = finalConfigLanguage(record, languageOverride)
         val task = record.options[ModelFamilySupport.OPTION_WHISPER_TASK] ?: "transcribe"
         return OfflineModelConfig(
             whisper = OfflineWhisperModelConfig(
@@ -696,8 +762,9 @@ object CtcSupport : ModelFamilySupport {
  * pool means the wrong family was picked, and returning null surfaces that at
  * import time instead of as a runtime exit(255).
  *
- * Language: [options]["sensevoice.language"], defaulting to "" (sherpa performs
- * no language validation per desktop spike; "" is the auto-detect sentinel).
+ * Language: [options]["sensevoice.language"], defaulting to "" (the
+ * auto-detect sentinel; the pinned source logs and falls back to id 0 on
+ * an unknown code, the lenient [DestinationVocabulary.Lenient] fold).
  * ITN: [options]["sensevoice.itn"] where "true"/"1" enable inverse text
  * normalization and anything else (including absent) leaves it off.
  *
@@ -709,7 +776,18 @@ object SenseVoiceSupport : ModelFamilySupport {
     const val CANONICAL_MODEL = SherpaBackend.CANONICAL_MODEL
 
     override val family: ModelFamily = ModelFamily.SENSE_VOICE
-        override val languageCapable: Boolean = true
+
+    /**
+     * TASK-1409 B1-fix2: LENIENT. sherpa's sense-voice impl logs "Unknown
+     * language: %s. Use 0 instead" and decodes with language id 0 (auto)
+     * on an unknown code at the pinned commit, so an imperfect record or
+     * pin degrades inside the engine instead of dying; the pin passes
+     * through as spelled.
+     */
+    override val languageVocabulary: DestinationVocabulary = DestinationVocabulary.Lenient
+
+    override fun languageDefault(record: ExternalModelRecord): String =
+        record.options[ModelFamilySupport.OPTION_SENSEVOICE_LANGUAGE] ?: ""
 
     override fun requiredRoles(): List<String> = listOf(CANONICAL_MODEL, SherpaBackend.CANONICAL_TOKENS)
 
@@ -729,10 +807,9 @@ object SenseVoiceSupport : ModelFamilySupport {
         provider: String,
         languageOverride: String,
     ): OfflineModelConfig {
-        // TASK-462: the request pin over the record's own option.
-        val language = languageOverride.ifBlank {
-            record.options[ModelFamilySupport.OPTION_SENSEVOICE_LANGUAGE] ?: ""
-        }
+        // TASK-1409 B1-fix2: the ONE lenient fold (pin, else the record's
+        // own option; "" stays the auto-detect sentinel).
+        val language = finalConfigLanguage(record, languageOverride)
         // "true"/"1" enable ITN; anything else (including absent) leaves it off.
         val itn = record.options[ModelFamilySupport.OPTION_SENSEVOICE_ITN]?.let { it == "true" || it == "1" } ?: false
         return OfflineModelConfig(
@@ -775,7 +852,21 @@ object SenseVoiceSupport : ModelFamilySupport {
  */
 object CanarySupport : ModelFamilySupport {
     override val family: ModelFamily = ModelFamily.CANARY
-        override val languageCapable: Boolean = true
+
+    /**
+     * TASK-1409 B1-fix2: LENIENT. sherpa's ResolveCanaryLang logs "not
+     * offered by this model" and falls back to "en" (or the lowest token
+     * id) on an unknown code at the pinned commit, so the pin passes
+     * through as spelled and an imperfect record degrades inside the
+     * engine.
+     */
+    override val languageVocabulary: DestinationVocabulary = DestinationVocabulary.Lenient
+
+    /** The recognizer's floor: canary is BUILT with a working language. */
+    override fun languageDefault(record: ExternalModelRecord): String =
+        record.options[ModelFamilySupport.OPTION_CANARY_LANGUAGE]
+            ?: record.languages.firstOrNull()
+            ?: "en"
 
     override val featureDim: Int = 128
 
@@ -810,12 +901,9 @@ object CanarySupport : ModelFamilySupport {
         provider: String,
         languageOverride: String,
     ): OfflineModelConfig {
-        // TASK-462: the request pin over the record's option/languages.
-        val language = languageOverride.ifBlank {
-            record.options[ModelFamilySupport.OPTION_CANARY_LANGUAGE]
-                ?: record.languages.firstOrNull()
-                ?: "en"
-        }
+        // TASK-1409 B1-fix2: the ONE lenient fold (pin, else the record's
+        // import-time working language, else the recognizer's en floor).
+        val language = finalConfigLanguage(record, languageOverride)
         return OfflineModelConfig(
             canary = OfflineCanaryModelConfig(
                 encoder = "${record.dir}/${SherpaBackend.CANONICAL_ENCODER}",

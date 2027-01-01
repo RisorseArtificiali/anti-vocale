@@ -1073,7 +1073,24 @@ class TranscriptionOrchestrator @Inject constructor(
                 // stale saved one. Metadata only: rethrow cancellation (the
                 // contract above), never break the run for the credit.
                 runCatching {
-                    logDao.setModelName(taskId, phase2Name ?: displayNameForBackend(context, phase2BackendId))
+                    // TASK-1409 B1-fix2 (review rule 2b): on a SUCCESSFUL
+                    // load the name DERIVES from the backend that loaded (a
+                    // TinyASR run's pack can move inside
+                    // ensureBackendLoaded); the pre-load phase2Name stays
+                    // the status line's guess only. A FAILED load keeps the
+                    // pre-load name (the F4/failure arms' rule: the resident
+                    // may still be the fast engine, never the name of what
+                    // did not decode). Inside the runCatching: the name
+                    // derivation is metadata-only, so an unreadable
+                    // preference degrades to a missing name, never a failed
+                    // run.
+                    val creditName = if (loadResult.isSuccess) {
+                        displayNameForBackend(
+                            context, backendManager.getActiveBackend()?.id ?: phase2BackendId)
+                    } else {
+                        phase2Name ?: displayNameForBackend(context, phase2BackendId)
+                    }
+                    logDao.setModelName(taskId, creditName)
                 }.onFailureRethrowingCancel()
                 // TASK-1358: the one-shot healed-path drift flag. A text-pass
                 // heal or an auto-resolution over a non-blank saved path may
@@ -2937,10 +2954,17 @@ class TranscriptionOrchestrator @Inject constructor(
             // TASK-462: externals resolve through the same policy's external
             // arm (the record's family decides capability); a null record is
             // an unresolvable backend, not a mismatch (stays warm).
+            // TASK-1409 B1-fix2 (review rule 1): the expected side is the
+            // FINAL config language (the pin folded through the family's
+            // own vocabulary and defaults), the same value the backend's
+            // getConfiguredLanguage reports from the load, so the two
+            // sides can never disagree about the fold (a German external
+            // whisper under a global it pin answered "de" resident and
+            // "auto" expected, reloading every note).
             preferredBackendId.startsWith(ExternalModelRecord.BACKEND_ID_PREFIX) -> {
                 val id = preferredBackendId.removePrefix(ExternalModelRecord.BACKEND_ID_PREFIX)
                 val record = externalModelStore.byId(id) ?: return false
-                TranscriptionLanguagePolicy.externalOverride(record, preference, phoneLanguage)
+                TranscriptionLanguagePolicy.externalConfigLanguage(record, preference, phoneLanguage)
             }
             else -> {
                 val entry = BundledCatalog.byId(preferredBackendId) ?: return false
@@ -3158,7 +3182,15 @@ class TranscriptionOrchestrator @Inject constructor(
             // The resolution already proved the language servable; the
             // dir is handed down so the load resolves nothing again.
             pinRefusal = null, resolvedPackDir = resolved.dir,
-        ).onSuccess { onRowPackLoaded?.invoke(resolved.dir) }
+        ).onSuccess {
+            // TASK-1409 B1-fix2 (review rule 2a, /simplify round): the row
+            // names the pack that actually LOADED: the RESIDENT engine's
+            // own model path (the same in-memory authority variantChanged
+            // trusts; a typed heal inside the switch already moved it onto
+            // the sibling). resolved.dir is only the pre-load request.
+            val loaded = backendManager.getActiveBackend()?.getModelPath()
+            onRowPackLoaded?.invoke(loaded?.takeIf { it.isNotBlank() } ?: resolved.dir)
+        }
     }
 
     /** The row-stamp closure the switch and the dispatch site share. */
@@ -3261,21 +3293,14 @@ class TranscriptionOrchestrator @Inject constructor(
                     .resolveActiveModelPath(context, fallbackPath = savedDir)
             }
         } ?: return Result.failure(TranscriptionException.NotInitialized())
-        // TASK-1409 B1-fix (review rule 2): a covering-pack selection from a
-        // HEALTHY saved dir is a language choice, not a damage fallback. It
-        // still persists the covering dir (the next same-language file loads
-        // it directly), but stamps NO row and arms NO one-shot flag: the
-        // variant-switched tell is the wiped/corrupt copy's, and a language
-        // switch must never read as one. Only an invalid or blank saved dir
-        // (the resolution moved off a broken choice) keeps the drift tell.
-        val autoResolutionVariantDrift = if (savedPackHealthy) {
-            if (resolvedDir != savedDir) {
-                descriptor.saveModelPath(preferencesManager, resolvedDir)
-            }
-            false
-        } else {
-            armAutoResolutionDrift(entry, descriptor, savedDir, resolvedDir, onSiblingSwitch)
-        }
+        // TASK-1409 B1-fix2 (review rule 3): the resolution PERSISTS ONLY
+        // AFTER a load succeeds on it. The save used to run before the
+        // load: a failed switch left the saved path on the broken pack, so
+        // the request died AND every later request retried the broken one
+        // (the heal chain only fires on typed verdicts). The damage tell
+        // keeps its own rule (B1-fix rule 2): armed only when the SAVED dir
+        // was broken, never for a healthy-saved language selection; and a
+        // FAILED load now moves nothing and tells nothing (nothing moved).
         suspend fun loadOn(dir: String): Result<Unit> {
             val config = configFor(dir)
                 ?: return Result.failure(TranscriptionException.NotInitialized())
@@ -3285,10 +3310,19 @@ class TranscriptionOrchestrator @Inject constructor(
                 config = config)
         }
         val load = loadOn(resolvedDir)
-        loadWithTypedHeal(context, descriptor, resolvedDir, onSiblingSwitch, ::loadOn, load)
-            ?.let { return it }
-        return stampAutoResolutionDrift(
-            BuiltInBackendIds.TINYASR, autoResolutionVariantDrift, load, onSiblingSwitch)
+        // The heal chain owns its own persist (healModelDir saves the
+        // sibling it retries on) and its own stamps; its answer is final.
+        val healed = loadWithTypedHeal(context, descriptor, resolvedDir, onSiblingSwitch, ::loadOn, load)
+        if (healed != null) return healed
+        if (load.isSuccess && resolvedDir != savedDir) {
+            descriptor.saveModelPath(preferencesManager, resolvedDir)
+            if (!savedPackHealthy &&
+                armOrFlagAutoResolutionDrift(entry, BuiltInBackendIds.TINYASR, savedDir, resolvedDir, onSiblingSwitch)
+            ) {
+                onSiblingSwitch?.invoke()
+            }
+        }
+        return load
     }
 
     /**
@@ -5354,7 +5388,34 @@ class TranscriptionOrchestrator @Inject constructor(
                                     sampleRate = preprocessingResult.sampleRate,
                                 ) { partial -> emitPartial(partial) }
                             },
-                            onFailure = { result = Result.failure(it) })
+                            onFailure = { switchError ->
+                                // TASK-1409 B1-fix2 (review rule 3, code
+                                // review): the SAME return the multi-group
+                                // arms apply: a below-threshold switch whose
+                                // load failed goes back to the pack that
+                                // works and decodes the chunk under its
+                                // deterministic default, never over the
+                                // download offer and never for a pin or a
+                                // confident hearing (their failure is
+                                // honest).
+                                if (switchError !is TranscriptionException.LanguagePackNotInstalled &&
+                                    refusal.belowThresholdVerdict
+                                ) {
+                                    val default = returnToPreviousTinyAsrPack(
+                                        context, rowSwitchStamp(taskId),
+                                        rowPackNameUpdater(taskId, context))
+                                    result = (if (default != null) {
+                                        backend.fileLanguageGate?.transcribeGroup(
+                                            preprocessingResult.chunks.first(),
+                                            preprocessingResult.sampleRate,
+                                            resolvedPrompt, default)
+                                    } else {
+                                        null
+                                    }) ?: Result.failure(switchError)
+                                } else {
+                                    result = Result.failure(switchError)
+                                }
+                            })
                     }
                 }
             val inferMs = System.currentTimeMillis() - t0
@@ -5824,11 +5885,59 @@ class TranscriptionOrchestrator @Inject constructor(
                         },
                         onFailure = { switchError ->
                             Log.w(TAG, "TinyASR pack switch failed", switchError)
+                            // TASK-1409 B1-fix2 (review rule 3): a switch
+                            // born from a below-threshold verdict that
+                            // fails returns to the pack that worked and
+                            // decodes there, instead of killing the file
+                            // over a transient load failure. The download
+                            // OFFER keeps its remedy (the covering pack is
+                            // not installed), and a pin or confident
+                            // hearing keeps its honest failure: decoding a
+                            // certainly-wrong language is worse.
+                            if (switchError !is TranscriptionException.LanguagePackNotInstalled &&
+                                error.belowThresholdVerdict
+                            ) {
+                                returnToPreviousTinyAsrPack(context, onRowSwitch, onRowPackLoaded)
+                                    ?.let { return Result.success(it) }
+                            }
                             Result.failure(switchError)
                         })
                 }
             }
             return first
+        }
+
+        /**
+         * TASK-1409 B1-fix2 (review rule 3): the failed switch's return.
+         * The saved path still names the healthy pack the run started on
+         * (the failed switch persisted nothing, the save-after-success
+         * rule), so it is reloaded and the file decodes under that pack's
+         * DETERMINISTIC DEFAULT (engine order, the same fallback
+         * [TinyAsrLanguageChoice.choose] applies to a no-speech verdict);
+         * the empty-transcript message owns the wrong-language case
+         * downstream. The answer is the default language code; null = no
+         * return was possible (no saved pack, an unhealthy one, a failed
+         * reload): the caller keeps the switch's failure.
+         */
+        private suspend fun returnToPreviousTinyAsrPack(
+            context: Context,
+            onRowSwitch: (suspend () -> Unit)?,
+            onRowPackLoaded: (suspend (String) -> Unit)?,
+        ): String? {
+            val savedDir = modelPathForBackend(BuiltInBackendIds.TINYASR)
+                .takeIf { it.isNotBlank() } ?: return null
+            if (!SherpaModelManager.of(BuiltInBackendIds.TINYASR).isValidModelPath(savedDir)) return null
+            val entry = BundledCatalog.byId(BuiltInBackendIds.TINYASR) ?: return null
+            val defaultLanguage = entry.recognizedVariantForSavedPath(savedDir)
+                ?.let { TinyAsrLanguageChoice.deterministicDefault(entry.languagesFor(it)) }
+                ?: return null
+            Log.w(TAG, "TinyASR returning to the previous pack and decoding its default ($defaultLanguage)")
+            return loadTinyAsrBackend(
+                context, languageOverride = "", onSiblingSwitch = onRowSwitch,
+                pinRefusal = null, resolvedPackDir = savedDir,
+            ).onSuccess { onRowPackLoaded?.invoke(savedDir) }
+                .map { defaultLanguage }
+                .getOrNull()
         }
 
         /**
@@ -7602,7 +7711,23 @@ class TranscriptionOrchestrator @Inject constructor(
                                 filePlan = planFileLanguageDecode(
                                     backend, listOf(chunk.samples), chunk.sampleRate, resolvedPrompt,
                                     reEnsureBackend, context, rowSwitchStamp(taskId),
-                                    rowPackNameUpdater(taskId, context),
+                                    { dir ->
+                                        rowPackNameUpdater(taskId, context)(dir)
+                                        // TASK-1409 B1-fix2 (review rule 4): an
+                                        // engaged session's frozen model path
+                                        // FOLLOWS the pack that decodes. The
+                                        // header engage froze the saved path
+                                        // before this plan ran, and a switch
+                                        // moves the saved path: an unmoved
+                                        // freeze refused every later resume
+                                        // with "no longer available at its
+                                        // frozen path".
+                                        activeSession = activeSession?.copy(modelPath = dir)
+                                        runCatching {
+                                            sessionDao.updateModelPath(
+                                                taskId, dir, System.currentTimeMillis())
+                                        }.onFailureRethrowingCancel()
+                                    },
                                 ).getOrElse { error -> throw FileLanguageRefused(error) }
                             }
                             popHeldEmpty(nextChunk = chunk.samples, decode = filePlan?.decode)
@@ -8863,7 +8988,11 @@ class TranscriptionOrchestrator @Inject constructor(
     /**
      * TASK-546: the language pin a run executed under, resolved the way the
      * picker displays it: untouched preference = "auto"; the phone pin = the
-     * device's language; a code pin = itself. Row-level fact: report-time
+     * device's language; a code pin reduces through the DESTINATION's
+     * vocabulary (TASK-1409 B1-fix2, review rule 1: the chip records the
+     * value after the reduction, so a pin the engine coerced to detection
+     * or to another spelling never claims a conditioning the decode never
+     * applied). Row-level fact: report-time
      * reads would misattribute settings changed since the run (the TASK-545
      * review lesson). TASK-546 AC3: a per-request override replaces the
      * preference read (the one normalization below covers both sources), so
@@ -8875,8 +9004,9 @@ class TranscriptionOrchestrator @Inject constructor(
      * entry or an external record the policy says ignores it), the answer
      * is "auto", so the History chip never shows a pin over a decode the
      * language never touched. An id the catalog and the store cannot
-     * resolve (the LAN backend, a record mid-deletion) keeps the resolved
-     * pin: no claim either way. The ONE resolution feeds both recording
+     * resolve keeps the resolved pin: no claim either way (a record that
+     * vanished mid-run answers "auto": the store has nothing to fold).
+     * The ONE resolution feeds both recording
      * surfaces: the row's snapshot and (stamped right after it) the
      * engaged session's identity.
      */
@@ -8885,13 +9015,55 @@ class TranscriptionOrchestrator @Inject constructor(
         backendId: String,
         languageOverride: String?,
     ): String {
+        // TASK-1409 B1-fix2 (review rule 1, the chip; /simplify round): the
+        // row records the pin AFTER the destination's reduction, through
+        // the SAME policy owners the load path reads (never a second fold):
+        // the external arm answers the final config language, the bundled
+        // arm the entry resolution over the LOADED variant, and TinyASR
+        // keeps the RAW pin (its typed pack gate owns the vocabulary, the
+        // same exemption resolveEntryLanguage carries; the decode genuinely
+        // conditioned on the pin when the covering pack loaded). One record
+        // fetch serves the capability check and the fold (each byId decodes
+        // the whole records blob).
+        if (backendId.startsWith(ExternalModelRecord.BACKEND_ID_PREFIX)) {
+            val record = runCatching {
+                externalModelStore.byId(backendId.removePrefix(ExternalModelRecord.BACKEND_ID_PREFIX))
+            }.onFailureRethrowingCancel().getOrNull()
+            if (record == null ||
+                !TranscriptionLanguagePolicy.conditionsOnLanguage(record)
+            ) return TranscriptionLanguagePolicy.PREF_AUTO
+            return resolveRawPin(context, languageOverride)?.let { raw ->
+                TranscriptionLanguagePolicy.externalConfigLanguage(record, raw)
+                    .takeIf { it.isNotBlank() }
+            } ?: TranscriptionLanguagePolicy.PREF_AUTO
+        }
         if (backendIgnoresLanguage(backendId)) return TranscriptionLanguagePolicy.PREF_AUTO
+        val raw = resolveRawPin(context, languageOverride)
+            ?: return TranscriptionLanguagePolicy.PREF_AUTO
+        val entry = BundledCatalog.byId(backendId) ?: return raw
+        if (entry.id == BuiltInBackendIds.TINYASR) return raw
+        // Metadata-only derivation (the credit-write convention): an
+        // unreadable preference keeps the raw pin, never fails the run.
+        val offered = runCatching {
+            TranscriptionLanguagePolicy.offeredLanguages(
+                modelPathForBackend(backendId), entry)
+        }.onFailureRethrowingCancel().getOrDefault(emptySet())
+        return TranscriptionLanguagePolicy.resolveForEntry(
+            entry, raw, knownLanguages = offered)
+            .takeIf { it.isNotBlank() && it != TranscriptionLanguagePolicy.PREF_AUTO }
+            ?: TranscriptionLanguagePolicy.PREF_AUTO
+    }
+
+    /** The sentinels resolved to the concrete pin; null = "auto" (no pin). */
+    private suspend fun resolveRawPin(
+        context: Context,
+        languageOverride: String?,
+    ): String? {
         val pref = languageOverride ?: preferencesManager.transcriptionLanguage.first()
         return when {
-            pref.isBlank() || pref == TranscriptionLanguagePolicy.PREF_SYSTEM -> TranscriptionLanguagePolicy.PREF_AUTO
+            pref.isBlank() || pref == TranscriptionLanguagePolicy.PREF_SYSTEM -> null
             pref == TranscriptionLanguagePolicy.PREF_PHONE ->
                 com.antivocale.app.util.LocaleManager.phoneLanguage(context)
-                    ?: TranscriptionLanguagePolicy.PREF_AUTO
             else -> pref
         }
     }

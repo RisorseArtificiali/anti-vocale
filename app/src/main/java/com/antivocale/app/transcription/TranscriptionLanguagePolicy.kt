@@ -4,6 +4,36 @@ import com.antivocale.app.data.catalog.CatalogEntry
 import com.antivocale.app.util.LanguageTags
 
 /**
+ * TASK-1409 B1-fix2 (review rule 1): what a DESTINATION engine does with a
+ * language code it does not know, read on the pinned sherpa-onnx source
+ * (commit 4d40f91e, v2.0.4). ONE owner for "which language code can reach
+ * an engine": every destination declares one of these, and the pin
+ * coercion, the config fold and the residency comparison all read the same
+ * declaration.
+ */
+sealed interface DestinationVocabulary {
+
+    /**
+     * The engine EXITS THE PROCESS on a code outside [codes] (sherpa's
+     * Whisper greedy decoder looks its configured language up in lang2id
+     * and calls SHERPA_ONNX_EXIT(-1) on a miss): the FINAL config value
+     * must be blank (detection) or belong to [codes], whatever source
+     * proposed it.
+     */
+    data class Strict(val codes: Set<String>) : DestinationVocabulary
+
+    /**
+     * The engine only LOGS and degrades on an unknown code (sherpa's
+     * canary falls back to "en", sense-voice to language id 0): the pin
+     * passes through as spelled, and the record's own defaults stand.
+     */
+    data object Lenient : DestinationVocabulary
+
+    /** The engine never reads the language: the pin is a silent lie. */
+    data object None : DestinationVocabulary
+}
+
+/**
  * Maps the saved transcription-language preference to the language string a
  * backend receives, and derives the language codes the Settings picker offers
  * for the active backend.
@@ -52,17 +82,26 @@ object TranscriptionLanguagePolicy {
         preference == PREF_AUTO || preference == PREF_SYSTEM || preference.isBlank()
 
     /**
-     * TASK-1409 B1-fix (review rule 1b): the coercion a concrete pin walks
-     * against the destination engine's vocabulary. The exact code first,
-     * then the offered code sharing the comparison base (a pin spelled the
-     * way another engine declares it, "zh-Hans" against a bare "zh");
-     * null = the engine does not know the language, detection applies.
+     * TASK-1409 B1-fix (review rule 1b), rewritten B1-fix2 (review rule 1):
+     * the ONE comparison ladder every pin-coercion site walks against the
+     * DESTINATION's authoritative vocabulary. Tiers, in order: the exact
+     * code; the script or region affinity ([LanguageTags.variantAffinity]:
+     * a pin carrying TW/HK lands on the pack's Hant code, nn on
+     * no-Nynorsk, sr-Latn on sr_latn, when the pack offers the variant);
+     * the comparison base as a LITERAL offered code (a Bokmal phone, nb,
+     * resolves to "no" even when an earlier offered code shares the base);
+     * then the first offered code sharing the base. The answer always
+     * belongs to the offered vocabulary; null = the engine does not know
+     * the language, detection applies.
      */
     fun coercePin(preference: String, offered: Set<String>): String? {
         val trimmed = preference.trim()
         if (trimmed.isEmpty()) return null
-        return offered.firstOrNull { it.equals(trimmed, ignoreCase = true) }
-            ?: offered.firstOrNull { LanguageTags.sameLanguage(it, trimmed) }
+        offered.firstOrNull { it.equals(trimmed, ignoreCase = true) }?.let { return it }
+        offered.firstOrNull { LanguageTags.variantAffinity(trimmed, it) }?.let { return it }
+        val base = LanguageTags.comparisonBase(trimmed)
+        offered.firstOrNull { it.equals(base, ignoreCase = true) }?.let { return it }
+        return offered.firstOrNull { LanguageTags.comparisonBase(it) == base }
     }
 
     /**
@@ -168,17 +207,18 @@ object TranscriptionLanguagePolicy {
     }
 
     /**
-     * TASK-462: the override an EXTERNAL config consumes. The sentinels and
-     * "" (auto/phone-unreadable) mean detection: "" (the family defaults
-     * apply); a concrete pin passes through ONLY when the record's family
-     * conditions on language (a pin on a transducer would be a silent lie,
-     * the exact class the empty-set picker rule exists to prevent).
-     *
-     * TASK-1409 B1-fix (review rule 1b): a concrete pin is coerced against
-     * the RECORD's declared languages (an external Whisper build validates
-     * the config language against the same sherpa lang2id table the
-     * built-in one does): exact code, then the comparison base, else
-     * detection. Never an unknown code to a native engine.
+     * TASK-462: the override an EXTERNAL config consumes: the resolved PIN
+     * (sentinels and "" mean detection; "phone" resolves through the device
+     * locale; a concrete pin passes ONLY when the record's family
+     * conditions on language, else "" as ever). TASK-1409 B1-fix2 (review
+     * rule 1): this is the pin resolution and NOTHING more. The record's
+     * declared languages are import metadata, not the model's language
+     * map (the shipped swiss-german entry declares gsw and de-CH, and a
+     * record-spelled pin reached sherpa's exit); the DESTINATION's own
+     * [DestinationVocabulary] owns the fold, through
+     * [externalConfigLanguage] at the residency side and
+     * [com.antivocale.app.transcription.ModelFamilySupport.finalConfigLanguage]
+     * at the config side.
      */
     fun externalOverride(
         record: com.antivocale.app.data.ExternalModelRecord,
@@ -190,19 +230,38 @@ object TranscriptionLanguagePolicy {
         // "system", and PREF_PHONE resolves through the device locale
         // like the built-in arms; an unreadable locale detects too).
         if (isAutoDetect(preference) && preference != PREF_PHONE) return ""
-        val resolved = if (preference == PREF_PHONE) {
+        return if (preference == PREF_PHONE) {
             phoneLanguage?.takeIf { it.isNotBlank() } ?: ""
         } else {
             preference
         }
-        if (resolved.isBlank()) return ""
-        return coercePin(resolved, record.languages.toSet()) ?: ""
     }
+
+    /**
+     * TASK-1409 B1-fix2 (review rule 1): the FINAL language an EXTERNAL
+     * load configures, the one value the residency comparison's expected
+     * side, the load path and the backend's [TranscriptionBackend.getConfiguredLanguage]
+     * all speak: the pin resolution folded through the destination family's
+     * own vocabulary and defaults. ONE function per side of the comparison
+     * (the German whisper with a global it pin used to answer "de" on one
+     * side and "auto" on the other, reloading on every note).
+     */
+    fun externalConfigLanguage(
+        record: com.antivocale.app.data.ExternalModelRecord,
+        preference: String,
+        phoneLanguage: String? = null,
+    ): String = ModelFamilySupport.forFamily(record.family).finalConfigLanguage(
+        record, externalOverride(record, preference, phoneLanguage))
 
     /**
      * TASK-462: the codes an EXTERNAL record conditions on: its own languages
      * list when the family can consume one (Whisper forced decoding,
      * SenseVoice, Canary), else the empty set (the disabled card, truthful).
+     *
+     * TASK-1409 B1-fix2 declared residual: this list is IMPORT METADATA (the
+     * reviewer's rule keeps it as the picker's suggestion), not the strict
+     * family's engine table, so a whisper record may offer a code (gsw) the
+     * engine fold retires to detection at load time.
      */
     fun offeredLanguagesForExternal(record: com.antivocale.app.data.ExternalModelRecord): Set<String> =
         if (conditionsOnLanguage(record)) record.languages.toSet()

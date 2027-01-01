@@ -533,19 +533,27 @@ sealed class TranscriptionException(message: String, cause: Throwable? = null) :
 
     /**
      * TASK-1409: TinyASR cannot serve [language]: the user pinned a code
-     * the installed pack does not cover, or tinylid confidently heard a
+     * the installed pack does not cover, tinylid confidently heard a
      * language no installed pack covers (probability at least
-     * [TinyAsrLanguageChoice.CONFIDENT_PROBABILITY]). One type for both
-     * arms by design (the task's decision), and the wrong-language-empty
-     * class must never read as silence. [language] and [packLanguages]
-     * are ISO codes (the payload surfaces that map typed errors render
-     * them as display names); the [message] itself stays the English
-     * diagnostic text, which is what surfaces showing the raw exception
-     * (the History row, the existing convention) display.
+     * [TinyAsrLanguageChoice.CONFIDENT_PROBABILITY]), or a below-threshold
+     * verdict named a language ANOTHER INSTALLED pack covers (the
+     * switchable arm). One type for every arm by design (the task's
+     * decision), and the wrong-language-empty class must never read as
+     * silence. [language] and [packLanguages] are ISO codes (the payload
+     * surfaces that map typed errors render them as display names); the
+     * [message] itself stays the English diagnostic text, which is what
+     * surfaces showing the raw exception (the History row, the existing
+     * convention) display.
+     *
+     * TASK-1409 B1-fix2 (review rule 3): [belowThresholdVerdict] marks the
+     * switchable arm's origin, the one refusal whose failed pack switch
+     * may return to the previous pack and decode its default; a pin or a
+     * confident hearing keeps its honest failure.
      */
     class LanguageNotAvailable(
         val language: String,
         val packLanguages: List<String>,
+        val belowThresholdVerdict: Boolean = false,
     ) : TranscriptionException(
         "TinyASR cannot transcribe in $language (pack covers ${packLanguages.joinToString(",")})")
 

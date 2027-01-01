@@ -17,6 +17,8 @@ import android.app.ActivityManager
 import android.content.Context
 import com.antivocale.app.data.catalog.BundledCatalog
 import io.mockk.*
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import org.junit.After
@@ -432,6 +434,92 @@ abstract class TranscriptionOrchestratorTestBase {
         // by default so existing fixtures never see the vocabulary line.
         every { preferencesManager.keywordBiasing } returns flowOf("")
         every { preferencesManager.sherpaModelPath("whisper") } returns flowOf("/models/whisper")
+    }
+
+    /**
+     * TASK-1409 B1-fix2 (/simplify round): the ONE in-memory SessionDao the
+     * session-shaped suites share (hoisted from TranscriptionSessionResumeTest's
+     * private copy; the recording maps ride along, the interface's walk
+     * helpers run over the maps, and every operation checks cancellation
+     * like a real Room suspend DAO).
+     */
+    protected open class RecordingSessionDao : com.antivocale.app.data.local.SessionDao {
+        val sessions = mutableMapOf<String, com.antivocale.app.data.local.TranscriptionSessionEntity>()
+        val upserts = mutableListOf<com.antivocale.app.data.local.TranscriptionSessionEntity>()
+        val chunks = mutableMapOf<String, MutableList<com.antivocale.app.data.local.SessionChunkEntity>>()
+
+        protected suspend fun room() = currentCoroutineContext().ensureActive()
+
+        override suspend fun upsertSession(session: com.antivocale.app.data.local.TranscriptionSessionEntity) {
+            room()
+            upserts.add(session)
+            sessions[session.taskId] = session
+            // TASK-1111: the engaged/frozen cap is observable even after the
+            // row's terminal delete.
+            session.chunkCapSeconds?.let { chunkCaps[session.taskId] = it }
+        }
+
+        override suspend fun getSession(taskId: String): com.antivocale.app.data.local.TranscriptionSessionEntity? {
+            room(); return sessions[taskId]
+        }
+
+        override suspend fun getActiveSessions(): List<com.antivocale.app.data.local.TranscriptionSessionEntity> {
+            room(); return sessions.values.filter { it.state in setOf("ACTIVE", "COMPLETING") }
+        }
+
+        override suspend fun getPausedSessions(): List<com.antivocale.app.data.local.TranscriptionSessionEntity> {
+            room(); return sessions.values.filter { it.state.startsWith("PAUSED") }
+        }
+
+        override suspend fun getLiveSourcePaths(): List<String> {
+            room(); return sessions.values.map { it.filePath }
+        }
+
+        /** TASK-1111: the ratchet's persisted caps, keyed by task id. */
+        val chunkCaps = mutableMapOf<String, Int>()
+
+        override suspend fun updateChunkCapSeconds(taskId: String, cap: Int) {
+            room()
+            chunkCaps[taskId] = cap
+            sessions[taskId]?.let { sessions[taskId] = it.copy(chunkCapSeconds = cap) }
+        }
+
+        /** TASK-1409 B1-fix2: the mid-run pack switch's session re-freeze. */
+        override suspend fun updateModelPath(taskId: String, modelPath: String, updatedAtMs: Long) {
+            room()
+            sessions[taskId]?.let {
+                sessions[taskId] = it.copy(modelPath = modelPath, updatedAtMs = updatedAtMs) }
+        }
+
+        override suspend fun deleteSessionRow(taskId: String) {
+            room(); sessions.remove(taskId)
+        }
+
+        override suspend fun deleteChunksOf(taskId: String) {
+            room(); chunks.remove(taskId)
+        }
+
+        override suspend fun insertChunk(chunk: com.antivocale.app.data.local.SessionChunkEntity) {
+            room(); chunks.getOrPut(chunk.taskId) { mutableListOf() }.add(chunk)
+        }
+
+        override suspend fun getChunks(taskId: String): List<com.antivocale.app.data.local.SessionChunkEntity> {
+            room(); return chunks[taskId]?.sortedBy { it.startSample } ?: emptyList()
+        }
+    }
+
+    /**
+     * TASK-1409 B1-fix2 (/simplify round): the tinyasr saved-path store
+     * seam, ONE helper for the suites that need a save to LAND in the flow
+     * (the read-back sites must see persists; a constant flowOf hides them).
+     */
+    protected fun stubTinyAsrSavedPathStore(): kotlinx.coroutines.flow.MutableStateFlow<String> {
+        val saved = kotlinx.coroutines.flow.MutableStateFlow("/models/tinyasr-saved")
+        every { preferencesManager.sherpaModelPath("tinyasr") } returns saved
+        coEvery { preferencesManager.saveSherpaModelPath("tinyasr", any()) } coAnswers {
+            saved.value = secondArg()
+        }
+        return saved
     }
 
     protected fun stubPreprocessing(
