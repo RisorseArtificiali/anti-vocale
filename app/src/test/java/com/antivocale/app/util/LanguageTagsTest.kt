@@ -1,6 +1,8 @@
 package com.antivocale.app.util
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -32,5 +34,40 @@ class LanguageTagsTest {
         for ((tag, expected) in cases) {
             assertEquals("primary subtag of <$tag>", expected, LanguageTags.primarySubtag(tag))
         }
+    }
+
+    // TASK-1409 B1-fix (review rule 6): the comparison base folds the
+    // Norwegian macro and the Java legacy aliases; sameLanguage is the ONE
+    // membership comparator the coverage check, the pin state and the
+    // picker ride.
+    @Test
+    fun `comparison base table`() {
+        val cases = listOf(
+            "nb" to "no",
+            "nn" to "no",
+            "no-Bokmål" to "no",
+            "no-Nynorsk" to "no",
+            "iw" to "he",
+            "he-IL" to "he",
+            "in" to "id",
+            "id-ID" to "id",
+            "zh-Hans" to "zh",
+            "sr_latn" to "sr",
+            "it" to "it",
+        )
+        for ((tag, expected) in cases) {
+            assertEquals("comparison base of <$tag>", expected, LanguageTags.comparisonBase(tag))
+        }
+    }
+
+    @Test
+    fun `sameLanguage table`() {
+        assertTrue(LanguageTags.sameLanguage("nb", "no-Bokmål"))
+        assertTrue(LanguageTags.sameLanguage("no-Nynorsk", "nn"))
+        assertTrue(LanguageTags.sameLanguage("iw", "he-IL"))
+        assertTrue(LanguageTags.sameLanguage("in", "id"))
+        assertTrue(LanguageTags.sameLanguage("zh", "zh-Hant"))
+        assertFalse(LanguageTags.sameLanguage("ku-Arab", "en"))
+        assertFalse(LanguageTags.sameLanguage("sr", "hr"))
     }
 }

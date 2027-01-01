@@ -107,4 +107,16 @@ interface TranscriptionListener {
          *  notification's action opens the Models screen. */
         isDownloadOfferError: Boolean = false,
     )
+
+    companion object {
+        /**
+         * TASK-1409 B1-fix (review rule 7c): the errorCode the orchestrator
+         * emits for the TYPED language refusals (a heard or pinned language
+         * no installed pack covers, the download-offer class). The Open
+         * Transcribe bridge matches this exact value to answer the
+         * contract's UNSUPPORTED_LANGUAGE, so the two sides share one
+         * constant instead of a cross-file literal.
+         */
+        const val ERROR_CODE_UNSUPPORTED_LANGUAGE = "UNSUPPORTED_LANGUAGE"
+    }
 }

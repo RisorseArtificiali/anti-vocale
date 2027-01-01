@@ -80,6 +80,26 @@ class ModelManagerCatalogTest {
         }
     }
 
+    // TASK-1409 B1-fix (review rule 1a): the picker's offered set for
+    // TinyASR is the installed packs' languages DEDUPED TO BASE LANGUAGES;
+    // the raw engine spellings (zh-Hans, no-Bokmål, sr_latn) never reach
+    // the selector, because the pin is ONE global preference that other
+    // engines (sherpa's Whisper lang2id) validate literally.
+    @Test
+    fun `tinyasrCoverage dedups the installed packs to base languages`() {
+        installTinyasrPack("en-es-it-pt")
+        installTinyasrPack("zh")
+        kotlinx.coroutines.runBlocking {
+            assertEquals(
+                setOf("en", "es", "it", "pt", "zh"),
+                SherpaModelManager.tinyasrCoverage(context))
+        }
+    }
+
+    /** Unpacked-name staging for one TinyASR pack (the ONE shared fixture). */
+    private fun installTinyasrPack(variantName: String) =
+        stageTinyasrPack(context.filesDir, variantName)
+
     // TASK-932 review F1 (GH #176): the accurate side (the refinement pin,
     // else the selected backend) is excluded from BOTH arms, so the smallest
     // or streaming candidate can never equal the refinement target.
@@ -285,23 +305,12 @@ class ModelManagerCatalogTest {
     // phone sentinel, whose locale is not readable in the resolver) never
     // qualify. Every other entry is unconditionally eligible.
 
-    /** The tinyasr variant dir with the UNPACKED names (the gate's vocabulary). */
-    private fun installTinyAsrPack() {
-        val entry = BundledCatalog.byId(BuiltInBackendIds.TINYASR)!!
-        val variant = entry.defaultVariant
-        val dir = File(context.filesDir, "tinyasr/${variant.dirName}")
-        com.antivocale.app.data.download.CatalogGunzip.requiredFileNames(variant).forEach { name ->
-            val f = File(dir, name)
-            f.parentFile?.mkdirs()
-            // The .onnx gets the protobuf first byte, the shape the structural
-            // validator accepts (the shared fixture convention).
-            if (name.endsWith(".onnx")) {
-                f.writeBytes(ByteArray(2048).also { it[0] = 0x08 })
-            } else {
-                f.writeText("mock-model-bytes")
-            }
-        }
-    }
+    /** The tinyasr variant dir with the UNPACKED names (the gate's
+     * vocabulary); the default variant, through the ONE staging body. */
+    private fun installTinyAsrPack() =
+        stageTinyasrPack(
+            context.filesDir,
+            BundledCatalog.byId(BuiltInBackendIds.TINYASR)!!.defaultVariant.name)
 
     private fun preferencesWithLanguage(language: String): com.antivocale.app.data.PreferencesManager =
         io.mockk.mockk(relaxed = true) {
@@ -417,14 +426,7 @@ class ModelManagerCatalogTest {
         installVariant(BuiltInBackendIds.WHISPER, "sherpa-onnx-whisper-small", "whisper")
         installTinyAsrPack()
         // A SECOND pack (zh; the default en-es-it-pt does not cover zh).
-        val entry = BundledCatalog.byId(BuiltInBackendIds.TINYASR)!!
-        val zh = entry.variant("zh")!!
-        File(context.filesDir, "tinyasr/${zh.dirName}").let { dir ->
-            dir.mkdirs()
-            com.antivocale.app.data.download.CatalogGunzip.requiredFileNames(zh).forEach { name ->
-                File(dir, name).writeText("mock-model-bytes")
-            }
-        }
+        stageTinyasrPack(context.filesDir, "zh")
         kotlinx.coroutines.runBlocking {
             // The base-language rule maps a bare zh pin into the zh pack.
             assertEquals(

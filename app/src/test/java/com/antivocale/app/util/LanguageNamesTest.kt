@@ -38,6 +38,20 @@ class LanguageNamesTest {
         assertEquals("  ", LanguageNames.nativeLanguageName("  "))
     }
 
+    // TASK-1409 B1-fix (review rule 6): TinyASR's engine declares
+    // underscore-separated codes ("sr_latn"); in messages they must come
+    // out as a language name, never the raw tag.
+    @Test
+    fun `underscore separated engine codes resolve to a language name`() {
+        val native = LanguageNames.nativeLanguageName("sr_latn")
+        assertNotEquals("the raw tag is not a name", "sr_latn", native)
+        assertTrue("expected a resolved name for sr_latn, got '$native'", native.isNotBlank())
+
+        val localized = LanguageNames.displayNameIn("sr_latn", java.util.Locale.ITALIAN)
+        assertNotEquals("sr_latn", localized)
+        assertTrue(localized.isNotBlank())
+    }
+
     // TASK-1179: running text renders the UI-locale name, not the endonym.
     @Test
     fun displayNameInUsesTheTargetLocaleName() {

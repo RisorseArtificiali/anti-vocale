@@ -119,4 +119,29 @@ class LanguageOptionsOrderTest {
         // No conditioning: only the auto sentinel, no phone
         assertEquals(1, transcriptionPickerFor(emptySet(), Locale.ENGLISH).options.size)
     }
+
+    // TASK-1409 B1-fix (review rule 6): the phone language is offered when
+    // its COMPARISON BASE matches an offered code, not only on exact
+    // equality (a Norwegian phone against the engine's no-Bokmål/no-Nynorsk
+    // spellings, a Chinese phone against zh-Hans).
+    @Test
+    fun `the phone language is offered on a base-language match`() {
+        val picker = transcriptionPickerFor(setOf("no", "en"), Locale.ENGLISH, phoneLanguage = "nb")
+        assertTrue(
+            "a Norwegian phone must see the phone pin against a no offering: ${picker.options.map { it.code }}",
+            picker.options.any { it.code == "phone" })
+
+        val scriptQualified = transcriptionPickerFor(
+            setOf("zh-Hans", "en"), Locale.ENGLISH, phoneLanguage = "zh")
+        assertTrue(
+            "a zh phone must see the phone pin against a zh-Hans offering",
+            scriptQualified.options.any { it.code == "phone" })
+
+        // The negative arm survives: a phone language sharing nothing with
+        // the offering keeps the sentinel hidden.
+        val unrelated = transcriptionPickerFor(setOf("en"), Locale.ENGLISH, phoneLanguage = "ru")
+        assertFalse(
+            "an unrelated phone language stays hidden",
+            unrelated.options.any { it.code == "phone" })
+    }
 }

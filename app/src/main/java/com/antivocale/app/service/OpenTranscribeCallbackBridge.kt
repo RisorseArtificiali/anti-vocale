@@ -33,9 +33,10 @@ import java.util.concurrent.atomic.AtomicBoolean
  * the dangling-external class), isDecodeError -> DECODE_FAILED (a
  * PreprocessingError: invalid format, no audio track, no decoder,
  * conversion, chunk, duration failures; also as a PipelineFailure cause),
- * everything else -> UNEXPECTED (OOM, native and load failures). A pinned
- * language the active model cannot serve still decodes via detection, so
- * UNSUPPORTED_LANGUAGE is never emitted.
+ * everything else -> UNEXPECTED (OOM, native and load failures).
+ * TASK-1409 B1-fix: the orchestrator's UNSUPPORTED_LANGUAGE code (TinyASR's
+ * typed refusals: a heard or pinned language no installed pack covers, the
+ * download-offer class) maps to the contract's UNSUPPORTED_LANGUAGE.
  */
 class OpenTranscribeCallbackBridge(private val emitter: OpenTranscribeEmitter) : TranscriptionListener {
 
@@ -136,6 +137,11 @@ class OpenTranscribeCallbackBridge(private val emitter: OpenTranscribeEmitter) :
     ) {
         if (!terminalDelivered.compareAndSet(false, true)) return
         val type: Byte = when {
+            // TASK-1409 B1-fix (review rule 7c): the typed language
+            // refusals are the contract's UNSUPPORTED_LANGUAGE, with the
+            // localized message riding along.
+            errorCode == TranscriptionListener.ERROR_CODE_UNSUPPORTED_LANGUAGE ->
+                ErrorType.UNSUPPORTED_LANGUAGE
             isNoModelError -> ErrorType.MODEL_NOT_AVAILABLE
             isDecodeError -> ErrorType.DECODE_FAILED
             else -> ErrorType.UNEXPECTED
@@ -157,9 +163,10 @@ interface OpenTranscribeEmitter {
     fun onResult(text: String)
 
     /**
-     * The AIDL error's language field stays null (the AIDL default): this
-     * provider never reports UNSUPPORTED_LANGUAGE, so the seam carries no
-     * language at all until that changes.
+     * The AIDL error's language field stays null (the AIDL default): the
+     * UNSUPPORTED_LANGUAGE terminal TASK-1409 B1-fix added names its
+     * language in the message, so the seam still carries no separate
+     * language field.
      */
     fun onError(type: Byte, message: String?)
 }

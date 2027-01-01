@@ -82,13 +82,16 @@ data class CatalogVariantUi(
 ) : ModelVariant {
 
     /**
-     * The LANGS slot's value, computed ONCE per variant (the /simplify
-     * round): the joined endonym list walks ICU per code, and the Models
-     * tab re-reads the args on every recomposition; the codes are
-     * immutable per variant, so the string is too.
+     * The LANGS slot's value, computed at most ONCE per variant and ONLY
+     * when a render actually reads it (the /simplify round made it a
+     * constructor val; TASK-1409 B1-fix made it lazy): the joined endonym
+     * list walks ICU per code, every variant construction (the picker's
+     * per-call CatalogVariantUi.of, Whisper included) paid it eagerly, and
+     * most variants declare no LANGS slot at all.
      */
-    private val languageListArg: String =
+    private val languageListArg: String by lazy {
         supportedLanguageCodes.toList().formatLanguageListArg()
+    }
 
     /**
      * The variant-scoped members of the placeholder policy: each slot reads

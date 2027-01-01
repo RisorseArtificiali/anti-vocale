@@ -23,7 +23,8 @@ class TinyAsrLanguageChoiceTest {
             pinned = "it",
             packLanguages = pack,
             detectedEveryLanguage = Verdict("es", 0.99f),
-            detectedAmongPack = Verdict("es", 0.99f))
+            detectedAmongInstalled = Verdict("es", 0.99f),
+            installedLanguages = pack)
         assertEquals(Decision.Use("it"), d)
     }
 
@@ -33,7 +34,8 @@ class TinyAsrLanguageChoiceTest {
             pinned = "IT",
             packLanguages = listOf("en", "es", "it", "pt"),
             detectedEveryLanguage = null,
-            detectedAmongPack = null)
+            detectedAmongInstalled = null,
+            installedLanguages = pack)
         assertEquals(Decision.Use("it"), d)
     }
 
@@ -43,7 +45,8 @@ class TinyAsrLanguageChoiceTest {
             pinned = "de",
             packLanguages = pack,
             detectedEveryLanguage = null,
-            detectedAmongPack = null)
+            detectedAmongInstalled = null,
+            installedLanguages = pack)
         assertEquals(Decision.NotAvailable("de", pack), d)
     }
 
@@ -53,7 +56,8 @@ class TinyAsrLanguageChoiceTest {
             pinned = null,
             packLanguages = pack,
             detectedEveryLanguage = Verdict("pt", 0.31f),
-            detectedAmongPack = null)
+            detectedAmongInstalled = null,
+            installedLanguages = pack)
         assertEquals(Decision.Use("pt"), d)
     }
 
@@ -63,7 +67,8 @@ class TinyAsrLanguageChoiceTest {
             pinned = "",
             packLanguages = pack,
             detectedEveryLanguage = Verdict("ru", 0.7f),
-            detectedAmongPack = null)
+            detectedAmongInstalled = null,
+            installedLanguages = pack)
         assertEquals(Decision.NotAvailable("ru", pack), d)
     }
 
@@ -73,19 +78,47 @@ class TinyAsrLanguageChoiceTest {
             pinned = null,
             packLanguages = pack,
             detectedEveryLanguage = Verdict("de", 0.69f),
-            detectedAmongPack = null)
+            detectedAmongInstalled = null,
+            installedLanguages = pack)
         // Falls through to the among-pack arm (absent here): pack first.
         assertEquals(Decision.Use("en"), d)
     }
 
     @Test
-    fun `below the threshold the choice runs among the installed languages only`() {
+    fun `below the threshold the choice runs among the installed languages`() {
         val d = TinyAsrLanguageChoice.choose(
             pinned = null,
             packLanguages = pack,
             detectedEveryLanguage = Verdict("de", 0.4f),
-            detectedAmongPack = Verdict("it", 0.55f))
+            detectedAmongInstalled = Verdict("it", 0.55f),
+            installedLanguages = pack)
         assertEquals(Decision.Use("it"), d)
+    }
+
+    // TASK-1409 B1-fix (review rule 3): below the threshold a verdict the
+    // LOADED pack cannot serve but ANOTHER installed pack covers is the
+    // switchable refusal carrying the installed union (rule 7b), not a
+    // wrong-language decode inside the loaded pack.
+    @Test
+    fun `below the threshold an installed-but-not-loaded language is the switchable refusal`() {
+        val union = pack + listOf("fr", "de")
+        val d = TinyAsrLanguageChoice.choose(
+            pinned = null,
+            packLanguages = pack,
+            detectedEveryLanguage = Verdict("fr", 0.4f),
+            detectedAmongInstalled = Verdict("fr", 0.6f),
+            installedLanguages = union)
+        assertEquals(Decision.NotAvailable("fr", union), d)
+
+        // A verdict nothing installed covers (the defensive arm): the
+        // loaded pack's deterministic first language stands.
+        val unknown = TinyAsrLanguageChoice.choose(
+            pinned = null,
+            packLanguages = pack,
+            detectedEveryLanguage = Verdict("ja", 0.4f),
+            detectedAmongInstalled = Verdict("ja", 0.6f),
+            installedLanguages = pack)
+        assertEquals(Decision.Use("en"), unknown)
     }
 
     @Test
@@ -94,7 +127,8 @@ class TinyAsrLanguageChoiceTest {
             pinned = null,
             packLanguages = pack,
             detectedEveryLanguage = Verdict("", 0f),
-            detectedAmongPack = Verdict("", 0f))
+            detectedAmongInstalled = Verdict("", 0f),
+            installedLanguages = pack)
         assertEquals(Decision.Use("en"), d)
     }
 
@@ -104,7 +138,8 @@ class TinyAsrLanguageChoiceTest {
             pinned = null,
             packLanguages = pack,
             detectedEveryLanguage = null,
-            detectedAmongPack = null)
+            detectedAmongInstalled = null,
+            installedLanguages = pack)
         assertEquals(Decision.Use("en"), d)
     }
 
@@ -114,7 +149,8 @@ class TinyAsrLanguageChoiceTest {
             pinned = null,
             packLanguages = emptyList(),
             detectedEveryLanguage = Verdict("it", 0.9f),
-            detectedAmongPack = null)
+            detectedAmongInstalled = null,
+            installedLanguages = pack)
         assertEquals(Decision.NotAvailable("", emptyList()), d)
     }
 
@@ -130,7 +166,8 @@ class TinyAsrLanguageChoiceTest {
             pinned = "zh",
             packLanguages = zhPack,
             detectedEveryLanguage = null,
-            detectedAmongPack = null)
+            detectedAmongInstalled = null,
+            installedLanguages = pack)
         // The ENGINE's own code wins: beginTranscription needs a code of
         // languages(), not the caller's spelling.
         assertEquals(Decision.Use("zh-Hans"), d)
@@ -144,13 +181,29 @@ class TinyAsrLanguageChoiceTest {
         assertFalse(TinyAsrLanguageChoice.isCovered("zh", listOf("en", "es", "it", "pt")))
     }
 
+    // TASK-1409 B1-fix (review rule 6): the Norwegian macro pair and the
+    // Hebrew/Indonesian legacy aliases must cover too (a phone-locale pin
+    // "nb" against the engine's "no-Bokmål" spelling, a Java-locale "iw"
+    // against a canonical "he" pack).
+    @Test
+    fun `isCovered folds the Norwegian and legacy-alias pairs`() {
+        assertTrue(TinyAsrLanguageChoice.isCovered("nb", listOf("no-Bokmål")))
+        assertTrue(TinyAsrLanguageChoice.isCovered("nn", listOf("no-Nynorsk")))
+        assertTrue(TinyAsrLanguageChoice.isCovered("no", listOf("no-Bokmål")))
+        assertTrue(TinyAsrLanguageChoice.isCovered("iw", listOf("he")))
+        assertTrue(TinyAsrLanguageChoice.isCovered("he", listOf("he")))
+        assertTrue(TinyAsrLanguageChoice.isCovered("in", listOf("id")))
+        assertFalse(TinyAsrLanguageChoice.isCovered("ku-Arab", listOf("en")))
+    }
+
     @Test
     fun `a heard base code maps into the pack's engine code`() {
         val d = TinyAsrLanguageChoice.choose(
             pinned = null,
             packLanguages = zhPack(),
             detectedEveryLanguage = Verdict("zh-Hans", 0.95f),
-            detectedAmongPack = null)
+            detectedAmongInstalled = null,
+            installedLanguages = pack)
         assertEquals(Decision.Use("zh-Hans"), d)
     }
 

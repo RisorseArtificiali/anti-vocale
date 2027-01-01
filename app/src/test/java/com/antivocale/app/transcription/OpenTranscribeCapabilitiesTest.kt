@@ -166,4 +166,37 @@ class OpenTranscribeCapabilitiesTest {
         assertFalse(caps.modelReady)
         assertNull(caps.supportedLanguages)
     }
+
+    // TASK-1409 B1-fix (review rule 7c): a multi-pack entry (TinyASR)
+    // declares the INSTALLED packs' union (any of them is servable: the
+    // load resolves the covering pack) and detects regardless of how many
+    // languages the union holds.
+    @Test
+    fun `a multi-pack union declares the installed languages and always detects`() {
+        val tinyasr = entry("tinyasr", listOf("en"), listOf(variant("en-es-it-pt")))
+        val union = OpenTranscribeCapabilities.derive(
+            "1.0", "/models/tinyasr/tinyasr-en-es-it-pt", null, tinyasr,
+            pathExists = { true },
+            installedLanguages = setOf("en", "es", "it", "pt", "fr", "de"))
+        assertArrayEquals(
+            arrayOf("en", "es", "it", "pt", "fr", "de"), union.supportedLanguages)
+        assertTrue(union.autoDetectLanguage)
+
+        // Even a ONE-language union (a single one-language pack installed)
+        // detects: tinylid hears the language and the pack switches.
+        val one = OpenTranscribeCapabilities.derive(
+            "1.0", "/models/tinyasr/tinyasr-am", null, tinyasr,
+            pathExists = { true },
+            installedLanguages = setOf("am"))
+        assertArrayEquals(arrayOf("am"), one.supportedLanguages)
+        assertTrue(one.autoDetectLanguage)
+
+        // The empty union (nothing installed) keeps the saved-variant
+        // derivation untouched.
+        val none = OpenTranscribeCapabilities.derive(
+            "1.0", "/models/tinyasr/tinyasr-en-es-it-pt", null, tinyasr,
+            pathExists = { true },
+            installedLanguages = emptySet())
+        assertArrayEquals(arrayOf("en"), none.supportedLanguages)
+    }
 }

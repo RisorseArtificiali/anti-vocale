@@ -16,6 +16,8 @@ import com.antivocale.app.data.ExternalModelRecord
 import com.antivocale.app.data.ExternalModelStore
 import com.antivocale.app.data.PreferencesManager
 import com.antivocale.app.data.catalog.BundledCatalog
+import com.antivocale.app.transcription.BuiltInBackendIds
+import com.antivocale.app.transcription.SherpaModelManager
 import com.antivocale.app.receiver.TaskerRequestReceiver
 import com.antivocale.app.transcription.OpenTranscribeCapabilities
 import com.antivocale.app.transcription.RequestOverrides
@@ -180,11 +182,26 @@ class OpenTranscribeProviderService : Service() {
         val record = active.backendId
             .takeIf { it.startsWith(ExternalModelRecord.BACKEND_ID_PREFIX) }
             ?.let { externalModelStore.byId(it.removePrefix(ExternalModelRecord.BACKEND_ID_PREFIX)) }
+        val entry = if (record == null) BundledCatalog.byId(active.backendId) else null
         return OpenTranscribeCapabilities.derive(
             versionName = BuildConfig.VERSION_NAME,
             modelPath = active.modelPath,
             externalRecord = record,
-            catalogEntry = if (record == null) BundledCatalog.byId(active.backendId) else null,
+            catalogEntry = entry,
+            // TASK-1409 B1-fix (rule 7c): TinyASR declares the INSTALLED
+            // packs' union (any of them is servable; the load resolves the
+            // covering pack) and always detects; derive folds the empty
+            // union itself (nothing installed keeps the variant shape). The
+            // codes fold to BASE languages (the rule-1a vocabulary): the
+            // raw engine spellings ("sr_latn", "zh-Hans") are not BCP-47 a
+            // client can echo or render (code-review N2).
+            installedLanguages = if (entry?.id == BuiltInBackendIds.TINYASR) {
+                SherpaModelManager.tinyasrInstalledLanguages(this)
+                    .map { com.antivocale.app.util.LanguageTags.comparisonBase(it) }
+                    .toSet()
+            } else {
+                null
+            },
         )
     }
 

@@ -43,6 +43,16 @@ object OpenTranscribeCapabilities {
         modelPath: String?,
         externalRecord: ExternalModelRecord?,
         catalogEntry: CatalogEntry?,
+        /**
+         * TASK-1409 B1-fix (review rule 7c): the union of the INSTALLED
+         * packs' languages for a multi-pack entry (TinyASR): a request in
+         * any of them is servable (the load resolves the covering pack),
+         * and detection (tinylid) runs even when ONE one-language pack is
+         * resident. Null for every single-variant entry, which keeps the
+         * saved-variant derivation. Deliberately BEFORE [pathExists] so
+         * the trailing-lambda call sites keep binding to pathExists.
+         */
+        installedLanguages: Set<String>? = null,
         pathExists: (String) -> Boolean = { File(it).exists() },
     ): TranscriberCapabilities {
         val ready = when {
@@ -52,7 +62,9 @@ object OpenTranscribeCapabilities {
             externalRecord != null -> true
             else -> modelPath != null && pathExists(modelPath)
         }
+        val union = installedLanguages?.takeIf { it.isNotEmpty() }
         val languages: Array<String>? = when {
+            union != null -> union.toTypedArray()
             externalRecord != null -> externalRecord.languages.takeIf { it.isNotEmpty() }?.toTypedArray()
             catalogEntry != null -> {
                 val variant = catalogEntry.variantForSavedPath(modelPath)
@@ -67,8 +79,10 @@ object OpenTranscribeCapabilities {
             supportedLanguages = languages
             // Honest like streaming: a single-language variant (Distil-IT)
             // never runs detection, so a client trusting the flag must not
-            // send it hint-less foreign audio expecting a sane result.
-            autoDetectLanguage = languages == null || languages.size > 1
+            // send it hint-less foreign audio expecting a sane result. A
+            // multi-pack union entry (TinyASR) detects regardless of how
+            // many languages are resident (rule 7c).
+            autoDetectLanguage = languages == null || languages.size > 1 || union != null
             cancellable = true
             modelReady = ready
             // TASK-930: openStream exists from this build on, and the

@@ -153,6 +153,21 @@ class OpenTranscribeCallbackBridgeTest {
         assertEquals(ErrorType.UNEXPECTED, emitter.error!!.first)
     }
 
+    // TASK-1409 B1-fix (review rule 7c): TinyASR's typed language refusals
+    // (a heard language no pack covers, a language only a non-installed
+    // pack covers) are UNSUPPORTED_LANGUAGE for the client, with the
+    // localized message; they are not UNEXPECTED.
+    @Test
+    fun `typed language refusals map to UNSUPPORTED_LANGUAGE`() {
+        val emitter = RecordingEmitter()
+        bridge(emitter).onError(
+            "t", "UNSUPPORTED_LANGUAGE", "Il pack non copre questa lingua",
+            false, false, 5, false, false, false, true)
+        val error = emitter.error!!
+        assertEquals(ErrorType.UNSUPPORTED_LANGUAGE, error.first)
+        assertEquals("Il pack non copre questa lingua", error.second)
+    }
+
     // ---- exactly one terminal ----
 
     @Test

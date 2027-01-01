@@ -66,7 +66,7 @@ class TinyAsrBackendTest {
     fun setUp() {
         seedCatalogForTest()
         engine = FakeEngine()
-        backend = TinyAsrBackend(CoroutineScope(Dispatchers.Default), engine)
+        backend = TinyAsrBackend(CoroutineScope(Dispatchers.Default), mockStrContext(tmp.newFolder()), engine)
     }
 
     private suspend fun initialized(language: String = ""): TinyAsrBackend {
@@ -204,6 +204,63 @@ class TinyAsrBackendTest {
         assertEquals(1, engine.calls.count { it == "begin:pt" })
     }
 
+    // TASK-1409 B1-fix (review rule 5): a pack switch whose load FAILS
+    // after the hash gate must not leave the OLD pack claiming residency
+    // (packDir naming the previous pack with isReady true while the native
+    // engine was freed).
+    @Test
+    fun `a failed initialize over another pack leaves the backend honestly not ready`() = runBlocking {
+        val first = packDir()
+        backend.initialize(mockStrContext(tmp.newFolder()), config(first)).getOrThrow()
+        assertTrue("the first pack is resident", backend.isReady())
+        assertEquals(first.absolutePath, backend.getModelPath())
+
+        val second = packDir()
+        engine.failLoad = true
+        val failure = backend.initialize(mockStrContext(tmp.newFolder()), config(second))
+        assertTrue("the second load fails", failure.isFailure)
+        assertTrue(
+            "a failed switch must not keep claiming the old pack (isReady=${backend.isReady()} path=${backend.getModelPath()})",
+            !backend.isReady())
+        assertEquals(null, backend.getModelPath())
+    }
+
+    // TASK-1409 B1-fix (review rule 3 + 7b): below the confidence threshold
+    // the choice runs among the languages of EVERY installed pack (the
+    // loaded pack's tinylid candidates widen to the installed union), and a
+    // verdict another pack covers is the typed refusal carrying the
+    // INSTALLED union, so the orchestrator's pack switch can serve it.
+    @Test
+    fun `below the threshold an installed-but-not-loaded language refuses with the installed union`() = runBlocking {
+        val filesRoot = tmp.newFolder()
+        // The backend's CONSTRUCTOR context owns the installed-union walk;
+        // the fr-de pack must sit under ITS storage root.
+        backend = TinyAsrBackend(CoroutineScope(Dispatchers.Default), mockStrContext(filesRoot), engine)
+        // A REAL catalog pack staged under the storage root: fr-de installed,
+        // while the RESIDENT pack is the non-catalog fixture (en, es, it, pt).
+        stageTinyasrPack(filesRoot, "fr-de")
+        backend.initialize(mockStrContext(filesRoot), config(packDir())).getOrThrow()
+        engine.languages = listOf("en", "es", "it", "pt")
+        // French heard at 0.6: above nothing, below the 0.7 refusal line.
+        engine.detectAll = "fr" to 0.6f
+        engine.detectPack = "fr" to 0.6f
+
+        val failure = backend.transcribeAudio(FloatArray(16000 * 3), 16000, "").exceptionOrNull()
+        assertTrue("typed refusal for the installed-but-not-loaded language, got $failure",
+            failure is TranscriptionException.LanguageNotAvailable)
+        val refusal = failure as TranscriptionException.LanguageNotAvailable
+        assertEquals("fr", refusal.language)
+        assertEquals(
+            "the refusal payload names every installed pack's languages",
+            setOf("fr", "de"), refusal.packLanguages.toSet())
+        // The among-candidates detection ran over the INSTALLED union, not
+        // the loaded pack's codes.
+        assertEquals(
+            "tinylid candidates = the installed union, got '${engine.lastCandidates}'",
+            setOf("fr", "de"), engine.lastCandidates?.split(',')?.map { it.trim() }?.toSet())
+        assertEquals("no transcription opened", 0, engine.calls.count { it.startsWith("begin") })
+    }
+
     // ---- TASK-1409 A2 (review): the per-file language gate ----
 
     @Test
@@ -251,12 +308,16 @@ class TinyAsrBackendTest {
         var languages = listOf("en", "es", "it", "pt")
         var detectAll: Pair<String, Float>? = null
         var detectPack: Pair<String, Float>? = null
+        /** TASK-1409 B1-fix: the last non-blank candidates CSV tinylid ran with. */
+        var lastCandidates: String? = null
+        /** TASK-1409 B1-fix: the next load refuses (the half-failed switch). */
+        var failLoad = false
         var words: List<TinyAsrEngine.Word> = listOf(TinyAsrEngine.Word("hello", 0.0, 0.5))
 
         override val available: Boolean = true
 
         override fun load(asrPath: String, vadPath: String): Boolean {
-            calls += "load"; return true
+            calls += "load"; return !failLoad
         }
 
         override fun languages(): List<String> = languages
@@ -297,6 +358,7 @@ class TinyAsrBackendTest {
             candidates: String,
         ): TinyAsrLanguageChoice.Verdict? {
             calls += if (candidates.isBlank()) "detectAll" else "detectPack"
+            if (candidates.isNotBlank()) lastCandidates = candidates
             return (if (candidates.isBlank()) detectAll else detectPack)
                 ?.let { (lang, p) -> TinyAsrLanguageChoice.Verdict(lang, p) }
                 ?: TinyAsrLanguageChoice.Verdict("", 0f)

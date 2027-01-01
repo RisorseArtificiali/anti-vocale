@@ -44,9 +44,9 @@ import kotlinx.coroutines.withContext
  *
  * LANGUAGE: one per recognition, chosen by [TinyAsrLanguageChoice]
  * (pin wins; auto runs tinylid twice, over every language it knows and
- * over the pack's, ~40ms per run on 30s of speech, measured in the
- * tinylid header's cost note). The used language rides the result like
- * Whisper's, and an EMPTY decode is the typed
+ * over the INSTALLED packs' union, ~40ms per run on 30s of speech,
+ * measured in the tinylid header's cost note). The used language rides
+ * the result like Whisper's, and an EMPTY decode is the typed
  * [TranscriptionException.EmptyTranscriptLanguageSuspect] (a wrong
  * language looks like silence to this engine, never "no speech").
  *
@@ -57,6 +57,7 @@ import kotlinx.coroutines.withContext
 @Singleton
 class TinyAsrBackend @Inject internal constructor(
     @ApplicationScope private val appScope: CoroutineScope,
+    @dagger.hilt.android.qualifiers.ApplicationContext private val appContext: Context,
     private val engine: TinyAsrEngine,
 ) : TranscriptionBackend {
 
@@ -131,6 +132,13 @@ class TinyAsrBackend @Inject internal constructor(
         ) {
             return Result.success(Unit)
         }
+        // TASK-1409 B1-fix (review rule 5): the residency claim dies BEFORE
+        // the native load. A switch whose load fails after this point frees
+        // the engine at drain while the old pack would still answer
+        // isReady()/getModelPath, so a failed switch must leave the backend
+        // honestly not-ready (the orchestrator's residency check reloads).
+        packDir = null
+        languageIdentity = TranscriptionLanguagePolicy.PREF_AUTO
         // TASK-1409 AC2: the pre-native gate. A damaged pack can load
         // and decode wrong text with no error (the 1408 spike), so the
         // UNPACKED bytes are pinned-checked BEFORE any engine call; a
@@ -409,7 +417,17 @@ class TinyAsrBackend @Inject internal constructor(
         return null
     }
 
-    /** The measured language policy, on the IO dispatcher (two tinylid runs in auto). */
+    /**
+     * The measured language policy, on the IO dispatcher (two tinylid runs
+     * in auto). TASK-1409 B1-fix (review rule 3): the second run's
+     * candidates are the languages of EVERY INSTALLED pack (a disk walk of
+     * the installed-union helper, ~1-5 ms warm, beside tinylid's own ~40 ms
+     * per run), so below the confidence threshold a language another
+     * installed pack covers becomes the switchable refusal instead of a
+     * wrong-language decode inside the loaded pack. runCatching keeps the
+     * decision total on an unreadable filesDir (the empty union degrades
+     * to the loaded pack's own codes, the B1 shape).
+     */
     private fun chooseLanguage(
         samples: FloatArray,
         // TASK-1409 A2 (review): the identity is a PARAMETER, captured by
@@ -424,7 +442,7 @@ class TinyAsrBackend @Inject internal constructor(
         val pinned = languageIdentity.takeIf { it != TranscriptionLanguagePolicy.PREF_AUTO }
         if (pinned != null) {
             // Design point 1: the pin wins and tinylid never runs.
-            return TinyAsrLanguageChoice.choose(pinned, pack, null, null)
+            return TinyAsrLanguageChoice.choose(pinned, pack, null, null, pack)
         }
         // tinylid hears only the first 30 s of SPEECH and its header says
         // "a minute from the start of a recording is enough": capping the
@@ -436,11 +454,17 @@ class TinyAsrBackend @Inject internal constructor(
         } else {
             samples
         }
+        val installed = runCatching {
+            SherpaModelManager.tinyasrInstalledLanguages(appContext).toList()
+        }.getOrDefault(emptyList())
+        val candidates = installed.ifEmpty { pack }
         return TinyAsrLanguageChoice.choose(
             pinned = null,
             packLanguages = pack,
             detectedEveryLanguage = engine.detectLanguage(lidInput, ""),
-            detectedAmongPack = engine.detectLanguage(lidInput, pack.joinToString(",")),
+            detectedAmongInstalled = engine.detectLanguage(
+                lidInput, candidates.joinToString(",")),
+            installedLanguages = candidates,
         )
     }
 

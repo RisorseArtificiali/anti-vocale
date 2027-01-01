@@ -169,13 +169,24 @@ class SherpaModelManager private constructor(val entryId: String) {
          * eligibility rule and the Settings picker share: the installed
          * union, else the entry-level list (the single-pack shape this rule
          * shipped with before the second pack existed).
+         *
+         * TASK-1409 B1-fix (review rule 1a): the offered set is the union
+         * DEDUPED TO BASE LANGUAGES. The pin is ONE global preference that
+         * other engines validate literally, so the picker must offer "zh",
+         * "ar", "no", "sr", never the engine's raw spellings (zh-Hans,
+         * ar-EG, no-Bokmål, sr_latn); at load time the base language maps
+         * into the pack's declared code (the declared first-in-engine-order
+         * rule, [TinyAsrLanguageChoice.engineCodeFor]).
          */
         internal suspend fun tinyasrCoverage(context: android.content.Context): Set<String> {
             val entry = com.antivocale.app.data.catalog.BundledCatalog
                 .byId(BuiltInBackendIds.TINYASR) ?: return emptySet()
-            return tinyasrInstalledLanguages(context).ifEmpty {
-                TranscriptionLanguagePolicy.offeredLanguages(modelPath = null, entry = entry)
-            }
+            return tinyasrInstalledLanguages(context)
+                .map { com.antivocale.app.util.LanguageTags.comparisonBase(it) }
+                .toSet()
+                .ifEmpty {
+                    TranscriptionLanguagePolicy.offeredLanguages(modelPath = null, entry = entry)
+                }
         }
 
         /**

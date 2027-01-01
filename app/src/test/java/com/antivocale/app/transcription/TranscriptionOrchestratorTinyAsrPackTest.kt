@@ -73,18 +73,7 @@ class TranscriptionOrchestratorTinyAsrPackTest : TranscriptionOrchestratorTestBa
      *  invalidate the staging); the .onnx carries the protobuf first byte
      *  the structural validator accepts (the shared fixture convention). */
     private fun installPack(pack: String) {
-        val entry = BundledCatalog.byId(BuiltInBackendIds.TINYASR)!!
-        val variant = entry.variant(pack)!!
-        val dir = File(filesDir, "tinyasr/${variant.dirName}")
-        dir.mkdirs()
-        com.antivocale.app.data.download.CatalogGunzip.requiredFileNames(variant).forEach { name ->
-            val f = File(dir, name)
-            if (name.endsWith(".onnx")) {
-                f.writeBytes(ByteArray(2048).also { it[0] = 0x08 })
-            } else {
-                f.writeBytes(byteArrayOf(1))
-            }
-        }
+        stageTinyasrPack(filesDir, pack)
     }
 
     override fun baseSetUp() {
@@ -254,6 +243,139 @@ class TranscriptionOrchestratorTinyAsrPackTest : TranscriptionOrchestratorTestBa
             val offer = error as TranscriptionException.LanguagePackNotInstalled
             assertEquals("zh-Hans", offer.language)
             assertEquals("zh", offer.variantName)
+        } finally {
+            s.cancel()
+        }
+    }
+
+    // ---- TASK-1409 B1-fix (review rule 2): a pack change for language is
+    // not a damage fallback and stamps nothing of that kind ----
+
+    @Test
+    fun `auto - a pack switch for language is not told as damage`() = runTest {
+        val driftFlag = stubHealedPathDriftRoundTrip()
+        installPack("en-es-it-pt")
+        installPack("zh")
+        // The saved path is a HEALTHY installed pack: the resolution onto
+        // another pack is a language selection, not a heal off a broken dir.
+        val savedEnDir = File(filesDir, "tinyasr/tinyasr-en-es-it-pt").absolutePath
+        every { preferencesManager.sherpaModelPath("tinyasr") } returns flowOf(savedEnDir)
+        gate.decideAnswers = ArrayDeque(listOf(
+            Result.failure(TranscriptionException.LanguageNotAvailable(
+                "zh-Hans", listOf("en", "es", "it", "pt"))),
+            Result.success("zh-Hans"),
+        ))
+
+        val s = scope()
+        try {
+            val result = s.runAudio()
+            assertTrue("run failed: ${result.exceptionOrNull()}", result.isSuccess)
+            assertEquals("the covering pack loaded", "tinyasr-zh", loadedDirs.lastOrNull())
+            io.mockk.coVerify(exactly = 0) { logDao.setSwitchedToSibling(any()) }
+            assertEquals("no damage flag armed for a language switch",
+                emptySet<String>(), driftFlag.get())
+        } finally {
+            s.cancel()
+        }
+    }
+
+    @Test
+    fun `pin - a covering pack load from a healthy saved pack stamps nothing`() = runTest {
+        val driftFlag = stubHealedPathDriftRoundTrip()
+        installPack("en-es-it-pt")
+        installPack("fr-de")
+        val savedEnDir = File(filesDir, "tinyasr/tinyasr-en-es-it-pt").absolutePath
+        every { preferencesManager.sherpaModelPath("tinyasr") } returns flowOf(savedEnDir)
+        every { preferencesManager.transcriptionLanguage } returns flowOf("de")
+
+        val s = scope()
+        try {
+            val result = s.runAudio()
+            assertTrue("run failed: ${result.exceptionOrNull()}", result.isSuccess)
+            assertEquals("the covering pack loaded", "tinyasr-fr-de", loadedDirs.lastOrNull())
+            io.mockk.coVerify(exactly = 0) { logDao.setSwitchedToSibling(any()) }
+            assertEquals("no damage flag armed for a pinned pack selection",
+                emptySet<String>(), driftFlag.get())
+        } finally {
+            s.cancel()
+        }
+    }
+
+    // ---- TASK-1409 B1-fix (review rule 4): the row names the pack that
+    // decoded, also after a mid-run switch ----
+
+    @Test
+    fun `auto - the row names the pack that decoded after the switch`() = runTest {
+        installPack("en-es-it-pt")
+        installPack("zh")
+        gate.decideAnswers = ArrayDeque(listOf(
+            Result.failure(TranscriptionException.LanguageNotAvailable(
+                "zh-Hans", listOf("en", "es", "it", "pt"))),
+            Result.success("zh-Hans"),
+        ))
+
+        val s = scope()
+        try {
+            val result = s.runAudio()
+            assertTrue("run failed: ${result.exceptionOrNull()}", result.isSuccess)
+            val names = mutableListOf<String>()
+            io.mockk.coVerify(atLeast = 1) { logDao.setModelName(eq("test-pack"), capture(names)) }
+            val zhTitle = context.variantTitle(
+                com.antivocale.app.transcription.CatalogVariantUi.of(
+                    BuiltInBackendIds.TINYASR, "zh"))
+            assertTrue(
+                "the row must name the decoding pack (names=$names, expected to contain '$zhTitle')",
+                names.last().contains(zhTitle))
+        } finally {
+            s.cancel()
+        }
+    }
+
+    // ---- TASK-1409 B1-fix (review rule 7a): the NotInitialized heal's
+    // re-decision goes through the same switch-aware path ----
+
+    @Test
+    fun `auto - the re-decision after a NotInitialized heal can still switch pack`() = runTest {
+        installPack("en-es-it-pt")
+        installPack("zh")
+        gate.decideAnswers = ArrayDeque(listOf(
+            Result.failure(TranscriptionException.NotInitialized()),
+            Result.failure(TranscriptionException.LanguageNotAvailable(
+                "zh-Hans", listOf("en", "es", "it", "pt"))),
+            Result.success("zh-Hans"),
+        ))
+
+        val s = scope()
+        try {
+            val result = s.runAudio()
+            assertTrue("run failed: ${result.exceptionOrNull()}", result.isSuccess)
+            assertEquals("the switch happened after the heal", "tinyasr-zh", loadedDirs.lastOrNull())
+            assertEquals("decide ran three times (refused, healed, switched)",
+                3, gate.decideCalls)
+            assertEquals("every group decoded under the heard language",
+                listOf("zh-Hans", "zh-Hans"), gate.groups)
+        } finally {
+            s.cancel()
+        }
+    }
+
+    // ---- TASK-1409 B1-fix (review rule 7c): typed language refusals
+    // reach Open Transcribe clients as UNSUPPORTED_LANGUAGE ----
+
+    @Test
+    fun `pin - a language no pack covers reaches the listener as UNSUPPORTED_LANGUAGE`() = runTest {
+        installPack("en-es-it-pt")
+        every { preferencesManager.transcriptionLanguage } returns flowOf("xx")
+
+        val s = scope()
+        try {
+            val result = s.runAudio()
+            assertTrue(result.isFailure)
+            io.mockk.verify {
+                listener.onError(
+                    eq("test-pack"), eq("UNSUPPORTED_LANGUAGE"), any(), any<Boolean>(),
+                    any(), any(), any(), any(), any(), any())
+            }
         } finally {
             s.cancel()
         }

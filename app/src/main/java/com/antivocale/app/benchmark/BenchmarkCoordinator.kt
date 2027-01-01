@@ -303,10 +303,13 @@ class BenchmarkCoordinator @Inject constructor(
             BackendConfig.SherpaOnnxConfig(
                 modelDir = modelPath,
                 numThreads = threadCount,
+                // TASK-1409 B1-fix (rule 1b): the benchmark measures with
+                // the SAME coerced pin the transcription load would use.
                 language = TranscriptionLanguagePolicy.resolveForEntry(
                     phoneLanguage = com.antivocale.app.util.LocaleManager.phoneLanguage(appContext),
                     entry = entry,
                     preference = lang,
+                    knownLanguages = TranscriptionLanguagePolicy.offeredLanguages(modelPath, entry),
                 ),
                 provider = resolvedProvider
             )

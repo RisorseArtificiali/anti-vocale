@@ -1,6 +1,7 @@
 package com.antivocale.app.transcription
 
 import com.antivocale.app.data.catalog.CatalogEntry
+import com.antivocale.app.util.LanguageTags
 
 /**
  * Maps the saved transcription-language preference to the language string a
@@ -17,6 +18,14 @@ import com.antivocale.app.data.catalog.CatalogEntry
  * NOT resolved here: [SherpaBackend.forcedLanguage] forces them (Whisper
  * Distil-IT → "it") AFTER this mapping, so it keeps winning over anything
  * this policy resolves.
+ *
+ * TASK-1409 B1-fix (review rule 1b): the pin is ONE global preference that
+ * survives engine changes, and a native engine validates it literally
+ * (sherpa-onnx's Whisper decoder exits the process on a language outside
+ * its lang2id table). A concrete pin the DESTINATION engine does not know
+ * is therefore coerced through [coercePin] on every entry-resolved arm:
+ * exact code, then the comparison base, otherwise detection. Never an
+ * unknown code reaches a native engine.
  *
  * Pure Kotlin, no Android imports, so every mapping is JVM-testable
  * (AudioDurationPolicy pattern).
@@ -41,6 +50,20 @@ object TranscriptionLanguagePolicy {
     /** Both sentinels and a blank legacy value mean "no pin" (model-side detection). */
     private fun isAutoDetect(preference: String): Boolean =
         preference == PREF_AUTO || preference == PREF_SYSTEM || preference.isBlank()
+
+    /**
+     * TASK-1409 B1-fix (review rule 1b): the coercion a concrete pin walks
+     * against the destination engine's vocabulary. The exact code first,
+     * then the offered code sharing the comparison base (a pin spelled the
+     * way another engine declares it, "zh-Hans" against a bare "zh");
+     * null = the engine does not know the language, detection applies.
+     */
+    fun coercePin(preference: String, offered: Set<String>): String? {
+        val trimmed = preference.trim()
+        if (trimmed.isEmpty()) return null
+        return offered.firstOrNull { it.equals(trimmed, ignoreCase = true) }
+            ?: offered.firstOrNull { LanguageTags.sameLanguage(it, trimmed) }
+    }
 
     /**
      * Offline passLanguage entries (Whisper): no pin maps to "" (model-side
@@ -73,11 +96,31 @@ object TranscriptionLanguagePolicy {
      * resolves the offline mapping, everything else gets "".
      * [phoneLanguage] carries the device locale for the PREF_PHONE sentinel
      * (null means the locale was unreadable; detection applies).
+     *
+     * TASK-1409 B1-fix: [knownLanguages] is the vocabulary the DESTINATION
+     * engine validates the pin against (the loaded variant's catalog
+     * languages for a catalog entry); a concrete resolution outside it is
+     * coerced to detection ("" offline, "auto" per-stream), never passed
+     * raw to the engine. REQUIRED, no default: a caller that cannot name
+     * the vocabulary must not silently reintroduce the pass-through.
      */
-    fun resolveForEntry(entry: CatalogEntry, preference: String, phoneLanguage: String? = null): String = when {
-        entry.flags.languageOption -> resolveStream(preference, phoneLanguage)
-        entry.flags.passLanguage -> resolveOffline(preference, phoneLanguage)
-        else -> ""
+    fun resolveForEntry(
+        entry: CatalogEntry,
+        preference: String,
+        phoneLanguage: String? = null,
+        knownLanguages: Set<String>,
+    ): String {
+        val resolved = when {
+            entry.flags.languageOption -> resolveStream(preference, phoneLanguage)
+            entry.flags.passLanguage -> resolveOffline(preference, phoneLanguage)
+            else -> return ""
+        }
+        if (resolved.isBlank() || resolved == PREF_AUTO) return resolved
+        val coerced = coercePin(resolved, knownLanguages) ?: return when {
+            entry.flags.languageOption -> PREF_AUTO
+            else -> ""
+        }
+        return coerced
     }
 
     /**
@@ -130,21 +173,31 @@ object TranscriptionLanguagePolicy {
      * apply); a concrete pin passes through ONLY when the record's family
      * conditions on language (a pin on a transducer would be a silent lie,
      * the exact class the empty-set picker rule exists to prevent).
+     *
+     * TASK-1409 B1-fix (review rule 1b): a concrete pin is coerced against
+     * the RECORD's declared languages (an external Whisper build validates
+     * the config language against the same sherpa lang2id table the
+     * built-in one does): exact code, then the comparison base, else
+     * detection. Never an unknown code to a native engine.
      */
     fun externalOverride(
         record: com.antivocale.app.data.ExternalModelRecord,
         preference: String,
         phoneLanguage: String? = null,
-    ): String =
-        when {
-            !conditionsOnLanguage(record) -> ""
-            // Review: ALL sentinels mean detection (the untouched default is
-            // "system", and PREF_PHONE resolves through the device locale
-            // like the built-in arms; an unreadable locale detects too).
-            isAutoDetect(preference) && preference != PREF_PHONE -> ""
-            preference == PREF_PHONE -> phoneLanguage?.takeIf { it.isNotBlank() } ?: ""
-            else -> preference
+    ): String {
+        if (!conditionsOnLanguage(record)) return ""
+        // Review: ALL sentinels mean detection (the untouched default is
+        // "system", and PREF_PHONE resolves through the device locale
+        // like the built-in arms; an unreadable locale detects too).
+        if (isAutoDetect(preference) && preference != PREF_PHONE) return ""
+        val resolved = if (preference == PREF_PHONE) {
+            phoneLanguage?.takeIf { it.isNotBlank() } ?: ""
+        } else {
+            preference
         }
+        if (resolved.isBlank()) return ""
+        return coercePin(resolved, record.languages.toSet()) ?: ""
+    }
 
     /**
      * TASK-462: the codes an EXTERNAL record conditions on: its own languages
@@ -175,9 +228,13 @@ object TranscriptionLanguagePolicy {
         // unsupported note (distil-it with an English phone must not promise
         // a pin SherpaBackend.forcedLanguage silently overrides).
         val resolved = if (preference == PREF_PHONE) phoneLanguage.orEmpty() else preference
+        // TASK-1409 B1-fix (review rule 6): the ONE comparator. A pin whose
+        // comparison base matches an offered code is supported (zh against
+        // a zh-Hans offering, a Norwegian phone against no-Bokmål), so the
+        // note never contradicts the load path's base-language coverage.
         return when {
             isAutoDetect(preference) || resolved.isBlank() -> PinState.NOT_PINNED
-            resolved in offered -> PinState.SUPPORTED_PIN
+            offered.any { LanguageTags.sameLanguage(resolved, it) } -> PinState.SUPPORTED_PIN
             else -> PinState.UNSUPPORTED_PIN
         }
     }

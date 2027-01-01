@@ -77,8 +77,13 @@ internal fun transcriptionPickerFor(
     // language AND the resolved phone language is in the offered set (a
     // distil-it with an English phone must not offer a pin that
     // forcedLanguage would silently override). Between Auto and the codes.
+    // TASK-1409 B1-fix (review rule 6): membership is the ONE comparator
+    // (comparison bases), so a Norwegian phone sees the pin against a
+    // no-Bokmål offering and a zh phone against zh-Hans.
     options = optionsFor(
-        if (phoneLanguage != null && phoneLanguage in offered) {
+        if (phoneLanguage != null &&
+            offered.any { com.antivocale.app.util.LanguageTags.sameLanguage(phoneLanguage, it) }
+        ) {
             listOf(TranscriptionLanguagePolicy.PREF_AUTO, TranscriptionLanguagePolicy.PREF_PHONE)
         } else {
             listOf(TranscriptionLanguagePolicy.PREF_AUTO)

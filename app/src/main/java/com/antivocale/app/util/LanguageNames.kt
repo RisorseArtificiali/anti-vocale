@@ -25,6 +25,16 @@ import java.util.Locale
 object LanguageNames {
 
     /**
+     * TASK-1409 B1-fix: engine-declared codes can carry the underscore
+     * separator ("sr_latn"), which [Locale.forLanguageTag] cannot parse (it
+     * answers ROOT and the caller falls back to the raw tag). Both entry
+     * points normalize the separator first, so every code resolves to a
+     * language name.
+     */
+    private fun localeFor(code: String): Locale =
+        Locale.forLanguageTag(code.trim().replace('_', '-'))
+
+    /**
      * Display name for [code] (ISO 639-1, optionally with a region tag like
      * "pt-BR"), written in that language itself with the first character
      * capitalized ("русский" -> "Русский"; CLDR canonical forms are often
@@ -34,7 +44,7 @@ object LanguageNames {
      */
     fun nativeLanguageName(code: String): String {
         if (code.isBlank()) return code
-        val locale = Locale.forLanguageTag(code)
+        val locale = localeFor(code)
         val name = if (locale.country.isEmpty()) {
             locale.getDisplayLanguage(locale)
         } else {
@@ -55,7 +65,7 @@ object LanguageNames {
      */
     fun displayNameIn(code: String, uiLocale: Locale): String {
         if (code.isBlank()) return code
-        val locale = Locale.forLanguageTag(code)
+        val locale = localeFor(code)
         val name = if (locale.country.isEmpty()) {
             locale.getDisplayLanguage(uiLocale)
         } else {

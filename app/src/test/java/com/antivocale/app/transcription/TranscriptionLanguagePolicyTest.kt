@@ -58,7 +58,8 @@ class TranscriptionLanguagePolicyTest {
             "",
             TranscriptionLanguagePolicy.resolveForEntry(
                 whisperEntry(),
-                TranscriptionLanguagePolicy.PREF_AUTO),
+                TranscriptionLanguagePolicy.PREF_AUTO,
+                knownLanguages = setOf("it")),
         )
     }
 
@@ -88,23 +89,27 @@ class TranscriptionLanguagePolicyTest {
         assertEquals(
             "auto",
             TranscriptionLanguagePolicy.resolveForEntry(
-                entry(true, false), TranscriptionLanguagePolicy.PREF_SYSTEM),
+                entry(true, false), TranscriptionLanguagePolicy.PREF_SYSTEM,
+                knownLanguages = setOf("it")),
         )
         // passLanguage (Whisper): the offline mapping; the "system" default
         // detects (TASK-457: no app-locale pinning anymore).
         assertEquals(
             "",
             TranscriptionLanguagePolicy.resolveForEntry(
-                entry(false, true), TranscriptionLanguagePolicy.PREF_SYSTEM),
+                entry(false, true), TranscriptionLanguagePolicy.PREF_SYSTEM,
+                knownLanguages = setOf("it")),
         )
         assertEquals(
             "it",
-            TranscriptionLanguagePolicy.resolveForEntry(entry(false, true), "it"),
+            TranscriptionLanguagePolicy.resolveForEntry(
+                entry(false, true), "it", knownLanguages = setOf("it")),
         )
         // Neither flag (Parakeet/Qwen3-ASR/GigaAM): always "".
         assertEquals(
             "",
-            TranscriptionLanguagePolicy.resolveForEntry(entry(false, false), "it"),
+            TranscriptionLanguagePolicy.resolveForEntry(
+                entry(false, false), "it", knownLanguages = setOf("it")),
         )
     }
 
@@ -345,5 +350,75 @@ class TranscriptionLanguagePolicyTest {
             externalRecordOf(ModelFamily.WHISPER)))
         assertFalse(TranscriptionLanguagePolicy.conditionsOnLanguage(
             externalRecordOf(ModelFamily.TRANSDUCER)))
+    }
+
+    // ---- TASK-1409 B1-fix (review rule 6): ONE language comparator ----
+
+    @Test
+    fun `pinState accepts a pin whose comparison base matches an offered code`() {
+        // A phone or engine spelling that shares the base language with an
+        // offered code is a supported pin, never the unsupported note: zh
+        // against a script-qualified offering, the Norwegian macro pair, the
+        // Hebrew and Indonesian legacy aliases, and the reverse direction
+        // (an engine-spelled pin against a bare offering).
+        assertEquals(TranscriptionLanguagePolicy.PinState.SUPPORTED_PIN,
+            TranscriptionLanguagePolicy.pinState("zh", setOf("zh-Hans")))
+        assertEquals(TranscriptionLanguagePolicy.PinState.SUPPORTED_PIN,
+            TranscriptionLanguagePolicy.pinState("nb", setOf("no-Bokmål")))
+        assertEquals(TranscriptionLanguagePolicy.PinState.SUPPORTED_PIN,
+            TranscriptionLanguagePolicy.pinState("nn", setOf("no-Nynorsk")))
+        assertEquals(TranscriptionLanguagePolicy.PinState.SUPPORTED_PIN,
+            TranscriptionLanguagePolicy.pinState("iw", setOf("he")))
+        assertEquals(TranscriptionLanguagePolicy.PinState.SUPPORTED_PIN,
+            TranscriptionLanguagePolicy.pinState("in", setOf("id")))
+        assertEquals(TranscriptionLanguagePolicy.PinState.SUPPORTED_PIN,
+            TranscriptionLanguagePolicy.pinState("zh-Hans", setOf("zh")))
+        // A pin sharing nothing with the offering stays honestly unsupported.
+        assertEquals(TranscriptionLanguagePolicy.PinState.UNSUPPORTED_PIN,
+            TranscriptionLanguagePolicy.pinState("ku-Arab", setOf("en")))
+    }
+
+    // ---- TASK-1409 B1-fix (review rule 1b): never an unknown code to a
+    // native engine (sherpa-onnx's Whisper decoder exits the process on a
+    // language its lang2id table does not know) ----
+
+    @Test
+    fun `externalOverride reduces a pin the record does not know`() {
+        val record = externalRecordOf(ModelFamily.WHISPER).copy(
+            languages = listOf("it", "de"))
+        // The exact code passes.
+        assertEquals("it", TranscriptionLanguagePolicy.externalOverride(record, "it"))
+        // An engine spelling reduces to the base the record declares.
+        assertEquals("de", TranscriptionLanguagePolicy.externalOverride(record, "de-AT"))
+        // A language the record cannot serve detects instead of passing raw.
+        assertEquals("", TranscriptionLanguagePolicy.externalOverride(record, "zh-Hans"))
+        assertEquals("", TranscriptionLanguagePolicy.externalOverride(record, "el"))
+    }
+
+    @Test
+    fun `resolveForEntry coerces a pin the destination variant does not know`() {
+        // Whisper-shaped: the multilingual table knows the bare "zh",
+        // never the engine spelling "zh-Hans" (sherpa's decoder EXITS the
+        // process on an unknown language); an unknown language detects.
+        val known = setOf("en", "it", "zh")
+        val entry = whisperEntry(variant("sherpa-onnx-whisper-small", known.toList()))
+        assertEquals("zh", TranscriptionLanguagePolicy.resolveForEntry(
+            entry, "zh-Hans", knownLanguages = known))
+        assertEquals("it", TranscriptionLanguagePolicy.resolveForEntry(
+            entry, "it", knownLanguages = known))
+        assertEquals("de-AT reduced to the declared base", "de",
+            TranscriptionLanguagePolicy.resolveForEntry(
+                entry, "de-AT", knownLanguages = setOf("en", "it", "de")))
+        assertEquals("unknown to the variant: detection, never raw",
+            "", TranscriptionLanguagePolicy.resolveForEntry(
+                entry, "el", knownLanguages = known))
+
+        // The stream arm (Nemotron) coerces to the auto option instead.
+        val streamEntry = entryOf(BuiltInBackendIds.NEMOTRON, CatalogFlags(languageOption = true))
+        assertEquals(TranscriptionLanguagePolicy.PREF_AUTO,
+            TranscriptionLanguagePolicy.resolveForEntry(
+                streamEntry, "el", knownLanguages = setOf("ru")))
+        assertEquals("ru", TranscriptionLanguagePolicy.resolveForEntry(
+            streamEntry, "ru", knownLanguages = setOf("ru")))
     }
 }

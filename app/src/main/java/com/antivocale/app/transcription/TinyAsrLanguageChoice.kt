@@ -16,13 +16,16 @@ import com.antivocale.app.util.LanguageTags
  *     used.
  *  3. When the likeliest is NOT in the pack and its probability is at
  *     least [CONFIDENT_PROBABILITY], transcription is refused with the
- *     heard language in the typed error (tranche B will offer that
- *     pack's download).
- *  4. Below the threshold, the choice is made again among the pack's
- *     languages only; when that also yields no language (no speech, or
- *     detection unavailable), the pack's first language in engine order
- *     is the deterministic fallback and the empty-transcript message
- *     owns the wrong-language case downstream.
+ *     heard language in the typed error (the orchestrator offers the
+ *     covering pack's download when only a non-installed one covers it).
+ *  4. TASK-1409 B1-fix (review rule 3): below the threshold, the choice
+ *     is made among the languages of EVERY INSTALLED pack. A verdict the
+ *     loaded pack covers is used; one ANOTHER installed pack covers is
+ *     the switchable [NotAvailable] refusal (the pack switch serves it);
+ *     anything else (no speech, detection unavailable) keeps the loaded
+ *     pack's first language in engine order as the deterministic
+ *     fallback, and the empty-transcript message owns the wrong-language
+ *     case downstream.
  *
  * Pure Kotlin (no Android imports) so every rule is JVM-testable; the
  * backend owns running tinylid and translating [NotAvailable] into the
@@ -66,7 +69,9 @@ object TinyAsrLanguageChoice {
      * script and dialect codes the engine echoes ("zh-Hans", "no-Bokmål",
      * "sr_latn", "ja-Kana"), while a user's pin and the phone-language
      * resolution can carry the bare language; an exact code or a shared
-     * base (the part before the first "-" or "_") both count. Declared
+     * base both count. TASK-1409 B1-fix (review rule 6): the base is the
+     * ONE comparison base ([LanguageTags.comparisonBase]), so the Norwegian
+     * macro pair and the iw/he, in/id legacy aliases cover too. Declared
      * residual: a code whose base spelling differs entirely (an ISO 639-3
      * echo) still misses; the typed refusal then names the pack honestly.
      */
@@ -76,32 +81,36 @@ object TinyAsrLanguageChoice {
 
     /**
      * The ENGINE's code for a wanted language: the exact code first, else
-     * the first declared code sharing its base language (engine order).
+     * the first declared code sharing its comparison base (engine order).
      * [beginTranscription] needs a code of [isCovered]'s pack list, never
-     * the caller's spelling. The base derivation is the ONE shared
-     * normalization [LanguageTags.primarySubtag] (the ignoreCase compares
-     * make its lowercase identical for every verdict).
+     * the caller's spelling. The exact-then-base ladder is the ONE
+     * [TranscriptionLanguagePolicy.coercePin] every pin-coercion site
+     * rides (the /simplify round collapsed the second copy here); a List's
+     * toSet keeps iteration order, so "first in engine order" holds.
      *
      * Declared residual: a BARE base code whose pack declares both scripts
      * picks the FIRST in engine order (pin "zh" -> "zh-Hans" in the zh
-     * pack). The picker offers the full engine codes, so a bare code
-     * arrives only through the phone-language resolution; a script-aware
-     * bare-code picker would need the locale's script, its own follow-up.
+     * pack); the B1-fix picker offers exactly these base codes, and the
+     * rule is declared here as the fixed mapping for them.
      */
-    internal fun engineCodeFor(code: String, packLanguages: List<String>): String? {
-        val trimmed = code.trim()
-        val base = LanguageTags.primarySubtag(trimmed)
-        return packLanguages.firstOrNull { it.equals(trimmed, ignoreCase = true) }
-            ?: packLanguages.firstOrNull {
-                LanguageTags.primarySubtag(it).equals(base, ignoreCase = true)
-            }
-    }
+    internal fun engineCodeFor(code: String, packLanguages: List<String>): String? =
+        TranscriptionLanguagePolicy.coercePin(code, packLanguages.toSet())
 
     fun choose(
         pinned: String?,
         packLanguages: List<String>,
         detectedEveryLanguage: Verdict?,
-        detectedAmongPack: Verdict?,
+        /**
+         * TASK-1409 B1-fix (review rule 3): the verdict of the detection
+         * run among EVERY INSTALLED pack's languages (not only the loaded
+         * pack's): below the confidence threshold the choice is made among
+         * all of them, so a language another installed pack covers becomes
+         * the typed refusal the orchestrator's pack switch serves, instead
+         * of a wrong-language decode inside the loaded pack.
+         */
+        detectedAmongInstalled: Verdict?,
+        /** The union of every installed pack's languages (raw codes). */
+        installedLanguages: List<String>,
     ): Decision {
         if (packLanguages.isEmpty()) {
             // Unreachable for a real pack (the engine names at least the
@@ -111,18 +120,32 @@ object TinyAsrLanguageChoice {
         fun inPack(code: String): String? = engineCodeFor(code, packLanguages)
         if (!pinned.isNullOrBlank()) {
             val engineCode = inPack(pinned.trim())
+            // The payload is the installed union, the same vocabulary every
+            // refusal arm names (code-review N1, B1-fix round); the pinned
+            // call path passes the pack itself as the union, so its
+            // defense-in-depth verdict names the loaded pack as before.
             return if (engineCode != null) Decision.Use(engineCode)
-            else Decision.NotAvailable(pinned.trim(), packLanguages)
+            else Decision.NotAvailable(pinned.trim(), installedLanguages)
         }
         if (detectedEveryLanguage != null && detectedEveryLanguage.language.isNotBlank()) {
             val heard = inPack(detectedEveryLanguage.language)
             if (heard != null) return Decision.Use(heard)
             if (detectedEveryLanguage.probability >= CONFIDENT_PROBABILITY) {
-                return Decision.NotAvailable(detectedEveryLanguage.language, packLanguages)
+                // Code-review N1 (B1-fix round): the SAME installed union the
+                // below-threshold refusal carries, so one refusal class names
+                // one servable set in its message.
+                return Decision.NotAvailable(detectedEveryLanguage.language, installedLanguages)
             }
         }
-        if (detectedAmongPack != null && detectedAmongPack.language.isNotBlank()) {
-            inPack(detectedAmongPack.language)?.let { return Decision.Use(it) }
+        if (detectedAmongInstalled != null && detectedAmongInstalled.language.isNotBlank()) {
+            val heard = detectedAmongInstalled.language
+            inPack(heard)?.let { return Decision.Use(it) }
+            // Not in the loaded pack but covered by another INSTALLED pack:
+            // the switchable refusal (the payload is the installed union,
+            // review rule 7b, so the message names every servable language).
+            if (isCovered(heard, installedLanguages)) {
+                return Decision.NotAvailable(heard, installedLanguages)
+            }
         }
         // No speech, an unconfident verdict, or detection unavailable:
         // the pack's own first language (engine order), the honest

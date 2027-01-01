@@ -28,3 +28,29 @@ fun bundledCatalogEntriesForTest(): List<CatalogEntry> = parsedCatalog
 private val parsedCatalog: List<CatalogEntry> =
     ModelCatalogJson.parseCatalog(
         RepoFiles.resolve("src/main/assets/models_catalog.json").readText())
+
+/**
+ * TASK-1409 B1-fix (/simplify round): the ONE TinyASR pack staging. Writes
+ * the UNPACKED file names under the entry's storage root
+ * ("<root>/tinyasr/<dirName>"), with the shapes the manager's dir validity
+ * and the loader's pin gate read (the .onnx carries the protobuf first
+ * byte the structural validator accepts, the shared fixture convention).
+ * Replaces the per-file copies that had drifted byte shapes.
+ */
+fun stageTinyasrPack(root: java.io.File, variantName: String): java.io.File {
+    val entry = BundledCatalog.byId(BuiltInBackendIds.TINYASR)
+        ?: throw IllegalStateException("bundled catalog is missing the tinyasr entry")
+    val variant = entry.variant(variantName)
+        ?: throw IllegalArgumentException("no tinyasr variant named $variantName")
+    val dir = java.io.File(root, "tinyasr/${variant.dirName}")
+    dir.mkdirs()
+    com.antivocale.app.data.download.CatalogGunzip.requiredFileNames(variant).forEach { name ->
+        val f = java.io.File(dir, name)
+        if (name.endsWith(".onnx")) {
+            f.writeBytes(ByteArray(2048).also { it[0] = 0x08 })
+        } else {
+            f.writeBytes(byteArrayOf(1))
+        }
+    }
+    return dir
+}

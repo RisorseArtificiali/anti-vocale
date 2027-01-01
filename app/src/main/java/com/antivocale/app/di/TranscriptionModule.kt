@@ -66,8 +66,9 @@ class TranscriptionModule {
         @Singleton
         internal fun provideTinyAsrBackend(
             @ApplicationScope scope: CoroutineScope,
+            @dagger.hilt.android.qualifiers.ApplicationContext context: android.content.Context,
             engine: TinyAsrEngine,
-        ): TranscriptionBackend = TinyAsrBackend(scope, engine)
+        ): TranscriptionBackend = TinyAsrBackend(scope, context, engine)
 
         @Provides
         @IntoSet

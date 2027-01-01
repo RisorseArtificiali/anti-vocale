@@ -1153,7 +1153,8 @@ class TranscriptionOrchestrator @Inject constructor(
                                 ?: preferencesManager.transcriptionBackend.first())
                     }
                     logError(taskId, logMsg, duration)
-                    listener.onError(taskId, "BACKEND_LOAD_FAILED", userMsg, isShareRequest, isNoModel, duration,
+                    listener.onError(taskId, listenerErrorCode(error, "BACKEND_LOAD_FAILED"),
+                        userMsg, isShareRequest, isNoModel, duration,
                         isMemoryFailure = isMemoryClassFailure(error),
                         isDownloadOfferError = isDownloadOfferError(error))
                     return RequestMainOutcome.Done(Result.failure(error))
@@ -1641,7 +1642,8 @@ class TranscriptionOrchestrator @Inject constructor(
                                 ?.let { userMsg += " $it" }
                         }
                         val isNoModel = isNoModelConfiguredError(error)
-                        listener.onError(taskId, "INFERENCE_ERROR", userMsg, isShareRequest, isNoModel, duration,
+                        listener.onError(taskId, listenerErrorCode(error, "INFERENCE_ERROR"),
+                            userMsg, isShareRequest, isNoModel, duration,
                             isMemoryFailure = isMemoryClassFailure(error),
                             isDecodeError = isDecodeFamilyError(error),
                             noSpeech = blankError?.noSpeech == true,
@@ -1737,6 +1739,18 @@ class TranscriptionOrchestrator @Inject constructor(
      *  [isMemoryClassFailure] / [isDecodeFamilyError] at the onError seam. */
     private fun isDownloadOfferError(e: Throwable): Boolean =
         e is TranscriptionException.LanguagePackNotInstalled
+
+    /**
+     * TASK-1409 B1-fix (review rule 7c): the typed language refusals ride
+     * their own listener code, so the Open Transcribe bridge answers the
+     * contract's UNSUPPORTED_LANGUAGE for them instead of UNEXPECTED. Other
+     * errors keep the caller's vocabulary (BACKEND_LOAD_FAILED,
+     * INFERENCE_ERROR); nothing matches on those strings besides the Tasker
+     * reply prefix.
+     */
+    private fun listenerErrorCode(e: Throwable, fallback: String): String =
+        if (e is TranscriptionException.LanguageNotAvailable || isDownloadOfferError(e))
+            TranscriptionListener.ERROR_CODE_UNSUPPORTED_LANGUAGE else fallback
 
     /** TASK-1075: the former generic-Exception catch arm, moved verbatim. */
     private suspend fun handleRequestError(state: RequestRunState, e: Exception): Result<String> {
@@ -2930,11 +2944,15 @@ class TranscriptionOrchestrator @Inject constructor(
             }
             else -> {
                 val entry = BundledCatalog.byId(preferredBackendId) ?: return false
-                TranscriptionLanguagePolicy.resolveForEntry(
-                    phoneLanguage = phoneLanguage,
-                    entry = entry,
-                    preference = preference,
-                )
+                // TASK-1409 B1-fix (/simplify round): the expected side IS
+                // the loader's resolution, not a mirror of it (a future edit
+                // to one arm that missed the other would reload every
+                // request). The vocabulary path is the RESIDENT variant's,
+                // which equals the loaded one in the steady state this
+                // check serves.
+                resolveEntryLanguage(
+                    context, entry, languageOverride,
+                    activeBackend?.getModelPath())
             }
         }
         return expected.ifBlank { "auto" } != resident
@@ -2946,10 +2964,11 @@ class TranscriptionOrchestrator @Inject constructor(
      * and variantChanged's predicates assume it); the .cact filename is
      * derived at config time from the variant's own catalog data. The
      * language is
-     * the passLanguage resolution (a pinned code passes through, auto maps
-     * to detect); the backend itself retires codes outside the engine's
-     * seven to detect, and the residency identity keeps the RAW value so
-     * this side and the expected side speak the same vocabulary.
+     * the passLanguage resolution through [resolveEntryLanguage] (TASK-1409
+     * B1-fix: a pin the variant does not know is coerced, auto maps to
+     * detect); the backend itself retires codes outside the engine's seven
+     * to detect, and the residency check's expected side goes through the
+     * SAME resolution, so the two sides speak one vocabulary.
      */
     private suspend fun loadWhistleBackend(
         context: Context,
@@ -2997,7 +3016,7 @@ class TranscriptionOrchestrator @Inject constructor(
             ?: return Result.failure(TranscriptionException.NotInitialized())
         val autoResolutionVariantDrift = armAutoResolutionDrift(
             entry, whistleDescriptor, savedDir, resolvedDir, onSiblingSwitch)
-        val language = resolveEntryLanguage(context, entry, languageOverride)
+        val language = resolveEntryLanguage(context, entry, languageOverride, resolvedDir)
         val load = backendManager.setActiveBackend(
             backendId = BuiltInBackendIds.WHISTLE,
             context = context,
@@ -3110,14 +3129,21 @@ class TranscriptionOrchestrator @Inject constructor(
      * pack covers it, the caller keeps the original refusal; a failure =
      * the error to surface instead (the switch's load error, or the typed
      * download offer when only a non-installed pack covers the language).
+     *
+     * TASK-1409 B1-fix (review rule 4): a successful switch tells the row
+     * through [onRowPackLoaded] with the covering dir, so the row names the
+     * pack that DECODES, not the one the pre-decision credit stamped.
      */
     private suspend fun switchToCoveringPack(
         context: Context,
         refusal: TranscriptionException.LanguageNotAvailable,
         /** The CURRENT row's switch stamp: a mid-run pack change marks the
          *  row that switched, never the one-shot flag the next unrelated
-         *  row would consume (the code-review finding). */
+         *  row would consume (the code-review finding). The stamp survives
+         *  ONLY for the load's own corruption heal (the damage class it
+         *  exists for); the switch itself stamps nothing (rule 2). */
         onRowSwitch: (suspend () -> Unit)?,
+        onRowPackLoaded: (suspend (String) -> Unit)? = null,
     ): Result<Unit>? {
         val resolution = tinyasrResolvePack(context, refusal.language)
         val resolved = resolution as? TinyAsrPackResolution.Resolved ?: run {
@@ -3132,12 +3158,26 @@ class TranscriptionOrchestrator @Inject constructor(
             // The resolution already proved the language servable; the
             // dir is handed down so the load resolves nothing again.
             pinRefusal = null, resolvedPackDir = resolved.dir,
-        )
+        ).onSuccess { onRowPackLoaded?.invoke(resolved.dir) }
     }
 
     /** The row-stamp closure the switch and the dispatch site share. */
     private fun rowSwitchStamp(taskId: String): suspend () -> Unit =
         { runCatching { logDao.setSwitchedToSibling(taskId) } }
+
+    /**
+     * TASK-1409 B1-fix (review rule 4): the row's name update for a mid-run
+     * pack switch; metadata-only, never breaking the run (the same contract
+     * as the pre-decision credit's [LogDao.setModelName] write: rethrow
+     * cancellation, swallow everything else).
+     */
+    private fun rowPackNameUpdater(taskId: String, context: Context): suspend (String) -> Unit =
+        { dir ->
+            runCatching {
+                logDao.setModelName(taskId, variantAwareDisplayName(
+                    context, backendRegistry.byBackendId(BuiltInBackendIds.TINYASR), dir))
+            }.onFailureRethrowingCancel()
+        }
 
     /**
      * TASK-1409: the TinyASR loader, the whistle shape. The saved path is
@@ -3193,30 +3233,49 @@ class TranscriptionOrchestrator @Inject constructor(
         // pack (catalog order, first wins), replacing the saved-path
         // resolution for that request; auto keeps the saved-path behavior
         // (the per-file decision owns the pack). A caller-handed dir skips
-        // the resolution (one evaluation per request, the A2 contract).
-        val languageResolution = if (language.isNotBlank()) {
-            tinyasrResolvePack(context, language)
-        } else {
-            null
-        }
+        // the resolution (one evaluation per request, the A2 contract);
+        // the resolve runs lazily so the handed-dir switch pays none
+        // (/simplify round: it was computed and discarded).
+        val savedPackHealthy = !savedDir.isNullOrBlank() &&
+            SherpaModelManager.of(BuiltInBackendIds.TINYASR).isValidModelPath(savedDir)
         val resolvedDir = when {
             resolvedPackDir != null -> resolvedPackDir
-            languageResolution != null -> when (val error =
-                languageResolution.toError(language)) {
-                // Servable: the resolution's own dir.
-                null -> (languageResolution as TinyAsrPackResolution.Resolved).dir
-                else -> return Result.failure(error)
+            language.isNotBlank() -> {
+                // Non-null for a non-blank language once the entry resolved
+                // above; the guard keeps the contract explicit.
+                val resolution = tinyasrResolvePack(context, language)
+                    ?: return Result.failure(TranscriptionException.NotInitialized())
+                when (resolution) {
+                    // Servable: the resolution's own dir.
+                    is TinyAsrPackResolution.Resolved -> resolution.dir
+                    else -> return Result.failure(resolution.toError(language)!!)
+                }
             }
-            // Auto (or a blank resolution): the saved-path resolution.
+            // Auto (or a blank resolution): the saved-path resolution. The
+            // saved-dir health verdict is the ONE the drift decision below
+            // reads (/simplify round: the dir choice and the drift arm must
+            // not disagree over the same disk state).
             else -> when {
-                !savedDir.isNullOrBlank() && SherpaModelManager.of(BuiltInBackendIds.TINYASR)
-                    .isValidModelPath(savedDir) -> savedDir
+                savedPackHealthy -> savedDir
                 else -> SherpaModelManager.of(BuiltInBackendIds.TINYASR)
                     .resolveActiveModelPath(context, fallbackPath = savedDir)
             }
         } ?: return Result.failure(TranscriptionException.NotInitialized())
-        val autoResolutionVariantDrift =
+        // TASK-1409 B1-fix (review rule 2): a covering-pack selection from a
+        // HEALTHY saved dir is a language choice, not a damage fallback. It
+        // still persists the covering dir (the next same-language file loads
+        // it directly), but stamps NO row and arms NO one-shot flag: the
+        // variant-switched tell is the wiped/corrupt copy's, and a language
+        // switch must never read as one. Only an invalid or blank saved dir
+        // (the resolution moved off a broken choice) keeps the drift tell.
+        val autoResolutionVariantDrift = if (savedPackHealthy) {
+            if (resolvedDir != savedDir) {
+                descriptor.saveModelPath(preferencesManager, resolvedDir)
+            }
+            false
+        } else {
             armAutoResolutionDrift(entry, descriptor, savedDir, resolvedDir, onSiblingSwitch)
+        }
         suspend fun loadOn(dir: String): Result<Unit> {
             val config = configFor(dir)
                 ?: return Result.failure(TranscriptionException.NotInitialized())
@@ -3282,15 +3341,36 @@ class TranscriptionOrchestrator @Inject constructor(
      * TASK-1409 (simplify): the loader-shared entry-language resolution
      * (the preference read with the request-side override, resolved
      * through the ONE policy every config-builder site shares).
+     *
+     * TASK-1409 B1-fix (review rule 1b): every entry EXCEPT TinyASR coerces
+     * a concrete pin against the LOADED variant's catalog languages (a
+     * native engine validates the pin literally; sherpa's Whisper decoder
+     * exits the process on an unknown language). The TinyASR arm keeps the
+     * RAW resolution: its typed pack gate (tinyasrResolvePack) owns the
+     * vocabulary and answers the download offer or plain refusal for any
+     * pin, and coercing here would silence both.
      */
     private suspend fun resolveEntryLanguage(
         context: Context,
         entry: com.antivocale.app.data.catalog.CatalogEntry,
         languageOverride: String?,
-    ): String = TranscriptionLanguagePolicy.resolveForEntry(
-        phoneLanguage = com.antivocale.app.util.LocaleManager.phoneLanguage(context),
-        preference = languageOverride ?: preferencesManager.transcriptionLanguage.first(),
-        entry = entry)
+        /** The path whose variant's languages are the pin's vocabulary (the
+         *  variant that will LOAD, so a healed resolution names its own
+         *  languages); null falls to the default variant's list. */
+        resolvedDir: String? = null,
+    ): String {
+        val preference = languageOverride ?: preferencesManager.transcriptionLanguage.first()
+        val phoneLanguage = com.antivocale.app.util.LocaleManager.phoneLanguage(context)
+        if (entry.id == BuiltInBackendIds.TINYASR) {
+            return TranscriptionLanguagePolicy.resolveOffline(preference, phoneLanguage)
+        }
+        return TranscriptionLanguagePolicy.resolveForEntry(
+            phoneLanguage = phoneLanguage,
+            preference = preference,
+            entry = entry,
+            knownLanguages = TranscriptionLanguagePolicy.offeredLanguages(resolvedDir, entry),
+        )
+    }
 
     /**
      * TASK-1241: the 1.19.x download-completion bug stored the variant
@@ -3581,7 +3661,9 @@ class TranscriptionOrchestrator @Inject constructor(
         // speaks the same vocabulary and replaces the read, never the stored value.
         // TASK-547 note: the shared resolver reads the DEVICE locale (the
         // system one, not the app locale) for the phone pin.
-        val language = resolveEntryLanguage(context, entry, languageOverride)
+        // TASK-1409 B1-fix: the coercion vocabulary is the RESOLVED
+        // variant's languages (the one about to load).
+        val language = resolveEntryLanguage(context, entry, languageOverride, resolvedPath)
         val label = entry.resourceTitlePair()
             ?.let { (resId, args) -> context.placeholderAwareString(resId, args) }
             ?: (entry.display as? CatalogDisplay.Literal)?.text.orEmpty()
@@ -5260,7 +5342,9 @@ class TranscriptionOrchestrator @Inject constructor(
             (result.exceptionOrNull() as? TranscriptionException.LanguageNotAvailable)
                 ?.takeIf { backend.id == BuiltInBackendIds.TINYASR }
                 ?.let { refusal ->
-                    when (val switched = switchToCoveringPack(context, refusal, rowSwitchStamp(taskId))) {
+                    when (val switched = switchToCoveringPack(
+                        context, refusal, rowSwitchStamp(taskId),
+                        rowPackNameUpdater(taskId, context))) {
                         null -> {}
                         else -> switched.fold(
                             onSuccess = {
@@ -5657,32 +5741,79 @@ class TranscriptionOrchestrator @Inject constructor(
          * unloaded during the bracket-free preprocessing) heals ONCE through
          * the same reEnsure the chunk decodes use, then re-decides through
          * the re-read gate (a heal can swap the gated instance).
+         *
+         * TASK-1409 B1-fix (review rule 7a): the post-heal re-decision goes
+         * through the SAME switch-aware [decideWithPackSwitch] the first
+         * attempt uses, so a heard language whose pack switch becomes
+         * possible only after the heal is still served (the old second
+         * decide answered the refusal raw).
          */
         private suspend fun decideFileLanguage(
             gate: TranscriptionBackend.FileLanguageGate,
             backend: TranscriptionBackend,
-            chunks: List<FloatArray>,
+            probeSamples: FloatArray,
             sampleRate: Int,
             reEnsureBackend: (suspend () -> Result<Unit>)?,
             context: Context,
             /** TASK-1409 B1 (review): the current row's stamp for a
              *  mid-run pack switch. */
             onRowSwitch: (suspend () -> Unit)? = null,
+            /** TASK-1409 B1-fix (review rule 4): the row's pack-name update
+             *  for a mid-run switch. */
+            onRowPackLoaded: (suspend (String) -> Unit)? = null,
         ): Result<String> {
-            val probe = decisionProbe(chunks, sampleRate)
+            val decided =
+                decideWithPackSwitch(gate, backend, probeSamples, sampleRate, context, onRowSwitch, onRowPackLoaded)
+            val error = decided.exceptionOrNull() ?: return decided
+            if (error !is TranscriptionException.NotInitialized || reEnsureBackend == null) {
+                return decided
+            }
+            Log.i(TAG, "Per-file language decision hit NotInitialized; re-ensuring the backend")
+            return reEnsureBackend().fold(
+                onSuccess = {
+                    Log.i(TAG, "Backend reloaded; retrying the per-file language decision")
+                    // A heal can swap the gated instance; the re-decision
+                    // walks the same switch-aware path through the CURRENT
+                    // gate (a degenerate swap without one keeps the
+                    // original refusal).
+                    backend.fileLanguageGate?.let { reGate ->
+                        decideWithPackSwitch(
+                            reGate, backend, probeSamples, sampleRate, context, onRowSwitch, onRowPackLoaded)
+                    } ?: decided
+                },
+                onFailure = { ensureError ->
+                    Log.w(TAG, "Per-file language decision: re-ensure failed", ensureError)
+                    decided
+                },
+            )
+        }
+
+        /**
+         * TASK-1409 B1-fix (review rule 7a): the ONE decide-plus-switch
+         * attempt both the first decision and the post-heal re-decision
+         * share. A heard language ANOTHER installed pack covers is
+         * servable: one switch attempt through the existing load path, then
+         * the decision reruns on the reloaded pack (the heard language is
+         * now the config identity, so the rerun needs no tinylid); the
+         * typed download offer replaces the refusal when only a
+         * non-installed pack covers the language.
+         */
+        private suspend fun decideWithPackSwitch(
+            gate: TranscriptionBackend.FileLanguageGate,
+            backend: TranscriptionBackend,
+            probe: FloatArray,
+            sampleRate: Int,
+            context: Context,
+            onRowSwitch: (suspend () -> Unit)?,
+            onRowPackLoaded: (suspend (String) -> Unit)?,
+        ): Result<String> {
             val first = gate.decide(probe, sampleRate)
-            if (first.isSuccess) return first
-            val error = first.exceptionOrNull()!!
-            // TASK-1409 B1: a heard language ANOTHER installed pack covers
-            // is servable. One switch attempt through the existing load
-            // path, then the decision reruns on the reloaded pack (the
-            // heard language is now the config identity, so the rerun
-            // needs no tinylid); the typed download offer replaces the
-            // refusal when only a non-installed pack covers the language.
+            val error = first.exceptionOrNull() ?: return first
             if (error is TranscriptionException.LanguageNotAvailable &&
                 backend.id == BuiltInBackendIds.TINYASR
             ) {
-                return when (val switched = switchToCoveringPack(context, error, onRowSwitch)) {
+                return when (val switched =
+                    switchToCoveringPack(context, error, onRowSwitch, onRowPackLoaded)) {
                     null -> first
                     else -> switched.fold(
                         onSuccess = {
@@ -5697,23 +5828,7 @@ class TranscriptionOrchestrator @Inject constructor(
                         })
                 }
             }
-            if (error !is TranscriptionException.NotInitialized || reEnsureBackend == null) {
-                return first
-            }
-            Log.i(TAG, "Per-file language decision hit NotInitialized; re-ensuring the backend")
-            return reEnsureBackend().fold(
-                onSuccess = {
-                    Log.i(TAG, "Backend reloaded; retrying the per-file language decision")
-                    // A heal can swap the gated instance; retry through the
-                    // CURRENT gate (a degenerate swap without one keeps the
-                    // original refusal).
-                    backend.fileLanguageGate?.decide(probe, sampleRate) ?: first
-                },
-                onFailure = { ensureError ->
-                    Log.w(TAG, "Per-file language decision: re-ensure failed", ensureError)
-                    first
-                },
-            )
+            return first
         }
 
         /**
@@ -5739,13 +5854,14 @@ class TranscriptionOrchestrator @Inject constructor(
      * TASK-1409 B1: the ONE per-file language preamble the THREE multi-group
      * arms share (progressive, parallel, pipeline; the two pre-B1 copies plus
      * the arm this tranche wires). The decision is resolved ONCE on the
-     * passed probe ([decideFileLanguage]); a typed refusal is the file's
-     * verdict and the arms return it before any timer starts. The decoder
-     * closes over the decided language and re-reads the CURRENT gate per
-     * feed (a heal or a pack switch can swap the gated instance, the A3
-     * rule), so the arms capture the plan, never the gate. A gate-less
-     * backend (and the defensive empty-probe case) answers the plain
-     * per-call decoder.
+     * probe built from the passed chunks ([decideFileLanguage]); a typed
+     * refusal is the file's verdict and the arms return it before any timer
+     * starts. The decoder closes over the decided language and re-reads the
+     * CURRENT gate per feed (a heal or a pack switch can swap the gated
+     * instance, the A3 rule), so the arms capture the plan, never the gate.
+     * A gate-less backend (and the defensive empty-probe case) answers the
+     * plain per-call decoder. TASK-1409 B1-fix (rule 7d): the probe copy is
+     * computed only when a gate exists to hear it.
      */
     private class FileLanguagePlan(
         val fileLanguage: String?,
@@ -5754,7 +5870,7 @@ class TranscriptionOrchestrator @Inject constructor(
 
     private suspend fun planFileLanguageDecode(
         backend: TranscriptionBackend,
-        probeSamples: FloatArray,
+        chunks: List<FloatArray>,
         sampleRate: Int,
         prompt: String,
         reEnsureBackend: (suspend () -> Result<Unit>)?,
@@ -5762,15 +5878,24 @@ class TranscriptionOrchestrator @Inject constructor(
         /** TASK-1409 B1 (review): the current row's stamp for a mid-run
          *  pack switch (see [switchToCoveringPack]). */
         onRowSwitch: (suspend () -> Unit)? = null,
+        /** TASK-1409 B1-fix (review rule 4): the row's pack-name update for
+         *  a mid-run switch. */
+        onRowPackLoaded: (suspend (String) -> Unit)? = null,
     ): Result<FileLanguagePlan> {
         val gate = backend.fileLanguageGate
-        if (gate == null || probeSamples.isEmpty()) {
+        // TASK-1409 B1-fix (review rule 7d): the probe (a copy of up to
+        // DECISION_PROBE_SECONDS of audio) is computed ONLY when a gate
+        // will hear it; a gate-less backend never pays the copy. One
+        // fallback construction serves both no-gate arms (/simplify round).
+        val probeSamples = gate?.let { decisionProbe(chunks, sampleRate) }
+        if (gate == null || probeSamples == null || probeSamples.isEmpty()) {
             return Result.success(FileLanguagePlan(null) { feed ->
                 backend.transcribeAudio(samples = feed, sampleRate = sampleRate, prompt = prompt)
             })
         }
         val language = decideFileLanguage(
-            gate, backend, listOf(probeSamples), sampleRate, reEnsureBackend, context, onRowSwitch)
+            gate, backend, probeSamples, sampleRate, reEnsureBackend, context,
+            onRowSwitch, onRowPackLoaded)
             .getOrElse { error ->
                 Log.i(TAG, "Per-file language refused (${error.message}); aborting the run")
                 return Result.failure(error)
@@ -5887,8 +6012,9 @@ class TranscriptionOrchestrator @Inject constructor(
         // TASK-1409 B1: the shared preamble (the probe keeps the file's
         // whole speech head through decisionProbe).
         val decodeGroup = planFileLanguageDecode(
-            backend, decisionProbe(chunks, sampleRate), sampleRate, prompt,
+            backend, chunks, sampleRate, prompt,
             reEnsureBackend, context, rowSwitchStamp(taskId),
+            rowPackNameUpdater(taskId, context),
         ).getOrElse { error -> return Result.failure(error) }
         val fileLanguage = decodeGroup.fileLanguage
         val gate = backend.fileLanguageGate
@@ -6125,8 +6251,9 @@ class TranscriptionOrchestrator @Inject constructor(
         // TASK-1409 B1: the shared preamble (the probe keeps the file's
         // whole speech head through decisionProbe).
         val decodeGroup = planFileLanguageDecode(
-            backend, decisionProbe(chunks, sampleRate), sampleRate, prompt,
+            backend, chunks, sampleRate, prompt,
             reEnsureBackend, context, rowSwitchStamp(taskId),
+            rowPackNameUpdater(taskId, context),
         ).getOrElse { error -> return Result.failure(error) }
         val fileLanguage = decodeGroup.fileLanguage
         val gate = backend.fileLanguageGate
@@ -7473,8 +7600,9 @@ class TranscriptionOrchestrator @Inject constructor(
                             // relied on heldEmpty being null before chunk 0).
                             if (filePlan == null) {
                                 filePlan = planFileLanguageDecode(
-                                    backend, chunk.samples, chunk.sampleRate, resolvedPrompt,
+                                    backend, listOf(chunk.samples), chunk.sampleRate, resolvedPrompt,
                                     reEnsureBackend, context, rowSwitchStamp(taskId),
+                                    rowPackNameUpdater(taskId, context),
                                 ).getOrElse { error -> throw FileLanguageRefused(error) }
                             }
                             popHeldEmpty(nextChunk = chunk.samples, decode = filePlan?.decode)
