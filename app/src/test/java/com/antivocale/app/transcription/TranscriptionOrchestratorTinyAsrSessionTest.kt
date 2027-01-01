@@ -41,7 +41,6 @@ class TranscriptionOrchestratorTinyAsrSessionTest : TranscriptionOrchestratorTes
     private val gate = RecordingGate()
     private lateinit var backend: TranscriptionBackend
     private lateinit var tinyasrSavedPath: kotlinx.coroutines.flow.MutableStateFlow<String>
-    private val lastLoadedDir = java.util.concurrent.atomic.AtomicReference<String?>("/models/tinyasr-stale-resident")
 
     /** Above the 1 MB probe floor, or the session never engages at dispatch. */
     private val sessionFile: File = File.createTempFile("tinyasr-session", ".wav").apply {
@@ -54,14 +53,9 @@ class TranscriptionOrchestratorTinyAsrSessionTest : TranscriptionOrchestratorTes
         super.baseSetUp()
         filesDir = temporaryFolder.newFolder("files")
         context = mockStrContext(filesDir)
-        val fixture = setUpTinyAsrSessionStint(filesDir, sessionDao, gate) { cfg ->
-            lastLoadedDir.set(File(File(cfg.asrPath).parent).absolutePath)
-        }
+        val fixture = setUpTinyAsrSessionStint(filesDir, sessionDao, gate)
         backend = fixture.backend
         tinyasrSavedPath = fixture.savedPath
-        // The resident's model path follows the load (the in-memory
-        // authority the switch site's row naming reads).
-        every { backend.getModelPath() } answers { lastLoadedDir.get() }
     }
 
     /** The cooperative-pause wrapper both park fixtures share: the FIRST

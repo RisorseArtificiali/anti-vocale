@@ -24,8 +24,8 @@ The family selector above the import buttons picks the architecture; expected fi
 | Transducer (NeMo/Zipformer) | `encoder` + `decoder` + `joiner`/`joint` + tokens `.onnx`/`.txt` | `nemo_transducer` (default), `""` (zipformer), `conformer_transducer` | `chunk.seconds` (optional; tightens the family chunk cap, never raises it; unparseable or non-positive values are ignored) |
 | Whisper | `encoder` + `decoder` + tokens | `""` | `whisper.language` (optional; blank = auto, falls back to the record's ONLY language when it declares exactly one, else auto) |
 | CTC | `encoder` + tokens | `nemo_ctc`, `zipformer_ctc`, `omnilingual_ctc` or `paraformer` (explicit, no default) | none |
-| SenseVoice | `model` + tokens | `""` | `sensevoice.language` (optional), `sensevoice.itn` (`true`/`false`) |
-| Canary (NeMo) | `encoder` + `decoder` + tokens | `""` | `canary.language` (one of `en`, `es`, `de`, `fr`; conditions the recognizer itself: there is no auto-detection) |
+| SenseVoice | `model` + tokens | `""` | `sensevoice.language` (optional; blank = auto, falls back to the record's ONLY declared language, else auto), `sensevoice.itn` (`true`/`false`) |
+| Canary (NeMo) | `encoder` + `decoder` + tokens | `""` | `canary.language` (one of `en`, `es`, `de`, `fr`; conditions the recognizer itself: there is no auto-detection; falls back to the record's declared languages, `en` when declared else the first, then the recognizer's `en` floor) |
 | Moonshine | v1: `preprocess` + `encode` + `uncached_decode` + `cached_decode` + tokens; v2: `encoder_model.ort` + `decoder_model_merged.ort` + tokens | `""` | none (English and the 2026 exports; 30 s chunking: the old 8 s cap guarded a sherpa bug fixed in the app's sherpa 2.0.0 pin) |
 | Dolphin | `model` + tokens | `""` | none (multi-language zh/en base; same file shape as SenseVoice, so an unhinted set asks which family) |
 
@@ -33,7 +33,7 @@ Exact file names don't matter; roles are matched by keyword (CTC prefers `ctc`-h
 
 **ONNX split files**: any sibling `<file>.onnx.data` (or `.onnx.weights`) external-data sidecar of a planned `.onnx` file is imported too, keeping its source base name so the ONNX runtime resolves it by co-location. Catalog entries list sidecars as separate `files` entries.
 
-The optional languages field (comma or space separated codes, all families) is stored on the record; for Whisper it also doubles as the default language when no explicit option is set.
+The optional languages field (comma or space separated codes, all families) is stored on the record, and each family folds it into its default language when no explicit option is set: Whisper and SenseVoice fall back to it only when it declares EXACTLY one language (two or more means Whisper detects, since its alphabetically-first code is meaningless), and Canary picks `en` when the record declares it, otherwise the first declared language (reduced to its two-letter base). An explicit option always wins.
 
 ## Import sources
 
@@ -108,7 +108,7 @@ A single-model manifest with integrity pins. This is how third parties share a m
 | `name` | yes | Display name shown in the Model tab |
 | `family` | no (default `TRANSDUCER`) | one of `TRANSDUCER`, `WHISPER`, `CTC`, `SENSE_VOICE`, `CANARY`, `MOONSHINE`, `DOLPHIN`; unknown values are rejected |
 | `modelType` | no (family-aware default) | `nemo_transducer` for TRANSDUCER without the field, `""` for WHISPER/SENSE_VOICE/CANARY/MOONSHINE/DOLPHIN; CTC requires `nemo_ctc`, `zipformer_ctc`, `omnilingual_ctc` or `paraformer` |
-| `languages` | yes for new entries (`family` present) | normalized ISO codes (`["ar"]`); doubles as the Whisper default language |
+| `languages` | yes for new entries (`family` present) | normalized ISO codes (`["ar"]`); the per-family default-language fallback when no option is set (one declared language for Whisper/SenseVoice, `en`-else-first-declared for Canary) |
 | `options` | no | flat map of options (`{"whisper.language": "ar"}`). Family options condition the engine; two cross-family options exist: `text.lowercase` (`true`/`1`) lowercases the transcript (TASK-719; exports trained on uppercase labels, e.g. the Vietnamese zipformer) and `chunk.seconds` (integer) lowers the chunk length below the family cap for exports with a shorter training window (e.g. the GigaAM Multilingual e2e 30-second models) |
 | `streaming` | no (default `false`) | `true` for streaming zipformer transducers (decoded via the online recognizer, whole-clip batch); `TRANSDUCER` family only, rejected otherwise |
 | `files` | yes | Array, one entry per file |

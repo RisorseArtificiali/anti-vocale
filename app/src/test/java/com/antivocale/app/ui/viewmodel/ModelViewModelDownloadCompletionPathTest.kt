@@ -278,4 +278,32 @@ class ModelViewModelDownloadCompletionPathTest : ViewModelTeardownTest() {
         assertEquals("the seeded active file must survive a bundle-less completion",
             activeFile.absolutePath, fakePrefs._modelPath.value)
     }
+
+    /**
+     * TASK-1409 B2 (review residual 2): the download IS the user's explicit
+     * choice of this pack, so an armed healed-path drift tell is spent at
+     * completion. Without the clear, a takeover that armed the flag while
+     * the chosen pack was broken kept stamping "switched to another
+     * installed copy" on the FIRST row after the user re-downloaded the
+     * chosen pack, a note decoding on exactly the pack they asked for.
+     */
+    @Test
+    fun `a completion spends any armed healed-path drift tell`() = runTest {
+        val dir = completedVariantDir(filesRoot, BuiltInBackendIds.COHERE_TRANSCRIBE, "nano-de")
+        viewModel = buildViewModel()
+        await("the active model name to show") {
+            viewModel.uiState.value.modelName.isNotBlank()
+        }
+        fakePrefs._healedPathDrift.value = setOf(BuiltInBackendIds.COHERE_TRANSCRIBE)
+        val armsBefore = ModelViewModel.completionArmsForTest.get()
+        emitCompletionProved(viewModel, BuiltInBackendIds.COHERE_TRANSCRIBE, "nano-de", dir)
+        awaitCompletionProcessed(viewModel, BuiltInBackendIds.COHERE_TRANSCRIBE, "nano-de")
+        // The clear rides the SAME IO arm as the save (the counter bumps
+        // after both), so the await is deterministic.
+        await("the completion arm to finish") {
+            ModelViewModel.completionArmsForTest.get() > armsBefore
+        }
+        assertEquals("the drift tell is spent by the explicit download",
+            emptySet<String>(), fakePrefs._healedPathDrift.value)
+    }
 }

@@ -25,6 +25,7 @@ import com.antivocale.app.data.voiceNoteDetectionEnabled
 import com.antivocale.app.data.voiceNoteIncomingOnly
 import com.antivocale.app.data.voiceNoteTreeUri
 import com.antivocale.app.transcription.BuiltInBackendIds
+import com.antivocale.app.transcription.TinyAsrPackQuarantine
 import com.antivocale.app.transcription.InferenceProvider
 import com.antivocale.app.transcription.LlmTranscriptionBackend
 import com.antivocale.app.transcription.PunctuationPolicy
@@ -273,6 +274,7 @@ internal class TestSpiOps(
             OP_TOUR -> tourOp(value)
             OP_REVISION_PLANT -> revisionPlant(entry, value, key, sha256, size)
             OP_REVISION_STATE -> revisionStateRead(entry, value)
+            OP_TINYASR_CRASH_SIM -> tinyAsrCrashSim(value)
             OP_HELP -> help()
             else -> help(error = if (op == null) null else "unknown op '$op'")
         }
@@ -3970,6 +3972,7 @@ internal class TestSpiOps(
      * honest-text rule). usage: op=revision_state entry=<catalog id>
      * value=<variant name>.
      */
+
     private fun revisionStateRead(entry: String?, variant: String?): String {
         val holder = revisionNotices
             ?: throw IllegalArgumentException("revision notices not wired (debug receiver passes the holder)")
@@ -3997,6 +4000,33 @@ internal class TestSpiOps(
                 .put("message", n.message ?: JSONObject.NULL)
         }
         return json.toString()
+    }
+
+    /**
+     * TASK-1409 B2 (criterion 3): plants the one-shot "TinyASR run
+     * interrupted by a native crash" marker the NEXT cold start's
+     * set-aside arm consumes (SuspendedRunRecovery): the pack named by
+     * [packDir], defaulting to the SAVED tinyasr pack, is treated exactly
+     * as a real REASON_CRASH_NATIVE death would treat it (quarantined for
+     * this app version; the paused cause line and the resume's
+     * engine-fallback conversion follow). A real native crash cannot be
+     * scripted on demand (no reachable abort may exist in release), which
+     * is why the marker exists; it is consumed on the next cold start, so
+     * the app after that behaves normally again.
+     */
+    private suspend fun tinyAsrCrashSim(packDir: String?): String {
+        val context = appContext
+            ?: throw IllegalArgumentException("app context not wired (debug receiver passes it)")
+        val dir = packDir?.takeIf { it.isNotBlank() }
+            ?: preferences.sherpaModelPath(
+                BuiltInBackendIds.TINYASR).first()
+                ?.takeIf { it.isNotBlank() }
+        requireNotNull(dir) { "no tinyasr pack selected: pass value=<pack dir>" }
+        TinyAsrPackQuarantine.simulateNativeCrash(context, dir)
+        return JSONObject().put("op", OP_TINYASR_CRASH_SIM)
+            .put("packDir", dir)
+            .put("consumedBy", "next app cold start")
+            .toString()
     }
 
     private fun driftedJson(drifted: Map<String, RevisionNoticeUi.Drift>): JSONArray =
@@ -4209,6 +4239,7 @@ internal class TestSpiOps(
         const val OP_REVISION_PLANT = "revision_plant"
         /** TASK-1346: the variant's update-state readback. */
         const val OP_REVISION_STATE = "revision_state"
+        const val OP_TINYASR_CRASH_SIM = "tinyasr_crash_sim"
         /** TASK-870's lesson: the Orphaned/Clear affordance had no scriptable
          *  path, so its device trial fell back to UI taps (which synthetic
          *  input cannot reach on the Compose button). Mirrors model_download's

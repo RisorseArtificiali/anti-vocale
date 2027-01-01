@@ -12,6 +12,7 @@ import com.antivocale.app.data.local.FailureContextJson
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -229,5 +230,100 @@ class SuspendedRunRecoveryTest {
         val paused = shadowNotificationManager()
             .getNotification(ResultNotificationFactory.PAUSED_SESSION_NOTIFICATION_ID)
         assertNotNull(paused)
+    }
+
+    // ---- TASK-1409 B2 (criterion 3): the TinyASR set-aside arm ----
+
+    private val tinyasrPackDir: String
+        get() = java.io.File(context.filesDir, "tinyasr/tinyasr-en-es-it-pt").absolutePath
+
+    private suspend fun insertTinyAsrSession(taskId: String) {
+        dao.insert(LogEntity(
+            id = "id-$taskId", timestamp = 1L, taskId = taskId,
+            type = "AUDIO", status = "PROCESSING", filePath = "/shared_audio/long.wav",
+            prompt = "", sourcePackageName = "org.telegram.messenger",
+        ))
+        sessionDao.upsertSession(com.antivocale.app.data.local.TranscriptionSessionEntity(
+            taskId = taskId,
+            filePath = "/shared_audio/long.wav", fileSizeBytes = 1L, fileMtimeMs = 1L,
+            backendId = "tinyasr", modelPath = tinyasrPackDir,
+            source = "share", state = com.antivocale.app.data.local.TranscriptionSessionEntity.STATE_ACTIVE,
+            createdAtMs = 1L, updatedAtMs = 1L,
+        ))
+    }
+
+    @Test
+    fun `a native crash on a tinyasr run sets the pack aside with the specific cause`() = runBlocking {
+        insertTinyAsrSession("tiny-1")
+        RunHeartbeat.touch(context, "tiny-1")
+        RunHeartbeat.stampDecodeIdentity(context, "tinyasr", tinyasrPackDir)
+        death(ApplicationExitInfo.REASON_CRASH_NATIVE,
+            System.currentTimeMillis() + 10 * SuspendedRunClassifier.SUSPENDED_MIN_GAP_MS)
+
+        SuspendedRunRecovery.closeInterruptedRuns(context, dao, sessionDao, wasOOMCrash = false)
+
+        // The pack is set aside: the second note after the crash cannot
+        // reload it (the crash-loop guard).
+        assertTrue("the decoding pack must be set aside",
+            com.antivocale.app.transcription.TinyAsrPackQuarantine.isQuarantined(context, tinyasrPackDir))
+        // The parked session carries the SPECIFIC cause (what happened, how
+        // to retry), not the generic native-crash line.
+        val row = dao.getByTaskId("tiny-1")!!
+        assertEquals("PAUSED", row.status)
+        assertEquals(context.getString(com.antivocale.app.R.string.session_park_cause_tinyasr_crash),
+            row.errorMessage)
+    }
+
+    @Test
+    fun `a low-memory kill on a tinyasr run sets nothing aside`() = runBlocking {
+        insertTinyAsrSession("tiny-lmk")
+        RunHeartbeat.touch(context, "tiny-lmk")
+        RunHeartbeat.stampDecodeIdentity(context, "tinyasr", tinyasrPackDir)
+        // The memory kill is MemoryKillStartupCheck's class: the pack is not
+        // the suspect and must keep loading.
+        death(ApplicationExitInfo.REASON_LOW_MEMORY,
+            System.currentTimeMillis() + 10 * SuspendedRunClassifier.SUSPENDED_MIN_GAP_MS)
+
+        SuspendedRunRecovery.closeInterruptedRuns(context, dao, sessionDao, wasOOMCrash = false)
+
+        assertFalse("a low-memory kill never sets a pack aside",
+            com.antivocale.app.transcription.TinyAsrPackQuarantine.isQuarantined(context, tinyasrPackDir))
+        // The session still parks (the native-crash lineage owns the close),
+        // with the generic cause.
+        val row = dao.getByTaskId("tiny-lmk")!!
+        assertEquals("PAUSED", row.status)
+        assertEquals(context.getString(com.antivocale.app.R.string.session_park_cause_native_crash),
+            row.errorMessage)
+    }
+
+    @Test
+    fun `the debug simulation marker drives the same arm without a real death`() = runBlocking {
+        insertTinyAsrSession("tiny-sim")
+        RunHeartbeat.touch(context, "tiny-sim")
+        com.antivocale.app.transcription.TinyAsrPackQuarantine
+            .simulateNativeCrash(context, tinyasrPackDir)
+
+        SuspendedRunRecovery.closeInterruptedRuns(context, dao, sessionDao, wasOOMCrash = false)
+
+        assertTrue("the simulated marker sets the pack aside",
+            com.antivocale.app.transcription.TinyAsrPackQuarantine.isQuarantined(context, tinyasrPackDir))
+        val row = dao.getByTaskId("tiny-sim")!!
+        assertEquals("the specific cause rides the simulated arm too",
+            context.getString(com.antivocale.app.R.string.session_park_cause_tinyasr_crash),
+            row.errorMessage)
+    }
+
+    @Test
+    fun `a task start erases the previous decode identity`() = runBlocking {
+        // Code review round (criterion 3): touch preserves the keys while
+        // ticking, so a task that dies before its own load would inherit
+        // the previous task's identity; clearDecodeIdentity at task start
+        // is the erase.
+        RunHeartbeat.stampDecodeIdentity(context, "tinyasr", "/some/pack")
+        RunHeartbeat.clearDecodeIdentity(context)
+        val snap = RunHeartbeat.read(context)
+        // No run in flight: the read answers null and carries nothing.
+        assertNull(snap?.decodeBackendId)
+        assertNull(snap?.decodePackDir)
     }
 }

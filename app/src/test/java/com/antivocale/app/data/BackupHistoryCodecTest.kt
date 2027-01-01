@@ -52,6 +52,8 @@ class BackupHistoryCodecTest {
         contentHash = "deadbeef00",
         // TASK-904/913: same rule; the codec shipped without it once.
         switchedToSibling = true,
+        // TASK-1409 B2: same rule for the engine-fallback provenance.
+        engineFallbackFrom = "tinyasr",
         // TASK-1040: same rule for the original-message moment.
         originTimestampMs = 1_789_999_000_000L,
         // TASK-1316: same rule for the day-only flag; TRUE is the

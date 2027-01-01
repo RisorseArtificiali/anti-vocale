@@ -146,6 +146,11 @@ data class LogEntry(
     /** TASK-909/904: the load retried on a sibling variant and succeeded;
      *  the History row carries the localized note. */
     val switchedToSibling: Boolean = false,
+    /** TASK-1409 B2 (criterion 3): the run delivered through the engine
+     *  fallback after this backend could not serve the note (the id names
+     *  the backend that could not); the History row carries the localized
+     *  note. Null on every ordinary row. */
+    val engineFallbackFrom: String? = null,
     /** TASK-1040: when the ORIGINAL voice message was sent/recorded, when
      *  the source exposed an honest moment (see LogEntity's twin); null on
      *  rows whose source has none. TASK-1316: [originDayOnly] true means

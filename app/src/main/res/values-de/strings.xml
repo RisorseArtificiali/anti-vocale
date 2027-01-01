@@ -264,6 +264,7 @@
     <string name="error_model_corrupt_healed">Einige Modelldateien waren beschädigt und wurden entfernt. Öffne den Tab Modelle und lade das Modell erneut herunter.</string>
     <string name="error_model_corrupt_sibling">Einige Modelldateien waren beschädigt, deshalb hat die App diese Variante entfernt und zur bereits auf dem Gerät vorhandenen Kopie gewechselt. Ein erneuter Download ist nicht nötig.</string>
     <string name="history_variant_switched">Zu einer anderen auf dem Gerät vorhandenen Kopie gewechselt (die gewählte war beschädigt)</string>
+    <string name="history_engine_fallback_note">Mit einem anderen Modell transkribiert: TinyASR war nicht verfügbar</string>
     <string name="error_model_missing_healed">Einige Modelldateien fehlten und wurden entfernt. Öffne den Tab Modelle und lade das Modell erneut herunter.</string>
     <string name="error_model_missing_sibling">Einige Modelldateien fehlten, deshalb hat die App diese Variante entfernt und zur bereits auf dem Gerät vorhandenen Kopie gewechselt. Ein erneuter Download ist nicht nötig.</string>
     <string name="error_native">Beim Transkribieren ist ein interner Fehler aufgetreten. Falls das öfter passiert, versuche ein anderes Modell.</string>
@@ -953,6 +954,7 @@
     <string name="session_paused_label">Pausiert</string>
     <string name="history_origin_timestamp">Originalnachricht: %1$s</string>
     <string name="session_park_cause_native_crash">Durch einen nativen Absturz unterbrochen</string>
+    <string name="session_park_cause_tinyasr_crash">TinyASR wurde während der Transkription unerwartet beendet. Setze fort, um diese Notiz mit einem anderen Modell fertigzustellen; um TinyASR wieder zu verwenden, lade das Paket auf der Modelle-Seite erneut herunter oder wähle es erneut aus</string>
     <string name="session_park_cause_app_restart">Durch App-Neustart unterbrochen</string>
     <string name="session_expired_reason">Abgelaufen</string>
     <plurals name="interrupted_runs_oom_text">

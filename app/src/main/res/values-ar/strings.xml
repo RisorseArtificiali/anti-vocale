@@ -252,6 +252,7 @@
     <string name="error_model_corrupt_healed">كانت بعض ملفات النموذج تالفة، لذا أزالها التطبيق. افتح تبويب النماذج ونزّل النموذج مرة أخرى.</string>
     <string name="error_model_corrupt_sibling">كانت بعض ملفات النموذج تالفة، لذا أزال التطبيق هذا الإصدار وانتقل إلى النسخة الموجودة بالفعل على الجهاز. لا حاجة إلى التنزيل من جديد.</string>
     <string name="history_variant_switched">تم التبديل إلى النسخة الموجودة بالفعل على الجهاز (النسخة المختارة كانت تالفة)</string>
+    <string name="history_engine_fallback_note">تمت التحويل بنموذج آخر: TinyASR لم يكن متاحاً</string>
     <string name="error_model_missing_healed">كانت بعض ملفات النموذج مفقودة، لذا أزالها التطبيق. افتح تبويب النماذج ونزّل النموذج مرة أخرى.</string>
     <string name="error_model_missing_sibling">كانت بعض ملفات النموذج مفقودة، لذا أزال التطبيق هذا الإصدار وانتقل إلى النسخة الموجودة بالفعل على الجهاز. لا حاجة إلى التنزيل من جديد.</string>
     <string name="error_native">حدث خطأ داخلي أثناء النسخ. إذا استمر الخطأ، جرّب نموذجًا مختلفًا.</string>
@@ -1303,6 +1304,7 @@
     <string name="session_paused_label">متوقف مؤقتًا</string>
     <string name="history_origin_timestamp">الرسالة الأصلية: %1$s</string>
     <string name="session_park_cause_native_crash">تمت المقاطعة بسبب انهيار أصلي</string>
+    <string name="session_park_cause_tinyasr_crash">أغلق TinyASR بشكل غير متوقع أثناء التحويل. استأنف لإكمال هذه الملاحظة بنموذج آخر؛ لاستخدام TinyASR مرة أخرى، نزّل الحزمة أو اخترها مرة أخرى من علامة النماذج</string>
     <string name="session_park_cause_app_restart">تمت المقاطعة بسبب إعادة تشغيل التطبيق</string>
     <string name="session_expired_reason">منتهية الصلاحية</string>
     <plurals name="logs_entries_deleted">

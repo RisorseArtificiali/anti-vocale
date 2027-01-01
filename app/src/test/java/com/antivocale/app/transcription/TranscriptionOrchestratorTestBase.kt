@@ -566,10 +566,35 @@ abstract class TranscriptionOrchestratorTestBase {
                 samples = FloatArray(3) { 9f }, sampleRate = 16000,
                 chunkIndex = 1, isLast = true)))
         }
+        // TASK-1409 B2 (review residual 1): the resident engine mock answers
+        // getModelPath like the REAL backend: the path exists exactly while
+        // the pack is loaded, and a NotInitialized group decode means the
+        // packDir went null. The fake that kept answering lastLoadedDir past
+        // a NotInitialized described a state the real backend cannot reach,
+        // and the B1-fix4 heal test passed on that fiction.
+        val lastLoadedDir = java.util.concurrent.atomic.AtomicReference<String?>("/models/tinyasr-stale-resident")
+        val realismGate = object : TranscriptionBackend.FileLanguageGate by gate {
+            override suspend fun transcribeGroup(
+                samples: FloatArray,
+                sampleRate: Int,
+                prompt: String,
+                decidedLanguage: String,
+            ): Result<TranscriptionResult> = gate.transcribeGroup(samples, sampleRate, prompt, decidedLanguage)
+                .also { answer ->
+                    if (answer.exceptionOrNull() is TranscriptionException.NotInitialized) {
+                        lastLoadedDir.set(null)
+                    }
+                }
+        }
         val backend = stubStreamingBackend("tinyasr", "TinyASR")
-        every { backend.fileLanguageGate } returns gate
+        every { backend.fileLanguageGate } returns realismGate
+        every { backend.getModelPath() } answers { lastLoadedDir.get() }
+        every { backend.isReady() } answers { lastLoadedDir.get() != null }
         coEvery { backendManager.setActiveBackend(any(), any(), any()) } coAnswers {
-            (thirdArg<BackendConfig>() as? BackendConfig.TinyAsrConfig)?.let(recordLoad)
+            (thirdArg<BackendConfig>() as? BackendConfig.TinyAsrConfig)?.let {
+                lastLoadedDir.set(File(File(it.asrPath).parent).absolutePath)
+                recordLoad(it)
+            }
             Result.success(Unit)
         }
         // Rebuild the orchestrator with the REAL fake session store (the
@@ -584,14 +609,16 @@ abstract class TranscriptionOrchestratorTestBase {
             sessionDao,
             transcriptTextStore,
         )
-        return TinyAsrStintFixture(backend, savedPath)
+        return TinyAsrStintFixture(backend, savedPath, lastLoadedDir)
     }
 
-    /** [setUpTinyAsrSessionStint]'s answer: the gated backend and the
-     *  saved-path store the test drives. */
+    /** [setUpTinyAsrSessionStint]'s answer: the gated backend, the
+     *  saved-path store the test drives, and the resident engine's pack-dir
+     *  holder (null exactly while the fake engine is "unloaded"). */
     protected class TinyAsrStintFixture(
         val backend: TranscriptionBackend,
         val savedPath: kotlinx.coroutines.flow.MutableStateFlow<String>,
+        val lastLoadedDir: java.util.concurrent.atomic.AtomicReference<String?>,
     )
 
     protected fun stubPreprocessing(

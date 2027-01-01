@@ -316,6 +316,10 @@ class ExternalCatalogTest {
             "french.json" to "fr",
             "parakeet-ultra.json" to "en",
             "german-large.json" to "de",
+            // TASK-1409 B2 (review residual, cheap): the v2 light arabic
+            // pick joins the in-file languages pin (its v1 sibling rides the
+            // filter assertions only).
+            "arabic-small.json" to "ar",
                     ).forEach { (file, lang) ->
             val obj = org.json.JSONObject(
                 RepoFiles.readText("src/main/assets/external-catalog/$file"))

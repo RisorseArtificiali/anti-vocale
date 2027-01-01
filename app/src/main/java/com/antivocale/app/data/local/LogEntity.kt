@@ -96,6 +96,15 @@ data class LogEntity(
      */
     val switchedToSibling: Boolean = false,
     /**
+     * TASK-1409 B2 (criterion 3): the run delivered through the ENGINE
+     * fallback after this backend could not serve the note (a TinyASR load
+     * failure, or a pack set aside after the engine closed the app at the
+     * previous run). The value is the failed backend's id; the row's own
+     * model name already names the engine that decoded, so the localized
+     * note only needs the WHY. Null on every ordinary row.
+     */
+    val engineFallbackFrom: String? = null,
+    /**
      * TASK-1040 (Bruno Musiu's feedback): when the ORIGINAL voice message
      * was sent/recorded, captured at intake from the source before any
      * staging copy exists (the provider's last-modified for shares, the
@@ -186,6 +195,7 @@ fun LogEntity.toLogEntry(): LogEntry = LogEntry(
     saveFailureReason = saveFailureReason,
     contentHash = contentHash,
     switchedToSibling = switchedToSibling,
+    engineFallbackFrom = engineFallbackFrom,
     originTimestampMs = originTimestampMs,
     originDayOnly = originDayOnly,
     resultInParts = resultInParts,
@@ -224,6 +234,7 @@ fun LogEntry.toEntity(): LogEntity = LogEntity(
     saveFailureReason = saveFailureReason,
     contentHash = contentHash,
     switchedToSibling = switchedToSibling,
+    engineFallbackFrom = engineFallbackFrom,
     originTimestampMs = originTimestampMs,
     originDayOnly = originDayOnly,
     resultInParts = resultInParts,

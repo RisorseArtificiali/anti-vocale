@@ -121,14 +121,16 @@ class EngineVocabularyPropertyTest {
      *  DECLARED code the pin names (same code or a regional spelling)
      *  reduced to its BASE (sherpa's canary tokens are two-letter
      *  <|xx|> only, ParseCanaryLangToken at 4d40f91e), else the record's
-     *  own default (the option, else the single declared language, else
-     *  the recognizer's en floor). */
+     *  own default (the option, else en when the record declares it, else
+     *  the FIRST declared language, all reduced to the base; the en floor
+     *  only when the record declares nothing). */
     private fun canaryFold(declared: List<String>, options: Map<String, String>, pin: String): String {
-        val default = options["canary.language"] ?: declared.singleOrNull() ?: "en"
         // The BASE reduction rides the SHARED comparisonBase normalization
         // (not a re-spelled substring): the mirror cannot diverge from
         // production on aliases and underscores.
         fun base(code: String) = com.antivocale.app.util.LanguageTags.comparisonBase(code)
+        val default = options["canary.language"]?.let(::base)
+            ?: base(declared.firstOrNull { base(it) == "en" } ?: declared.firstOrNull() ?: "en")
         // A record declaring NOTHING carries the pin as its BASE code too
         // (the same two-letter <|xx|> rule).
         if (declared.isEmpty()) return pin.trim().ifBlank { default }.let(::base)
@@ -151,7 +153,10 @@ class EngineVocabularyPropertyTest {
             TranscriptionLanguagePolicy.PREF_AUTO,
             TranscriptionLanguagePolicy.PREF_SYSTEM,
             TranscriptionLanguagePolicy.PREF_PHONE,
-            "", " ", "fil", "jv", "de-CH", "IT")
+            // B2 (review residual, cheap): the spellings the folds see in the
+            // wild but no pack declares verbatim (zh and yue as bare pins,
+            // the Norwegian written-form pin).
+            "", " ", "fil", "jv", "de-CH", "IT", "zh", "yue", "nn-NO")
     }
 
     // ---- Fixed cases: the reviewer's named rule-4 outcomes ----

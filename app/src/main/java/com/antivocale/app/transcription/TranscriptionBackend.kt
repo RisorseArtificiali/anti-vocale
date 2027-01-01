@@ -572,6 +572,20 @@ sealed class TranscriptionException(message: String, cause: Throwable? = null) :
         "TinyASR heard $language; pack $variantName (~${sizeMB} MB) covers it but is not installed")
 
     /**
+     * TASK-1409 B2 (criterion 3): the pack the run asked for is SET ASIDE
+     * because the Rust engine (panic=abort) closed the app on it at a
+     * previous run (see [TinyAsrPackQuarantine]: the set-aside keys the
+     * pack + catalog pins + versionCode and an explicit user command, a
+     * re-download or a re-selection, lifts it). The files are intact: no
+     * heal fires and nothing is deleted. A [ModelLoadError] subtype so the
+     * engine-fallback arm catches it and the note still transcribes on a
+     * working engine; deliberately NOT a [CorruptModelFiles] subtype, or
+     * the dir-heal would delete a healthy pack.
+     */
+    class PackQuarantined(val packDir: String) :
+        ModelLoadError("TinyASR pack set aside after an unexpected close: $packDir")
+
+    /**
      * TASK-1409: the decode succeeded but produced no words. For this
      * engine an empty result is the signature of a WRONG LANGUAGE (the
      * 1408 spike: Italian audio under language=en returned no text and

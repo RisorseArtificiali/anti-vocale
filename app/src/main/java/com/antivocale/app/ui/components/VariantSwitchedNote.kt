@@ -30,3 +30,23 @@ fun VariantSwitchedNote(modifier: Modifier = Modifier) {
         modifier = modifier,
     )
 }
+
+/**
+ * TASK-1409 B2 (criterion 3): the engine-fallback provenance note (the
+ * engineFallbackFrom class: the requested engine could not serve the note,
+ * another installed one decoded it). The same one-composable discipline as
+ * [VariantSwitchedNote] above: every Compose surface rendering a transcript
+ * another engine produced shows the mark through this component. The
+ * string names TinyASR (today's only fallback-producing backend, its
+ * criterion); a future second engine adds its own string keyed on the
+ * stored id, never a reworded reuse of this one.
+ */
+@Composable
+fun EngineFallbackNote(modifier: Modifier = Modifier) {
+    Text(
+        text = stringResource(R.string.history_engine_fallback_note),
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = modifier,
+    )
+}

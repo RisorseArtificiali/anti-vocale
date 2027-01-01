@@ -1175,6 +1175,23 @@ class ModelViewModel @Inject constructor(
                             }
                         } else {
                             preferencesManager.saveSherpaModelPath(entryId, file.absolutePath)
+                            // TASK-1409 B2 (review residual 2): the download
+                            // IS the user's explicit choice of this pack, so
+                            // any armed healed-path drift tell is spent here.
+                            // Without this clear, a takeover that armed the
+                            // flag while the chosen pack was broken kept
+                            // stamping "switched to another installed copy"
+                            // on the FIRST row after the user re-downloaded
+                            // the chosen pack, a note decoding on exactly
+                            // the pack they asked for.
+                            preferencesManager.clearHealedPathDrift(entryId)
+                            // TASK-1409 B2 (criterion 3): a re-download of a
+                            // TinyASR pack is one of the user's two explicit
+                            // lift commands for the after-crash set-aside
+                            // (the other is a re-selection); the fresh bytes
+                            // get their chance to decode.
+                            com.antivocale.app.transcription.TinyAsrPackQuarantine
+                                .liftForExplicitChoice(ctx, entryId, file.absolutePath)
                         }
                         // Test seam (see completionArmsForTest): the arm's
                         // resolve+write is done, both branches included.

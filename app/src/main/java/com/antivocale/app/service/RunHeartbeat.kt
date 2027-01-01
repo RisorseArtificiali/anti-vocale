@@ -34,16 +34,37 @@ object RunHeartbeat {
     private const val PREFS_NAME = "run_heartbeat"
     private const val KEY_TASK_ID = "task_id"
     private const val KEY_TIMESTAMP = "ts"
+    private const val KEY_DECODE_BACKEND = "decode_backend"
+    private const val KEY_DECODE_PACK = "decode_pack"
 
     /** The tick cadence; shared by the ticker and the classifier's threshold derivation. */
     const val TICK_MS = 5_000L
 
-    data class Snapshot(val taskId: String, val timestampMs: Long)
+    /**
+     * TASK-1409 B2 (criterion 3): the DECODE identity the run carries
+     * beside the liveness pair. The backend id is stamped on every
+     * successful load (the pack dir beside it for the pack-tracking
+     * engine, null for every other one), so a process death's surviving
+     * evidence names not only THAT a run was in flight but WHICH engine
+     * and pack were about to be executing when it died (the set-aside
+     * decision's input). The null-pack stamp on a non-pack-tracking load
+     * is what keeps a later crash on THAT engine from reading a stale
+     * tinyasr pack dir. Nulls only before the first stamp of the process
+     * and after a clear() (run end, or the cold-start recovery); the
+     * liveness readers ignore both fields.
+     */
+    data class Snapshot(
+        val taskId: String,
+        val timestampMs: Long,
+        val decodeBackendId: String? = null,
+        val decodePackDir: String? = null,
+    )
 
     /**
      * Arms or refreshes the heartbeat (same write: stamp the owning task and
      * now). The ticker calls it immediately at task start and then every
-     * [TICK_MS]; a new task id simply takes over the slot.
+     * [TICK_MS]; a new task id simply takes over the slot. The decode
+     * identity keys are PRESERVED (they describe the run, not the tick).
      */
     fun touch(context: Context, taskId: String) {
         runCatching {
@@ -53,6 +74,48 @@ object RunHeartbeat {
                 .putLong(KEY_TIMESTAMP, System.currentTimeMillis())
                 .apply()
         }.onFailure { Log.w(TAG, "Failed to write run heartbeat", it) }
+    }
+
+    /**
+     * TASK-1409 B2: stamps WHAT the current run would execute on its next
+     * native call. Called by the orchestrator at every successful load of
+     * the pack-tracking engine (and at every mid-run pack switch, which is
+     * itself a load), so the surviving stamp always names the pack whose
+     * decode the process was in or about to enter.
+     */
+    fun stampDecodeIdentity(context: Context, backendId: String, packDir: String?) {
+        runCatching {
+            // Synchronous on purpose (the clear()'s own exposure note two
+            // methods down): this stamp is the surviving evidence for a
+            // panic=abort engine, and an abort runs no cleanup, so a
+            // queued write can be lost by exactly the crash it exists to
+            // evidence. One write per successful load, not a tick.
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_DECODE_BACKEND, backendId)
+                .putString(KEY_DECODE_PACK, packDir)
+                .commit()
+        }.onFailure { Log.w(TAG, "Failed to stamp the decode identity", it) }
+    }
+
+    /**
+     * TASK-1409 B2 (code review round): clears the DECODE identity at task
+     * start, BEFORE the run's own load can stamp it. Without this, a task
+     * that dies natively between its start and its first successful load
+     * inherits the PREVIOUS task's decode identity from [touch]'s key
+     * preservation, and the set-aside arm would quarantine a pack that was
+     * not decoding. The ticker's [touch] writes preserve the keys by
+     * design (they describe the run); this one write erases whatever a
+     * previous task left. Runs once per task, off the tick cadence.
+     */
+    fun clearDecodeIdentity(context: Context) {
+        runCatching {
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .remove(KEY_DECODE_BACKEND)
+                .remove(KEY_DECODE_PACK)
+                .commit()
+        }.onFailure { Log.w(TAG, "Failed to clear the decode identity", it) }
     }
 
     /** Clears the heartbeat when the run ended normally; a mismatched task id is left alone. */
@@ -70,7 +133,12 @@ object RunHeartbeat {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val taskId = prefs.getString(KEY_TASK_ID, null) ?: return null
         val ts = prefs.getLong(KEY_TIMESTAMP, 0L)
-        if (ts <= 0L) null else Snapshot(taskId, ts)
+        if (ts <= 0L) null else Snapshot(
+            taskId = taskId,
+            timestampMs = ts,
+            decodeBackendId = prefs.getString(KEY_DECODE_BACKEND, null),
+            decodePackDir = prefs.getString(KEY_DECODE_PACK, null),
+        )
     } catch (e: Exception) {
         Log.w(TAG, "Failed to read run heartbeat", e)
         null

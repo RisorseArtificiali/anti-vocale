@@ -30,19 +30,20 @@ private val parsedCatalog: List<CatalogEntry> =
         RepoFiles.resolve("src/main/assets/models_catalog.json").readText())
 
 /**
- * TASK-1409 B1-fix (/simplify round): the ONE TinyASR pack staging. Writes
- * the UNPACKED file names under the entry's storage root
- * ("<root>/tinyasr/<dirName>"), with the shapes the manager's dir validity
- * and the loader's pin gate read (the .onnx carries the protobuf first
- * byte the structural validator accepts, the shared fixture convention).
- * Replaces the per-file copies that had drifted byte shapes.
+ * TASK-1409 B1-fix (/simplify round), generalized B2: the ONE catalog
+ * variant staging. Writes the UNPACKED file names under the entry's
+ * storage root ("<root>/<storageDir ?: id>/<dirName>"), with the shapes
+ * the manager's dir validity and the loader's pin gate read (the .onnx
+ * carries the protobuf first byte the structural validator accepts, the
+ * shared fixture convention). Replaces the per-file copies that had
+ * drifted byte shapes. [variantName] null stages the entry's declared
+ * default variant ([CatalogEntry.defaultVariant]).
  */
-fun stageTinyasrPack(root: java.io.File, variantName: String): java.io.File {
-    val entry = BundledCatalog.byId(BuiltInBackendIds.TINYASR)
-        ?: throw IllegalStateException("bundled catalog is missing the tinyasr entry")
-    val variant = entry.variant(variantName)
-        ?: throw IllegalArgumentException("no tinyasr variant named $variantName")
-    val dir = java.io.File(root, "tinyasr/${variant.dirName}")
+fun stageCatalogVariant(root: java.io.File, entryId: String, variantName: String? = null): java.io.File {
+    val entry = BundledCatalog.byId(entryId)
+        ?: throw IllegalStateException("bundled catalog is missing the $entryId entry")
+    val variant = variantName?.let { entry.variant(it) } ?: entry.defaultVariant
+    val dir = java.io.File(java.io.File(root, entry.storageDir ?: entryId), variant.dirName)
     dir.mkdirs()
     com.antivocale.app.data.download.CatalogGunzip.requiredFileNames(variant).forEach { name ->
         val f = java.io.File(dir, name)
@@ -54,3 +55,7 @@ fun stageTinyasrPack(root: java.io.File, variantName: String): java.io.File {
     }
     return dir
 }
+
+/** The tinyasr twin over [stageCatalogVariant]: one pack by variant name. */
+fun stageTinyasrPack(root: java.io.File, variantName: String): java.io.File =
+    stageCatalogVariant(root, BuiltInBackendIds.TINYASR, variantName)

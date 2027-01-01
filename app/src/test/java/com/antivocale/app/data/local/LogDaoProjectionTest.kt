@@ -94,6 +94,9 @@ class LogDaoProjectionTest {
             saveFailureReason = "fixture",
             // TASK-842: the guard's column rides the same non-null rule.
             contentHash = "abc123",
+            // TASK-1409 B2: same rule for the engine-fallback provenance
+            // (the tripwire the fixture's own contract demands).
+            engineFallbackFrom = "tinyasr",
             // TASK-1040: same rule for the original-message moment.
             originTimestampMs = 1_789_999_000_000L,
             // TASK-1316: same rule for the day-only flag, set TRUE so a

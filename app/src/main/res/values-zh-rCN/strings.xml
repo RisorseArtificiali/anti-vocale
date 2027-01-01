@@ -1233,6 +1233,7 @@
     <string name="session_paused_label">已暂停</string>
     <string name="history_origin_timestamp">原始消息：%1$s</string>
     <string name="session_park_cause_native_crash">因原生崩溃中断</string>
+    <string name="session_park_cause_tinyasr_crash">TinyASR 在转录期间意外关闭。恢复即可用另一个模型完成这条笔记；要再次使用 TinyASR，请在模型标签页中重新下载或重新选择语言包</string>
     <string name="session_park_cause_app_restart">因应用重启中断</string>
     <string name="session_expired_reason">已过期</string>
     <string name="external_import_cancelled">下载已取消</string>
@@ -1311,6 +1312,7 @@
     <string name="freeze_protection_description">在转写期间保持静音音频流，防止激进的电池管理停止引擎</string>
     <string name="history_db_recovered">历史数据库已损坏并被重置。您之前的转写已保留在备份文件中</string>
     <string name="history_variant_switched">已切换到模型的另一个已安装副本（所选副本已损坏）</string>
+    <string name="history_engine_fallback_note">已使用另一个模型转录：TinyASR 不可用</string>
     <string name="catchup_digest_title">您不在时的语音留言</string>
     <string name="history_db_recovered_unpreserved">历史数据库已损坏并被重置。损坏的文件无法保存</string>
     <string name="bundle_restore_download_active">此模型的下载仍在进行中。请等待完成或取消后重试</string>

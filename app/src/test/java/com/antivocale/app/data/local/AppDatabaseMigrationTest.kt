@@ -54,7 +54,7 @@ private val ALL_MIGRATIONS = arrayOf(
     AppDatabase.MIGRATION_15_16, AppDatabase.MIGRATION_16_17, AppDatabase.MIGRATION_17_18,
     AppDatabase.MIGRATION_18_19, AppDatabase.MIGRATION_19_20,
     AppDatabase.MIGRATION_20_21, AppDatabase.MIGRATION_21_22, AppDatabase.MIGRATION_22_23,
-    AppDatabase.MIGRATION_23_24, AppDatabase.MIGRATION_24_25,
+    AppDatabase.MIGRATION_23_24, AppDatabase.MIGRATION_24_25, AppDatabase.MIGRATION_25_26,
 )
 
 /** NOT NULL sessions columns the exported schemas declare WITHOUT a SQL
@@ -100,6 +100,7 @@ class AppDatabaseMigrationTest {
         File(dbFile.parentFile, "mig-21-23.db").delete()
         File(dbFile.parentFile, "mig-22-23.db").delete()
         File(dbFile.parentFile, "mig-24-25.db").delete()
+        File(dbFile.parentFile, "mig-25-26.db").delete()
     }
 
     @Test
@@ -287,6 +288,52 @@ class AppDatabaseMigrationTest {
         }
         val updated = runBlocking { db!!.logDao().getByTaskId("t-origin") }
         assertTrue("the flag round-trips after the migration", updated!!.originDayOnly)
+    }
+
+    /**
+     * MIGRATION_25_26 (TASK-1409 B2) must run, preserve rows, and default
+     * the engine-fallback provenance null. Same real-exported-schema fixture
+     * shape as the 24->25 hop: a v25 row that already carries an origin
+     * moment must survive verbatim while engineFallbackFrom reads its
+     * DEFAULT NULL (a v25 row was never an engine-fallback row).
+     */
+    @Test
+    fun migrate_25_to_26_preservesRowAndPassesSchemaValidation() {
+        createAtExportedVersion("mig-25-26.db", 25)
+        FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(context.getDatabasePath("mig-25-26.db").absolutePath)
+                .callback(object : SupportSQLiteOpenHelper.Callback(25) {
+                    override fun onCreate(db: SupportSQLiteDatabase) = Unit
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build())
+            .let { helper ->
+                helper.writableDatabase.use { raw ->
+                    raw.execSQL(
+                        "INSERT INTO logs (id, timestamp, taskId, type, status, prompt, result, " +
+                            "durationMs, audioDurationSeconds, isPartial, failedChunkCount, " +
+                            "switchedToSibling, resultInParts, segmentsInParts, originDayOnly) VALUES " +
+                            "('fallback-1', 1007, 't-fallback', 'AUDIO', 'SUCCESS', '', 'testo', 5, 1.0, 0, 0, 0, 0, 0, 0)")
+                }
+                helper.close()
+            }
+        db = Room.databaseBuilder(context, AppDatabase::class.java, "mig-25-26.db")
+            .addMigrations(*ALL_MIGRATIONS)
+            .allowMainThreadQueries()
+            .build()
+
+        val row = runBlocking { db!!.logDao().getByTaskId("t-fallback") }
+        assertNotNull("the v25 row must survive the 25->26 hop", row)
+        assertNull("engineFallbackFrom must default null for pre-v26 rows",
+            row!!.engineFallbackFrom)
+
+        runBlocking {
+            db!!.logDao().update(row.copy(engineFallbackFrom = "tinyasr"))
+        }
+        val updated = runBlocking { db!!.logDao().getByTaskId("t-fallback") }
+        assertEquals("the provenance round-trips after the migration",
+            "tinyasr", updated!!.engineFallbackFrom)
     }
 
     /** MIGRATION_7_8 (GH #92) must run, preserve rows, and default null. */

@@ -263,6 +263,7 @@
     <string name="error_model_corrupt_healed">मॉडल की कुछ फ़ाइलें दूषित थीं, इसलिए हटा दी गईं। मॉडल टैब खोलकर मॉडल फिर से डाउनलोड करें।</string>
     <string name="error_model_corrupt_sibling">मॉडल की कुछ फ़ाइलें दूषित थीं, इसलिए ऐप ने वह वैरिएंट हटाकर डिवाइस पर पहले से मौजूद प्रति पर स्विच कर दिया। दोबारा डाउनलोड करने की ज़रूरत नहीं है।</string>
     <string name="history_variant_switched">डिवाइस पर पहले से मौजूद प्रति पर स्विच कर दिया गया (चुनी गई प्रति दूषित थी)</string>
+    <string name="history_engine_fallback_note">दूसरे मॉडल से लिप्यंतरित: TinyASR उपलब्ध नहीं था</string>
     <string name="error_model_missing_healed">मॉडल की कुछ फ़ाइलें ग़ायब थीं, इसलिए हटा दी गईं। मॉडल टैब खोलकर मॉडल फिर से डाउनलोड करें।</string>
     <string name="error_model_missing_sibling">मॉडल की कुछ फ़ाइलें ग़ायब थीं, इसलिए ऐप ने वह वैरिएंट हटाकर डिवाइस पर पहले से मौजूद प्रति पर स्विच कर दिया। दोबारा डाउनलोड करने की ज़रूरत नहीं है।</string>
     <string name="error_native">ट्रांसक्रिप्शन के दौरान एक अंदरूनी गड़बड़ी हुई। अगर यह बार-बार हो तो कोई दूसरा मॉडल आज़माएं।</string>
@@ -952,6 +953,7 @@
     <string name="session_paused_label">रुका हुआ</string>
     <string name="history_origin_timestamp">मूल संदेश: %1$s</string>
     <string name="session_park_cause_native_crash">नेटिव क्रैश के कारण बाधित</string>
+    <string name="session_park_cause_tinyasr_crash">लिप्यंतरण के दौरान TinyASR अचानक बंद हो गया। इस नोट को दूसरे मॉडल से पूरा करने के लिए फिर से शुरू करें; TinyASR को फिर से उपयोग करने के लिए, मॉडल टैब से पैक फिर से डाउनलोड करें या चुनें</string>
     <string name="session_park_cause_app_restart">ऐप पुनः आरंभ होने से बाधित</string>
     <string name="session_expired_reason">समाप्त</string>
     <plurals name="interrupted_runs_oom_text">

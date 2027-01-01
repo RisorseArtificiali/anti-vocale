@@ -1064,6 +1064,7 @@
     <string name="session_paused_label">Paused</string>
     <string name="history_origin_timestamp">Original message: %1$s</string>
     <string name="session_park_cause_native_crash">Interrupted by a native crash</string>
+    <string name="session_park_cause_tinyasr_crash">TinyASR closed unexpectedly during the transcription. Resume to finish this note with another model; to use TinyASR again, download or select the pack again from the Models tab</string>
     <string name="session_park_cause_app_restart">Interrupted by app restart</string>
     <string name="session_expired_reason">Expired</string>
     <plurals name="interrupted_runs_oom_text">
@@ -1545,6 +1546,7 @@
          recovery preserved the damaged files aside and reinitialized. -->
     <string name="history_db_recovered">The history database was damaged and has been reset. Your previous transcripts were kept in a backup file.</string>
     <string name="history_variant_switched">Switched to another installed copy of the model (the chosen copy was damaged)</string>
+    <string name="history_engine_fallback_note">Transcribed with another model: TinyASR was not available</string>
     <string name="catchup_digest_title">Voice notes from while you were away</string>
     <plurals name="catchup_digest_text">
         <item quantity="one">Transcribing %1$d voice note that arrived while the app was away. Results will appear in History.</item>

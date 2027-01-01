@@ -252,6 +252,7 @@
     <string name="error_model_corrupt_healed">部分模型文件已损坏，应用已将其移除。请打开“模型”标签页重新下载该模型。</string>
     <string name="error_model_corrupt_sibling">部分模型文件已损坏，应用已移除该版本并切换到设备上已有的副本。无需重新下载。</string>
     <string name="history_variant_switched">已切换到设备上已有的副本（所选副本已损坏）</string>
+    <string name="history_engine_fallback_note">已使用另一个模型转录：TinyASR 不可用</string>
     <string name="error_model_missing_healed">部分模型文件缺失，应用已将其移除。请打开“模型”标签页重新下载该模型。</string>
     <string name="error_model_missing_sibling">部分模型文件缺失，应用已移除该版本并切换到设备上已有的副本。无需重新下载。</string>
     <string name="error_native">转写时发生内部错误。如果反复出现，请尝试其他模型。</string>
@@ -1287,6 +1288,7 @@
     <string name="session_paused_label">已暂停</string>
     <string name="history_origin_timestamp">原始消息：%1$s</string>
     <string name="session_park_cause_native_crash">因原生代码崩溃而中断</string>
+    <string name="session_park_cause_tinyasr_crash">TinyASR 在转录期间意外关闭。恢复即可用另一个模型完成这条笔记；要再次使用 TinyASR，请在模型标签页中重新下载或重新选择语言包</string>
     <string name="session_park_cause_app_restart">因应用重启而中断</string>
     <string name="session_expired_reason">已过期</string>
     <plurals name="interrupted_runs_oom_text">

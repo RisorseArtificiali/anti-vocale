@@ -294,6 +294,7 @@
     <string name="error_model_corrupt_healed">Modelin bazı dosyaları bozuktu ve kaldırıldı. Modeller sekmesini açıp modeli yeniden indirin.</string>
     <string name="error_model_corrupt_sibling">Modelin bazı dosyaları bozuktu, bu yüzden uygulama bu varyantı kaldırdı ve cihazda zaten bulunan kopyaya geçti. Yeniden indirmek gerekmiyor.</string>
     <string name="history_variant_switched">Cihazda zaten bulunan sağlıklı kopyaya geçildi (seçilen kopya bozuktu)</string>
+    <string name="history_engine_fallback_note">Başka bir modelle transkribe edildi: TinyASR kullanılamıyordu</string>
     <string name="error_model_missing_healed">Modelin bazı dosyaları eksikti ve kaldırıldı. Modeller sekmesini açıp modeli yeniden indirin.</string>
     <string name="error_model_missing_sibling">Modelin bazı dosyaları eksikti, bu yüzden uygulama bu varyantı kaldırdı ve cihazda zaten bulunan kopyaya geçti. Yeniden indirmek gerekmiyor.</string>
     <string name="error_native">Metin çıkarma sırasında bir iç hata oluştu. Sorun sürerse farklı bir model deneyin.</string>
@@ -998,6 +999,7 @@
     <string name="session_paused_label">Duraklatıldı</string>
     <string name="history_origin_timestamp">Orijinal mesaj: %1$s</string>
     <string name="session_park_cause_native_crash">Yerel bir çökme nedeniyle kesildi</string>
+    <string name="session_park_cause_tinyasr_crash">TinyASR transkripsiyon sırasında beklenmedik şekilde kapandı. Bu notayı başka bir modelle tamamlamak için devam et; TinyASR\'yi tekrar kullanmak için paketi Modeller sekmesinden yeniden indir veya seç</string>
     <string name="session_park_cause_app_restart">Uygulama yeniden başlatıldığı için kesildi</string>
     <string name="session_expired_reason">Süresi doldu</string>
     <plurals name="interrupted_runs_oom_text">

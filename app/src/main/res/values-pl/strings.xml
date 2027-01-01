@@ -298,6 +298,7 @@
     <string name="error_model_corrupt_healed">Niektóre pliki modelu były uszkodzone i zostały usunięte. Otwórz zakładkę Modele i pobierz model ponownie.</string>
     <string name="error_model_corrupt_sibling">Niektóre pliki modelu były uszkodzone, więc aplikacja usunęła ten wariant i przełączyła się na kopię już obecną na urządzeniu. Ponowne pobieranie nie jest potrzebne.</string>
     <string name="history_variant_switched">Przełączono na zdrową kopię już obecną na urządzeniu (wybrana kopia była uszkodzona)</string>
+    <string name="history_engine_fallback_note">Transkrybowano innym modelem: TinyASR był niedostępny</string>
     <string name="error_model_missing_healed">Niektóre pliki modelu były brakujące i zostały usunięte. Otwórz zakładkę Modele i pobierz model ponownie.</string>
     <string name="error_model_missing_sibling">Niektóre pliki modelu były brakujące, więc aplikacja usunęła ten wariant i przełączyła się na kopię już obecną na urządzeniu. Ponowne pobieranie nie jest potrzebne.</string>
     <string name="error_native">Wystąpił błąd wewnętrzny podczas transkrypcji. Jeśli się powtarza, spróbuj innego modelu.</string>
@@ -1014,6 +1015,7 @@
     <string name="session_paused_label">Wstrzymano</string>
     <string name="history_origin_timestamp">Oryginalna wiadomość: %1$s</string>
     <string name="session_park_cause_native_crash">Przerwane przez awarię natywną</string>
+    <string name="session_park_cause_tinyasr_crash">TinyASR nieoczekiwanie zamknął się podczas transkrypcji. Wznów, aby dokończyć tę notatkę innym modelem; aby ponownie używać TinyASR, pobierz lub wybierz ponownie pakiet na karcie Modele</string>
     <string name="session_park_cause_app_restart">Przerwane przez ponowne uruchomienie aplikacji</string>
     <string name="session_expired_reason">Wygasła</string>
     <plurals name="interrupted_runs_oom_text">

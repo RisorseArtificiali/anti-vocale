@@ -203,6 +203,9 @@ object BackupHistoryCodec {
             // review caught it missing here); same backwards-compat story: a
             // missing key on import reads false.
             .put("switchedToSibling", row.switchedToSibling)
+            // TASK-1409 B2's column: same story, a missing key on import
+            // reads null (the row was not an engine-fallback row).
+            .put("engineFallbackFrom", row.engineFallbackFrom ?: JSONObject.NULL)
             // TASK-1040's column joins after the format shipped; a missing
             // key on import reads null (backwards compatible, no version bump).
             .put("originTimestampMs", row.originTimestampMs ?: JSONObject.NULL)
@@ -244,6 +247,7 @@ object BackupHistoryCodec {
         saveFailureReason = if (o.isNull("saveFailureReason")) null else o.optString("saveFailureReason"),
         contentHash = if (o.isNull("contentHash")) null else o.optString("contentHash"),
         switchedToSibling = o.optBoolean("switchedToSibling", false),
+        engineFallbackFrom = if (o.isNull("engineFallbackFrom")) null else o.optString("engineFallbackFrom"),
         originTimestampMs = if (o.isNull("originTimestampMs")) null else o.optLong("originTimestampMs"),
         originDayOnly = o.optBoolean("originDayOnly", false),
     )

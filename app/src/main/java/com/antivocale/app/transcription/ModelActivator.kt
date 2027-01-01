@@ -94,6 +94,12 @@ class ModelActivator @Inject constructor(
         // TASK-1358: an explicit choice is the drift flag's first clearer:
         // whatever a heal wrote before, the user has just re-decided.
         preferencesManager.clearHealedPathDrift(entryId)
+        // TASK-1409 B2 (criterion 3): re-selecting a TinyASR pack is the
+        // second explicit lift command for the after-crash set-aside (the
+        // first is a re-download): the user is asking for that pack by
+        // name, and the give-it-another-chance rule is the same one the
+        // silent-decode demotion follows on manual selection right below.
+        TinyAsrPackQuarantine.liftForExplicitChoice(context, entryId, modelPath)
         silentModelDemoter.onManualSelection(entryId)
         return modelPath
     }

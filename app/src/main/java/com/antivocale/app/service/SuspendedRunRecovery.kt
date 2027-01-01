@@ -12,6 +12,9 @@ import com.antivocale.app.data.local.LogEntity
 import com.antivocale.app.data.local.TranscriptionSessionEntity
 import com.antivocale.app.util.NativeCrashDetector
 import com.antivocale.app.util.formatProcessingTime
+import com.antivocale.app.transcription.BuiltInBackendIds
+import com.antivocale.app.transcription.TinyAsrPackQuarantine
+import java.io.File
 
 /**
  * TASK-684 (GH #109): honest recovery when the OEM freezer suspends a
@@ -173,6 +176,29 @@ object SuspendedRunRecovery {
             Log.w(TAG, "Non-terminal row read failed; generic sweep only", e)
             emptyList()
         }
+
+        // TASK-1409 B2 (criterion 3): the TinyASR set-aside. The engine is
+        // Rust with panic=abort: a defect while a pack decodes kills the
+        // PROCESS, so the only honest protection is this persistent mark.
+        // The evidence is the heartbeat's decode identity (which engine
+        // and pack the dead run was executing) plus the exit reason, and
+        // ONLY the native-crash reason qualifies: a low-memory kill is
+        // MemoryKillStartupCheck's class (the pack is not the suspect) and
+        // a user stop leaves no exit record at all. The debug SPI's
+        // simulated marker (docs/testing-spi.md) rides the same arm: a
+        // real native crash cannot be scripted for the emulator proof.
+        val simSetAsideDir = TinyAsrPackQuarantine.consumeSimulatedNativeCrash(context)
+        val crashedPackDir = heartbeat
+            ?.takeIf {
+                it.decodeBackendId == BuiltInBackendIds.TINYASR &&
+                    !it.decodePackDir.isNullOrBlank()
+            }
+            ?.decodePackDir
+            ?.takeIf { exit?.reason == ApplicationExitInfo.REASON_CRASH_NATIVE }
+        val setAsideDir = simSetAsideDir ?: crashedPackDir
+        if (setAsideDir != null) {
+            TinyAsrPackQuarantine.quarantine(context, setAsideDir)
+        }
         // The classifier names the run the heartbeat belongs to: the single
         // PROCESSING row whose task id matches. Queued rows never ticked and
         // can only be interrupted.
@@ -223,8 +249,8 @@ object SuspendedRunRecovery {
             emptyList()
         }
         for (session in activeSessions) {
-            val causeLine: String?
-            val batteryLink: Boolean
+            var causeLine: String?
+            var batteryLink: Boolean
             when (val v = verdict) {
                 is SuspendedRunClassifier.Verdict.Suspended -> {
                     causeLine = context.getString(
@@ -243,6 +269,21 @@ object SuspendedRunRecovery {
                     causeLine = context.getString(R.string.session_park_cause_app_restart)
                     batteryLink = false
                 }
+            }
+            // TASK-1409 B2 (criterion 3): the session frozen on the pack the
+            // engine closed the app on gets the SPECIFIC cause: what
+            // happened, that Resume completes the note on another model,
+            // and how to bring TinyASR back (re-download or re-select; both
+            // lift the set-aside). The Resume action's request gate
+            // converts the run onto a working engine.
+            if (setAsideDir != null &&
+                session.backendId == BuiltInBackendIds.TINYASR &&
+                File(session.modelPath).absolutePath == File(setAsideDir).absolutePath
+            ) {
+                causeLine = context.getString(R.string.session_park_cause_tinyasr_crash)
+                // The override replaced the freezer copy the battery link
+                // belongs to: the guidance must match the cause shown.
+                batteryLink = false
             }
             val crashed = verdict is SuspendedRunClassifier.Verdict.NativeCrashLineage
             var parked = false

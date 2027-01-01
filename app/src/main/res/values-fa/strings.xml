@@ -291,6 +291,7 @@
     <string name="error_model_corrupt_healed">برخی فایل‌های مدل خراب بودند و برنامه آن‌ها را حذف کرد. زبانه مدل‌ها را باز کنید و مدل را دوباره دانلود کنید.</string>
     <string name="error_model_corrupt_sibling">برخی فایل‌های مدل خراب بودند، بنابراین برنامه آن نسخه را حذف کرد و به نسخه از قبل موجود روی دستگاه رفت. نیازی به دانلود مجدد نیست.</string>
     <string name="history_variant_switched">به نسخه از قبل موجود روی دستگاه رفت (نسخه انتخابی خراب بود)</string>
+    <string name="history_engine_fallback_note">با مدل دیگری رونویسی شد: TinyASR در دسترس نبود</string>
     <string name="error_model_missing_healed">برخی فایل‌های مدل مفقود بودند و برنامه آن‌ها را حذف کرد. زبانه مدل‌ها را باز کنید و مدل را دوباره دانلود کنید.</string>
     <string name="error_model_missing_sibling">برخی فایل‌های مدل مفقود بودند، بنابراین برنامه آن نسخه را حذف کرد و به نسخه از قبل موجود روی دستگاه رفت. نیازی به دانلود مجدد نیست.</string>
     <string name="error_native">هنگام رونویسی خطای داخلی رخ داد. اگر ادامه داشت، مدل دیگری را امتحان کنید.</string>
@@ -1196,6 +1197,7 @@
     <string name="session_paused_label">متوقف شده</string>
     <string name="history_origin_timestamp">پیام اصلی: %1$s</string>
     <string name="session_park_cause_native_crash">به دلیل کرش نیتیو قطع شد</string>
+    <string name="session_park_cause_tinyasr_crash">TinyASR هنگام رونویسی به طور غیرمنتظره بسته شد. برای اتمام این یادداشت با مدل دیگری از سر بگیرید؛ برای استفاده دوباره از TinyASR، بسته را از بخش مدل‌ها دوباره دانلود یا انتخاب کنید</string>
     <string name="session_park_cause_app_restart">به دلیل راه‌اندازی مجدد برنامه قطع شد</string>
     <string name="session_expired_reason">منقضی شده</string>
     <plurals name="interrupted_runs_oom_text">

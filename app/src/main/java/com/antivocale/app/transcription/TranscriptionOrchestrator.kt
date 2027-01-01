@@ -56,6 +56,7 @@ import com.antivocale.app.data.local.toLogEntry
 import com.antivocale.app.service.ExtractionService
 import com.antivocale.app.service.InferenceService
 import com.antivocale.app.service.OpenTranscribeProviderService
+import com.antivocale.app.service.RunHeartbeat
 import com.antivocale.app.service.PausedSessionNotifier
 import com.antivocale.app.service.TranscriptionListener
 import com.antivocale.app.ui.viewmodel.LogEntry
@@ -621,7 +622,16 @@ class TranscriptionOrchestrator @Inject constructor(
         // lives in [runRequestMain] phases that return outcomes, and this
         // frame maps the outcome, rethrows cancellation (after the phase
         // cleanup) and owns the backendOverride unload.
-        val state = RequestRunState(
+        //
+        // TASK-1409 B2 (criterion 3): the frame also owns the ENGINE
+        // FALLBACK rerun. A Restart outcome rebuilds the state with the
+        // fallback as the backendOverride (a request-scoped engine the
+        // rerun owns and unloads like any override; the user's preference
+        // is untouched) plus the fallbackFrom marker the success row
+        // stamps. The arms fire only on marker-null runs, so the loop is
+        // structurally one rerun deep (the rerun's own load failure fails
+        // the note honestly instead of chaining engines).
+        var state = RequestRunState(
             taskId = taskId,
             requestType = requestType,
             filePath = filePath,
@@ -643,8 +653,21 @@ class TranscriptionOrchestrator @Inject constructor(
             startTime = System.currentTimeMillis(),
             tinyasrPackDir = overrides.tinyasrPackDir,
         )
-        val outcome = runRequestMain(state)
-        return finishRequestOutcome(state, outcome)
+        var engineFallbackReruns = 0
+        while (true) {
+            val outcome = runRequestMain(state)
+            if (outcome is RequestMainOutcome.Restart) {
+                // The arms only fire on marker-null runs, so a second
+                // Restart is a dispatcher bug; the counter makes the
+                // bound mechanical instead of conventional.
+                check(++engineFallbackReruns <= 1) {
+                    "engine-fallback rerun loop (backend=${outcome.backendOverride})"
+                }
+                state = state.forEngineFallbackRerun(outcome.backendOverride, outcome.fallbackFrom)
+                continue
+            }
+            return finishRequestOutcome(state, outcome)
+        }
     }
 
     /**
@@ -658,6 +681,18 @@ class TranscriptionOrchestrator @Inject constructor(
     private sealed interface RequestMainOutcome {
         /** The body completed (or parked/short-circuited) with its final Result. */
         class Done(val result: Result<String>) : RequestMainOutcome
+
+        /**
+         * TASK-1409 B2 (criterion 3): rerun the request on a FALLBACK
+         * engine. Returned by the engine-fallback arms (a TinyASR load
+         * failure with a working engine available; a resumed session whose
+         * frozen pack is set aside after the engine closed the app), the
+         * small caller rebuilds the state with the fallback as the
+         * backendOverride plus the [fallbackFrom] marker the success row
+         * stamps. Both arms only fire on a run whose marker is null, so
+         * the rerun is terminal (one fallback per request, no chain).
+         */
+        class Restart(val backendOverride: String, val fallbackFrom: String) : RequestMainOutcome
 
         /** The caller's own cancellation: the job was already inactive when
          *  the CE reached the main frame (a live-job inner CE maps to
@@ -709,7 +744,49 @@ class TranscriptionOrchestrator @Inject constructor(
         /** TASK-1409 B1-fix3 (review rule 6): the resumed session's FROZEN
          * tinyasr pack dir (null for every ordinary request). */
         val tinyasrPackDir: String? = null,
+        /** TASK-1409 B2 (criterion 3): non-null on a FALLBACK rerun (the
+         *  id names the backend that could not serve the note); the
+         *  success write stamps it on the row. Also the one-rerun guard:
+         *  the fallback arms only fire while this is null. */
+        val engineFallbackFrom: String? = null,
     ) {
+        /**
+         * TASK-1409 B2: the Restart outcome's rebuild. A fresh state (the
+         * phase machine re-reads everything from the row and the DAOs),
+         * with the fallback as the backendOverride, the marker set, and
+         * the frozen tinyasr pack dropped: a fallback rerun is never a
+         * frozen-pack resume (the quarantined-resume arm deletes the
+         * session before it restarts). DELIBERATELY an explicit field list
+         * over copy(): the class's mutable phase state (fastFirstPass,
+         * resumeSession, the prefix-row caches...) must reset to its
+         * defaults on the rerun, and copy() would carry the failed run's
+         * values over. A future field added here decides consciously
+         * whether the rerun starts fresh on it.
+         */
+        fun forEngineFallbackRerun(fallbackBackendId: String, failedBackendId: String) =
+            RequestRunState(
+                taskId = taskId,
+                requestType = requestType,
+                filePath = filePath,
+                prompt = prompt,
+                source = source,
+                sourcePackage = sourcePackage,
+                backendOverride = fallbackBackendId,
+                languageOverride = languageOverride,
+                trackIndex = trackIndex,
+                senderName = senderName,
+                speakerLabelsOverride = speakerLabelsOverride,
+                isShareRequest = isShareRequest,
+                queuePosition = queuePosition,
+                queueTotal = queueTotal,
+                context = context,
+                cacheDir = cacheDir,
+                listener = listener,
+                coroutineScope = coroutineScope,
+                startTime = startTime,
+                engineFallbackFrom = failedBackendId,
+            )
+
         /** TASK-1037: the resume arm's session row, read once at the gate. */
         var resumeSession: TranscriptionSessionEntity? = null
         /** The session-eligibility probe's duration when it ran. */
@@ -892,6 +969,33 @@ class TranscriptionOrchestrator @Inject constructor(
                 // unreadable metadata means no resumable session (the engage
                 // gate and this comment now agree).
                 resumeSession = runCatching { sessionDao.getSession(taskId) }.getOrNull()
+                // TASK-1409 B2 (criterion 3): the quarantined-resume
+                // conversion. A resumed session frozen on a pack the engine
+                // closed the app on (the cold-start set-aside) cannot resume:
+                // the identity columns pin the stint to that pack, and a
+                // cross-model resume would stitch chunks decoded under
+                // different conditions, the exact mismatch the freeze exists
+                // to refuse. The retry the user gets instead: the FILE re-runs
+                // fresh on a working engine (the fallback rerun; the parked
+                // text stays on the row until the fresh run's own writes
+                // land), and the delivered row carries the fallback note.
+                if (this.resumeSession != null && engineFallbackFrom == null &&
+                    this.resumeSession!!.backendId == BuiltInBackendIds.TINYASR &&
+                    TinyAsrPackQuarantine.isQuarantined(context, this.resumeSession!!.modelPath)
+                ) {
+                    val fallback = pickWorkingEngineFallback(context, BuiltInBackendIds.TINYASR)
+                    if (fallback == null) {
+                        return stopResumeKeepingText(taskId,
+                            "Resume stopped: TinyASR closed unexpectedly and no " +
+                                "other model is installed; the recovered text is kept",
+                            context) { TranscriptionException.NotInitialized() }
+                    }
+                    Log.w(TAG, "Session $taskId is frozen on the set-aside pack " +
+                        "${this.resumeSession!!.modelPath}; rerunning the file fresh on $fallback")
+                    deleteSessionQuietly(taskId, "quarantined-pack-fallback")
+                    resumeSession = null
+                    return RequestMainOutcome.Restart(fallback, BuiltInBackendIds.TINYASR)
+                }
                 // TASK-1075: a local capture of the once-read row, so the moved
                 // body's null-checked member reads keep their smart casts.
                 val resumeSession = this.resumeSession
@@ -904,19 +1008,10 @@ class TranscriptionOrchestrator @Inject constructor(
                 // arm both the direct path and the service drain hydrate
                 // through), beside the completing check below.
                 if (resumeSession != null && resumeSession.noProgressParkCount >= 1) {
-                    val reason = "Resume stopped: the previous resume made no progress " +
-                        "(the file's duration tag overstates its content); the recovered text is kept"
-                    Log.w(TAG, reason)
-                    // The row is PROCESSING here (markProcessing above promoted
-                    // it out of PAUSED), and the close-as-partial arm closes
-                    // PAUSED rows only: without the park-back the guarded
-                    // UPDATE matches nothing and the row is left a zombie
-                    // in-flight entry while the session rows are deleted
-                    // (code review finding, 2026-11-25).
-                    runCatching { logDao.parkProcessingAsPaused(taskId, null) }
-                        .onFailure { Log.w(TAG, "Gate park write failed for $taskId", it) }
-                    closeSessionAsPartial(taskId, reason, context)
-                    return RequestMainOutcome.Done(Result.failure(IllegalStateException(reason)))
+                    return stopResumeKeepingText(taskId,
+                        "Resume stopped: the previous resume made no progress " +
+                            "(the file's duration tag overstates its content); the recovered text is kept",
+                        context, ::IllegalStateException)
                 }
                 if (resumeSession != null) {
                     runIsSessionRun = true
@@ -991,6 +1086,29 @@ class TranscriptionOrchestrator @Inject constructor(
                 measuredSessionRun = probedSessionIdentity
                 return null
         }
+    }
+
+    /**
+     * TASK-1409 B2 (/simplify round): the gate's ONE stop-resume-keeping-
+     * text close, shared by the no-progress guard and the quarantined
+     * resume's no-fallback arm. ORDER IS LOAD-BEARING (the 2026-11-25
+     * zombie-row review finding): the row is PROCESSING here (markProcessing
+     * promoted it out of PAUSED) and the close-as-partial arm closes PAUSED
+     * rows only, so without the park-back the guarded UPDATE matches
+     * nothing and the row is left a zombie in-flight entry while the
+     * session rows are deleted.
+     */
+    private suspend fun stopResumeKeepingText(
+        taskId: String,
+        reason: String,
+        context: Context,
+        failure: (String) -> Exception,
+    ): RequestMainOutcome.Done {
+        Log.w(TAG, reason)
+        runCatching { logDao.parkProcessingAsPaused(taskId, null) }
+            .onFailure { Log.w(TAG, "Gate park write failed for $taskId", it) }
+        closeSessionAsPartial(taskId, reason, context)
+        return RequestMainOutcome.Done(Result.failure(failure(reason)))
     }
 
     /**
@@ -1168,7 +1286,60 @@ class TranscriptionOrchestrator @Inject constructor(
                 sessionRun = sessionRun?.copy(languagePin = runLanguagePin)
                 measuredSessionRun = measuredSessionRun?.copy(languagePin = runLanguagePin)
                 if (loadResult.isFailure && f4LoadFailure == null) {
-                    val error = loadResult.exceptionOrNull()!!
+                    var error = loadResult.exceptionOrNull()!!
+                    // TASK-1409 B2 (criterion 3): the TinyASR engine-fallback
+                    // arm. A LOAD-class failure on the requested engine (a
+                    // typed load error, a gate-refused or set-aside pack, a
+                    // missing library on this ABI) must not lose the note:
+                    // rerun the request on another installed working engine
+                    // and stamp the delivered row. The language refusals
+                    // (the typed download offer and the not-covered
+                    // verdicts) and the memory class keep their own designed
+                    // surfaces, and the F4 arm above already owns the
+                    // fast-pass degradation, so the trigger is the
+                    // ModelLoadError family plus NotInitialized only. One
+                    // rerun per request (the marker guard); a rerun whose
+                    // own load fails fails the note honestly.
+                    if (phase2BackendId == BuiltInBackendIds.TINYASR && engineFallbackFrom == null &&
+                        (error is TranscriptionException.ModelLoadError ||
+                            error is TranscriptionException.NotInitialized)
+                    ) {
+                        val fallback = pickWorkingEngineFallback(context, BuiltInBackendIds.TINYASR)
+                        if (fallback != null) {
+                            // Code review (criterion 3 round): a resumable
+                            // session frozen on this backend must not ride
+                            // the rerun: the rerun's gate would re-read the
+                            // row and resume the tinyasr stint's tail on a
+                            // DIFFERENT engine, the cross-model stitch the
+                            // identity freeze exists to refuse. Same rule
+                            // as the quarantined-resume arm: the session is
+                            // closed, the file re-runs fresh. A no-op for
+                            // every fresh run (no row, nothing deleted).
+                            val resumableSession = resumeSession
+                            if (resumableSession != null &&
+                                resumableSession.backendId == BuiltInBackendIds.TINYASR
+                            ) {
+                                deleteSessionQuietly(taskId, "engine-fallback-rerun")
+                            }
+                            Log.w(TAG, "TinyASR load failed (${error.message}); " +
+                                "rerunning the note on $fallback")
+                            return RequestMainOutcome.Restart(fallback, BuiltInBackendIds.TINYASR)
+                        }
+                        // No working engine exists. The corrupt/missing
+                        // verdicts keep their OWN surface (the heal already
+                        // removed the pack and the copy tells the user to
+                        // re-download; swapping them for the no-model class
+                        // would erase that instruction); every other load
+                        // failure becomes the honest no-model verdict, whose
+                        // surface says to download a model. The real cause
+                        // stays in logcat either way.
+                        val keepVerdict = error is TranscriptionException.CorruptModelFiles ||
+                            error is TranscriptionException.MissingModelFiles
+                        if (!keepVerdict) {
+                            Log.w(TAG, "TinyASR load failed and no fallback engine is installed", error)
+                            error = TranscriptionException.NotInitialized()
+                        }
+                    }
                     val userMsg = userFacingErrorMessage(context, error)
                     val logMsg = "Failed to load backend: ${error.message}"
                     val duration = System.currentTimeMillis() - startTime
@@ -1320,18 +1491,28 @@ class TranscriptionOrchestrator @Inject constructor(
                                 // frozen val captured at dispatch names the
                                 // pack the stint STARTED on; a mid-stint
                                 // language switch has since moved the run
-                                // (and the resident engine) onto another
-                                // pack, and rewinding to the frozen one
-                                // killed every later chunk. The RESIDENT
-                                // engine is the in-memory authority (the
-                                // rememberedTinyAsrPackDir convention),
-                                // read only when it still IS this run's
-                                // backend; the frozen pack stays the
-                                // fallback when nothing resident answers.
+                                // onto another pack, and rewinding to the
+                                // frozen one killed every later chunk. B2
+                                // (review residual 1): the resident engine
+                                // answers a path ONLY while it is still
+                                // ready (the real backend's getModelPath
+                                // returns null exactly in the NotInitialized
+                                // state this heal fires in), so the
+                                // authoritative source is the pack-switch
+                                // callback's own write: the session row the
+                                // switch re-freezes through
+                                // SessionDao.updateModelPath. The resident
+                                // path stays the first probe (correct and
+                                // free while the engine holds its pack); the
+                                // frozen pack is the last fallback when no
+                                // session row answers either (a non-session
+                                // run never switched).
                                 val resident = backendManager.getActiveBackend()
                                 val currentPack = resident
                                     ?.takeIf { it.id == runBackendId }
                                     ?.getModelPath()?.takeIf { it.isNotBlank() }
+                                    ?: runCatching { sessionDao.getSession(taskId)?.modelPath }
+                                        .getOrNull()?.takeIf { it.isNotBlank() }
                                 ensureBackendLoaded(context, runBackendId, languageOverride,
                                     onSiblingSwitch = { runCatching { logDao.setSwitchedToSibling(taskId) } },
                                     tinyasrPackDir = currentPack ?: tinyasrPackDir)
@@ -1720,6 +1901,10 @@ class TranscriptionOrchestrator @Inject constructor(
         val result: Result<String> = try {
             when (outcome) {
                 is RequestMainOutcome.Done -> outcome.result
+                // TASK-1409 B2: the small caller's loop consumes Restart
+                // before returning; reaching here is a dispatcher bug.
+                is RequestMainOutcome.Restart -> throw IllegalStateException(
+                    "Restart outcome reached finishRequestOutcome (backend=${outcome.backendOverride})")
                 is RequestMainOutcome.Cancelled -> {
                     // TASK-1074: NO Room work here. The cancellation decision lives
                     // with the caller that cancelled the job: a user cancel settles
@@ -1747,6 +1932,13 @@ class TranscriptionOrchestrator @Inject constructor(
                 } catch (_: Exception) {
                 }
             }
+        }
+        // TASK-1409 B2 (criterion 3): the fallback rerun's success row
+        // says so. Metadata only (the same contract as the pre-decode
+        // credit write): a failed stamp never fails a delivered run.
+        if (state.engineFallbackFrom != null && result.isSuccess) {
+            runCatching { logDao.setEngineFallbackFrom(state.taskId, state.engineFallbackFrom) }
+                .onFailure { Log.w(TAG, "Engine-fallback row stamp failed for ${state.taskId}", it) }
         }
         return result
     }
@@ -2903,6 +3095,16 @@ class TranscriptionOrchestrator @Inject constructor(
                     Log.i(TAG, "Backend auto-loaded successfully: $preferredBackendId")
                     val timeout = preferencesManager.keepAliveTimeout.first()
                     backendManager.setKeepAliveTimeout(timeout)
+                    // TASK-1409 B2: the decode identity follows every
+                    // LOAD, not only the pack-tracking engine's: a
+                    // non-tinyasr engine that just took over the process
+                    // stamps a NULL pack, so a later native crash on IT
+                    // cannot read the stale tinyasr pack dir an earlier
+                    // run in this process stamped (the set-aside arm
+                    // requires the backend id AND a non-blank pack).
+                    if (preferredBackendId != BuiltInBackendIds.TINYASR) {
+                        RunHeartbeat.stampDecodeIdentity(context, preferredBackendId, null)
+                    }
                 },
                 onFailure = { return Result.failure(it) }
             )
@@ -3161,7 +3363,7 @@ class TranscriptionOrchestrator @Inject constructor(
         }
         val storage = manager.getModelStorageDir(context)
         covering.firstNotNullOfOrNull { variant ->
-            File(storage, variant.dirName).takeIf { manager.isValidModelDir(it) }
+            installableTinyAsrPackDir(context, manager, storage, variant)
                 ?.let { TinyAsrPackResolution.Resolved(it.absolutePath) }
         }?.let { return it }
         covering.firstOrNull()?.let { return TinyAsrPackResolution.Offer(it) }
@@ -3374,13 +3576,31 @@ class TranscriptionOrchestrator @Inject constructor(
             // Auto (or a blank resolution): the saved-path resolution. The
             // saved-dir health verdict is the ONE the drift decision below
             // reads (/simplify round: the dir choice and the drift arm must
-            // not disagree over the same disk state).
+            // not disagree over the same disk state). TASK-1409 B2: a
+            // set-aside pack never serves as the saved resolution (auto
+            // falls onto the next installed pack instead, the same
+            // re-resolution a fresh install runs); the last-resort manager
+            // answer below may still name it when NOTHING else is
+            // installed, and the set-aside guard right after the block
+            // refuses it (the engine-fallback arm then serves the note).
             else -> when {
-                savedPackHealthy -> savedDir
-                else -> SherpaModelManager.of(BuiltInBackendIds.TINYASR)
-                    .resolveActiveModelPath(context, fallbackPath = savedDir)
+                savedPackHealthy && !TinyAsrPackQuarantine.isQuarantined(context, savedDir) -> savedDir
+                else -> resolveActiveTinyAsrPackDir(context)
+                    ?: SherpaModelManager.of(BuiltInBackendIds.TINYASR)
+                        .resolveActiveModelPath(context, fallbackPath = savedDir)
             }
         } ?: return Result.failure(TranscriptionException.NotInitialized())
+        // TASK-1409 B2 (criterion 3): the set-aside guard, the LAST word on
+        // which pack may load. Every language-driven resolution already
+        // skipped set-aside packs ([tinyasrResolvePack]); this catches the
+        // handed-down dirs (a frozen resume pack, a heal's retry) and the
+        // last-resort resolution above. No heal fires: the files are
+        // intact (the engine, not the bytes, is the suspect), and deleting
+        // them would force a re-download the user did not ask for. The
+        // ModelLoadError family the engine-fallback arm catches answers.
+        if (TinyAsrPackQuarantine.isQuarantined(context, resolvedDir)) {
+            return Result.failure(TranscriptionException.PackQuarantined(resolvedDir))
+        }
         // TASK-1409 B1-fix2 (review rule 3): the resolution PERSISTS ONLY
         // AFTER a load succeeds on it. The save used to run before the
         // load: a failed switch left the saved path on the broken pack, so
@@ -3424,8 +3644,88 @@ class TranscriptionOrchestrator @Inject constructor(
                 onSiblingSwitch?.invoke()
             }
         }
+        // TASK-1409 B2 (criterion 3): the decode-identity stamp on the run
+        // heartbeat. Every successful tinyasr load (the request load, a
+        // mid-run pack switch, a heal's reload) refreshes WHAT the current
+        // run would execute on its next native call, so a process death's
+        // surviving evidence names the pack the set-aside decision reads.
+        if (load.isSuccess) {
+            RunHeartbeat.stampDecodeIdentity(context, BuiltInBackendIds.TINYASR, resolvedDir)
+        }
         return load
     }
+
+    /**
+     * TASK-1409 B2: the auto-arm resolution skipping set-aside packs
+     * ([SherpaModelManager.resolveActiveModelPath]'s walk with the
+     * quarantine filter): catalog order, first valid dir the engine may
+     * still load. Null when every installed pack is set aside (the caller
+     * falls to the manager's own answer, which the loader's set-aside
+     * guard then refuses).
+     */
+    private fun resolveActiveTinyAsrPackDir(context: Context): String? {
+        val entry = BundledCatalog.byId(BuiltInBackendIds.TINYASR) ?: return null
+        val manager = SherpaModelManager.of(BuiltInBackendIds.TINYASR)
+        val storage = manager.getModelStorageDir(context)
+        return entry.variants.firstNotNullOfOrNull { variant ->
+            installableTinyAsrPackDir(context, manager, storage, variant)
+        }?.absolutePath
+    }
+
+    /**
+     * TASK-1409 B2: the ONE installable-pack predicate the covering
+     * resolution ([tinyasrResolvePack]) and the auto re-resolution
+     * ([resolveActiveTinyAsrPackDir]) share: a variant dir the manager
+     * validates AND the set-aside store does not refuse (the engine closed
+     * the app on a set-aside pack; reloading it is the crash loop the
+     * filter exists to break). One owner so the two resolution paths
+     * cannot drift apart on that rule.
+     */
+    private fun installableTinyAsrPackDir(
+        context: Context,
+        manager: SherpaModelManager,
+        storage: File,
+        variant: CatalogVariant,
+    ): File? =
+        File(storage, variant.dirName).takeIf {
+            manager.isValidModelDir(it) &&
+                !TinyAsrPackQuarantine.isQuarantined(context, it.absolutePath)
+        }
+
+    /**
+     * TASK-1409 B2 (criterion 3): the working-engine fallback walk. The
+     * order is the app's own (the bundled catalog's order, the same order
+     * the Models tab and the first-run default sit in; sherpa-onnx, the
+     * default engine, first). Skips: the backend that failed; engines with
+     * nothing installed (the sherpa families resolve no dir, the llm lane's
+     * path names no file); silently-demoted engines (the demotion's own
+     * rule: the explicit pick is the only re-enable). External imports stay
+     * OUT of the walk on purpose: the fallback is the app's own validated
+     * engine answering a broken one, never a user experiment. Null when no
+     * engine qualifies (the callers surface the typed no-model failure).
+     */
+    internal suspend fun pickWorkingEngineFallback(context: Context, failedBackendId: String): String? =
+        runCatching {
+            // The same build-visibility rule the fast-entry walk applies
+            // (a cohere pick on a build without its runner would only fail
+            // its own load; skipping it here keeps the one-rerun guard for
+            // genuine engine failures).
+            val runnerPresent = OmniRunnerExecutor.runnerPresent(context)
+            for (id in BundledCatalog.entries().map { it.id }) {
+                if (id == failedBackendId) continue
+                if (BuiltInBackendIds.hiddenOnThisBuild(id, runnerPresent)) continue
+                if (silentModelDemoter.isDemoted(id)) continue
+                val installed = if (id == LlmTranscriptionBackend.BACKEND_ID) {
+                    preferencesManager.modelPath.first()?.let { File(it).isFile } == true
+                } else {
+                    runCatching {
+                        SherpaModelManager.of(id).resolveActiveModelPath(context)
+                    }.getOrNull() != null
+                }
+                if (installed) return id
+            }
+            null
+        }.getOrNull()
 
     /**
      * TASK-1409 B1-fix3 (review rule 5): the language-driven arm's typed

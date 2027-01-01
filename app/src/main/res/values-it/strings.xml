@@ -291,6 +291,7 @@
     <string name="error_model_corrupt_healed">Alcuni file del modello erano danneggiati e sono stati rimossi. Apri la scheda Modelli e scarica di nuovo il modello.</string>
     <string name="error_model_corrupt_sibling">Alcuni file del modello erano danneggiati: l\'app ha rimosso quella variante ed è passata alla copia già presente sul dispositivo. Non serve scaricare di nuovo.</string>
     <string name="history_variant_switched">Passati a un\'altra copia installata del modello (quella scelta era danneggiata)</string>
+    <string name="history_engine_fallback_note">Trascritta con un altro modello: TinyASR non era disponibile</string>
     <string name="error_model_missing_healed">Alcuni file del modello erano mancanti e sono stati rimossi. Apri la scheda Modelli e scarica di nuovo il modello.</string>
     <string name="error_model_missing_sibling">Alcuni file del modello erano mancanti: l\'app ha rimosso quella variante ed è passata alla copia già presente sul dispositivo. Non serve scaricare di nuovo.</string>
     <string name="error_native">Si è verificato un errore interno durante la trascrizione. Se persiste, prova un modello diverso.</string>
@@ -1197,6 +1198,7 @@
     <string name="session_paused_label">In pausa</string>
     <string name="history_origin_timestamp">Messaggio originale: %1$s</string>
     <string name="session_park_cause_native_crash">Interrotta da un crash nativo</string>
+    <string name="session_park_cause_tinyasr_crash">TinyASR si è chiuso in modo inatteso durante la trascrizione. Riprendi per completare la nota con un altro modello; per usare ancora TinyASR, scarica o seleziona di nuovo il pacchetto dalla scheda Modelli</string>
     <string name="session_park_cause_app_restart">Interrotta dal riavvio dell app</string>
     <string name="session_expired_reason">Scaduta</string>
     <plurals name="interrupted_runs_oom_text">

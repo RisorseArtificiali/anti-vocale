@@ -10,7 +10,7 @@ import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 
 @Database(
     entities = [LogEntity::class, TranscriptionSessionEntity::class, SessionChunkEntity::class, TranscriptPartEntity::class],
-    version = 25,
+    version = 26,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -310,6 +310,18 @@ abstract class AppDatabase : RoomDatabase() {
         }
 
         /**
+         * TASK-1409 B2 (criterion 3): the engine-fallback provenance on the
+         * logs row (which backend could not serve the note). One additive
+         * nullable TEXT column, no table rewrite, no index: a pre-v26 row
+         * reads null, the "no fallback" default.
+         */
+        internal val MIGRATION_25_26 = object : Migration(25, 26) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE logs ADD COLUMN engineFallbackFrom TEXT DEFAULT NULL")
+            }
+        }
+
+        /**
          * The registration [getDatabase] consumes, in chain order. TASK-1096
          * AC2: registration stays two hand-kept lists on purpose (the test's
          * ALL_MIGRATIONS is the independent check that production registered
@@ -324,6 +336,7 @@ abstract class AppDatabase : RoomDatabase() {
             MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17,
             MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21,
             MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25,
+            MIGRATION_25_26,
         )
 
         fun getDatabase(context: Context): AppDatabase {

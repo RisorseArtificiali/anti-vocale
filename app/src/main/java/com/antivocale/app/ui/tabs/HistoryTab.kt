@@ -5,6 +5,7 @@ import com.antivocale.app.util.launchDocumentPick
 import com.antivocale.app.ui.TestTags
 import com.antivocale.app.ui.components.TranscriptWordTaps
 import com.antivocale.app.ui.components.VariantSwitchedNote
+import com.antivocale.app.ui.components.EngineFallbackNote
 import com.antivocale.app.util.SubtitleFormatter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
@@ -2301,6 +2302,16 @@ fun LogEntryItem(
                         if (log.switchedToSibling) {
                             Spacer(modifier = Modifier.height(4.dp))
                             VariantSwitchedNote()
+                        }
+
+                        // TASK-1409 B2 (criterion 3): the engine-fallback
+                        // mark, same placement discipline as the variant
+                        // switch above (the row's own model name already
+                        // names the engine that decoded; this says WHY it
+                        // was not the requested one).
+                        if (log.engineFallbackFrom != null) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            EngineFallbackNote()
                         }
 
                         // TASK-121.4: the AI summary of a long transcript, when the

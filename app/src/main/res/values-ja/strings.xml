@@ -1233,6 +1233,7 @@
     <string name="session_paused_label">一時停止中</string>
     <string name="history_origin_timestamp">元のメッセージ: %1$s</string>
     <string name="session_park_cause_native_crash">ネイティブクラッシュにより中断</string>
+    <string name="session_park_cause_tinyasr_crash">文字起こし中に TinyASR が予期せず終了しました。再開するとこのメモを別のモデルで最後まで処理できます。TinyASR を再び使うには、モデルタブからパックを再度ダウンロードまたは選択してください</string>
     <string name="session_park_cause_app_restart">アプリ再起動により中断</string>
     <string name="session_expired_reason">期限切れ</string>
     <string name="external_import_cancelled">ダウンロードをキャンセルしました</string>
@@ -1311,6 +1312,7 @@
     <string name="freeze_protection_description">文字起こし中、サイレント音声ストリームを維持し、強力なバッテリー管理がエンジンを止めるのを防ぎます</string>
     <string name="history_db_recovered">履歴データベースが破損していたためリセットされました。以前の文字起こしはバックアップファイルに保存されています</string>
     <string name="history_variant_switched">モデルの別のインストール済みコピーに切り替えました（選択されたコピーは破損していました）</string>
+    <string name="history_engine_fallback_note">別のモデルで文字起こしされました: TinyASR を利用できませんでした</string>
     <string name="catchup_digest_title">不在中のボイスメモ</string>
     <string name="history_db_recovered_unpreserved">履歴データベースが破損していたためリセットされました。破損ファイルを保存できませんでした</string>
     <string name="bundle_restore_download_active">このモデルのダウンロードが進行中です。完了を待つかキャンセルしてから再試行してください</string>

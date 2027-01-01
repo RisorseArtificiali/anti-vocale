@@ -273,6 +273,7 @@
     <string name="error_model_corrupt_healed">Некоторые файлы модели оказались повреждены и были удалены. Откройте вкладку Модели и скачайте модель заново.</string>
     <string name="error_model_corrupt_sibling">Некоторые файлы модели оказались повреждены, поэтому приложение удалило этот вариант и переключилось на копию, уже имеющуюся на устройстве. Повторная загрузка не требуется.</string>
     <string name="history_variant_switched">Выполнено переключение на исправную копию, уже имеющуюся на устройстве (выбранный вариант был повреждён)</string>
+    <string name="history_engine_fallback_note">Расшифровано другой моделью: TinyASR была недоступна</string>
     <string name="error_model_missing_healed">Некоторые файлы модели отсутствовали и были удалены. Откройте вкладку Модели и скачайте модель заново.</string>
     <string name="error_model_missing_sibling">Некоторые файлы модели отсутствовали, поэтому приложение удалило этот вариант и переключилось на копию, уже имеющуюся на устройстве. Повторная загрузка не требуется.</string>
     <string name="error_native">Во время распознавания произошла внутренняя ошибка. Если это повторяется, попробуйте другую модель.</string>
@@ -986,6 +987,7 @@
     <string name="session_paused_label">Приостановлено</string>
     <string name="history_origin_timestamp">Исходное сообщение: %1$s</string>
     <string name="session_park_cause_native_crash">Прервано из-за сбоя нативного кода</string>
+    <string name="session_park_cause_tinyasr_crash">TinyASR неожиданно закрылся во время расшифровки. Возобновите, чтобы завершить эту заметку другой моделью; чтобы снова использовать TinyASR, скачайте или заново выберите пакет на вкладке Модели</string>
     <string name="session_park_cause_app_restart">Прервано перезапуском приложения</string>
     <string name="session_expired_reason">Истекла</string>
     <plurals name="interrupted_runs_oom_text">

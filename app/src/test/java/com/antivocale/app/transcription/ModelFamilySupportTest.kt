@@ -140,6 +140,28 @@ class ModelFamilySupportTest {
         assertEquals("fr", CanarySupport.buildModelConfig(opted, 4, "cpu").canary.srcLang)
     }
 
+    /**
+     * TASK-1409 B2 (review residual 4): a multi-language record with no
+     * option must not fall past its own declared languages onto the en
+     * floor, and a regional declaration reduces to the two-letter base the
+     * recognizer's ParseCanaryLang reads.
+     */
+    @Test
+    fun `canary default picks en when declared else the first declared, reduced to the base`() {
+        // Multi-language without en: the FIRST declared language answers
+        // (the singleOrNull ladder used to answer en here, a language this
+        // record never declared).
+        val multi = record(ModelFamily.CANARY, languages = listOf("pt-BR", "es"))
+        assertEquals("pt", CanarySupport.buildModelConfig(multi, 4, "cpu").canary.srcLang)
+        // Multi-language WITH en: en wins over declaration order.
+        val withEn = record(ModelFamily.CANARY, languages = listOf("de", "en-US", "fr"))
+        assertEquals("en", CanarySupport.buildModelConfig(withEn, 4, "cpu").canary.srcLang)
+        // A single regional declaration reduces like a pin would (pt-BR -> pt;
+        // the raw spelling degraded to en inside the engine).
+        val single = record(ModelFamily.CANARY, languages = listOf("pt-BR"))
+        assertEquals("pt", CanarySupport.buildModelConfig(single, 4, "cpu").canary.srcLang)
+    }
+
     // ---- Moonshine / Dolphin (GH #89 light-models families) ----
 
     @Test

@@ -37,11 +37,6 @@ class TranscriptionOrchestratorTinyAsrResumeFrozenPackTest : TranscriptionOrches
     private lateinit var backend: TranscriptionBackend
     private val loadedDirs = mutableListOf<String>()
 
-    /** The resident's dir, following every load (the in-memory authority the
-     *  B1-fix4 heal reads: after a mid-stint switch it names the SWITCHED
-     *  pack, not the frozen one). */
-    private val lastLoadedDir = java.util.concurrent.atomic.AtomicReference<String?>("/models/tinyasr-stale-resident")
-
     /** Above the 1 MB probe floor and the 30-minute engage floor. */
     private val sessionFile: File = File.createTempFile("tinyasr-frozen", ".wav").apply {
         java.io.RandomAccessFile(this, "rw").setLength(1_200_000)
@@ -54,14 +49,9 @@ class TranscriptionOrchestratorTinyAsrResumeFrozenPackTest : TranscriptionOrches
         filesDir = temporaryFolder.newFolder("files")
         context = mockStrContext(filesDir)
         val fixture = setUpTinyAsrSessionStint(filesDir, sessionDao, gate) { cfg ->
-            val dir = File(File(cfg.asrPath).parent)
-            loadedDirs += dir.name
-            lastLoadedDir.set(dir.absolutePath)
+            loadedDirs += File(File(cfg.asrPath).parent).name
         }
         backend = fixture.backend
-        // The resident's path follows every load (the in-memory authority
-        // the switch's row naming and the B1-fix4 heal read).
-        every { backend.getModelPath() } answers { lastLoadedDir.get() }
     }
 
     @Test
@@ -183,8 +173,13 @@ class TranscriptionOrchestratorTinyAsrResumeFrozenPackTest : TranscriptionOrches
             // retry included), or the loads prove nothing.
             assertEquals("the heal's retry decoded (decides=${gate.decideCalls}, groups=${gate.groups})",
                 listOf("zh-Hans", "zh-Hans", "zh-Hans"), gate.groups)
+            // B2 (review residual 1): the third load is the HEAL's, and it
+            // must name the pack the SESSION switched onto (zh), never the
+            // stale frozen dispatch pack (en): with the old resident-only
+            // read and this honest fake (getModelPath/isReady null exactly
+            // while unloaded) the heal rewound to en and the stint died.
             assertEquals("loads (dirs=$loadedDirs)",
-                listOf("tinyasr-en-es-it-pt", "tinyasr-zh"), loadedDirs)
+                listOf("tinyasr-en-es-it-pt", "tinyasr-zh", "tinyasr-zh"), loadedDirs)
         } finally {
             resumeScope.cancel()
         }

@@ -999,13 +999,23 @@ object CanarySupport : ModelFamilySupport {
      */
     override val languageVocabulary: DestinationVocabulary = DestinationVocabulary.Lenient
 
-    /** The recognizer's floor: canary is BUILT with a working language.
-     *  B1-fix4 (review rule 1): the option, else the record's ONLY
-     *  declared language, else "en" (never the first of many). */
-    override fun languageDefault(record: ExternalModelRecord): String =
-        record.options[ModelFamilySupport.OPTION_CANARY_LANGUAGE]
-            ?: record.languages.singleOrNull()
-            ?: "en"
+    /** The recognizer's floor: canary is BUILT with a working language and
+     *  detects none. B2 (review residual 4): the option first, else the
+     *  record's declared languages pick the default (en when declared,
+     *  otherwise the FIRST declared, both reduced through the SAME
+     *  comparison base as the pin: pt-BR answers pt, the two-letter token
+     *  ParseCanaryLang reads); nothing declared keeps the en floor. The
+     *  "first of many" ban this replaces made multi-language records fall
+     *  past their own languages onto en even when the record never
+     *  declared en (a regression on 21071bca's first-declared answer). */
+    override fun languageDefault(record: ExternalModelRecord): String {
+        record.options[ModelFamilySupport.OPTION_CANARY_LANGUAGE]?.let { return LanguageTags.comparisonBase(it) }
+        val declared = record.languages
+        val chosen = declared.firstOrNull { LanguageTags.comparisonBase(it) == "en" }
+            ?: declared.firstOrNull()
+            ?: return "en"
+        return LanguageTags.comparisonBase(chosen)
+    }
 
     override val featureDim: Int = 128
 
