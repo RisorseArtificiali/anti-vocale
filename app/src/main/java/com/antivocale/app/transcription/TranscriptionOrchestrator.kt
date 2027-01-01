@@ -196,6 +196,35 @@ class TranscriptionOrchestrator @Inject constructor(
                 error is TranscriptionException.ExternalModelUnavailable
         }
 
+        /**
+         * TASK-1409 close (review point 4): the ONE set-aside surfacing
+         * mapping BOTH error funnels apply (the load-phase
+         * [handleLoadFailure] and the final decode fold).
+         * [TranscriptionException.PackQuarantined] is tinyasr-only by
+         * construction; the verdict becomes
+         * [TranscriptionException.TinyAsrCrashUnrecoverable] so the same
+         * honest surface serves both arrival paths: the notification
+         * carries the Models-tab action (isSetAsideError) and the row the
+         * localized copy, never the raw English path-bearing message the
+         * ModelLoadError prefix would otherwise write.
+         */
+        internal fun mapTinyAsrSetAsideVerdict(raw: Throwable, languageHint: String?): Throwable =
+            when (raw) {
+                is TranscriptionException.PackQuarantined ->
+                    TranscriptionException.TinyAsrCrashUnrecoverable(
+                        raw.packDir, raw.language ?: languageHint)
+                else -> raw
+            }
+
+        /**
+         * TASK-1409 close (review point 4): the row-copy rule both error
+         * funnels apply beside [mapTinyAsrSetAsideVerdict]: the set-aside
+         * verdict writes the LOCALIZED copy on the row (no raw English
+         * path-bearing message); the technical detail stays in logcat.
+         */
+        internal fun carriesLocalizedRowCopy(error: Throwable): Boolean =
+            error is TranscriptionException.TinyAsrCrashUnrecoverable
+
         internal fun blankDecodeErrorMessageRes(error: TranscriptionException.NoTranscriptionProduced): Int =
             if (error.noSpeech) R.string.no_speech_detected_message else R.string.transcription_failed
 
@@ -1930,7 +1959,15 @@ class TranscriptionOrchestrator @Inject constructor(
                             }
                         )
                     },
-                    onFailure = { error ->
+                    onFailure = { rawError ->
+                        // TASK-1409 close (review point 4): the final fold
+                        // applies the SAME set-aside verdict mapping the
+                        // load funnel does, so a decode-phase PackQuarantined
+                        // (the covering switch's set-aside refusal) surfaces
+                        // with the Models-tab action and the localized row
+                        // copy instead of the raw English path-bearing
+                        // ModelLoadError message.
+                        val error = mapTinyAsrSetAsideVerdict(rawError, languageOverride)
                         val logMsg = error.message ?: "Unknown error"
                         // TASK-568: the decoded-at-failure context (written by the
                         // streaming catches) must survive this writeback, so no
@@ -1955,7 +1992,12 @@ class TranscriptionOrchestrator @Inject constructor(
                         }
                         val blankError = error as? TranscriptionException.NoTranscriptionProduced
                         var userMsg = userFacingErrorMessage(context, error)
-                        logError(taskId, if (blankError?.noSpeech == true) userMsg else logMsg)
+                        // TASK-1409 close (review point 4): the set-aside
+                        // family's row carries the localized copy, never
+                        // the raw English message with the pack path.
+                        logError(taskId, if (blankError?.noSpeech == true ||
+                            carriesLocalizedRowCopy(error)
+                        ) userMsg else logMsg)
                         if (error is PipelineFailure) {
                             DecodedOfTotalFormat.format(context, error.decodedSeconds, error.totalSeconds)
                                 ?.let { userMsg += " $it" }
@@ -2050,8 +2092,7 @@ class TranscriptionOrchestrator @Inject constructor(
                     val languageHint = quarantined.language ?: languageOverride
                     Log.w(TAG, "TinyASR load refused a set-aside pack and no " +
                         "installed fallback covers $languageHint", raw)
-                    TranscriptionException.TinyAsrCrashUnrecoverable(
-                        quarantined.packDir, languageHint)
+                    mapTinyAsrSetAsideVerdict(raw, languageHint)
                 }
                 raw is TranscriptionException.UnreadableModelLoad ||
                     raw is TranscriptionException.CorruptModelFiles ||
@@ -2097,7 +2138,13 @@ class TranscriptionOrchestrator @Inject constructor(
                     "installed fallback covers ${error.language}; " +
                     "the row parks PAUSED and the session stays restorable")
             } else {
-                logError(taskId, logMsg, duration)
+                // TASK-1409 close (review point 4): the set-aside family
+                // writes the LOCALIZED copy on the row (no raw English
+                // "Model load failed: ... <path>"); the technical detail
+                // stays in logcat.
+                logError(taskId,
+                    if (carriesLocalizedRowCopy(error)) userMsg else logMsg,
+                    duration)
             }
             listener.onError(taskId, listenerErrorCode(error, "BACKEND_LOAD_FAILED"),
                 userMsg, isShareRequest, isNoModel, duration,
@@ -3674,11 +3721,14 @@ class TranscriptionOrchestrator @Inject constructor(
     /**
      * TASK-1409 B2-fix2 (/simplify round): the ONE rule both below-
      * threshold switch arms apply. A failed switch may return to the
-     * previous pack and decode its deterministic default ONLY for a
-     * plain load failure: the download OFFER keeps its remedy (the
-     * covering pack is not installed), and the set-aside verdict is not
-     * a load failure to return from but TinyASR saying it cannot serve
-     * the note, which the funnel reruns on a covering engine instead.
+     * previous pack (a RESIDENCY RESTORE only since the close round's
+     * review point 5: nothing ever decodes there; the note ends with
+     * the covering pack's typed load error) ONLY for a plain load
+     * failure: the download OFFER keeps its remedy (the covering pack
+     * is not installed, nothing was displaced), and the set-aside
+     * verdict is not a load failure to return from but TinyASR saying
+     * it cannot serve the note, which the funnel reruns on a covering
+     * engine instead.
      */
     private fun switchFailureAllowsReturnToPreviousPack(
         switchError: Throwable,
@@ -3773,6 +3823,11 @@ class TranscriptionOrchestrator @Inject constructor(
         // (/simplify round: it was computed and discarded).
         val savedPackHealthy = !savedDir.isNullOrBlank() &&
             SherpaModelManager.of(BuiltInBackendIds.TINYASR).isValidModelPath(savedDir)
+        // /simplify round: the saved slot's quarantine verdict is evaluated
+        // ONCE and feeds both the resolution arm and the persist gate
+        // below (the pin-key rebuild makes repeated reads pure waste).
+        val savedSetAside = !savedDir.isNullOrBlank() &&
+            TinyAsrPackQuarantine.isQuarantined(context, savedDir)
         val resolvedDir = when {
             resolvedPackDir != null -> resolvedPackDir
             language.isNotBlank() -> {
@@ -3794,26 +3849,13 @@ class TranscriptionOrchestrator @Inject constructor(
             // falls onto the next installed pack instead, the same
             // re-resolution a fresh install runs); the last-resort manager
             // answer below may still name it when NOTHING else is
-            // installed, and the set-aside guard right after the block
+            // installed, and the set-aside guard inside loadOn
             // refuses it (the engine-fallback arm then serves the note).
             else -> when {
-                savedPackHealthy && !TinyAsrPackQuarantine.isQuarantined(context, savedDir) -> savedDir
-                else -> resolveActiveTinyAsrPackDir(context)
-                    ?: SherpaModelManager.of(BuiltInBackendIds.TINYASR)
-                        .resolveActiveModelPath(context, fallbackPath = savedDir)
+                savedPackHealthy && !savedSetAside -> savedDir
+                else -> resolveActiveTinyAsrPackDirLastResort(context, fallbackPath = savedDir)
             }
         } ?: return Result.failure(TranscriptionException.NotInitialized())
-        // TASK-1409 B2 (criterion 3): the set-aside guard, the LAST word on
-        // which pack may load. Every language-driven resolution already
-        // skipped set-aside packs ([tinyasrResolvePack]); this catches the
-        // handed-down dirs (a frozen resume pack, a heal's retry) and the
-        // last-resort resolution above. No heal fires: the files are
-        // intact (the engine, not the bytes, is the suspect), and deleting
-        // them would force a re-download the user did not ask for. The
-        // ModelLoadError family the engine-fallback arm catches answers.
-        if (TinyAsrPackQuarantine.isQuarantined(context, resolvedDir)) {
-            return Result.failure(TranscriptionException.PackQuarantined(resolvedDir))
-        }
         // TASK-1409 B1-fix2 (review rule 3): the resolution PERSISTS ONLY
         // AFTER a load succeeds on it. The save used to run before the
         // load: a failed switch left the saved path on the broken pack, so
@@ -3823,6 +3865,19 @@ class TranscriptionOrchestrator @Inject constructor(
         // was broken, never for a healthy-saved language selection; and a
         // FAILED load now moves nothing and tells nothing (nothing moved).
         suspend fun loadOn(dir: String): Result<Unit> {
+            // TASK-1409 B2 (criterion 3), close round: the set-aside guard,
+            // the LAST word on which pack may load, lives INSIDE the loader
+            // so every loadOn caller answers it: the handed-down dirs (a
+            // frozen resume pack, a covering switch) and, the hole this
+            // closes, the heal's SIBLING RETRY (the unfiltered sibling
+            // resolution could name the quarantined pack the deletion just
+            // created). No heal fires on the refusal: the files are intact
+            // (the engine, not the bytes, is the suspect). The
+            // ModelLoadError family the engine-fallback arm catches
+            // answers.
+            if (TinyAsrPackQuarantine.isQuarantined(context, dir)) {
+                return Result.failure(TranscriptionException.PackQuarantined(dir))
+            }
             val config = configFor(dir)
                 ?: return Result.failure(TranscriptionException.NotInitialized())
             return backendManager.setActiveBackend(
@@ -3857,8 +3912,6 @@ class TranscriptionOrchestrator @Inject constructor(
         // keep visible); a blank or broken-beyond-repair saved slot keeps
         // the classic persist (a fresh install's first resolution, or a
         // removed pack's successor).
-        val savedSetAside = !savedDir.isNullOrBlank() &&
-            TinyAsrPackQuarantine.isQuarantined(context, savedDir)
         if (persistResolution && !savedSetAside && load.isSuccess && resolvedDir != savedDir) {
             descriptor.saveModelPath(preferencesManager, resolvedDir)
             if (!savedPackHealthy &&
@@ -3891,6 +3944,23 @@ class TranscriptionOrchestrator @Inject constructor(
             installableTinyAsrPackDir(context, manager, storage, variant)
         }?.absolutePath
     }
+
+    /**
+     * TASK-1409 close (review point 1): the ONE last-resort resolution the
+     * loader's auto arm and the heal's sibling share: the FILTERED walk
+     * first (catalog order over the packs the engine may still load), the
+     * manager's own answer only when nothing loadable remains (that answer
+     * may name a set-aside pack; loadOn's guard then refuses it and the
+     * honest verdict surfaces, the documented everything-else-set-aside
+     * shape).
+     */
+    private fun resolveActiveTinyAsrPackDirLastResort(
+        context: Context,
+        fallbackPath: String? = null,
+    ): String? =
+        resolveActiveTinyAsrPackDir(context)
+            ?: SherpaModelManager.of(BuiltInBackendIds.TINYASR)
+                .resolveActiveModelPath(context, fallbackPath = fallbackPath)
 
     /**
      * TASK-1409 B2: the ONE installable-pack predicate the covering
@@ -4822,7 +4892,15 @@ class TranscriptionOrchestrator @Inject constructor(
         }
         Log.w(TAG, "Model dir heal deleted $resolvedPath; " +
             "the Models tab offers the re-download")
-        val next = manager.resolveActiveModelPath(context)
+        // TASK-1409 close (review point 1): the heal's sibling must skip
+        // set-aside packs; tinyasr rides the SAME last-resort resolution
+        // the loader's auto arm applies. Every other backend has no
+        // quarantine store and keeps the plain walk.
+        val next = if (descriptor.backendId == BuiltInBackendIds.TINYASR) {
+            resolveActiveTinyAsrPackDirLastResort(context)
+        } else {
+            manager.resolveActiveModelPath(context)
+        }
         if (next != null) {
             descriptor.saveModelPath(preferencesManager, next)
             return HealOutcome.Sibling(next)
@@ -6313,10 +6391,6 @@ class TranscriptionOrchestrator @Inject constructor(
             // the existing load path, then the whole-chunk decode retries
             // under the switched pack; the download offer replaces the
             // refusal when only a non-installed pack covers the language.
-            // B1-fix3 (review rule 5): whether the chunk decoded on the
-            // RETURNED-to pack (a blank there is the language-suspect
-            // class, not the generic no-transcription one).
-            var decodedOnReturnedPack = false
             (result.exceptionOrNull() as? TranscriptionException.LanguageNotAvailable)
                 ?.takeIf { backend.id == BuiltInBackendIds.TINYASR }
                 ?.let { refusal ->
@@ -6336,32 +6410,23 @@ class TranscriptionOrchestrator @Inject constructor(
                                 ) { partial -> emitPartial(partial) }
                             },
                             onFailure = { switchError ->
-                                // TASK-1409 B1-fix2 (review rule 3, code
-                                // review): a below-threshold switch whose
-                                // load failed goes back to the pack that
-                                // works and decodes the chunk under its
-                                // deterministic default (the ONE rule on
-                                // [switchFailureAllowsReturnToPreviousPack]),
-                                // never for a pin or a confident hearing
-                                // (their failure is honest).
+                                // TASK-1409 close (review point 5): the
+                                // maintainer retracted the decode-on-return
+                                // instruction. A below-threshold switch whose
+                                // load failed RESTORES the pack the run
+                                // started on (residency only, the ONE rule
+                                // on [switchFailureAllowsReturnToPreviousPack])
+                                // and the note ends with the covering pack's
+                                // typed load error; audio is never decoded
+                                // under a language the user did not get.
                                 if (switchFailureAllowsReturnToPreviousPack(switchError) &&
                                     refusal.belowThresholdVerdict
                                 ) {
-                                    val default = returnToPreviousTinyAsrPack(
+                                    returnToPreviousTinyAsrPack(
                                         context, previousPack, rowSwitchStamp(taskId),
                                         rowPackNameUpdater(taskId, context))
-                                    result = (if (default != null) {
-                                        decodedOnReturnedPack = true
-                                        backend.fileLanguageGate?.transcribeGroup(
-                                            preprocessingResult.chunks.first(),
-                                            preprocessingResult.sampleRate,
-                                            resolvedPrompt, default)
-                                    } else {
-                                        null
-                                    }) ?: Result.failure(switchError)
-                                } else {
-                                    result = Result.failure(switchError)
                                 }
+                                result = Result.failure(switchError)
                             })
                     }
                 }
@@ -6461,19 +6526,6 @@ class TranscriptionOrchestrator @Inject constructor(
                         // pre-A3 defect stays for the non-gated engines
                         // (reviewer directive: annotate, do not touch).
                         val noSpeech = wholeFileNoSpeech()
-                        if (decodedOnReturnedPack && !noSpeech) {
-                            // TASK-1409 B1-fix3 (review rule 5): the chunk
-                            // decoded on the pack the failed switch
-                            // returned to, under that pack's default
-                            // language; a blank there is the SUSPECT
-                            // LANGUAGE class (the engine heard nothing
-                            // because it likely heard the wrong language),
-                            // not the generic no-transcription one, and it
-                            // never counts toward demotion. Proven silence
-                            // keeps the honest no-speech verdict below.
-                            return Result.failure(
-                                TranscriptionException.EmptyTranscriptLanguageSuspect())
-                        }
                         silentDecodeFailure(
                             backend, 1,
                             vadEnabled && preprocessingResult.totalDurationSeconds > 0.0,
@@ -6849,20 +6901,20 @@ class TranscriptionOrchestrator @Inject constructor(
                         },
                         onFailure = { switchError ->
                             Log.w(TAG, "TinyASR pack switch failed", switchError)
-                            // TASK-1409 B1-fix2 (review rule 3): a switch
-                            // born from a below-threshold verdict that
-                            // fails returns to the pack that worked and
-                            // decodes there, instead of killing the file
-                            // over a transient load failure (the ONE rule
-                            // on [switchFailureAllowsReturnToPreviousPack]);
-                            // a pin or confident hearing keeps its honest
-                            // failure: decoding a certainly-wrong language
-                            // is worse.
+                            // TASK-1409 close (review point 5): the
+                            // maintainer retracted the decode-on-return
+                            // instruction. A switch born from a
+                            // below-threshold verdict that fails RESTORES
+                            // the pack that worked (the ONE rule on
+                            // [switchFailureAllowsReturnToPreviousPack])
+                            // and the file ends with the covering pack's
+                            // typed load error; a pin or confident hearing
+                            // keeps its honest failure: decoding a
+                            // certainly-wrong language is worse.
                             if (switchFailureAllowsReturnToPreviousPack(switchError) &&
                                 error.belowThresholdVerdict
                             ) {
                                 returnToPreviousTinyAsrPack(context, previousPack, onRowSwitch, onRowPackLoaded)
-                                    ?.let { return Result.success(it) }
                             }
                             Result.failure(switchError)
                         })
@@ -6872,33 +6924,29 @@ class TranscriptionOrchestrator @Inject constructor(
         }
 
         /**
-         * TASK-1409 B1-fix2 (review rule 3): the failed switch's return.
+         * TASK-1409 B1-fix2 (review rule 3): the failed switch's return,
+         * narrowed by the close round (review point 5) to a RESIDENCY
+         * RESTORE: the pack the run started on is reloaded so the next
+         * note stays warm, and NOTHING decodes under it (the maintainer
+         * retracted the decode-on-return instruction: audio delivered in
+         * the wrong language under a SUCCESS is worse than an honest
+         * failure; the caller surfaces the switch's typed error).
          * B1-fix3 (review rule 5): the pack the run started on arrives as
          * [rememberedPackDir], captured BEFORE the switch attempt (see the
          * orchestrator's rememberedTinyAsrPackDir); there is deliberately
          * NO fallback re-read here: "previous" is what was captured, and
-         * null means no return was possible (no remembered pack, an
-         * unhealthy one, a failed reload): the caller keeps the switch's
-         * failure. The remembered pack is reloaded and the file decodes
-         * under its DETERMINISTIC DEFAULT (engine order, the same
-         * fallback [TinyAsrLanguageChoice.choose] applies to a no-speech
-         * verdict); the empty-transcript message owns the wrong-language
-         * case downstream. The answer is the default language code.
+         * a missing or unhealthy one simply restores nothing.
          */
         private suspend fun returnToPreviousTinyAsrPack(
             context: Context,
             rememberedPackDir: String?,
             onRowSwitch: (suspend () -> Unit)?,
             onRowPackLoaded: (suspend (String) -> Unit)?,
-        ): String? {
-            val savedDir = rememberedPackDir ?: return null
-            if (!SherpaModelManager.of(BuiltInBackendIds.TINYASR).isValidModelPath(savedDir)) return null
-            val entry = BundledCatalog.byId(BuiltInBackendIds.TINYASR) ?: return null
-            val defaultLanguage = entry.recognizedVariantForSavedPath(savedDir)
-                ?.let { TinyAsrLanguageChoice.deterministicDefault(entry.languagesFor(it)) }
-                ?: return null
-            Log.w(TAG, "TinyASR returning to the previous pack and decoding its default ($defaultLanguage)")
-            return loadTinyAsrBackend(
+        ) {
+            val savedDir = rememberedPackDir ?: return
+            if (!SherpaModelManager.of(BuiltInBackendIds.TINYASR).isValidModelPath(savedDir)) return
+            Log.w(TAG, "TinyASR returning to the previous pack after a failed switch (residency only)")
+            loadTinyAsrBackend(
                 context, languageOverride = "", onSiblingSwitch = onRowSwitch,
                 pinRefusal = null, resolvedPackDir = savedDir,
                 // The return NEVER moves the saved path: the pack it loads
@@ -6908,8 +6956,6 @@ class TranscriptionOrchestrator @Inject constructor(
                 // important finding on rule 6).
                 persistResolution = false,
             ).onSuccess { onRowPackLoaded?.invoke(savedDir) }
-                .map { defaultLanguage }
-                .getOrNull()
         }
 
         /**

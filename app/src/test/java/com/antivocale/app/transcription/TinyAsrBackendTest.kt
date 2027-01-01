@@ -486,16 +486,33 @@ class TinyAsrBackendTest {
     @Test
     fun `a failing engine free never escapes the drain`() = runBlocking {
         val backend = initialized()
+        val dir = backend.getModelPath()!!
         var freed = 0
         // free() is a native call: a JNI-raised failure must die inside
-        // the bracket, not kill the keep-alive drain thread.
-        engine.freeHook = { freed++; throw UnsatisfiedLinkError("free blew up") }
-        backend.unload()
-        // The drain release runs on the keep-alive scope; give it a beat.
-        kotlinx.coroutines.withTimeoutOrNull(2_000) {
-            while (freed == 0) kotlinx.coroutines.delay(10)
+        // the bracket, not kill the keep-alive drain thread. TASK-1409
+        // close (review point 2): the free is also a MARKER section like
+        // every other native call, so the marker must name the freed pack
+        // while it runs and clear after the release. The release runs on
+        // the app scope (/simplify round): the deferred hands the test the
+        // barrier for the mid-free read, and the clear is polled after.
+        var markerInsideFree: Pair<String?, String?>? = null
+        val freeEntered = CompletableDeferred<Unit>()
+        engine.freeHook = {
+            freed++
+            markerInsideFree = markerKeys()
+            freeEntered.complete(Unit)
+            throw UnsatisfiedLinkError("free blew up")
         }
+        backend.unload()
+        kotlinx.coroutines.withTimeout(2_000) { freeEntered.await() }
         org.junit.Assert.assertEquals("the free ran exactly once", 1, freed)
+        org.junit.Assert.assertEquals("the marker named the freed pack inside the free",
+            "tinyasr" to dir, markerInsideFree)
+        kotlinx.coroutines.withTimeoutOrNull(2_000) {
+            while (!markerCleared()) kotlinx.coroutines.delay(10)
+        }
+        org.junit.Assert.assertTrue("the marker cleared after the drain release",
+            markerCleared())
     }
 
     /** Records the call sequence; parks inside push when asked. */

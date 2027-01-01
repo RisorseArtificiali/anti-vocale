@@ -44,18 +44,32 @@ class FormattedResourcesPipelineTest {
     /**
      * Representative args for a template's specifiers, positional or not
      * (s -> text, d -> int, f -> float); the %% literal is not a specifier.
+     * TASK-1409 close (review point 7): POSITIONAL templates format BY
+     * INDEX, not by occurrence (tinyasr_pack_not_installed names %1$s
+     * twice before %2$d; the per-occurrence shape handed %2$d the second
+     * %1$s's text and threw), so a positional template gets one arg per
+     * index with the type of the first specifier naming it; a plain
+     * template keeps one arg per specifier in order.
      */
     private fun argsFor(template: String): Array<Any> {
-        // Optional positional index: one regex covers %1$s AND plain %s,
-        // and mixed templates get an arg per specifier in order.
-        val anySpec = Regex("%(?:\\d+\\$)?([-#+ 0,(]*)(?:\\d+)?(?:\\.\\d+)?([sdf])")
-        val specs = anySpec.findAll(template).map { it.groupValues[2] }.toList()
-        return specs.map { spec ->
-            when (spec) {
-                "s" -> "x"
-                "d" -> 1
-                else -> 1.0f
-            }
+        data class Spec(val index: Int?, val type: Char)
+        // Optional positional index: one regex covers %1$s AND plain %s.
+        val anySpec = Regex("%(\\d+\\$)?([-#+ 0,(]*)(?:\\d+)?(?:\\.\\d+)?([sdf])")
+        val specs = anySpec.findAll(template).map { m ->
+            Spec(m.groupValues[1].removeSuffix("$").takeIf { it.isNotEmpty() }?.toInt(),
+                m.groupValues[3].first())
+        }.toList()
+        fun argOf(type: Char): Any = when (type) {
+            's' -> "x"
+            'd' -> 1
+            else -> 1.0f
+        }
+        val maxIndex = specs.mapNotNull { it.index }.maxOrNull()
+            ?: return specs.map { argOf(it.type) }.toTypedArray()
+        // A hole (an index the template never names) gets a stand-in arg so
+        // the call stays well-formed; only a bad specifier must throw here.
+        return (1..maxIndex).map { i ->
+            specs.firstOrNull { s -> s.index == i }?.let { argOf(it.type) } ?: "x"
         }.toTypedArray()
     }
 

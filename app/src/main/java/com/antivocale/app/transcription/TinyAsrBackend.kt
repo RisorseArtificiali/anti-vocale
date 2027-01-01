@@ -17,6 +17,7 @@ import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
@@ -225,7 +226,10 @@ class TinyAsrBackend @Inject internal constructor(
                     }
                     }
                 } catch (t: Throwable) {
-                    requestGuardedResetAtDrain(epochAtLoad)
+                    // TASK-1409 close (review point 2): the free this
+                    // failure defers is a native call on the pack this
+                    // load TRIED, so the drain brackets that pack.
+                    requestGuardedResetAtDrain(epochAtLoad, dir)
                     throw t
                 }
             }
@@ -397,13 +401,17 @@ class TinyAsrBackend @Inject internal constructor(
 
     override fun unload() {
         keepAlive.stop()
+        // TASK-1409 close (review point 2): the pack is captured BEFORE
+        // the reset below (unload used to zero it first, so the deferred
+        // free ran with nothing to bracket).
+        val dirAtUnload = packDir
         packDir = null
         languageIdentity = TranscriptionLanguagePolicy.PREF_AUTO
         // The engine is process-global and SINGLE: a deferred free from a
         // previous life must never destroy a FRESH load, and the free
         // itself closes any open transcription BEFORE the models (the
         // bridge's file-before-models rule).
-        requestGuardedResetAtDrain(loadEpoch.get())
+        requestGuardedResetAtDrain(loadEpoch.get(), dirAtUnload)
         autoUnloadCallback?.invoke()
         Log.i(TAG, "unloaded")
     }
@@ -621,14 +629,32 @@ class TinyAsrBackend @Inject internal constructor(
      * whistle discipline; the bridge closes any open transcription
      * before the models). TASK-1409 B2-fix2 (rule B): the free itself is
      * a native call, so it rides inside a bracket like every other one;
-     * a JNI-raised failure must not kill the drain thread that owns the
-     * keep-alive release.
+     * a JNI-raised failure must not kill the keep-alive drain. TASK-1409
+     * close (review point 2): the bracket names the pack the free
+     * unloads ([packDirAtCall], captured by the callers before any state
+     * reset), so an abort inside the free leaves the marker attributing
+     * the death to {engine, pack}. /simplify round: the release
+     * TRAMPOLINES onto the app scope instead of running under the
+     * keep-alive monitor: a deferred drain fires inside endWork, which
+     * the decode path runs INSIDE the decode mutex, so waiting for the
+     * mutex there would self-deadlock (and the request was already
+     * dequeued: the free would be silently dropped). Off the monitor the
+     * release takes the mutex like every marker section and re-checks
+     * the epoch under it.
      */
-    private fun requestGuardedResetAtDrain(capturedEpoch: Long) {
+    private fun requestGuardedResetAtDrain(capturedEpoch: Long, packDirAtCall: String?) {
         keepAlive.requestDrainRelease {
-            if (loadEpoch.get() == capturedEpoch) {
-                runCatching { engine.free() }
-                    .onFailure { Log.w(TAG, "TinyASR engine free failed", it) }
+            appScope.launch(Dispatchers.IO) {
+                transcribeMutex.withLock {
+                    // Re-checked UNDER the mutex: a fresh load that won it
+                    // first owns the engine (its epoch increment already
+                    // happened) and its own lifecycle frees it.
+                    if (loadEpoch.get() != capturedEpoch) return@withLock
+                    withNativeMarker(packDirAtCall) {
+                        runCatching { engine.free() }
+                            .onFailure { Log.w(TAG, "TinyASR engine free failed", it) }
+                    }
+                }
             }
         }
     }

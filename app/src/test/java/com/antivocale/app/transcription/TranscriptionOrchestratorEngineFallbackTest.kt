@@ -174,6 +174,11 @@ class TranscriptionOrchestratorEngineFallbackTest : TranscriptionOrchestratorTes
     private class RecordingListener : com.antivocale.app.service.TranscriptionListener {
         val events = mutableListOf<String>()
         var reassignedTo: String? = null
+        /** TASK-1409 close (review point 4): the error-surface flags and
+         * message the set-aside mapping must drive (the notification's
+         * Models action keys on isSetAsideError). */
+        var lastSetAsideError: Boolean? = null
+        var lastErrorMessage: String? = null
         override fun onStatusUpdate(message: String) {}
         override fun onInterimResult(
             contentText: String, bigText: String, subText: String,
@@ -191,7 +196,11 @@ class TranscriptionOrchestratorEngineFallbackTest : TranscriptionOrchestratorTes
             isShareRequest: Boolean, isNoModelError: Boolean, durationMs: Long,
             isMemoryFailure: Boolean, isDecodeError: Boolean, noSpeech: Boolean,
             isDownloadOfferError: Boolean, isSetAsideError: Boolean,
-        ) { events += "error:$taskId:$errorCode" }
+        ) {
+            events += "error:$taskId:$errorCode"
+            lastSetAsideError = isSetAsideError
+            lastErrorMessage = errorMessage
+        }
         override fun onProgress(
             contentText: String, progressPercent: Int, etaText: String,
             durationSeconds: Int, startTimeMillis: Long, queuedCount: Int,
@@ -406,6 +415,83 @@ class TranscriptionOrchestratorEngineFallbackTest : TranscriptionOrchestratorTes
             assertEquals("de", error.language)
             assertTrue("no load may reach the engine (ids=$loadedBackendIds)",
                 loadedBackendIds.isEmpty())
+        } finally {
+            s.cancel()
+        }
+    }
+
+    // ---- TASK-1409 close (review point 1): the saved-path repair never
+    // hands a set-aside pack back the load the deletion created ----
+
+    /** The setActiveBackend shape the close-round heal tests share: every
+     *  dir loads except [failDir], which fails with [error] (the
+     *  TinyAsrPackTest failLoadOn convention, this file's recorders). */
+    private fun failLoadOn(failDir: File, error: TranscriptionException) {
+        coEvery { backendManager.setActiveBackend(any(), any(), any()) } coAnswers {
+            loadedBackendIds += firstArg<String>()
+            val dir = File(File((thirdArg<BackendConfig>() as BackendConfig.TinyAsrConfig)
+                .asrPath).parent).absolutePath
+            if (dir == failDir.absolutePath) {
+                Result.failure(error)
+            } else {
+                loadedDirs += File(dir).name
+                Result.success(Unit)
+            }
+        }
+    }
+
+    @Test
+    fun `the saved-path repair never loads a set-aside pack when nothing else remains`() = runTest {
+        // The emulator two-pack case: en-es-it-pt set aside, zh the corrupt
+        // substitute the saved slot names. The heal deletes zh and the ONLY
+        // remaining installed pack is the quarantined one: the load must
+        // refuse it, never decode on it.
+        val enDir = stageTinyasrPack(filesDir, "en-es-it-pt")
+        TinyAsrPackQuarantine.quarantine(context, enDir.absolutePath)
+        val zhDir = stageTinyasrPack(filesDir, "zh")
+        savedPathFlow.value = zhDir.absolutePath
+        failLoadOn(zhDir, TranscriptionException.CorruptModelFiles("corrupt substitute (test)"))
+
+        val s = scope()
+        try {
+            val result = s.runAudio("heal-aside-only")
+            val error = result.exceptionOrNull()
+            assertTrue("the honest set-aside verdict, got $error",
+                error is TranscriptionException.TinyAsrCrashUnrecoverable)
+            assertEquals("the quarantined pack's dir",
+                enDir.absolutePath,
+                (error as TranscriptionException.TinyAsrCrashUnrecoverable).packDir)
+            assertTrue("no load may reach the set-aside pack (dirs=$loadedDirs)",
+                loadedDirs.isEmpty())
+            assertTrue("the corrupt substitute was removed for the re-download",
+                !zhDir.isDirectory)
+        } finally {
+            s.cancel()
+        }
+    }
+
+    @Test
+    fun `the heal's sibling skips a set-aside pack and lands on a healthy one`() = runTest {
+        // fr-de (saved) corrupt, en-es-it-pt installed but set aside, zh
+        // healthy: the sibling the heal saves and retries must be zh, never
+        // the quarantined catalog-first pack the unfiltered walk returns.
+        val enDir = stageTinyasrPack(filesDir, "en-es-it-pt")
+        TinyAsrPackQuarantine.quarantine(context, enDir.absolutePath)
+        val zhDir = stageTinyasrPack(filesDir, "zh")
+        val frDir = stageTinyasrPack(filesDir, "fr-de")
+        savedPathFlow.value = frDir.absolutePath
+        failLoadOn(frDir, TranscriptionException.CorruptModelFiles("corrupt saved pack (test)"))
+
+        val s = scope()
+        try {
+            val result = s.runAudio("heal-sibling")
+            assertTrue("the note must deliver on the healthy sibling (got ${result.exceptionOrNull()})",
+                result.isSuccess)
+            assertEquals("the heal retried on zh, never the set-aside pack (dirs=$loadedDirs)",
+                listOf("tinyasr-zh"), loadedDirs)
+            assertEquals("the saved slot moved onto the healthy sibling",
+                zhDir.absolutePath, savedPathFlow.value)
+            assertTrue("the set-aside pack stays on disk", enDir.isDirectory)
         } finally {
             s.cancel()
         }
@@ -724,6 +810,52 @@ class TranscriptionOrchestratorEngineFallbackTest : TranscriptionOrchestratorTes
             assertEquals("testo whisper small", result.getOrThrow())
             assertTrue("no group may decode under the loaded pack's default (groups=${gate.groups})",
                 gate.groups.isEmpty())
+        } finally {
+            s.cancel()
+        }
+    }
+
+    @Test
+    fun `a decode-phase set-aside refusal surfaces with the Models action and a clean row`() = runTest {
+        // TASK-1409 close (review point 4): the two-pack emulator case with
+        // NO covering engine: the el substitute decodes, the gate hears
+        // Italian, the only covering pack is set aside. The refusal reaches
+        // the FINAL funnel as PackQuarantined and must surface exactly like
+        // handleLoadFailure's verdict: isSetAsideError true (the Models-tab
+        // action) and the row carrying the localized copy, never the raw
+        // English "Model load failed: ... <path>".
+        val enDir = stageTinyasrPack(filesDir, "en-es-it-pt")
+        TinyAsrPackQuarantine.quarantine(context, enDir.absolutePath)
+        savedPathFlow.value = enDir.absolutePath
+        stageTinyasrPack(filesDir, "el")
+        wirePerIdBackends(texts = mapOf(BuiltInBackendIds.TINYASR to "testo el"))
+        gate.decideAnswer = Result.failure(
+            TranscriptionException.LanguageNotAvailable("it", listOf("el"),
+                belowThresholdVerdict = true))
+        every { preferencesManager.progressiveTranscription } returns flowOf(true)
+        stubPreprocessing(
+            chunks = listOf(FloatArray(1000) { 1f }, FloatArray(1000) { 1f }),
+            totalDurationSeconds = 90.0,
+            isVadSegmented = true,
+        )
+        val rowErrors = mutableListOf<String>()
+        coEvery { logDao.closeAsError(any(), any(), any()) } coAnswers {
+            rowErrors += secondArg<String>()
+            1
+        }
+
+        val s = scope()
+        try {
+            val recording = RecordingListener()
+            s.runAudio("aside-decode", recording)
+            assertTrue("the listener heard the error (events=${recording.events})",
+                recording.events.any { it.startsWith("error:aside-decode") })
+            assertEquals("the notification carries the set-aside action",
+                true, recording.lastSetAsideError)
+            assertTrue("no raw English load-failure prefix on the row (rows=$rowErrors)",
+                rowErrors.none { it.contains("Model load failed") })
+            assertTrue("no pack path on the row (rows=$rowErrors)",
+                rowErrors.none { it.contains(enDir.absolutePath) })
         } finally {
             s.cancel()
         }

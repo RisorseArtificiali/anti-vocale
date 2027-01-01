@@ -65,4 +65,21 @@ class RunHeartbeatTest {
         RunHeartbeat.touch(context, "task-2")
         assertEquals("task-2", RunHeartbeat.read(context)!!.taskId)
     }
+
+    @Test
+    fun `clear removes only the liveness pair, never the decode-identity marker`() {
+        // TASK-1409 close (review point 3): the marker is call-scoped and
+        // self-clearing in each native bracket's finally. A queued task's
+        // end (and its start) must never wipe a LIVE marker of an
+        // in-progress Open Transcribe decode, or the crash the marker
+        // exists to evidence dies unattributed. clear() owns the liveness
+        // pair ONLY.
+        RunHeartbeat.touch(context, "task-1")
+        RunHeartbeat.stampDecodeIdentity(context, "tinyasr", "/pack/dir")
+        RunHeartbeat.clear(context, "task-1")
+        assertNull(RunHeartbeat.read(context))
+        val marker = RunHeartbeat.readDecodeIdentity(context)
+        assertEquals("tinyasr", marker?.decodeBackendId)
+        assertEquals("/pack/dir", marker?.decodePackDir)
+    }
 }

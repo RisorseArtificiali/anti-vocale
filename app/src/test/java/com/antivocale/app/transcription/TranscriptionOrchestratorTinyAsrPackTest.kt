@@ -397,7 +397,12 @@ class TranscriptionOrchestratorTinyAsrPackTest : TranscriptionOrchestratorTestBa
     }
 
     @Test
-    fun `auto - a failed switch returns to the previous pack and decodes its default`() = runTest {
+    fun `auto - a failed below-threshold switch returns to the previous pack and fails honestly`() = runTest {
+        // TASK-1409 close (review point 5): the maintainer retracted the
+        // decode-on-return instruction. A failed switch RESTORES the pack
+        // the run started on (residency only) and the note ends with the
+        // covering pack's typed load error; Italian audio is never decoded
+        // as some other language under a SUCCESS.
         installPack("en-es-it-pt")
         installPack("zh")
         val savedEnDir = File(filesDir, "tinyasr/tinyasr-en-es-it-pt").absolutePath
@@ -411,12 +416,15 @@ class TranscriptionOrchestratorTinyAsrPackTest : TranscriptionOrchestratorTestBa
         val s = scope()
         try {
             val result = s.runAudio()
-            assertTrue("run failed: ${result.exceptionOrNull()}", result.isSuccess)
-            assertEquals("the run returned to the pack that worked",
+            assertTrue("the switch failure must stand, got ${result.exceptionOrNull()}",
+                result.isFailure)
+            assertTrue("the covering pack's typed load error (got ${result.exceptionOrNull()})",
+                result.exceptionOrNull() is TranscriptionException.ModelLoadError)
+            assertEquals("the run still returned to the pack that worked",
                 "tinyasr-en-es-it-pt", loadedDirs.lastOrNull())
-            assertEquals("decoded under the previous pack's deterministic default",
-                listOf("en", "en"), gate.groups)
-            assertEquals("no re-decide after the return (the default answers)", 1, gate.decideCalls)
+            assertTrue("nothing decodes on the returned pack (groups=${gate.groups})",
+                gate.groups.isEmpty())
+            assertEquals("no re-decide after the return", 1, gate.decideCalls)
             io.mockk.coVerify(exactly = 0) {
                 preferencesManager.saveSherpaModelPath("tinyasr", File(filesDir, "tinyasr/tinyasr-zh").absolutePath)
             }
@@ -451,7 +459,10 @@ class TranscriptionOrchestratorTinyAsrPackTest : TranscriptionOrchestratorTestBa
     }
 
     @Test
-    fun `single chunk - a failed below-threshold switch returns to the previous pack and decodes its default`() = runTest {
+    fun `single chunk - a failed below-threshold switch returns to the previous pack and fails honestly`() = runTest {
+        // TASK-1409 close (review point 5): the one-chunk shape follows the
+        // same retracted rule: restore residency, never decode, the typed
+        // load error ends the note.
         installPack("en-es-it-pt")
         installPack("zh")
         val savedEnDir = File(filesDir, "tinyasr/tinyasr-en-es-it-pt").absolutePath
@@ -460,8 +471,9 @@ class TranscriptionOrchestratorTinyAsrPackTest : TranscriptionOrchestratorTestBa
             TranscriptionException.ModelLoadError("switch load failed (test)"))
         // The one-chunk shape: the per-call policy hears zh below
         // threshold on the whole-chunk decode; the covering pack's load
-        // fails. The SAME return the multi-group arms apply must serve the
-        // note (the code-review finding: this arm kept the raw failure).
+        // fails. The SAME return the multi-group arms apply must restore
+        // the pack the run started on (the code-review finding: this arm
+        // kept the raw failure).
         stubPreprocessing(
             chunks = listOf(FloatArray(1000) { 1f }),
             totalDurationSeconds = 6.0,
@@ -474,11 +486,14 @@ class TranscriptionOrchestratorTinyAsrPackTest : TranscriptionOrchestratorTestBa
         val s = scope()
         try {
             val result = s.runAudio()
-            assertTrue("run failed: ${result.exceptionOrNull()}", result.isSuccess)
-            assertEquals("the run returned to the pack that works",
+            assertTrue("the switch failure must stand, got ${result.exceptionOrNull()}",
+                result.isFailure)
+            assertTrue("the covering pack's typed load error (got ${result.exceptionOrNull()})",
+                result.exceptionOrNull() is TranscriptionException.ModelLoadError)
+            assertEquals("the run still returned to the pack that works",
                 "tinyasr-en-es-it-pt", loadedDirs.lastOrNull())
-            assertEquals("the chunk decoded under the previous pack's deterministic default",
-                listOf("en"), gate.groups)
+            assertTrue("nothing decodes on the returned pack (groups=${gate.groups})",
+                gate.groups.isEmpty())
             io.mockk.coVerify(exactly = 0) {
                 preferencesManager.saveSherpaModelPath("tinyasr", File(filesDir, "tinyasr/tinyasr-zh").absolutePath)
             }
@@ -565,15 +580,19 @@ class TranscriptionOrchestratorTinyAsrPackTest : TranscriptionOrchestratorTestBa
         val s = scope()
         try {
             val result = s.runAudio()
-            assertTrue("run failed: ${result.exceptionOrNull()}", result.isSuccess)
+            // TASK-1409 close (review point 5): the return restores the
+            // remembered pack's residency and the note ends with the
+            // corrupt pack's typed verdict; nothing decodes anywhere.
+            assertTrue("the corruption verdict must stand, got ${result.exceptionOrNull()}",
+                result.exceptionOrNull() is TranscriptionException.CorruptModelFiles)
             assertEquals("the run loaded only the remembered pack (its own load and the return's reload)",
                 listOf("tinyasr-fr-de", "tinyasr-fr-de"), loadedDirs)
-            assertEquals("decoded under the remembered pack's deterministic default",
-                listOf("fr", "fr"), gate.groups)
+            assertTrue("nothing decodes on the returned pack (groups=${gate.groups})",
+                gate.groups.isEmpty())
             assertEquals("no re-decide after the return", 1, gate.decideCalls)
             assertTrue("the corrupt pack was removed", !zhDir.isDirectory)
             assertEquals("the saved path still names the user's pack", savedFrDir, tinyasrSavedPath.value)
-            // The row names the pack that actually decoded after the return.
+            // The row names the pack the return restored.
             val names = mutableListOf<String>()
             io.mockk.coVerify(atLeast = 1) { logDao.setModelName(eq("test-pack"), capture(names)) }
             val frTitle = context.variantTitle(
@@ -680,59 +699,6 @@ class TranscriptionOrchestratorTinyAsrPackTest : TranscriptionOrchestratorTestBa
             // flag arms for the entry's next row.
             assertEquals("the slot takeover armed the drift flag",
                 setOf("tinyasr"), driftFlag.get())
-        } finally {
-            s.cancel()
-        }
-    }
-
-    // ---- TASK-1409 B1-fix3 (review rule 5): a blank decode on the
-    // returned-to pack is the language-suspect class ----
-
-    /** The recording gate with a BLANK group decode (the wrong-language
-     *  shape on the returned-to pack). */
-    private class BlankGroupGate : RecordingGate() {
-        override suspend fun transcribeGroup(
-            samples: FloatArray,
-            sampleRate: Int,
-            prompt: String,
-            decidedLanguage: String,
-        ): Result<TranscriptionResult> {
-            groups += decidedLanguage
-            return Result.success(TranscriptionResult(text = "", detectedLanguage = decidedLanguage))
-        }
-    }
-
-    @Test
-    fun `single chunk - a blank decode on the returned-to pack says the language is suspect`() = runTest {
-        installPack("en-es-it-pt")
-        installPack("zh")
-        val savedEnDir = File(filesDir, "tinyasr/tinyasr-en-es-it-pt").absolutePath
-        tinyasrSavedPath.value = savedEnDir
-        failLoadOn(File(filesDir, "tinyasr/tinyasr-zh").absolutePath,
-            TranscriptionException.ModelLoadError("switch load failed (test)"))
-        val blankGate = BlankGroupGate()
-        every { backend.fileLanguageGate } returns blankGate
-        stubPreprocessing(
-            chunks = listOf(FloatArray(1000) { 1f }),
-            totalDurationSeconds = 6.0,
-            isVadSegmented = true,
-        )
-        coEvery { backend.transcribeAudioStreaming(any(), any(), any(), any()) } returns Result.failure(
-            TranscriptionException.LanguageNotAvailable(
-                "zh-Hans", listOf("en", "es", "it", "pt"), belowThresholdVerdict = true))
-
-        val s = scope()
-        try {
-            val result = s.runAudio()
-            // The suspect-language message, NOT the generic
-            // NoTranscriptionProduced (the same early return keeps the
-            // blank off the demotion counter).
-            assertTrue("the blank return must say suspect language, got ${result.exceptionOrNull()}",
-                result.exceptionOrNull() is TranscriptionException.EmptyTranscriptLanguageSuspect)
-            assertEquals("the chunk decoded on the returned-to pack's default",
-                listOf("en"), blankGate.groups)
-            assertEquals("the run returned to the pack that works",
-                "tinyasr-en-es-it-pt", loadedDirs.lastOrNull())
         } finally {
             s.cancel()
         }

@@ -1088,11 +1088,12 @@ class InferenceService : Service(), TranscriptionListener {
                             // finally, AFTER processRequest closed the row, so a
                             // normally-ended run never leaves suspension evidence.
                             val heartbeat = launch {
-                                // TASK-1409 B2: a new task erases the
-                                // previous task's decode identity first
-                                // (touch preserves the keys while ticking);
-                                // the run's own load re-stamps it.
-                                RunHeartbeat.clearDecodeIdentity(applicationContext)
+                                // TASK-1409 close (review point 3): NO
+                                // decode-identity erase at task start; the
+                                // marker is call-scoped and clears itself
+                                // (RunHeartbeat's contract). A wipe here
+                                // could only kill LIVE Open Transcribe
+                                // evidence.
                                 while (isActive) {
                                     // TASK-1409 B2-fix2 (review): the liveness
                                     // pair keys on the CURRENT id, so an

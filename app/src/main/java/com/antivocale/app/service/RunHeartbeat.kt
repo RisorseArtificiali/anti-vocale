@@ -42,16 +42,15 @@ object RunHeartbeat {
 
     /**
      * TASK-1409 B2 (criterion 3): the DECODE identity the run carries
-     * beside the liveness pair. The backend id is stamped on every
-     * successful load (the pack dir beside it for the pack-tracking
-     * engine, null for every other one), so a process death's surviving
-     * evidence names not only THAT a run was in flight but WHICH engine
-     * and pack were about to be executing when it died (the set-aside
-     * decision's input). The null-pack stamp on a non-pack-tracking load
-     * is what keeps a later crash on THAT engine from reading a stale
-     * tinyasr pack dir. Nulls only before the first stamp of the process
-     * and after a clear() (run end, or the cold-start recovery); the
-     * liveness readers ignore both fields.
+     * beside the liveness pair, stamped by the pack-tracking engine's
+     * native-call brackets (stamped before each call group, cleared in
+     * its finally), so a process death's surviving evidence names not
+     * only THAT a native call was executing but WHICH engine and pack it
+     * was executing on (the set-aside decision's input). TASK-1409 close
+     * (review point 3): nulls only before the process's first stamp and
+     * in each native bracket's finally clear (a run's [clear] touches
+     * the liveness pair ONLY, so a live marker survives a queued task's
+     * end); the liveness readers ignore both fields.
      */
     data class Snapshot(
         val taskId: String,
@@ -87,7 +86,10 @@ object RunHeartbeat {
      * leaves the marker naming {engine, pack} and every other death
      * (between calls, on another engine) finds it cleared. The B2
      * load-scoped stamping lived here per successful load and misread
-     * crashes on other engines; call-scoped is the rule.
+     * crashes on other engines; call-scoped is the rule. TASK-1409 close
+     * (review point 2): the deferred engine free at unload/initialize
+     * failure is a native call group too and brackets through the same
+     * wrapper.
      *
      * Below API 30 the marker alone cannot separate an abort from a
      * swipe (ApplicationExitInfo needs R): the cold-start arm there
@@ -110,21 +112,23 @@ object RunHeartbeat {
     }
 
     /**
-     * TASK-1409 B2 (code review round): clears the DECODE identity at task
-     * start, BEFORE the run's own load can stamp it. Without this, a task
-     * that dies natively between its start and its first successful load
-     * inherits the PREVIOUS task's decode identity from [touch]'s key
-     * preservation, and the set-aside arm would quarantine a pack that was
-     * not decoding. The ticker's [touch] writes preserve the keys by
-     * design (they describe the run); this one write erases whatever a
-     * previous task left. Runs once per task, off the tick cadence.
+     * Clears the DECODE identity. TASK-1409 close (review point 3): the
+     * routine caller is [com.antivocale.app.transcription.TinyAsrBackend]'s
+     * native-call wrapper, clearing the marker in each bracket's finally;
+     * the cold-start sweep
+     * ([com.antivocale.app.service.SuspendedRunRecovery]) consumes a
+     * surviving marker the same way. The old task-start caller died with
+     * the call-scoped marker (it could only wipe a LIVE Open Transcribe
+     * decode's evidence). The steady state between call groups is
+     * already clear, so this is the wrapper's own cleanup write.
      */
     fun clearDecodeIdentity(context: Context) {
         runCatching {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             // The steady state is already clear (every bracket's finally
-            // cleared it), so the task-start write is a read-first no-op
-            // guard: no disk write for a marker that is already absent.
+            // cleared it), so this is a read-first no-op guard: no disk
+            // write for a marker that is already absent (a stamp that
+            // failed its own commit leaves nothing to clear either).
             if (!prefs.contains(KEY_DECODE_BACKEND) && !prefs.contains(KEY_DECODE_PACK)) return
             prefs.edit()
                 .remove(KEY_DECODE_BACKEND)
@@ -133,12 +137,23 @@ object RunHeartbeat {
         }.onFailure { Log.w(TAG, "Failed to clear the decode identity", it) }
     }
 
-    /** Clears the heartbeat when the run ended normally; a mismatched task id is left alone. */
+    /**
+     * Clears the heartbeat when the run ended normally; a mismatched task
+     * id is left alone. TASK-1409 close (review point 3): the clear owns
+     * the LIVENESS PAIR ONLY, never the decode-identity keys: the marker
+     * is call-scoped and clears itself in each native bracket's finally,
+     * so the only marker a task-end clear could wipe is a LIVE one
+     * belonging to an in-progress Open Transcribe decode, stranding the
+     * crash it exists to evidence.
+     */
     fun clear(context: Context, taskId: String) {
         runCatching {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             if (prefs.getString(KEY_TASK_ID, null) == taskId) {
-                prefs.edit().clear().apply()
+                prefs.edit()
+                    .remove(KEY_TASK_ID)
+                    .remove(KEY_TIMESTAMP)
+                    .apply()
             }
         }.onFailure { Log.w(TAG, "Failed to clear run heartbeat", it) }
     }
