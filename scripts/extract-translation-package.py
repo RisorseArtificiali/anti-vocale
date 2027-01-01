@@ -65,15 +65,22 @@ def extract() -> tuple[list[list[str]], list[tuple[str, dict[str, str]]], list[s
         if el.tag == "string":
             if el.get("translatable") == "false":
                 continue
-            if len(el) > 0:
-                # Inline markup (b/i/xliff:g) or CDATA: itertext would
-                # silently drop the tags from the hand-off.
+            # Inline markup (annotation tags, b/i/xliff:g) or CDATA:
+            # itertext would silently drop the tags from the hand-off, so
+            # the requirement also rides the row's notes column; the console
+            # warning alone never reaches the translator (review round 1).
+            markup = len(el) > 0
+            if markup:
                 warnings.append(f"{el.get('name')}: inline markup present; "
                                 "the CSV text omits it, keep tags in the translation")
             text = "".join(el.itertext()).strip()
             specs = sorted(set(FORMAT_SPEC.findall(text)))
-            rows.append([el.get("name"), text, string_kind(text),
-                         f"keep verbatim: {specs}" if specs else ""])
+            notes = "; ".join(filter(None, [
+                f"keep verbatim: {specs}" if specs else "",
+                ("keep the inline markup tags in the translation "
+                 "(the text column omits them)") if markup else "",
+            ]))
+            rows.append([el.get("name"), text, string_kind(text), notes])
         elif el.tag == "plurals":
             items = {i.get("quantity"): (i.text or "").strip() for i in el}
             plurals.append((el.get("name"), items))

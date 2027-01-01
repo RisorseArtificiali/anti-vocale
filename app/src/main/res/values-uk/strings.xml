@@ -222,6 +222,8 @@
     <string name="tinyasr_name">TinyASR (%1$d МБ)</string>
     <string name="tinyasr_variant_title">TinyASR · %1$s</string>
     <string name="tinyasr_variant_description">Пакет ~%1$d МБ для %2$s</string>
+    <string name="tinyasr_variant_description_uz">Пакет ~%1$d МБ для %2$s. Навчено у співпраці з kotib.ai (https://kotib.ai/), яка взяла участь у зборі даних і бенчмаркингу</string>
+    <string name="tinyasr_license_attribution">Рушій і пакети моделей: Apache License 2.0. Моделі навчено переважно на датасеті <annotation link="yodas">YODAS v3</annotation> (ESPnet), який поширюється за ліцензією CC BY 3.0.</string>
     <string name="tinyasr_pack_not_installed">TinyASR розпізнав %1$s, але жоден установлений пакет його не покриває. Пакет для %1$s (близько %2$d МБ) можна завантажити на екрані «Моделі».</string>
     <string name="error_action_download_pack">Завантажити пакет</string>
     <string name="tinyasr_description">Малий і швидкий: ~%1$d МБ на пакет, одна група мов на пакет, із мовами, яких немає в інших рушіїв.</string>

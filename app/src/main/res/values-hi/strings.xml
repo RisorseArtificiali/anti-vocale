@@ -187,6 +187,8 @@
     <string name="tinyasr_name">TinyASR (%1$d MB)</string>
     <string name="tinyasr_variant_title">TinyASR · %1$s</string>
     <string name="tinyasr_variant_description">~%1$d MB पैक, %2$s के लिए</string>
+    <string name="tinyasr_variant_description_uz">~%1$d MB पैक, %2$s के लिए। kotib.ai (https://kotib.ai/) के सहयोग से प्रशिक्षित, जिसने डेटासेट संग्रह और बेंचमार्किंग में योगदान दिया</string>
+    <string name="tinyasr_license_attribution">इंजन और मॉडल पैक: Apache License 2.0. मॉडल मुख्य रूप से <annotation link="yodas">YODAS v3</annotation> (ESPnet) पर प्रशिक्षित हैं, जो CC BY 3.0 के तहत वितरित एक डेटासेट है।</string>
     <string name="tinyasr_pack_not_installed">TinyASR ने %1$s सुनी, पर कोई इंस्टॉल पैक उसे कवर नहीं करता। %1$s के लिए एक पैक (लगभग %2$d MB) मॉडल स्क्रीन से डाउनलोड किया जा सकता है</string>
     <string name="error_action_download_pack">पैक डाउनलोड करें</string>
     <string name="tinyasr_description">छोटा और तेज़: प्रति पैक ~%1$dMB, प्रति पैक एक भाषा समूह, उन भाषाओं के साथ जो अन्य इंजन कवर नहीं करते</string>

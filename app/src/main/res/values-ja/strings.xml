@@ -1171,6 +1171,8 @@
     <string name="tinyasr_name">TinyASR（%1$d MB）</string>
     <string name="tinyasr_variant_title">TinyASR · %1$s</string>
     <string name="tinyasr_variant_description">約%1$dMB、%2$s用のパック</string>
+    <string name="tinyasr_variant_description_uz">約%1$dMB、%2$s用のパック。kotib.ai (https://kotib.ai/)との協力により訓練。同社はデータセット収集とベンチマークに貢献</string>
+    <string name="tinyasr_license_attribution">エンジンとモデルパック: Apache License 2.0。モデルは主に<annotation link="yodas">YODAS v3</annotation>（ESPnet）で訓練されており、このデータセットはCC BY 3.0で配布されています。</string>
     <string name="tinyasr_pack_not_installed">TinyASR は %1$s を検出しましたが、インストール済みのパックでは対応していません。%1$s 用のパック（約%2$d MB）はモデル画面からダウンロードできます</string>
     <string name="error_action_download_pack">パックをダウンロード</string>
     <string name="tinyasr_description">小型かつ高速：パックあたり約%1$dMBで、パックごとにひとつの言語グループ。他のエンジンが対応しない言語に対応</string>

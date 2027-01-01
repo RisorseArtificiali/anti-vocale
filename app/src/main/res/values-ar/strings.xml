@@ -188,6 +188,8 @@
     <string name="tinyasr_name">TinyASR (%1$d ميغابايت)</string>
     <string name="tinyasr_variant_title">TinyASR · %1$s</string>
     <string name="tinyasr_variant_description">حزمة بنحو %1$d ميغابايت للغات: %2$s</string>
+    <string name="tinyasr_variant_description_uz">حزمة بنحو %1$d ميغابايت للغات: %2$s. تم التدريب بالتعاون مع kotib.ai (https://kotib.ai/) التي ساهمت في جمع البيانات والقياس المرجعي</string>
+    <string name="tinyasr_license_attribution">المحرك وحزم النماذج: Apache License 2.0. تم تدريب النماذج بشكل أساسي على <annotation link="yodas">YODAS v3</annotation> (ESPnet)، وهي مجموعة بيانات موزعة بموجب CC BY 3.0.</string>
     <string name="tinyasr_pack_not_installed">سمع TinyASR لغة %1$s، لكن لا حزمة مثبتة تغطيها. يمكن تنزيل حزمة للغة %1$s (نحو %2$d ميغابايت) من شاشة الطُرازات</string>
     <string name="error_action_download_pack">تنزيل حزمة</string>
     <string name="tinyasr_description">صغير وسريع: نحو %1$d ميغابايت لكل حزمة، مجموعة لغات واحدة لكل حزمة، بلغات لا تغطيها المحركات الأخرى</string>

@@ -188,6 +188,8 @@
     <string name="tinyasr_name">TinyASR（%1$d MB）</string>
     <string name="tinyasr_variant_title">TinyASR · %1$s</string>
     <string name="tinyasr_variant_description">约%1$dMB，%2$s的语言包</string>
+    <string name="tinyasr_variant_description_uz">约%1$dMB，%2$s的语言包。与kotib.ai (https://kotib.ai/)合作训练，后者为数据集收集和基准测试做出了贡献</string>
+    <string name="tinyasr_license_attribution">引擎与模型包：Apache License 2.0。模型主要在 <annotation link="yodas">YODAS v3</annotation>（ESPnet）上训练，该数据集以 CC BY 3.0 分发。</string>
     <string name="tinyasr_pack_not_installed">TinyASR 听到的是%1$s，但已安装的语言包不支持它。可以在模型页面下载%1$s的语言包（约%2$d MB）</string>
     <string name="error_action_download_pack">下载语言包</string>
     <string name="tinyasr_description">小巧快速：每个语言包约%1$dMB，每个包一组语言，覆盖其他引擎不支持的语言</string>

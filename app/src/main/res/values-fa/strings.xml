@@ -215,6 +215,8 @@
     <string name="tinyasr_name">TinyASR (%1$d مگابایت)</string>
     <string name="tinyasr_variant_title">TinyASR · %1$s</string>
     <string name="tinyasr_variant_description">بسته‌ی حدود %1$d مگابایت برای %2$s</string>
+    <string name="tinyasr_variant_description_uz">بسته‌ی حدود %1$d مگابایت برای %2$s. با همکاری kotib.ai (https://kotib.ai/) آموزش دیده که در گردآوری داده‌ها و بنچمارک مشارکت داشته است</string>
+    <string name="tinyasr_license_attribution">موتور و بسته‌های مدل: Apache License 2.0. مدل‌ها عمدتاً روی <annotation link="yodas">YODAS v3</annotation> (ESPnet) آموزش دیده‌اند، مجموعه‌داده‌ای که با مجوز CC BY 3.0 توزیع می‌شود.</string>
     <string name="tinyasr_pack_not_installed">TinyASR زبان %1$s را شنید، اما هیچ بسته‌ی نصب‌شده آن را پوشش نمی‌دهد. می‌توان بسته‌ای برای %1$s (حدود %2$d مگابایت) از صفحه‌ی مدل‌ها دانلود کرد</string>
     <string name="error_action_download_pack">دانلود بسته</string>
     <string name="tinyasr_description">کوچک و سریع: حدود %1$d مگابایت برای هر بسته، یک گروه زبانی برای هر بسته، با زبان‌هایی که موتورهای دیگر پوشش نمی‌دهند</string>

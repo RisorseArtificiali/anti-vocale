@@ -221,6 +221,8 @@
     <string name="tinyasr_name">TinyASR (%1$d MB)</string>
     <string name="tinyasr_variant_title">TinyASR · %1$s</string>
     <string name="tinyasr_variant_description">~%1$d MB pakket voor %2$s</string>
+    <string name="tinyasr_variant_description_uz">~%1$d MB pakket voor %2$s. Getraind in samenwerking met kotib.ai (https://kotib.ai/), dat bijdroeg aan dataverzameling en benchmarking</string>
+    <string name="tinyasr_license_attribution">Engine en modelpakketten: Apache License 2.0. Modellen getraind op vooral <annotation link="yodas">YODAS v3</annotation> (ESPnet), een onder CC BY 3.0 verspreide dataset.</string>
     <string name="tinyasr_pack_not_installed">TinyASR hoorde %1$s, maar geen geïnstalleerd pakket dekt die taal. Een pakket voor %1$s (circa %2$d MB) kan via het Modellen-scherm worden gedownload.</string>
     <string name="error_action_download_pack">Pakket downloaden</string>
     <string name="tinyasr_description">Klein en snel: ~%1$dMB per pakket, één taalgroep per pakket, met talen die de andere engines niet dekken.</string>

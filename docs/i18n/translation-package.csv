@@ -191,6 +191,8 @@ error_action_download_pack,Download pack,plain,
 tinyasr_description,"Small and fast: ~%1$d MB per pack, one language group per pack, with languages the other engines do not cover.",formatted,keep verbatim: ['%1$d']
 model_info_best_for_tinyasr,"Light and quick: %1$d MB pack, near-instant load, one language per audio",formatted,keep verbatim: ['%1$d']
 model_info_notes_tinyasr,"Quality varies by language; where Parakeet covers a language, it is usually the more accurate choice. Audio in the wrong language comes back empty, so set the language when you know it.",plain,
+tinyasr_license_attribution,"Engine and model packs: Apache License 2.0. Models trained primarily on YODAS v3 (ESPnet), a dataset distributed under CC BY 3.0.",plain,keep the inline markup tags in the translation (the text column omits them)
+tinyasr_variant_description_uz,"~%1$d MB pack for %2$s. Trained in collaboration with kotib.ai (https://kotib.ai/), which contributed to dataset collection and benchmarking",formatted,"keep verbatim: ['%1$d', '%2$s']"
 tinyasr_language_not_available,TinyASR cannot transcribe in %1$s: the installed packs cover %2$s. Pick a covered language or switch engines.,formatted,"keep verbatim: ['%1$s', '%2$s']"
 tinyasr_language_not_available_no_pack,TinyASR cannot transcribe in %1$s: no pack is installed. Download one from the Models screen or switch engines.,formatted,keep verbatim: ['%1$s']
 tinyasr_no_text_check_language,"No text recognized. If the audio is in another language, set it in Settings or switch engines.",plain,

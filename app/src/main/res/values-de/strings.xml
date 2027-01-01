@@ -188,6 +188,8 @@
     <string name="tinyasr_name">TinyASR (%1$d MB)</string>
     <string name="tinyasr_variant_title">TinyASR · %1$s</string>
     <string name="tinyasr_variant_description">~%1$d-MB-Paket für %2$s</string>
+    <string name="tinyasr_variant_description_uz">~%1$d-MB-Paket für %2$s. In Zusammenarbeit mit kotib.ai (https://kotib.ai/) trainiert, das zur Datensammlung und zum Benchmarking beigetragen hat</string>
+    <string name="tinyasr_license_attribution">Engine und Modell-Pakete: Apache License 2.0. Modelle wurden überwiegend auf <annotation link="yodas">YODAS v3</annotation> (ESPnet) trainiert, einem unter CC BY 3.0 vertriebenen Datensatz.</string>
     <string name="tinyasr_pack_not_installed">TinyASR hat %1$s erkannt, aber kein installiertes Paket deckt sie ab. Ein Paket für %1$s (rund %2$d MB) lässt sich im Modellbildschirm herunterladen.</string>
     <string name="error_action_download_pack">Paket herunterladen</string>
     <string name="tinyasr_description">Klein und schnell: ~%1$d MB pro Paket, eine Sprachgruppe pro Paket, mit Sprachen, die die anderen Engines nicht abdecken.</string>

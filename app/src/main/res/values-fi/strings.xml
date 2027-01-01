@@ -196,6 +196,8 @@
     <string name="tinyasr_name">TinyASR (%1$d Mt)</string>
     <string name="tinyasr_variant_title">TinyASR · %1$s</string>
     <string name="tinyasr_variant_description">~%1$d Mt paketti kielille %2$s</string>
+    <string name="tinyasr_variant_description_uz">~%1$d Mt paketti kielille %2$s. Koulutettu yhteistyössä kotib.ai (https://kotib.ai/):n kanssa, joka osallistui aineiston keräämiseen ja vertailumittauksiin</string>
+    <string name="tinyasr_license_attribution">Moottori ja mallipaketit: Apache License 2.0. Mallit on koulutettu pääosin <annotation link="yodas">YODAS v3</annotation>-aineistolla (ESPnet), joka on jaettu CC BY 3.0 -lisenssillä.</string>
     <string name="tinyasr_pack_not_installed">TinyASR kuuli kielen %1$s, mutta yksikään asennettu paketti ei kata sitä. Paketin %1$s kielille (noin %2$d Mt) voi ladata Mallit-näytöstä</string>
     <string name="error_action_download_pack">Lataa paketti</string>
     <string name="tinyasr_description">Pieni ja nopea: ~%1$d Mt per paketti, yksi kieliryhmä per paketti, kielillä joita muut moottorit eivät kata</string>

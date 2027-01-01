@@ -218,6 +218,8 @@
     <string name="tinyasr_name">TinyASR (%1$d MB)</string>
     <string name="tinyasr_variant_title">TinyASR · %1$s</string>
     <string name="tinyasr_variant_description">~%1$d MB paket, %2$s için</string>
+    <string name="tinyasr_variant_description_uz">~%1$d MB paket, %2$s için. kotib.ai (https://kotib.ai/) iş birliğiyle eğitildi; veri toplamaya ve karşılaştırmalara katkı sağladı</string>
+    <string name="tinyasr_license_attribution">Motor ve model paketleri: Apache License 2.0. Modeller ağırlıklı olarak <annotation link="yodas">YODAS v3</annotation> (ESPnet) üzerinde eğitildi; bu veri kümesi CC BY 3.0 ile dağıtılır.</string>
     <string name="tinyasr_pack_not_installed">TinyASR %1$s duydu, ama yüklü hiçbir paket bu dili kapsamıyor. %1$s için bir paket (yaklaşık %2$d MB) Modeller ekranından indirilebilir.</string>
     <string name="error_action_download_pack">Paketi indir</string>
     <string name="tinyasr_description">Küçük ve hızlı: paket başına ~%1$dMB, paket başına bir dil grubu, diğer motorların kapsamadığı dillerle.</string>

@@ -41,6 +41,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.Role
@@ -54,6 +55,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.style.TextDecoration
 import com.antivocale.app.R
 import com.antivocale.app.ui.TestTags
 import com.antivocale.app.ui.DeviceFitSuggestion
@@ -77,6 +81,7 @@ import com.antivocale.app.data.catalog.CatalogEntry
 import com.antivocale.app.data.catalog.CatalogStringKeys
 import com.antivocale.app.ui.components.MetricAwardChip
 import com.antivocale.app.ui.components.VariantMetricLine
+import com.antivocale.app.ui.components.toLinkAnnotatedString
 import com.antivocale.app.data.download.DownloadState
 import com.antivocale.app.service.InferenceService
 import com.antivocale.app.transcription.BuiltInBackendIds
@@ -1844,6 +1849,16 @@ private fun CatalogModelSection(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+                        // TASK-1411 AC3: the TinyASR attribution line (engine
+                        // and packs Apache-2.0; models trained on YODAS v3,
+                        // CC BY 3.0). There is no in-app third-party licences
+                        // page, so the line rides the entry card where the
+                        // packs are offered (maintainer decision 2027-01-01,
+                        // option B); the Settings licences subpage is the
+                        // tracked follow-up (TASK-1421).
+                        if (BuiltInBackendIds.isTinyAsr(entry.id)) {
+                            TinyasrAttributionLine()
+                        }
                         // TASK-1197 follow-up (maintainer, 2026-12-15): the
                         // benchmark sheet that explained the award chips is
                         // gone with the histogram section, so the chips would
@@ -2152,6 +2167,50 @@ private fun CatalogModelSection(
     if (showSpeedComparison) {
         SpeedComparisonDialog(onDismiss = { showSpeedComparison = false })
     }
+}
+
+/** The YODAS v3 dataset card the TinyASR attribution line links to
+ *  (TASK-1411 AC3; the corpus sentence on it is the CC BY 3.0 source). */
+private const val TINYASR_YODAS_DATASET_URL = "https://huggingface.co/datasets/espnet/yodas3"
+
+/** The line's one link destination, keyed by the annotation tag value. */
+private val TINYASR_YODAS_LINKS = mapOf("yodas" to TINYASR_YODAS_DATASET_URL)
+
+/**
+ * TASK-1411 AC3: the attribution line on the TinyASR card. Engine and packs
+ * are Apache-2.0 (the upstream licences name no copyright holder, so the
+ * entry names the project and licence, never an invented owner); the models
+ * were trained primarily on the YODAS v3 corpus (ESPnet), which asks CC BY
+ * 3.0 attribution, so the dataset name links to its card. Every locale
+ * string carries the link range as an <annotation link="yodas"> tag (the
+ * i18n-safe form: translators keep the tag around their own words); a
+ * locale that drops the tag renders the line linkless, which
+ * TinyasrAttributionStringsTest pins at the XML level.
+ */
+@Composable
+private fun TinyasrAttributionLine() {
+    val context = LocalContext.current
+    // LocalResources (not LocalContext resources): composition-local reads
+    // invalidate on configuration changes, so a locale switch re-reads the
+    // spanned text (the LocalContextGetResourceValueCall lint error this
+    // line first shipped with). stringResource is not an option here: it
+    // drops the annotation spans the link is wired onto.
+    val text = LocalResources.current.getText(R.string.tinyasr_license_attribution)
+    // A locale whose translation dropped the annotation tag yields a plain
+    // CharSequence: the converter renders it linkless (its own KDoc
+    // promise), never vanishing.
+    val line = text.toLinkAnnotatedString(
+        urls = TINYASR_YODAS_LINKS,
+        linkStyle = TextLinkStyles(
+            style = SpanStyle(
+                color = MaterialTheme.colorScheme.primary,
+                textDecoration = TextDecoration.Underline)),
+        onLinkClick = { url -> FeedbackHelper.openUrlOrToast(context, url) })
+    Text(
+        text = line,
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 /** TASK-427: verdict to (hint string, color) for the download dialogs; a

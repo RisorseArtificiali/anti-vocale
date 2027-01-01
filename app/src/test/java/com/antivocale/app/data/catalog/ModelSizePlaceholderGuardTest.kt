@@ -125,8 +125,11 @@ class ModelSizePlaceholderGuardTest {
         "tinyasr_description",
         "qwen3_asr_title", "whistle_name", "tinyasr_name",
         // TASK-1409 B1: the per-variant title (langs slot) and the
-        // per-variant description (size + langs).
+        // per-variant description (size + langs). TASK-1411 AC3: the uz
+        // pack carries its own description key (the kotib.ai credit) with
+        // the SAME slot list, so it joins the derivation.
         "tinyasr_variant_title", "tinyasr_variant_description",
+        "tinyasr_variant_description_uz",
     )
 
     private fun sizeOf(entryId: String, variantName: String): Long =

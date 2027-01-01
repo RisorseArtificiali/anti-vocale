@@ -216,6 +216,8 @@
     <string name="tinyasr_name">TinyASR (%1$d מ״ב)</string>
     <string name="tinyasr_variant_title">TinyASR · %1$s</string>
     <string name="tinyasr_variant_description">חבילה של ~%1$d מ״ב עבור %2$s</string>
+    <string name="tinyasr_variant_description_uz">חבילה של ~%1$d מ״ב עבור %2$s. אומן בשיתוף פעולה עם kotib.ai (https://kotib.ai/), שתרמה לאיסוף הנתונים ולמדידות הביצועים</string>
+    <string name="tinyasr_license_attribution">המנוע וחבילות המודלים: Apache License 2.0. המודלים אומנו בעיקר על <annotation link="yodas">YODAS v3</annotation> (ESPnet), מערך נתונים המופץ ברישיון CC BY 3.0.</string>
     <string name="tinyasr_pack_not_installed">TinyASR שמע %1$s, אף חבילה מותקנת אינה תומכת בה. חבילה עבור %1$s (כ־%2$d מ״ב) אפשר להוריד ממסך הדגמים</string>
     <string name="error_action_download_pack">הורדת חבילה</string>
     <string name="tinyasr_description">קטן ומהיר: ~%1$d מ״ב לכל חבילה, קבוצת שפות אחת לכל חבילה, עם שפות ששאר המנועים אינם תומכים בהן</string>

@@ -52,6 +52,9 @@ object CatalogStringKeys {
         "tinyasr_description" to R.string.tinyasr_description,
         "tinyasr_variant_title" to R.string.tinyasr_variant_title,
         "tinyasr_variant_description" to R.string.tinyasr_variant_description,
+        // TASK-1411 AC3: the uz pack alone carries the upstream kotib.ai
+        // credit, so it resolves its own description key.
+        "tinyasr_variant_description_uz" to R.string.tinyasr_variant_description_uz,
         "llm_backend_name" to R.string.llm_backend_name,
         "gemma_advanced_features_description" to R.string.gemma_advanced_features_description,
         "model_title_gemma_4_e2b" to R.string.model_title_gemma_4_e2b,

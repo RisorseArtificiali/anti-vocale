@@ -243,6 +243,16 @@
     <string name="tinyasr_description">Small and fast: ~%1$d MB per pack, one language group per pack, with languages the other engines do not cover.</string>
     <string name="model_info_best_for_tinyasr">Light and quick: %1$d MB pack, near-instant load, one language per audio</string>
     <string name="model_info_notes_tinyasr">Quality varies by language; where Parakeet covers a language, it is usually the more accurate choice. Audio in the wrong language comes back empty, so set the language when you know it.</string>
+    <!-- TASK-1411 AC3: the attribution line on the TinyASR card (engine and
+         packs Apache-2.0; models trained on YODAS v3, CC BY 3.0). The
+         annotation tag carries the dataset-card link across locale word
+         orders; a translation that drops it renders the line linkless, which
+         TinyasrAttributionStringsTest pins. Proper nouns stay untranslated. -->
+    <string name="tinyasr_license_attribution">Engine and model packs: Apache License 2.0. Models trained primarily on <annotation link="yodas">YODAS v3</annotation> (ESPnet), a dataset distributed under CC BY 3.0.</string>
+    <!-- TASK-1411 AC3: the uz pack description keeps the shared shape and
+         appends the exact upstream credit (the model card Attribution
+         section, which names kotib.ai for this one model). -->
+    <string name="tinyasr_variant_description_uz">~%1$d MB pack for %2$s. Trained in collaboration with kotib.ai (https://kotib.ai/), which contributed to dataset collection and benchmarking</string>
     <string name="tinyasr_language_not_available">TinyASR cannot transcribe in %1$s: the installed packs cover %2$s. Pick a covered language or switch engines.</string>
     <string name="tinyasr_language_not_available_no_pack">TinyASR cannot transcribe in %1$s: no pack is installed. Download one from the Models screen or switch engines.</string>
     <string name="tinyasr_no_text_check_language">No text recognized. If the audio is in another language, set it in Settings or switch engines.</string>
