@@ -2,6 +2,7 @@ package com.antivocale.app.transcription
 
 import com.antivocale.app.data.ExternalModelRecord
 import com.antivocale.app.data.ModelFamily
+import com.antivocale.app.util.LanguageTags
 import com.k2fsa.sherpa.onnx.OfflineCanaryModelConfig
 import com.k2fsa.sherpa.onnx.OfflineDolphinModelConfig
 import com.k2fsa.sherpa.onnx.OfflineModelConfig
@@ -197,29 +198,56 @@ sealed interface ModelFamilySupport {
     val languageCapable: Boolean get() = languageVocabulary != DestinationVocabulary.None
 
     /**
-     * TASK-1409 B1-fix2: the record's OWN default language when no pin
-     * resolves (the import-time working language): the family's option
-     * key, then its declared list, then the family's floor. Unvalidated
-     * import metadata by itself: [finalConfigLanguage] is what checks it
-     * against the destination's vocabulary. Default "" (detection).
+     * TASK-1409 B1-fix2, corrected B1-fix4 (review rule 1): the record's
+     * OWN default language when no pin resolves (the import-time working
+     * language): the family's option key; otherwise the record's ONLY
+     * declared language when it declares EXACTLY one; otherwise the
+     * family's floor ("" for whisper: detection; canary builds with a
+     * language, so "en"). NEVER "the first of many": a multi-language
+     * record with no option (whisper-tiny ships 94 alphabetical
+     * languages) detects, it does not force its alphabetically-first
+     * code. A consequence the rule fixes in place: a record declaring
+     * exactly one language BLOCKS every pin onto that language, exactly
+     * like the bundled forced-language variants ([SherpaBackend.forcedLanguage]);
+     * a wrong pin decoding the record's language beats a wrong pin
+     * exiting a strict engine. Unvalidated import metadata by itself:
+     * [finalConfigLanguage] is what checks it against the destination's
+     * vocabulary. Default "" (detection).
      */
     fun languageDefault(record: ExternalModelRecord): String = ""
 
     /**
-     * TASK-1409 B1-fix3 (review rule 4): the FINAL language value this
-     * family's config carries, folded through [languageVocabulary] AND the
-     * record's DECLARED languages, in this order:
+     * TASK-1409 B1-fix4 (review rule 3): [finalConfigLanguage]'s fold with
+     * the applied-pin bit the History row records: the language is the
+     * final config value; the applied bit is true ONLY when the user's pin
+     * drove it (the pin carried into the vocabulary, rule (b), or survived
+     * the no-declared-languages fold) and false when the record's own
+     * default or detection answered, whatever spelling the result carries.
+     */
+    private class LanguageFold(val language: String, val pinApplied: Boolean)
+
+    /**
+     * TASK-1409 B1-fix3 (review rule 4), defaults corrected B1-fix4
+     * (review rule 1): the FINAL language value this family's config
+     * carries, folded through [languageVocabulary] AND the record's
+     * DECLARED languages, in this order:
      * (a) the record declares languages and the pin (with the coercion
      * scale) matches NONE of them: the pin does not apply, the record's own
-     * [languageDefault] (options, then the family's declared-language
-     * ladder) carries, reduced to the vocabulary (else "");
+     * [languageDefault] (the option; else the ONLY declared language when
+     * there is exactly one; else the floor, "" = detection for whisper)
+     * carries, reduced to the vocabulary (else "");
      * (b) the pin matches a declared language: it carries into the
-     * vocabulary with the scale; a code the vocabulary lacks (gsw on the
-     * whisper table) falls back to the record default REDUCED onto the
-     * vocabulary, which may still be detection (a record whose own
-     * default is outside the table has no concrete language to run);
-     * (c) the record declares nothing (or no pin resolved): the vocabulary
-     * alone decides (the pin coerced, else the default, else "").
+     * vocabulary with the scale, as its BASE code on a lenient destination
+     * (sherpa's canary language tokens are two-letter <|xx|> only,
+     * ParseCanaryLang at the pinned source; a regional identity like pt-BR
+     * degrades to en inside the engine); a code a STRICT vocabulary lacks
+     * (gsw on the whisper table) falls back to the record default REDUCED
+     * onto the vocabulary, which may still be detection (a record whose
+     * own default is outside the table has no concrete language to run);
+     * (c) the record declares nothing, or no pin resolved: no pin means
+     * the [languageDefault] reduced onto the vocabulary; a pin the
+     * vocabulary refuses means detection (a strict engine), or the pin's
+     * BASE code (a lenient one).
      * ONE owner: [buildModelConfig], the residency comparison's expected
      * side ([TranscriptionLanguagePolicy.externalConfigLanguage]) and the
      * History row's chip all read this, so the resident engine, the
@@ -229,9 +257,24 @@ sealed interface ModelFamilySupport {
      * engine, and the lenient pin used to pass raw into engines whose
      * config Validate rejects it.
      */
-    fun finalConfigLanguage(record: ExternalModelRecord, languageOverride: String): String {
+    fun finalConfigLanguage(record: ExternalModelRecord, languageOverride: String): String =
+        foldConfigLanguage(record, languageOverride).language
+
+    /**
+     * TASK-1409 B1-fix4 (review rule 3): the final language ONLY when the
+     * user's pin drove the fold; null when the record's own default or
+     * detection answered. The History row records this value or "auto": a
+     * row that ran german-whisper in automatic must not carry a German pin
+     * a later re-run would force over foreign audio.
+     */
+    fun appliedPinLanguage(record: ExternalModelRecord, languageOverride: String): String? =
+        foldConfigLanguage(record, languageOverride).takeIf { it.pinApplied }?.language
+
+    /** [finalConfigLanguage]'s single fold (the two public arms above are
+     * projections of it, so they can never disagree). */
+    private fun foldConfigLanguage(record: ExternalModelRecord, languageOverride: String): LanguageFold {
         val vocabulary = languageVocabulary
-        if (vocabulary is DestinationVocabulary.None) return ""
+        if (vocabulary is DestinationVocabulary.None) return LanguageFold("", false)
 
         fun reduced(value: String): String = when (vocabulary) {
             is DestinationVocabulary.Strict ->
@@ -241,24 +284,39 @@ sealed interface ModelFamilySupport {
 
         val default = languageDefault(record)
         val declared = record.languages
-        if (declared.isEmpty() || languageOverride.isBlank()) {
-            // (c) and the no-pin arm: the vocabulary alone.
-            return reduced(languageOverride.ifBlank { default })
+        if (languageOverride.isBlank()) {
+            // (c) without a pin: the record default through the vocabulary.
+            return LanguageFold(reduced(default), false)
+        }
+        // The strict carry, shared by the (b) and the empty-declared arms:
+        // the pin onto the vocabulary, else the given fallback (detection
+        // for a record that declares nothing, the record default for a
+        // declared-match the table refuses).
+        fun strictCarried(fallback: String): LanguageFold {
+            val carried = (vocabulary as? DestinationVocabulary.Strict)
+                ?.let { TranscriptionLanguagePolicy.coercePin(languageOverride, it.codes) }
+            return if (carried != null) LanguageFold(carried, true) else LanguageFold(fallback, false)
+        }
+        if (declared.isEmpty()) {
+            // (c) with a pin: the vocabulary alone.
+            return when (vocabulary) {
+                is DestinationVocabulary.Strict -> strictCarried("")
+                else -> LanguageFold(LanguageTags.comparisonBase(languageOverride), true)
+            }
         }
         val matched = TranscriptionLanguagePolicy.coercePin(languageOverride, declared.toSet())
         return when {
             // (b) the pin matches a declared language: carry IT into the
-            // vocabulary with the scale (pt over [en, pt-BR] answers pt);
+            // vocabulary with the scale (pt over [en, pt-BR] answers pt;
+            // B1-fix4 rule 2: a lenient destination carries the BASE code);
             // a strict vocabulary that still refuses it (gsw on whisper)
             // falls back to the record default, not to detection.
             matched != null -> when (vocabulary) {
-                is DestinationVocabulary.Strict ->
-                    TranscriptionLanguagePolicy.coercePin(languageOverride, vocabulary.codes)
-                        ?: reduced(default)
-                else -> matched
+                is DestinationVocabulary.Strict -> strictCarried(reduced(default))
+                else -> LanguageFold(LanguageTags.comparisonBase(matched), true)
             }
             // (a) the pin does not apply.
-            else -> reduced(default)
+            else -> LanguageFold(reduced(default), false)
         }
     }
 
@@ -588,11 +646,12 @@ object TransducerSupport : ModelFamilySupport {
  * transducer encoder, because NeMo transducer encoders also carry model_type as
  * a key (key-presence, not value).
  *
- * Language: [options]["whisper.language"], falling back to [languages][0], then
- * "" (auto), ALL validated against the strict whisper table by
- * [finalConfigLanguage] (the desktop spike's "no language validation" claim
- * died on the pinned source: the greedy decoder exits the process on a
- * lang2id miss).
+ * Language: [options]["whisper.language"], falling back to the record's ONLY
+ * declared language when it declares exactly one, then "" (auto), ALL
+ * validated against the strict whisper table by [finalConfigLanguage] (the
+ * desktop spike's "no language validation" claim died on the pinned source:
+ * the greedy decoder exits the process on a lang2id miss; B1-fix4 rule 1: a
+ * many-language record with no option detects, never "the first of many").
  * Task: [options]["whisper.task"] defaulting to "transcribe".
  * tailPaddings stays at the sherpa default (-1).
  *
@@ -622,7 +681,7 @@ object WhisperSupport : ModelFamilySupport {
 
     override fun languageDefault(record: ExternalModelRecord): String =
         record.options[ModelFamilySupport.OPTION_WHISPER_LANGUAGE]
-            ?: record.languages.firstOrNull()
+            ?: record.languages.singleOrNull()
             ?: ""
 
     override fun requiredRoles(): List<String> = listOf(
@@ -819,10 +878,13 @@ object CtcSupport : ModelFamilySupport {
  * pool means the wrong family was picked, and returning null surfaces that at
  * import time instead of as a runtime exit(255).
  *
- * Language: [options]["sensevoice.language"], defaulting to "" (the
- * auto-detect sentinel; the pinned source's Validate REJECTS any non-empty
- * code outside {auto, zh, en, ja, ko, yue}, the strict
- * [DestinationVocabulary.Strict] fold over [Language.SENSE_VOICE]).
+ * Language: [options]["sensevoice.language"], defaulting to the record's
+ * ONLY declared language when it declares exactly one (B1-fix4 rule 1, the
+ * shared ladder), else "" (the auto-detect sentinel; the pinned source's
+ * Validate REJECTS any non-empty code outside {auto, zh, en, ja, ko, yue},
+ * the strict [DestinationVocabulary.Strict] fold over
+ * [Language.SENSE_VOICE], so a single declared language the set refuses
+ * still detects).
  * ITN: [options]["sensevoice.itn"] where "true"/"1" enable inverse text
  * normalization and anything else (including absent) leaves it off.
  *
@@ -852,7 +914,9 @@ object SenseVoiceSupport : ModelFamilySupport {
         DestinationVocabulary.Strict(Language.SENSE_VOICE)
 
     override fun languageDefault(record: ExternalModelRecord): String =
-        record.options[ModelFamilySupport.OPTION_SENSEVOICE_LANGUAGE] ?: ""
+        record.options[ModelFamilySupport.OPTION_SENSEVOICE_LANGUAGE]
+            ?: record.languages.singleOrNull()
+            ?: ""
 
     override fun requiredRoles(): List<String> = listOf(CANONICAL_MODEL, SherpaBackend.CANONICAL_TOKENS)
 
@@ -900,9 +964,13 @@ object SenseVoiceSupport : ModelFamilySupport {
  *
  * Language conditioning: the recognizer is BUILT with one srcLang/tgtLang pair
  * (sherpa performs no auto-detection for canary), so the working language is
- * chosen at import time: [options]["canary.language"], falling back to
- * [languages][0], then "en". srcLang == tgtLang (transcription, not
- * translation; the sherpa canary config fills both from the same value).
+ * chosen at import time: [options]["canary.language"], falling back to the
+ * record's ONLY declared language when it declares exactly one, then "en".
+ * srcLang == tgtLang (transcription, not translation; the sherpa canary
+ * config fills both from the same value). A carried pin travels as its BASE
+ * code (B1-fix4 rule 2): sherpa's canary language tokens are two-letter
+ * <|xx|> only (ParseCanaryLang), so a regional spelling like pt-BR would
+ * fall back to en inside the engine.
  *
  * Chunking: canary decodes degenerate beyond ~10s and, unlike whisper, emits
  * EMPTY transcripts for chunks that start mid-speech (measured on desktop:
@@ -931,10 +999,12 @@ object CanarySupport : ModelFamilySupport {
      */
     override val languageVocabulary: DestinationVocabulary = DestinationVocabulary.Lenient
 
-    /** The recognizer's floor: canary is BUILT with a working language. */
+    /** The recognizer's floor: canary is BUILT with a working language.
+     *  B1-fix4 (review rule 1): the option, else the record's ONLY
+     *  declared language, else "en" (never the first of many). */
     override fun languageDefault(record: ExternalModelRecord): String =
         record.options[ModelFamilySupport.OPTION_CANARY_LANGUAGE]
-            ?: record.languages.firstOrNull()
+            ?: record.languages.singleOrNull()
             ?: "en"
 
     override val featureDim: Int = 128

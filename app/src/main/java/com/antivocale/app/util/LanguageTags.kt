@@ -49,8 +49,9 @@ object LanguageTags {
      * TASK-1409 B1-fix2 (review rule 1, the cheap region/script tier): the
      * subtags a tag carries past its primary, lowercased, hyphen and
      * underscore both split ("zh-Hans-TW" -> [hans, tw], "sr_latn" ->
-     * [latn]); the primary rides along so the Norwegian pair can name its
-     * written form by the primary alone ("nn" IS Nynorsk).
+     * [latn]); the primary rides along only so [writtenForm] can recognize
+     * and skip it (its by-primary markers come from the pair table, not
+     * from this set).
      */
     private fun variantSubtags(tag: String): Set<String> =
         tag.trim().lowercase().split('-', '_').toSet()
@@ -75,10 +76,42 @@ object LanguageTags {
         "latn" to "latn",
     )
 
+    /**
+     * The WRITTEN-FORM markers a tag carries, for BOTH sides of
+     * [variantAffinity] (B1-fix4, review rule 8): the pair table over the
+     * non-primary subtags, PLUS the primary itself when it IS a written
+     * form ("nn" IS Nynorsk and "nb" IS Bokmal under the "no" macro the
+     * comparison base folds them into, and the table owns those spellings
+     * once; the bare "no" macro primary carries no marker, so it never
+     * claims either written form).
+     */
+    private fun writtenForm(tag: String): Set<String> {
+        val primary = primarySubtag(tag)
+        val markers = mutableSetOf<String>()
+        variantAffinityPairs[primary]?.let { markers += it }
+        for (s in variantSubtags(tag)) {
+            if (s == primary) continue
+            variantAffinityPairs[s]?.let { markers += it }
+        }
+        return markers
+    }
+
+    /**
+     * B1-fix4 (review rule 8): the affinity reads the written-form markers
+     * of BOTH sides. The old ladder matched only when the OFFERED side
+     * spelled the variant past its primary, so a pin "nn-NO" against the
+     * whisper table's bare "nn" (which sits beside "no" in the same
+     * vocabulary) fell through to the base-literal tier and picked Bokmal;
+     * the primary "nn"/"nb" markers close that hole. The pin side is
+     * computed first (loop-invariant for the coercion scan, empty for the
+     * common bare pin, and an empty pin side can never intersect), and the
+     * offered side must still carry a marker of its own (a bare, form-less
+     * offer like "no" never claims a written form).
+     */
     fun variantAffinity(pin: String, offered: String): Boolean {
         if (!sameLanguage(pin, offered)) return false
-        val offeredSubtags = variantSubtags(offered) - comparisonBase(offered)
-        if (offeredSubtags.isEmpty()) return false
-        return variantSubtags(pin).any { p -> variantAffinityPairs[p] in offeredSubtags }
+        val pinMarkers = writtenForm(pin)
+        if (pinMarkers.isEmpty()) return false
+        return writtenForm(offered).any { it in pinMarkers }
     }
 }

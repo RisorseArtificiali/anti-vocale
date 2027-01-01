@@ -62,6 +62,31 @@ class DownloadedModelIntegrityTest {
     }
 
     @Test
+    fun `an IO failure reading the head is unreadable not truncation`() {
+        // TASK-1409 B1-fix4 (review rule 6): an IOException while reading the
+        // 8-byte head is a TRANSIENT read failure (EIO, fd exhaustion), not
+        // a corruption verdict: the finding must carry unreadable=true so no
+        // downstream heal deletes a healthy 40 MB pack over it. The sha
+        // branch of ModelDirIntegrity has always split this way; the head
+        // branch used to fold the IO error into "truncated".
+        val dir = tmp.newFolder()
+        val f = File(dir, "encoder.int8.onnx")
+        // Past the size floor with a healthy-looking head: only the READ
+        // fails.
+        onnx("encoder.int8.onnx").copyTo(f)
+        assertTrue("fixture could not remove read permission", f.setReadable(false))
+
+        val findings = DownloadedModelIntegrity.validate(dir)
+        assertEquals(1, findings.size)
+        assertTrue("the finding must name the head, got '${findings[0].reason}'",
+            findings[0].reason.contains("head"))
+        assertTrue("an IO failure is unreadable, never corruption", findings[0].unreadable)
+
+        // Restore so TemporaryFolder's cleanup stays free to delete.
+        f.setReadable(true)
+    }
+
+    @Test
     fun `stub token file is flagged`() {
         val dir = tmp.newFolder()
         onnx("encoder.int8.onnx").copyTo(File(dir, "encoder.int8.onnx"))

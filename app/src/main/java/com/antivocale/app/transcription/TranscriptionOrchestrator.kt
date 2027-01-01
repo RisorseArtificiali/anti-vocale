@@ -1315,12 +1315,26 @@ class TranscriptionOrchestrator @Inject constructor(
                             // mid-transcript, the TASK-545 misattribution class
                             // completedSessionFromStore freezes against).
                             reEnsureBackend = {
+                                // B1-fix4 (review rule 5): the heal reloads
+                                // the pack the SESSION runs on NOW. The
+                                // frozen val captured at dispatch names the
+                                // pack the stint STARTED on; a mid-stint
+                                // language switch has since moved the run
+                                // (and the resident engine) onto another
+                                // pack, and rewinding to the frozen one
+                                // killed every later chunk. The RESIDENT
+                                // engine is the in-memory authority (the
+                                // rememberedTinyAsrPackDir convention),
+                                // read only when it still IS this run's
+                                // backend; the frozen pack stays the
+                                // fallback when nothing resident answers.
+                                val resident = backendManager.getActiveBackend()
+                                val currentPack = resident
+                                    ?.takeIf { it.id == runBackendId }
+                                    ?.getModelPath()?.takeIf { it.isNotBlank() }
                                 ensureBackendLoaded(context, runBackendId, languageOverride,
                                     onSiblingSwitch = { runCatching { logDao.setSwitchedToSibling(taskId) } },
-                                    // B1-fix3 rule 6: a resumed stint's heal
-                                    // reloads the FROZEN pack, not whatever
-                                    // the saved path names by then.
-                                    tinyasrPackDir = tinyasrPackDir)
+                                    tinyasrPackDir = currentPack ?: tinyasrPackDir)
                             },
                             // TASK-1037: the session identity (fresh or resumed)
                             // rides to the pipeline with the dispatch-time prefix
@@ -3237,7 +3251,13 @@ class TranscriptionOrchestrator @Inject constructor(
         }
         Log.i(TAG, "TinyASR language ${refusal.language} sits in another installed pack; switching")
         return loadTinyAsrBackend(
-            context, languageOverride = null, onSiblingSwitch = onRowSwitch,
+            // B1-fix4 (review rule 4): "" like the failed switch's return,
+            // never null: null re-reads the GLOBAL preference, and a
+            // concrete pin there became the covering pack's IDENTITY (the
+            // load then refused naming the wrong language, or decoded the
+            // wrong one) while the decode re-hears through the per-call
+            // policy anyway.
+            context, languageOverride = "", onSiblingSwitch = onRowSwitch,
             // The resolution already proved the language servable; the
             // dir is handed down so the load resolves nothing again.
             pinRefusal = null, resolvedPackDir = resolved.dir,
@@ -3412,14 +3432,15 @@ class TranscriptionOrchestrator @Inject constructor(
      * heal: remove the corrupt/missing pack and answer the load's own
      * verdict, with NO sibling retry (the rule 5 text: the repair never
      * picks a brother during a change for language). The saved path moves
-     * ONLY when it names the removed dir itself (clearing a dangling
-     * preference is deletion hygiene, not a takeover; another installed
-     * pack is never persisted here). When the removed pack was the LAST
-     * one, the entry goes not-installed and the same share-surface
-     * retirement healModelDir applies fires (the alias must not stay
-     * selectable). The twin-check/delete head is deliberately the second
-     * copy of healModelDir's (a third lives in loadCohereBackend): the
-     * tails differ by rule, and unifying them would parameterize the
+     * ONLY when it names the removed dir itself: B1-fix4 (review rule 7)
+     * it falls onto the resolver's next installed pack (a dangling slot
+     * while siblings exist was the defect) and the takeover ARMS the
+     * TASK-1358 drift tell, cleared only when the removed one was the
+     * LAST. Then the entry goes not-installed and the same
+     * share-surface retirement healModelDir applies fires (the alias must
+     * not stay selectable). The twin-check/delete head is deliberately the
+     * second copy of healModelDir's (a third lives in loadCohereBackend):
+     * the tails differ by rule, and unifying them would parameterize the
      * sibling takeover this arm exists to refuse.
      */
     private suspend fun loadWithLanguageSwitchHeal(
@@ -3449,7 +3470,23 @@ class TranscriptionOrchestrator @Inject constructor(
             File(savedDir).absolutePath == File(resolvedPath).absolutePath
         val remaining = manager.resolveActiveModelPath(context)
         if (savedNamedRemoved) {
-            descriptor.clearModelPath(preferencesManager)
+            // B1-fix4 (review rule 7): the saved slot does not stay empty
+            // while other packs are installed: it falls back to the next
+            // installed one (catalog order, the resolver's own answer),
+            // exactly like a fresh install's first resolution; only a
+            // last-pack removal clears it. The takeover is TOLD (code
+            // review F3): the slot now names a pack the user never chose,
+            // so the TASK-1358 one-shot drift flag arms and the entry's
+            // next row says so (the run itself failed; a stamp would have
+            // no row to land on).
+            if (remaining != null) {
+                descriptor.saveModelPath(preferencesManager, remaining)
+                BundledCatalog.byId(descriptor.backendId)?.let { entry ->
+                    armOrFlagAutoResolutionDrift(entry, descriptor.backendId, savedDir, remaining, null)
+                }
+            } else {
+                descriptor.clearModelPath(preferencesManager)
+            }
         }
         if (remaining == null) {
             // The entry just went not-installed: the same retirement
@@ -9230,9 +9267,14 @@ class TranscriptionOrchestrator @Inject constructor(
             if (record == null ||
                 !TranscriptionLanguagePolicy.conditionsOnLanguage(record)
             ) return TranscriptionLanguagePolicy.PREF_AUTO
+            // TASK-1409 B1-fix4 (review rule 3): the row records the pin
+            // only when the user's pin was APPLIED (final value = pin
+            // reduced); when the fold answered the record's own default or
+            // detection, the row says auto (the old fold answered the
+            // default's spelling, and the "Identify speakers" re-run forced
+            // the record's language over foreign audio).
             return resolveRawPin(context, languageOverride)?.let { raw ->
-                TranscriptionLanguagePolicy.externalConfigLanguage(record, raw)
-                    .takeIf { it.isNotBlank() }
+                TranscriptionLanguagePolicy.externalAppliedPinLanguage(record, raw)
             } ?: TranscriptionLanguagePolicy.PREF_AUTO
         }
         if (backendIgnoresLanguage(backendId)) return TranscriptionLanguagePolicy.PREF_AUTO
@@ -9252,14 +9294,18 @@ class TranscriptionOrchestrator @Inject constructor(
             ?: TranscriptionLanguagePolicy.PREF_AUTO
     }
 
-    /** The sentinels resolved to the concrete pin; null = "auto" (no pin). */
+    /** The sentinels resolved to the concrete pin; null = "auto" (no pin).
+     *  TASK-1409 B1-fix4 (review rule 3): "auto", "system" and blank ALL
+     *  mean no pin (the policy's own [TranscriptionLanguagePolicy.isAutoDetect]
+     *  sentinel set; "auto" used to leak through as a concrete code and
+     *  the fold answered the record default for it). */
     private suspend fun resolveRawPin(
         context: Context,
         languageOverride: String?,
     ): String? {
         val pref = languageOverride ?: preferencesManager.transcriptionLanguage.first()
         return when {
-            pref.isBlank() || pref == TranscriptionLanguagePolicy.PREF_SYSTEM -> null
+            TranscriptionLanguagePolicy.isAutoDetect(pref) -> null
             pref == TranscriptionLanguagePolicy.PREF_PHONE ->
                 com.antivocale.app.util.LocaleManager.phoneLanguage(context)
             else -> pref

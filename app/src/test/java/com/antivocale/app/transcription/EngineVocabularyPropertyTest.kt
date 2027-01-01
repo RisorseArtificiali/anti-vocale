@@ -118,17 +118,26 @@ class EngineVocabularyPropertyTest {
 
     /** The rule-4 lenient fold, spelled out for the ASSERTION with plain
      *  string arithmetic (never the production matcher): the first
-     *  DECLARED code the pin names (same code or a regional spelling),
-     *  else the record's own default. */
+     *  DECLARED code the pin names (same code or a regional spelling)
+     *  reduced to its BASE (sherpa's canary tokens are two-letter
+     *  <|xx|> only, ParseCanaryLangToken at 4d40f91e), else the record's
+     *  own default (the option, else the single declared language, else
+     *  the recognizer's en floor). */
     private fun canaryFold(declared: List<String>, options: Map<String, String>, pin: String): String {
-        val default = options["canary.language"] ?: declared.firstOrNull() ?: "en"
-        if (declared.isEmpty()) return pin.ifBlank { default }
+        val default = options["canary.language"] ?: declared.singleOrNull() ?: "en"
+        // The BASE reduction rides the SHARED comparisonBase normalization
+        // (not a re-spelled substring): the mirror cannot diverge from
+        // production on aliases and underscores.
+        fun base(code: String) = com.antivocale.app.util.LanguageTags.comparisonBase(code)
+        // A record declaring NOTHING carries the pin as its BASE code too
+        // (the same two-letter <|xx|> rule).
+        if (declared.isEmpty()) return pin.trim().ifBlank { default }.let(::base)
         val p = pin.trim().lowercase()
         if (p.isEmpty()) return default
         return declared.firstOrNull { d ->
             val dl = d.lowercase()
             dl == p || dl.startsWith("$p-") || p.startsWith("$dl-")
-        } ?: default
+        }?.let(::base) ?: default
     }
 
     // ---- The pin corpus: TinyASR's codes plus the review's stressors ----
@@ -165,6 +174,11 @@ class EngineVocabularyPropertyTest {
             record(ModelFamily.SENSE_VOICE, listOf("zh", "en")), "it"))
         assertEquals("zh", TranscriptionLanguagePolicy.externalConfigLanguage(
             record(ModelFamily.SENSE_VOICE, listOf("zh", "en")), "zh"))
+        // B1-fix4 rule 1's shared ladder (code review F5): a single declared
+        // in-set language with no option IS the record's default, exactly
+        // like whisper and canary; the shipped record (5 languages) detects.
+        assertEquals("ja", TranscriptionLanguagePolicy.externalConfigLanguage(
+            record(ModelFamily.SENSE_VOICE, listOf("ja")), TranscriptionLanguagePolicy.PREF_AUTO))
     }
 
     @Test
@@ -178,6 +192,14 @@ class EngineVocabularyPropertyTest {
         // A regional pin reduces onto the base the table knows.
         assertEquals("de", TranscriptionLanguagePolicy.externalConfigLanguage(
             record(ModelFamily.WHISPER, listOf("en", "de")), "de-CH"))
+        // B1-fix4 (review rule 2): a lenient destination carries the BASE
+        // code, never the declared regional spelling (sherpa's canary
+        // tokens are two-letter <|xx|> only, ParseCanaryLangToken at
+        // 4d40f91e; a pt-BR identity degrades to en inside the engine).
+        assertEquals("pt", TranscriptionLanguagePolicy.externalConfigLanguage(
+            record(ModelFamily.CANARY, listOf("en", "pt-BR")), "pt"))
+        assertEquals("pt", TranscriptionLanguagePolicy.externalConfigLanguage(
+            record(ModelFamily.CANARY, listOf("en", "pt-BR")), "pt-BR"))
     }
 
     @Test
@@ -246,6 +268,77 @@ class EngineVocabularyPropertyTest {
         // (Bokmal nb reduces to no).
         assertEquals("nn", TranscriptionLanguagePolicy.externalConfigLanguage(whisper, "nn"))
         assertEquals("no", TranscriptionLanguagePolicy.externalConfigLanguage(whisper, "nb"))
+        // B1-fix4 (review rule 8): the carrying spellings answer nn too, not
+        // the macro no the base-literal tier used to pick while the table
+        // offers BOTH codes.
+        assertEquals("nn", TranscriptionLanguagePolicy.externalConfigLanguage(whisper, "nn-NO"))
+        assertEquals("nn", TranscriptionLanguagePolicy.externalConfigLanguage(whisper, "no-Nynorsk"))
+        // The Bokmal pair keeps its side of the split.
+        assertEquals("no", TranscriptionLanguagePolicy.externalConfigLanguage(whisper, "nb-NO"))
+        assertEquals("no", TranscriptionLanguagePolicy.externalConfigLanguage(whisper, "no-Bokmål"))
+    }
+
+    // ---- B1-fix4 (review rule 1): the LITERAL shipped-voice x pin table ----
+
+    /** The review's 14-pin corpus. */
+    private val tablePins = listOf(
+        TranscriptionLanguagePolicy.PREF_AUTO,
+        TranscriptionLanguagePolicy.PREF_SYSTEM,
+        "",
+        "it", "en", "de", "gsw", "de-CH",
+        "pt", "pt-BR", "zh-Hans", "zh-TW", "nb", "mt")
+
+    /** Every pin of the corpus answers [code]. */
+    private fun allPins(code: String): Map<String, String> =
+        tablePins.associateWith { code }
+
+    @Test
+    fun `every shipped voice answers the literal pin table`() {
+        // LITERAL expectations, read off the review's rule 1 against the REAL
+        // shipped records (never a fixture: the swiss-german list IS the
+        // catalog's, and whisper-tiny's 94 alphabetical languages have no
+        // explicit option, so their default is detection, not "af").
+        val expected: Map<String, Map<String, String>> = mapOf(
+            "whisper-tiny.json" to mapOf(
+                TranscriptionLanguagePolicy.PREF_AUTO to "",
+                TranscriptionLanguagePolicy.PREF_SYSTEM to "",
+                "" to "",
+                "it" to "it", "en" to "en", "de" to "de",
+                "gsw" to "", "de-CH" to "de",
+                "pt" to "pt", "pt-BR" to "pt",
+                "zh-Hans" to "zh", "zh-TW" to "zh",
+                "nb" to "no", "mt" to ""),
+            "swiss-german.json" to allPins("de"),
+            "german-whisper.json" to allPins("de"),
+            "arabic.json" to allPins("ar"),
+            "portuguese.json" to allPins("pt"),
+            "turkish.json" to allPins("tr"),
+            "hebrew.json" to allPins("he"),
+            "finnish.json" to allPins("fi"),
+            "french.json" to allPins("fr"),
+            "sensevoice.json" to mapOf(
+                TranscriptionLanguagePolicy.PREF_AUTO to "",
+                TranscriptionLanguagePolicy.PREF_SYSTEM to "",
+                "" to "",
+                "it" to "", "en" to "en", "de" to "", "gsw" to "", "de-CH" to "",
+                "pt" to "", "pt-BR" to "", "zh-Hans" to "zh", "zh-TW" to "zh",
+                "nb" to "", "mt" to ""),
+            "canary-english.json" to allPins("en"),
+            "canary-french.json" to allPins("fr"),
+            "canary-german.json" to allPins("de"),
+            "canary-spanish.json" to allPins("es"),
+            "finnish-canary-1b.json" to allPins("fi"),
+            "dutch.json" to allPins("nl"),
+        )
+        val catalogDir = RepoFiles.resolve("src/main/assets/external-catalog")
+        for ((fileName, rows) in expected) {
+            val entry = ExternalModelEntryJson.parse(File(catalogDir, fileName).readText())
+            val shipped = record(entry.family, entry.languages, entry.options)
+            for ((pin, want) in rows) {
+                assertEquals("$fileName pin='$pin'",
+                    want, TranscriptionLanguagePolicy.externalConfigLanguage(shipped, pin))
+            }
+        }
     }
 
     // ---- The shipped catalog's own tables equal the literal sources ----
@@ -263,7 +356,7 @@ class EngineVocabularyPropertyTest {
     // the rule-4 fold): every SHIPPED surface times every pin ----
 
     @Test
-    fun `every bundled passLanguage variant resolves every pin into its own languages`() {
+    fun `every bundled passLanguage variant resolves every pin into the LITERAL sherpa table`() {
         val entries = bundledCatalogEntriesForTest().filter { it.flags.passLanguage }
         assertTrue("the property needs the passLanguage entries", entries.isNotEmpty())
         for (entry in entries) {
@@ -274,19 +367,22 @@ class EngineVocabularyPropertyTest {
             for (variant in entry.variants) {
                 val known = entry.languagesFor(variant).toSet()
                 if (known.isEmpty()) continue
+                // B1-fix4 (review rule 9): assert against the LITERAL source
+                // table, never the variant set the resolution was just
+                // coerced into (that membership cannot fail).
                 for (pin in pins) {
                     val value = TranscriptionLanguagePolicy.resolveForEntry(
                         entry, pin, knownLanguages = known)
                     assertTrue(
-                        "${entry.id}/${variant.name} pin=$pin left the variant: '$value'",
-                        value.isEmpty() || value in known)
+                        "${entry.id}/${variant.name} pin=$pin left sherpa's kLanguageCodes: '$value'",
+                        value.isEmpty() || value in sherpaWhisperCodes)
                 }
             }
         }
     }
 
     @Test
-    fun `every tinyasr pack answers every pin with coverage or a typed refusal`() {
+    fun `every tinyasr pack answers every pin with a pack code or a refusal naming the pin`() {
         val entry = bundledCatalogEntriesForTest().first { it.id == BuiltInBackendIds.TINYASR }
         for (variant in entry.variants) {
             val pack = entry.languagesFor(variant)
@@ -296,12 +392,18 @@ class EngineVocabularyPropertyTest {
                     detectedEveryLanguage = null, detectedAmongInstalled = null,
                     installedLanguages = pack)
                 when (used) {
+                    // The pack list is the INPUT here (literal fixture data),
+                    // so the invariant is real: a used code must be servable.
                     is TinyAsrLanguageChoice.Decision.Use -> assertTrue(
                         "${variant.name} pin=$pin chose an outside code: ${used.language}",
                         used.language in pack)
-                    is TinyAsrLanguageChoice.Decision.NotAvailable -> assertTrue(
-                        "${variant.name} pin=$pin is covered but was refused",
-                        !TinyAsrLanguageChoice.isCovered(pin, pack))
+                    // B1-fix4 (review rule 9): the old branch asserted
+                    // non-coverage through isCovered, the same engineCodeFor
+                    // the chooser walks (circular); the honest observable is
+                    // the refusal NAMING the pin it refuses.
+                    is TinyAsrLanguageChoice.Decision.NotAvailable -> assertEquals(
+                        "${variant.name} pin=$pin refusal must name the pin",
+                        pin.trim(), used.language)
                 }
             }
         }

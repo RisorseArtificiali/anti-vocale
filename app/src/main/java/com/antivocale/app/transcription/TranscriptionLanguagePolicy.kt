@@ -24,8 +24,11 @@ sealed interface DestinationVocabulary {
 
     /**
      * The engine only LOGS and degrades on an unknown code (sherpa's
-     * canary falls back to "en", sense-voice to language id 0): the pin
-     * passes through as spelled, and the record's own defaults stand.
+     * canary falls back to "en"): a pin that matches a declared language
+     * carries as its BASE code (the canary language tokens are two-letter
+     * <|xx|> only, ParseCanaryLang at the pinned source; a regional
+     * spelling degrades to en inside the engine), and the record's own
+     * defaults stand otherwise.
      */
     data object Lenient : DestinationVocabulary
 
@@ -77,8 +80,13 @@ object TranscriptionLanguagePolicy {
      */
     const val PREF_PHONE = "phone"
 
-    /** Both sentinels and a blank legacy value mean "no pin" (model-side detection). */
-    private fun isAutoDetect(preference: String): Boolean =
+    /**
+     * Both sentinels and a blank legacy value mean "no pin" (model-side
+     * detection). The ONE owner of the sentinel set (B1-fix4: the
+     * orchestrator's raw-pin resolution rides it too, so a future sentinel
+     * cannot leave a re-spelled copy behind).
+     */
+    internal fun isAutoDetect(preference: String): Boolean =
         preference == PREF_AUTO || preference == PREF_SYSTEM || preference.isBlank()
 
     /**
@@ -255,6 +263,23 @@ object TranscriptionLanguagePolicy {
         preference: String,
         phoneLanguage: String? = null,
     ): String = ModelFamilySupport.forFamily(record.family).finalConfigLanguage(
+        record, externalOverride(record, preference, phoneLanguage))
+
+    /**
+     * TASK-1409 B1-fix4 (review rule 3): the final language ONLY when the
+     * user's pin drove the fold (the family's
+     * [ModelFamilySupport.appliedPinLanguage] through the same
+     * [externalOverride] resolution [externalConfigLanguage] folds);
+     * null when the record's own default or detection answered. The
+     * History row records this value or "auto": a german-whisper run in
+     * automatic must not carry a German pin the "Identify speakers"
+     * re-run would force over foreign audio.
+     */
+    fun externalAppliedPinLanguage(
+        record: com.antivocale.app.data.ExternalModelRecord,
+        preference: String,
+        phoneLanguage: String? = null,
+    ): String? = ModelFamilySupport.forFamily(record.family).appliedPinLanguage(
         record, externalOverride(record, preference, phoneLanguage))
 
     /**

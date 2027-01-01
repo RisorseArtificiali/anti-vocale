@@ -22,7 +22,7 @@ The family selector above the import buttons picks the architecture; expected fi
 | Family | Expected files | Record `modelType` | Options |
 |---|---|---|---|
 | Transducer (NeMo/Zipformer) | `encoder` + `decoder` + `joiner`/`joint` + tokens `.onnx`/`.txt` | `nemo_transducer` (default), `""` (zipformer), `conformer_transducer` | `chunk.seconds` (optional; tightens the family chunk cap, never raises it; unparseable or non-positive values are ignored) |
-| Whisper | `encoder` + `decoder` + tokens | `""` | `whisper.language` (optional; blank = auto, falls back to the record's first language) |
+| Whisper | `encoder` + `decoder` + tokens | `""` | `whisper.language` (optional; blank = auto, falls back to the record's ONLY language when it declares exactly one, else auto) |
 | CTC | `encoder` + tokens | `nemo_ctc`, `zipformer_ctc`, `omnilingual_ctc` or `paraformer` (explicit, no default) | none |
 | SenseVoice | `model` + tokens | `""` | `sensevoice.language` (optional), `sensevoice.itn` (`true`/`false`) |
 | Canary (NeMo) | `encoder` + `decoder` + tokens | `""` | `canary.language` (one of `en`, `es`, `de`, `fr`; conditions the recognizer itself: there is no auto-detection) |

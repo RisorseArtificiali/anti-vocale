@@ -118,11 +118,18 @@ class ExternalForcedLanguageTest {
         assertEquals("", support.buildModelConfig(
             swissGerman(options = mapOf("whisper.language" to "gsw")), 4, "cpu", "")
             .whisper.language)
-        // The first declared language is checked by the same rule.
-        assertEquals("de", support.buildModelConfig(
+        // B1-fix4 (review rule 1): the default without an option is the
+        // SINGLE declared language, never the first of many (the REAL
+        // swiss-german entry carries the de option; this synthetic,
+        // option-less three-language shape has no default and detects).
+        assertEquals("", support.buildModelConfig(
             swissGerman(options = emptyMap()), 4, "cpu", "").whisper.language)
+        assertEquals("de", support.buildModelConfig(
+            record(ModelFamily.WHISPER, listOf("de")), 4, "cpu", "").whisper.language)
         assertEquals("", support.buildModelConfig(
             record(ModelFamily.WHISPER, listOf("gsw", "de-CH")), 4, "cpu", "").whisper.language)
+        assertEquals("", support.buildModelConfig(
+            record(ModelFamily.WHISPER, listOf("gsw")), 4, "cpu", "").whisper.language)
     }
 
     /**

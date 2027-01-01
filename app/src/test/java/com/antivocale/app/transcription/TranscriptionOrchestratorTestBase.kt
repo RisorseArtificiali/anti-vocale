@@ -660,6 +660,11 @@ open class RecordingGate : TranscriptionBackend.FileLanguageGate {
     /** A FIFO of answers, polled before [decideAnswer] (a switch's
      *  re-decide must be able to succeed). */
     var decideAnswers: ArrayDeque<Result<String>>? = null
+
+    /** TASK-1409 B1-fix4: the GROUP decode's twin of [decideAnswers],
+     *  polled before the honest success (a mid-stint NotInitialized on the
+     *  first group, then clean decodes). */
+    var groupAnswers: ArrayDeque<Result<TranscriptionResult>>? = null
     val groups = mutableListOf<String>()
 
     override suspend fun decide(samples: FloatArray, sampleRate: Int): Result<String> {
@@ -674,6 +679,7 @@ open class RecordingGate : TranscriptionBackend.FileLanguageGate {
         decidedLanguage: String,
     ): Result<TranscriptionResult> {
         groups += decidedLanguage
-        return Result.success(TranscriptionResult(text = "ciao", detectedLanguage = decidedLanguage))
+        return groupAnswers?.removeFirstOrNull()
+            ?: Result.success(TranscriptionResult(text = "ciao", detectedLanguage = decidedLanguage))
     }
 }

@@ -33,23 +33,42 @@ object DownloadedModelIntegrity {
     /**
      * One short-read-safe 8-byte head read shared by the .onnx and .ort
      * branches (both already past the size floor; review round: the two arms
-     * carried a hand-rolled read each). Null when the file is shorter than
-     * 8 bytes.
+     * carried a hand-rolled read each). [Head8.Short] when the file cannot
+     * yield 8 bytes (truncation); [Head8.Unreadable] on an IO failure.
+     *
+     * TASK-1409 B1-fix4 (review rule 6): the IO failure is a TYPED read
+     * failure, not corruption: an IOException (EIO, fd exhaustion) on a
+     * healthy 40 MB pack must never read as truncation downstream, or the
+     * corruption heal deletes the pack. The sha branch of
+     * [com.antivocale.app.transcription.ModelDirIntegrity] has always split
+     * this way; the head branch folds the same distinction now.
      */
-    private fun head8(f: File): ByteArray? = runCatching {
+    private sealed interface Head8 {
+        // Not a data class: ByteArray equality would be reference equality.
+        class Bytes(val value: ByteArray) : Head8
+        data object Short : Head8
+        data object Unreadable : Head8
+    }
+
+    private fun head8(f: File): Head8 = try {
         f.inputStream().use { ins ->
-        val buf = ByteArray(8)
-        var off = 0
-        while (off < 8) {
-            val n = ins.read(buf, off, 8 - off)
-            if (n < 0) break
-            off += n
+            val buf = ByteArray(8)
+            var off = 0
+            while (off < 8) {
+                val n = ins.read(buf, off, 8 - off)
+                if (n < 0) break
+                off += n
+            }
+            if (off == 8) Head8.Bytes(buf) else Head8.Short
         }
-            if (off == 8) buf else null
-        }
-    }.getOrNull() // Review: an IO failure (EIO, fd exhaustion) is a read
-    // failure, not corruption; returning null reports truncation through the
-    // caller's normal finding, never an exception into the import cleanup.
+    } catch (_: Exception) {
+        // The pre-typing runCatching swallowed EVERYTHING (an IO failure
+        // reported null, a SecurityException too); the typed split keeps
+        // that totality on purpose: any read failure is unreadable, and no
+        // exception may escape validate() into the downloader's and
+        // importer's finally-only call sites (code review F1, B1-fix4).
+        Head8.Unreadable
+    }
 
     /**
      * Validates every file in [modelDir] that matters to sherpa-onnx:
@@ -83,12 +102,19 @@ object DownloadedModelIntegrity {
                 f.name.endsWith(".onnx", ignoreCase = true) -> when {
                     f.length() < MIN_ONNX_BYTES -> Finding(f, "suspiciously small (${f.length()}B): download truncated?")
                     else -> {
-                        val h = head8(f)
-                        when {
-                            h == null -> Finding(f, "unreadable head: download truncated?")
-                            h[0] != ONNX_FIRST_BYTE.toByte() ->
-                                Finding(f, "missing ONNX header: file is not a model graph")
-                            else -> null
+                        when (val h = head8(f)) {
+                            // A short head past the floor is truncation (the
+                            // file shrank between length() and the read).
+                            Head8.Short -> Finding(f, "unreadable head: download truncated?")
+                            // An IO failure is a read failure, never a
+                            // corruption verdict (B1-fix4 rule 6: no heal
+                            // may delete the pack over it).
+                            Head8.Unreadable -> Finding(f, "unreadable head", unreadable = true)
+                            is Head8.Bytes -> when {
+                                h.value[0] != ONNX_FIRST_BYTE.toByte() ->
+                                    Finding(f, "missing ONNX header: file is not a model graph")
+                                else -> null
+                            }
                         }
                     }
                 }
@@ -104,11 +130,18 @@ object DownloadedModelIntegrity {
                 f.name.endsWith(".ort", ignoreCase = true) -> when {
                     f.length() < MIN_ONNX_BYTES -> Finding(f, "suspiciously small (${f.length()}B): download truncated?")
                     else -> {
-                        val h = head8(f)
-                        if (h != null && !h.or_tm() && h[0] == ONNX_FIRST_BYTE.toByte()) {
-                            Finding(f, "ONNX bytes under a .ort name: wrong format or renamed split file")
-                        } else {
-                            null
+                        // The same head verdicts the .onnx arm carries
+                        // (code review F4, B1-fix4): a short head past the
+                        // floor is truncation, an IO failure unreadable; a
+                        // readable head only ever fails the identifier check
+                        // (an identifier-less but non-protobuf .ort stays
+                        // healthy, the producer convention below).
+                        when (val h = head8(f)) {
+                            Head8.Short -> Finding(f, "unreadable head: download truncated?")
+                            Head8.Unreadable -> Finding(f, "unreadable head", unreadable = true)
+                            is Head8.Bytes -> if (!h.value.or_tm() && h.value[0] == ONNX_FIRST_BYTE.toByte()) {
+                                Finding(f, "ONNX bytes under a .ort name: wrong format or renamed split file")
+                            } else null
                         }
                     }
                 }

@@ -435,15 +435,24 @@ class ModelFamilySupportTest {
     }
 
     @Test
-    fun `whisper language defaults to record first language then empty string`() {
+    fun `whisper language defaults to the option, else the single declared language, else detection`() {
         val support = ModelFamilySupport.forFamily(ModelFamily.WHISPER)
         // No option, no record language -> empty (auto)
         val autoConfig = support.buildModelConfig(record(ModelFamily.WHISPER), numThreads = 1, provider = "cpu")
         assertEquals("", autoConfig.whisper.language)
 
-        // No option, record has language -> first language
+        // B1-fix4 (review rule 1): no option and MANY declared languages
+        // (whisper-tiny ships 94 in alphabetical order) -> detection, never
+        // "the first of many" (the old default forced the tiny export to
+        // Afrikaans in auto).
+        val manyConfig = support.buildModelConfig(
+            record(ModelFamily.WHISPER, languages = listOf("af", "am", "ar")), numThreads = 1, provider = "cpu")
+        assertEquals("", manyConfig.whisper.language)
+
+        // No option, EXACTLY ONE declared language -> that language (a
+        // single-language record blocks pins like the forced variants).
         val langConfig = support.buildModelConfig(
-            record(ModelFamily.WHISPER, languages = listOf("ar", "en")), numThreads = 1, provider = "cpu")
+            record(ModelFamily.WHISPER, languages = listOf("ar")), numThreads = 1, provider = "cpu")
         assertEquals("ar", langConfig.whisper.language)
 
         // Option overrides record language

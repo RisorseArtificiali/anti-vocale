@@ -42,6 +42,9 @@ class TranscriptionOrchestratorTinyAsrPackTest : TranscriptionOrchestratorTestBa
 
     private lateinit var tinyasrSavedPath: kotlinx.coroutines.flow.MutableStateFlow<String>
 
+    /** The config LANGUAGE of every load, beside [loadedDirs]' dirs. */
+    private val loadedLanguages = mutableListOf<String>()
+
     /** The resident's dir, starting stale (the load gate's driver). */
     private val lastLoadedDir = java.util.concurrent.atomic.AtomicReference<String?>("/models/tinyasr-stale-resident")
 
@@ -78,6 +81,7 @@ class TranscriptionOrchestratorTinyAsrPackTest : TranscriptionOrchestratorTestBa
             val cfg = thirdArg<BackendConfig>()
             (cfg as? BackendConfig.TinyAsrConfig)?.let {
                 loadedDirs += File(File(it.asrPath).parent).name
+                loadedLanguages += it.language
                 lastLoadedDir.set(File(File(it.asrPath).parent).absolutePath)
                 lastLoadedLanguage.set(it.language.ifBlank { "auto" }) }
             Result.success(Unit)
@@ -112,14 +116,14 @@ class TranscriptionOrchestratorTinyAsrPackTest : TranscriptionOrchestratorTestBa
         }
     }
 
-    private suspend fun CoroutineScope.runAudio(): Result<String> {
+    private suspend fun CoroutineScope.runAudio(languageOverride: String? = null): Result<String> {
         val audioFile = File(temporaryFolder.root, "audio.wav")
         audioFile.writeBytes(byteArrayOf(1, 2, 3, 4))
         return orchestrator.processRequest(
             taskId = "test-pack",
             requestType = "audio",
             filePath = audioFile.absolutePath,
-            overrides = RequestOverrides(source = null, sourcePackage = null),
+            overrides = RequestOverrides(source = null, sourcePackage = null, languageOverride = languageOverride),
             queuePosition = 1,
             queueTotal = 1,
             context = context,
@@ -608,6 +612,74 @@ class TranscriptionOrchestratorTinyAsrPackTest : TranscriptionOrchestratorTestBa
             assertTrue("second run failed: ${second.exceptionOrNull()}", second.isSuccess)
             assertEquals("the second note reloaded nothing (dirs=$loadedDirs)",
                 loadsAfterFirst, loadedDirs.size)
+        } finally {
+            s.cancel()
+        }
+    }
+
+    // ---- TASK-1409 B1-fix4 (review rule 4): the switch's load carries NO
+    // language identity, whatever the global preference says ----
+
+    @Test
+    fun `auto - the pack switch loads the covering pack with no identity even under a concrete global pin`() = runTest {
+        installPack("en-es-it-pt")
+        installPack("zh")
+        // The REQUEST is auto (an auto row's re-run): its override wins the
+        // initial load. The GLOBAL preference carries a concrete pin; the
+        // switch used to adopt it as the covering pack's identity (the load
+        // then refused naming the wrong language, or decoded the wrong one).
+        every { preferencesManager.transcriptionLanguage } returns flowOf("it")
+        gate.decideAnswers = ArrayDeque(listOf(
+            Result.failure(TranscriptionException.LanguageNotAvailable(
+                "zh-Hans", listOf("en", "es", "it", "pt"))),
+            Result.success("zh-Hans"),
+        ))
+
+        val s = scope()
+        try {
+            val result = s.runAudio(languageOverride = TranscriptionLanguagePolicy.PREF_AUTO)
+            assertTrue("run failed: ${result.exceptionOrNull()}", result.isSuccess)
+            assertEquals("the switch loaded the zh pack (dirs=$loadedDirs)",
+                "tinyasr-zh", loadedDirs.lastOrNull())
+            assertEquals("the switch's load carries NO identity (langs=$loadedLanguages)",
+                "", loadedLanguages.lastOrNull())
+        } finally {
+            s.cancel()
+        }
+    }
+
+    // ---- TASK-1409 B1-fix4 (review rule 7): removing a corrupt pack
+    // restores the saved path onto a remaining installed pack ----
+
+    @Test
+    fun `pin - removing the corrupt saved pack restores the saved path onto a remaining pack`() = runTest {
+        installPack("en-es-it-pt")
+        installPack("zh")
+        val enDir = File(filesDir, "tinyasr/tinyasr-en-es-it-pt").absolutePath
+        val zhDir = File(filesDir, "tinyasr/tinyasr-zh").absolutePath
+        tinyasrSavedPath.value = enDir
+        val driftFlag = stubHealedPathDriftRoundTrip()
+        // The pin resolves onto the SAVED pack itself, whose load fails
+        // corrupt: the no-sibling heal removes it.
+        every { preferencesManager.transcriptionLanguage } returns flowOf("en")
+        coEvery { preferencesManager.clearSherpaModelPath("tinyasr") } coAnswers {
+            tinyasrSavedPath.value = ""
+        }
+        failLoadOn(enDir, TranscriptionException.CorruptModelFiles("corrupt saved pack (test)"))
+
+        val s = scope()
+        try {
+            val result = s.runAudio()
+            assertTrue("the honest corrupt verdict stands, got ${result.exceptionOrNull()}",
+                result.exceptionOrNull() is TranscriptionException.CorruptModelFiles)
+            assertTrue("the corrupt pack was removed", !File(enDir).isDirectory)
+            assertEquals("the saved path falls back to the remaining installed pack",
+                zhDir, tinyasrSavedPath.value)
+            // The takeover is TOLD (code review F3): the slot now names a
+            // pack the user never chose, so the TASK-1358 one-shot drift
+            // flag arms for the entry's next row.
+            assertEquals("the slot takeover armed the drift flag",
+                setOf("tinyasr"), driftFlag.get())
         } finally {
             s.cancel()
         }

@@ -480,6 +480,78 @@ class TranscriptionOrchestratorLanguageTest : TranscriptionOrchestratorTestBase(
         coVerify(exactly = 0) { logDao.updateRunTerminal(any(), match { it.languagePin == "nb" }) }
     }
 
+    // ---- TASK-1409 B1-fix4 (review rule 3): the row records a pin only
+    // when the user's pin was APPLIED; the record's own default answering
+    // records auto (the "Identify speakers" re-run must not force the
+    // record's language over foreign audio) ----
+
+    /** A german-whisper-shaped external record (single declared language,
+     *  explicit option): the shipped catalog's german-whisper.json shape. */
+    private suspend fun stageGermanWhisperExternal(): String {
+        val rec = com.antivocale.app.data.ExternalModelRecord(
+            id = "gw", displayName = "German Whisper", dir = "/models/gw",
+            family = com.antivocale.app.data.ModelFamily.WHISPER,
+            modelType = "whisper",
+            languages = listOf("de"),
+            source = com.antivocale.app.data.ExternalModelSource.LOCAL,
+            sourceUrl = null, files = emptyMap(), sizeBytes = 1,
+            importedAt = 0,
+            options = mapOf("whisper.language" to "de"))
+        fakeStore.add(rec)
+        return "external:gw"
+    }
+
+    private suspend fun runExternalGermanWhisperRow(
+        taskId: String,
+        preference: String,
+        scope: CoroutineScope,
+    ) {
+        val backendId = stageGermanWhisperExternal()
+        val backend = stubStreamingBackend(backendId, "German Whisper")
+        stubDefaultWhisperPreferences()
+        every { preferencesManager.transcriptionBackend } returns flowOf(backendId)
+        every { preferencesManager.transcriptionLanguage } returns flowOf(preference)
+        stubWholeFileDecode(backend, "Hallo Welt")
+        stubSingleChunkAudioStream()
+        coEvery { backendManager.setActiveBackend(any(), any(), any()) } returns Result.success(Unit)
+        runSingleChunkAudio(taskId, languageOverride = null, scope = scope)
+    }
+
+    @Test
+    fun `an external record answering its own default records auto on the row`() = runTest {
+        // The global pin is it; german-whisper cannot serve it and decodes
+        // German through its own default. The row must say auto, not "de"
+        // (the re-run would force German over Italian audio).
+        runExternalGermanWhisperRow("pin-external-default-row", preference = "it", scope = this)
+
+        coVerify(atLeast = 1) {
+            logDao.updateRunTerminal(any(), match { it.languagePin == TranscriptionLanguagePolicy.PREF_AUTO })
+        }
+        coVerify(exactly = 0) { logDao.updateRunTerminal(any(), match { it.languagePin == "de" }) }
+    }
+
+    @Test
+    fun `the auto sentinel records auto on the row like system and blank`() = runTest {
+        // resolveRawPin used to map only blank and "system": the "auto"
+        // spelling leaked through as a concrete pin and the fold answered
+        // the record default "de" for it.
+        runExternalGermanWhisperRow("pin-external-auto-row", preference = TranscriptionLanguagePolicy.PREF_AUTO, scope = this)
+
+        coVerify(atLeast = 1) {
+            logDao.updateRunTerminal(any(), match { it.languagePin == TranscriptionLanguagePolicy.PREF_AUTO })
+        }
+        coVerify(exactly = 0) { logDao.updateRunTerminal(any(), match { it.languagePin == "de" }) }
+    }
+
+    @Test
+    fun `an applied external pin still records itself on the row`() = runTest {
+        // The control: pin de over the German record decodes German THROUGH
+        // the pin; the row keeps saying de (the re-run reproduces it).
+        runExternalGermanWhisperRow("pin-external-applied-row", preference = "de", scope = this)
+
+        coVerify(atLeast = 1) { logDao.updateRunTerminal(any(), match { it.languagePin == "de" }) }
+    }
+
     /**
      * TASK-1409 B1-fix3 (review rule 3): the row's model credit keys on the
      * REQUESTED backend id, never on the resident instance's. Cohere loads
