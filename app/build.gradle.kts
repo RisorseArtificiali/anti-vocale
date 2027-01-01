@@ -413,20 +413,92 @@ kotlin {
 // running on the JDK 21 daemon reads the class-69 AAR fine. If a future
 // Kotlin or AAR bump breaks that, the failure is loud at test-compile
 // time, not silent; wire them then, do not speculate now.
+//
+// TASK-1413: the providers above are NOT lazy where it matters. AGP 9
+// (source verified on 9.4.1 and 9.5.1, JavaCompileUtils.configureProperties)
+// reads task.javaCompiler.orNull while CONFIGURING every unit-test
+// JavaCompile task, for every variant, during project configuration: the
+// compiler feeds the jdk-image transform behind the --system argument
+// under Java 9+ source compatibility. So any provider wired into
+// javaCompiler is resolved during EVERY build's configuration, and a
+// machine without JDK 25 (the F-Droid buildserver image) failed even
+// assembleFdroidRelease with "Cannot find a Java installation matching
+// languageVersion=25". The wiring is now gated on a one-shot probe: when
+// JDK 25 is visible the wiring is exactly as before; when it is not,
+// nothing toolchain-shaped is wired (configuration and release assembles
+// pass on JDK 21 alone) and running the tests fails loudly on the missing
+// JDK instead of silently degrading to JDK 21. The probe cannot download
+// anything: this build configures no toolchain resolver plugin, so Gradle
+// auto-provisioning is impossible here by construction.
+// Single sources for the shared literals below (file convention, like
+// APP_ID_BASE): the JDK version feeds both toolchain specs, the name
+// fragment matches the javac tasks in both branches.
+val jdk25LanguageVersion = JavaLanguageVersion.of(25)
+val unitTestJavacNameFragment = "UnitTestJavaWithJavac"
 val jdk25Toolchain = javaToolchains.launcherFor {
-    languageVersion.set(JavaLanguageVersion.of(25))
+    languageVersion.set(jdk25LanguageVersion)
 }
-tasks.withType<Test>().configureEach {
-    javaLauncher.set(jdk25Toolchain)
+// The probe resolves the COMPILER, not the launcher: compilerFor is the
+// resource AGP reads at configuration time, and it demands a full JDK (a
+// JRE 25 satisfies the launcher alone, so probing the launcher would let
+// a JRE-only machine pass and re-arm the configure-time failure).
+val jdk25Compiler = javaToolchains.compilerFor {
+    languageVersion.set(jdk25LanguageVersion)
 }
-tasks.withType<JavaCompile>().configureEach {
-    // Only the unit-test javac reads the AAR; the main JavaCompile keeps
-    // the daemon JDK 21. The unit-test javac task names all contain
-    // "UnitTestJavaWithJavac" (AGP: compile<Variant>UnitTestJavaWithJavac).
-    if (name.contains("UnitTestJavaWithJavac")) {
-        javaCompiler.set(javaToolchains.compilerFor {
-            languageVersion.set(JavaLanguageVersion.of(25))
-        })
+val jdk25Available = try {
+    jdk25Compiler.get()
+    true
+} catch (probeFailure: Exception) {
+    // The miss surfaces as internal Gradle provider/toolchain exception
+    // types (PropertyQueryException / ToolchainProvisioningException),
+    // so catching the stable boundary is the only version-proof probe.
+    // The cause text is logged, not just the miss verdict: a future
+    // resolver plugin failing to download is not the same as no JDK.
+    logger.warn(
+        "No usable JDK 25 installation is visible to Gradle toolchain " +
+            "detection: unit tests cannot run on this machine until one is " +
+            "installed (TASK-1193/1413). Release assembles are unaffected. " +
+            "Probe failure: ${probeFailure.message}"
+    )
+    false
+}
+if (jdk25Available) {
+    tasks.withType<Test>().configureEach {
+        javaLauncher.set(jdk25Toolchain)
+    }
+    tasks.withType<JavaCompile>().configureEach {
+        // Only the unit-test javac reads the AAR; the main JavaCompile keeps
+        // the daemon JDK 21. The unit-test javac task names all contain
+        // "UnitTestJavaWithJavac" (AGP: compile<Variant>UnitTestJavaWithJavac).
+        // AndroidTest javac tasks are deliberately unwired too: their
+        // sources reference no LiteRT classes today, so daemon javac 21
+        // never loads the class-69 AAR; if that ever changes the failure
+        // is loud at android-test compile time, same as the Kotlin note
+        // above.
+        if (name.contains(unitTestJavacNameFragment)) {
+            javaCompiler.set(jdk25Compiler)
+        }
+    }
+} else {
+    // Loud, named failure for test runs on machines without JDK 25: the
+    // guard fires before any JDK 21 javac can trip over the class-69 AAR
+    // with a message that would point at the wrong cause. Test tasks are
+    // guarded too so a from-cache unit-test compile cannot slide the run
+    // onto a silent JDK 21 launcher.
+    val missingJdk25Message =
+        "This task needs the JDK 25 Gradle toolchain, which is not visible " +
+            "on this machine. The unit tests read the LiteRT-LM 0.21.0 AAR, " +
+            "whose classes are Java 25 bytecode (class file version 69) that " +
+            "a JDK 21 compiler cannot parse. Install a JDK 25 so Gradle " +
+            "toolchain detection finds it, then rerun. Release assembles do " +
+            "not need JDK 25."
+    tasks.withType<JavaCompile>().configureEach {
+        if (name.contains(unitTestJavacNameFragment)) {
+            doFirst { throw GradleException(missingJdk25Message) }
+        }
+    }
+    tasks.withType<Test>().configureEach {
+        doFirst { throw GradleException(missingJdk25Message) }
     }
 }
 
