@@ -2,6 +2,7 @@ package com.antivocale.app.transcription
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.antivocale.app.R
 import com.antivocale.app.data.catalog.BundledCatalog
 import com.antivocale.app.data.local.TranscriptionSessionEntity
 import com.antivocale.app.testing.mockStrContext
@@ -154,6 +155,12 @@ class TranscriptionOrchestratorEngineFallbackTest : TranscriptionOrchestratorTes
             sessionDao,
             transcriptTextStore,
         )
+        // TASK-1409 close: the funnel is OFF in production until TASK-1418;
+        // pin that default on the freshly built orchestrator, then opt this
+        // file's arms ON so they keep proving the fallback contract itself.
+        assertTrue("engineFallbackEnabled must default to OFF in production",
+            !orchestrator.engineFallbackEnabled)
+        orchestrator.engineFallbackEnabled = true
     }
 
     /** Stages the app-default engine's declared default variant as an
@@ -390,6 +397,45 @@ class TranscriptionOrchestratorEngineFallbackTest : TranscriptionOrchestratorTes
             assertEquals("tinyasr never reloaded; the fallback did (ids=$loadedBackendIds)",
                 listOf("sherpa-onnx"), loadedBackendIds)
             coVerify { logDao.setEngineFallbackFrom("pin-aside", "tinyasr") }
+        } finally {
+            s.cancel()
+        }
+    }
+
+    @Test
+    fun `with the fallback switch at its OFF default the set-aside run fails honestly and never restarts`() = runTest {
+        // TASK-1409 close: the production default. The same fixture as the
+        // covering twin above, but the switch keeps its OFF default: the run
+        // must end on the set-aside failure (the Models action, the
+        // localized row copy) and the covering engine must stay untouched.
+        orchestrator.engineFallbackEnabled = false
+        val frDeDir = stageTinyasrPack(filesDir, "fr-de")
+        TinyAsrPackQuarantine.quarantine(context, frDeDir.absolutePath)
+        stageFallbackEngine()
+        every { preferencesManager.transcriptionLanguage } returns flowOf("de")
+        val rowErrors = mutableListOf<String>()
+        coEvery { logDao.closeAsError(any(), any(), any()) } coAnswers {
+            rowErrors += secondArg<String>()
+            1
+        }
+
+        val s = scope()
+        try {
+            val recording = RecordingListener()
+            val result = s.runAudio("aside-off", recording)
+            val error = result.exceptionOrNull()
+            assertTrue("the set-aside verdict surfaces (got $error)",
+                error is TranscriptionException.TinyAsrCrashUnrecoverable)
+            assertEquals(frDeDir.absolutePath,
+                (error as TranscriptionException.TinyAsrCrashUnrecoverable).packDir)
+            assertEquals("de", error.language)
+            assertEquals("the notification carries the set-aside action",
+                true, recording.lastSetAsideError)
+            assertTrue("the row carries the localized copy (rows=$rowErrors)",
+                rowErrors.any { it.contains("str:${R.string.tinyasr_pack_set_aside}") })
+            assertTrue("no engine may load: the covering engine stays untouched " +
+                "(ids=$loadedBackendIds)", loadedBackendIds.isEmpty())
+            coVerify(exactly = 0) { logDao.setEngineFallbackFrom(any(), any()) }
         } finally {
             s.cancel()
         }

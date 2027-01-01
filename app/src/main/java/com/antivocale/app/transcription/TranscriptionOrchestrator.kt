@@ -589,6 +589,16 @@ class TranscriptionOrchestrator @Inject constructor(
     internal var emptyChunkRecoveryEnabled: Boolean = true
 
     /**
+     * TASK-1409 close: the automatic engine fallback is OFF in production
+     * until TASK-1418. A language-less [TranscriptionException.PackQuarantined],
+     * a failed pack switch, and a below-threshold estimate each qualify an
+     * engine that would deliver wrong-language text as success. The funnel
+     * tests flip this seam on, the same contract as
+     * [emptyChunkRecoveryEnabled].
+     */
+    internal var engineFallbackEnabled: Boolean = false
+
+    /**
      * Processes a single transcription request.
      * All Android-specific side effects are delegated to [listener].
      *
@@ -4004,6 +4014,7 @@ class TranscriptionOrchestrator @Inject constructor(
          * decode failure fails the note honestly. */
         fromLoadFailure: Boolean,
     ): RequestMainOutcome.Restart? {
+        if (!engineFallbackEnabled) return null
         if (state.engineFallbackFrom != null) {
             if (fromLoadFailure && state.fallbackQueue.isNotEmpty()) {
                 Log.w(TAG, "Fallback ${state.engineFallbackFrom}'s load failed " +
