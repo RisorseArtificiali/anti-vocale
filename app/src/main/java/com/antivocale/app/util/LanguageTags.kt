@@ -28,11 +28,16 @@ object LanguageTags {
      * to one form. The Norwegian macro (no covers nb and nn) and the two
      * Java legacy spellings (iw = he, in = id) are the pairs the catalog
      * and the platform actually produce; anything else passes through.
+     * B1-fix3 (review rule 9): the platform/engine spelling pairs the
+     * whisper table forces (Android fil vs the table's tl, Java's jv vs
+     * the table's jw) join the same fold, symmetric on both sides.
      */
     fun comparisonBase(tag: String): String = when (val base = primarySubtag(tag)) {
         "iw" -> "he"
         "in" -> "id"
         "nb", "nn" -> "no"
+        "fil" -> "tl"
+        "jv" -> "jw"
         else -> base
     }
 

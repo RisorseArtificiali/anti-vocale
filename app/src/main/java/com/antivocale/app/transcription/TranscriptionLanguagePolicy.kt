@@ -238,13 +238,17 @@ object TranscriptionLanguagePolicy {
     }
 
     /**
-     * TASK-1409 B1-fix2 (review rule 1): the FINAL language an EXTERNAL
-     * load configures, the one value the residency comparison's expected
-     * side, the load path and the backend's [TranscriptionBackend.getConfiguredLanguage]
-     * all speak: the pin resolution folded through the destination family's
-     * own vocabulary and defaults. ONE function per side of the comparison
-     * (the German whisper with a global it pin used to answer "de" on one
-     * side and "auto" on the other, reloading on every note).
+     * TASK-1409 B1-fix2 (review rule 1), widened B1-fix3 (rule 4): the
+     * FINAL language an EXTERNAL load configures, the one value the
+     * residency comparison's expected side, the load path, the History
+     * chip and the backend's [TranscriptionBackend.getConfiguredLanguage]
+     * all speak: the pin resolution folded through the destination
+     * family's own vocabulary AND the record's declared languages (a pin
+     * the record cannot serve keeps the record default; a matching pin
+     * carries; a declared code the vocabulary lacks falls back to the
+     * default). ONE function per side of the comparison (the German
+     * whisper with a global it pin used to answer "de" on one side and
+     * "auto" on the other, reloading on every note).
      */
     fun externalConfigLanguage(
         record: com.antivocale.app.data.ExternalModelRecord,
@@ -261,7 +265,8 @@ object TranscriptionLanguagePolicy {
      * TASK-1409 B1-fix2 declared residual: this list is IMPORT METADATA (the
      * reviewer's rule keeps it as the picker's suggestion), not the strict
      * family's engine table, so a whisper record may offer a code (gsw) the
-     * engine fold retires to detection at load time.
+     * engine fold retires to the record default at load time (B1-fix3 rule
+     * 4: never to detection while the record names a working language).
      */
     fun offeredLanguagesForExternal(record: com.antivocale.app.data.ExternalModelRecord): Set<String> =
         if (conditionsOnLanguage(record)) record.languages.toSet()

@@ -522,6 +522,78 @@ abstract class TranscriptionOrchestratorTestBase {
         return saved
     }
 
+    /**
+     * TASK-1409 B1-fix3 (/simplify round): the shared 2400s TinyASR stint
+     * fixture the session-shaped suites ride (hoisted from the near-verbatim
+     * pair in TranscriptionOrchestratorTinyAsrSessionTest and
+     * TranscriptionOrchestratorTinyAsrResumeFrozenPackTest): the preference
+     * stubs, the two-chunk session-length stream, the gated backend, the
+     * load-recording setActiveBackend and the orchestrator rebuild with the
+     * caller's session store. Answers the backend; [TinyAsrStintFixture]
+     * carries the saved-path store the caller drives.
+     */
+    protected fun setUpTinyAsrSessionStint(
+        filesDir: File,
+        sessionDao: com.antivocale.app.data.local.SessionDao,
+        gate: TranscriptionBackend.FileLanguageGate,
+        recordLoad: (BackendConfig.TinyAsrConfig) -> Unit = {},
+    ): TinyAsrStintFixture {
+        every { preferencesManager.transcriptionBackend } returns flowOf("tinyasr")
+        every { preferencesManager.threadCount } returns flowOf(4)
+        every { preferencesManager.keepAliveTimeout } returns flowOf(5)
+        every { preferencesManager.vadEnabled } returns flowOf(false)
+        every { preferencesManager.inferenceProvider } returns flowOf("auto")
+        every { preferencesManager.defaultPrompt } returns flowOf("")
+        every { preferencesManager.progressiveTranscription } returns flowOf(false)
+        every { preferencesManager.speakerLabelsEnabled } returns flowOf(false)
+        orchestrator.emptyChunkRecoveryEnabled = false
+        val savedPath = stubTinyAsrSavedPathStore()
+        // The eligibility probe: far above the 30-minute engage floor.
+        every { audioPreprocessor.getAudioDuration(any()) } returns 2400.0
+        coEvery { transcriptionCalibrator.getEstimate(any(), any()) } returns null
+        // The pipeline stream: one honest 2400s header, then two chunks.
+        every {
+            audioPreprocessor.prepareAudioStream(
+                inputPath = any(), maxChunkDurationSeconds = any(), context = any(),
+                enableVad = any(), availableRamBytes = any(), maxHeapBytes = any())
+        } returns flow {
+            emit(AudioPreprocessor.StreamEvent.Header(AudioPreprocessor.StreamHeader(
+                sampleRate = 16000, totalDurationSeconds = 2400.0, expectedChunkCount = 2)))
+            emit(AudioPreprocessor.StreamEvent.Chunk(AudioPreprocessor.StreamChunk(
+                samples = FloatArray(3) { it.toFloat() }, sampleRate = 16000,
+                chunkIndex = 0, isLast = false)))
+            emit(AudioPreprocessor.StreamEvent.Chunk(AudioPreprocessor.StreamChunk(
+                samples = FloatArray(3) { 9f }, sampleRate = 16000,
+                chunkIndex = 1, isLast = true)))
+        }
+        val backend = stubStreamingBackend("tinyasr", "TinyASR")
+        every { backend.fileLanguageGate } returns gate
+        coEvery { backendManager.setActiveBackend(any(), any(), any()) } coAnswers {
+            (thirdArg<BackendConfig>() as? BackendConfig.TinyAsrConfig)?.let(recordLoad)
+            Result.success(Unit)
+        }
+        // Rebuild the orchestrator with the REAL fake session store (the
+        // base builds it with a relaxed mock).
+        orchestrator = TranscriptionOrchestrator(
+            preferencesManager, logDao, transcriptionCalibrator, backendManager, audioPreprocessor,
+            staticRegistry(), llmManager, io.mockk.mockk(relaxed = true), io.mockk.mockk(relaxed = true),
+            fakeStore, silentModelDemoter,
+            OomBreadcrumbRecorder(preferencesManager, backendManager, llmManager, staticRegistry()),
+            com.antivocale.app.transcription.diarization.SpeakerIdentityStore(
+                File.createTempFile("speaker-ids", null).let { f -> f.delete(); f.mkdirs(); f }),
+            sessionDao,
+            transcriptTextStore,
+        )
+        return TinyAsrStintFixture(backend, savedPath)
+    }
+
+    /** [setUpTinyAsrSessionStint]'s answer: the gated backend and the
+     *  saved-path store the test drives. */
+    protected class TinyAsrStintFixture(
+        val backend: TranscriptionBackend,
+        val savedPath: kotlinx.coroutines.flow.MutableStateFlow<String>,
+    )
+
     protected fun stubPreprocessing(
         chunks: List<FloatArray>,
         totalDurationSeconds: Double = 30.0,
@@ -571,5 +643,37 @@ abstract class TranscriptionOrchestratorTestBase {
             val feed = firstArg<FloatArray>()
             answer(feed.size, feed[0])
         }
+    }
+}
+
+/**
+ * TASK-1409 B1-fix3 (/simplify round): the recording gate the tinyasr
+ * suites share (hoisted top-level from TranscriptionOrchestratorTinyAsrPackTest:
+ * its third cross-file consumer made the nested private shape the wrong
+ * home). OPEN so a test can override the group decode (the blank-decode
+ * fixture) while keeping the decide recording.
+ */
+open class RecordingGate : TranscriptionBackend.FileLanguageGate {
+    var decideCalls = 0
+    var decideAnswer: Result<String> = Result.success("it")
+
+    /** A FIFO of answers, polled before [decideAnswer] (a switch's
+     *  re-decide must be able to succeed). */
+    var decideAnswers: ArrayDeque<Result<String>>? = null
+    val groups = mutableListOf<String>()
+
+    override suspend fun decide(samples: FloatArray, sampleRate: Int): Result<String> {
+        decideCalls++
+        return decideAnswers?.removeFirstOrNull() ?: decideAnswer
+    }
+
+    override suspend fun transcribeGroup(
+        samples: FloatArray,
+        sampleRate: Int,
+        prompt: String,
+        decidedLanguage: String,
+    ): Result<TranscriptionResult> {
+        groups += decidedLanguage
+        return Result.success(TranscriptionResult(text = "ciao", detectedLanguage = decidedLanguage))
     }
 }

@@ -512,7 +512,10 @@ class InferenceService : Service(), TranscriptionListener {
          *  ([TranscriptionOrchestrator.prepareSessionResume]) before the
          *  run starts. No logQueued call happens for such a request (the
          *  row exists in PAUSED). */
-        val resumeSession: Boolean = false
+        val resumeSession: Boolean = false,
+        /** TASK-1409 B1-fix3 (review rule 6): the session's FROZEN tinyasr
+         *  pack, hydrated from the plan; null for every other request. */
+        val tinyasrPackDir: String? = null,
     )
 
     // ---- Android Lifecycle ----
@@ -958,6 +961,7 @@ class InferenceService : Service(), TranscriptionListener {
                                     senderName = plan.senderName,
                                     backendOverride = plan.backendOverride,
                                     languageOverride = plan.languageOverride,
+                                    tinyasrPackDir = plan.tinyasrPackDir,
                                 )
                                 // The requester record must carry the HYDRATED
                                 // source: a stale null-source entry would let the
@@ -1104,6 +1108,9 @@ class InferenceService : Service(), TranscriptionListener {
                                         trackIndex = request.trackIndex,
                                         // TASK-1037: part of a session's frozen identity.
                                         senderName = request.senderName,
+                                        // TASK-1409 B1-fix3: the resumed
+                                        // session's frozen tinyasr pack.
+                                        tinyasrPackDir = request.tinyasrPackDir,
                                     ),
                                     queuePosition = currentIndex,
                                     queueTotal = totalInBatch,

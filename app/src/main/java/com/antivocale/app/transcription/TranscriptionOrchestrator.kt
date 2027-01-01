@@ -641,6 +641,7 @@ class TranscriptionOrchestrator @Inject constructor(
             listener = listener,
             coroutineScope = coroutineScope,
             startTime = System.currentTimeMillis(),
+            tinyasrPackDir = overrides.tinyasrPackDir,
         )
         val outcome = runRequestMain(state)
         return finishRequestOutcome(state, outcome)
@@ -705,6 +706,9 @@ class TranscriptionOrchestrator @Inject constructor(
         val listener: TranscriptionListener,
         val coroutineScope: CoroutineScope,
         val startTime: Long,
+        /** TASK-1409 B1-fix3 (review rule 6): the resumed session's FROZEN
+         * tinyasr pack dir (null for every ordinary request). */
+        val tinyasrPackDir: String? = null,
     ) {
         /** TASK-1037: the resume arm's session row, read once at the gate. */
         var resumeSession: TranscriptionSessionEntity? = null
@@ -1065,7 +1069,8 @@ class TranscriptionOrchestrator @Inject constructor(
                     preferencesManager.healedPathDrift.first().contains(phase2BackendId)
                 val loadResult = ensureBackendLoaded(
                     context, refineBackendOverride ?: backendOverride, languageOverride,
-                    onSiblingSwitch = { runCatching { logDao.setSwitchedToSibling(taskId) } })
+                    onSiblingSwitch = { runCatching { logDao.setSwitchedToSibling(taskId) } },
+                    tinyasrPackDir = tinyasrPackDir)
                 // GH #45 / TASK-734/TASK-463: the credit writes AFTER the load's
                 // path resolution (which persists the corrected variant path) and
                 // BEFORE the decode: the failure row and the F4 arm keep the
@@ -1074,19 +1079,31 @@ class TranscriptionOrchestrator @Inject constructor(
                 // contract above), never break the run for the credit.
                 runCatching {
                     // TASK-1409 B1-fix2 (review rule 2b): on a SUCCESSFUL
-                    // load the name DERIVES from the backend that loaded (a
+                    // load the name DERIVES from the load's own outcome: a
                     // TinyASR run's pack can move inside
-                    // ensureBackendLoaded); the pre-load phase2Name stays
-                    // the status line's guess only. A FAILED load keeps the
-                    // pre-load name (the F4/failure arms' rule: the resident
-                    // may still be the fast engine, never the name of what
-                    // did not decode). Inside the runCatching: the name
-                    // derivation is metadata-only, so an unreadable
-                    // preference degrades to a missing name, never a failed
-                    // run.
+                    // ensureBackendLoaded, so the RESIDENT engine's model
+                    // path names the pack. B1-fix3 (review rule 3): the
+                    // resident contributes ONLY that path; the IDENTITY is
+                    // phase2BackendId (Cohere loads through the "llm"
+                    // instance, and crediting the resident id named the
+                    // Gemma lane, breaking the TASK-842 duplicate guard's
+                    // hash+name key). A FAILED load keeps the pre-load name
+                    // (the F4/failure arms' rule: the resident may still be
+                    // the fast engine, never the name of what did not
+                    // decode). Inside the runCatching: the name derivation
+                    // is metadata-only, so an unreadable preference
+                    // degrades to a missing name, never a failed run.
                     val creditName = if (loadResult.isSuccess) {
-                        displayNameForBackend(
-                            context, backendManager.getActiveBackend()?.id ?: phase2BackendId)
+                        // Only the TinyASR pack reads the resident's path
+                        // (the one backend whose pack moves mid-run); a
+                        // blank resident path is no claim at all.
+                        val residentPackPath = if (phase2BackendId == BuiltInBackendIds.TINYASR) {
+                            backendManager.getActiveBackend()?.getModelPath()
+                                ?.takeIf { it.isNotBlank() }
+                        } else {
+                            null
+                        }
+                        displayNameForBackend(context, phase2BackendId, residentPath = residentPackPath)
                     } else {
                         phase2Name ?: displayNameForBackend(context, phase2BackendId)
                     }
@@ -1299,7 +1316,11 @@ class TranscriptionOrchestrator @Inject constructor(
                             // completedSessionFromStore freezes against).
                             reEnsureBackend = {
                                 ensureBackendLoaded(context, runBackendId, languageOverride,
-                                    onSiblingSwitch = { runCatching { logDao.setSwitchedToSibling(taskId) } })
+                                    onSiblingSwitch = { runCatching { logDao.setSwitchedToSibling(taskId) } },
+                                    // B1-fix3 rule 6: a resumed stint's heal
+                                    // reloads the FROZEN pack, not whatever
+                                    // the saved path names by then.
+                                    tinyasrPackDir = tinyasrPackDir)
                             },
                             // TASK-1037: the session identity (fresh or resumed)
                             // rides to the pipeline with the dispatch-time prefix
@@ -2705,6 +2726,11 @@ class TranscriptionOrchestrator @Inject constructor(
         backendOverride: String? = null,
         /** TASK-546 AC3: replaces the persisted language preference for this request's config. */
         languageOverride: String? = null,
+        /** TASK-1409 B1-fix3 (review rule 6): a resumed session's FROZEN
+         * tinyasr pack: the variant comparison expects IT (not the saved
+         * path another note moved) and the load reloads it without
+         * persisting. Null for every ordinary request. */
+        tinyasrPackDir: String? = null,
         /** TASK-909/904: invoked when the load healed onto a sibling
          *  variant and the retry SUCCEEDED (the switch is then stamped on
          *  the request's row). The refinement lanes (summary, punctuation,
@@ -2765,7 +2791,7 @@ class TranscriptionOrchestrator @Inject constructor(
         // (TEST_SPI) keeps the id and swaps the model: a warm backend would keep
         // decoding with the OLD recognizer while the UI names the new variant.
         val variantMismatch = !backendMismatch &&
-            variantChanged(activeBackend, preferredBackendId, cohereKeyedBundle)
+            variantChanged(activeBackend, preferredBackendId, cohereKeyedBundle, tinyasrPackDir)
         // TASK-546 AC3: the configured language is the third identity
         // component, compared by VALUE: a re-run override must reach the
         // recognizer, and the next ordinary request must recover the
@@ -2830,8 +2856,12 @@ class TranscriptionOrchestrator @Inject constructor(
                     // The pre-unload gate's verdict, already evaluated once.
                     tinyasrVerdict?.refusal,
                     // The verdict's covering dir, so the load resolves
-                    // nothing again (null = the loader owns resolution).
-                    tinyasrVerdict?.resolvedDir)
+                    // nothing again (null = the loader owns resolution);
+                    // B1-fix3 rule 6: a resumed session's FROZEN pack
+                    // outranks the verdict's resolution, and the load does
+                    // not persist it over the global saved path.
+                    tinyasrPackDir ?: tinyasrVerdict?.resolvedDir,
+                    persistResolution = tinyasrPackDir == null)
                 // The LLM backend ("llm") stores its model in the generic preference.
                 LlmTranscriptionBackend.BACKEND_ID -> loadLlmBackend(context, onSiblingSwitch)
                 // TASK-1164 slice 2, the NAMED load arm (kept deliberately:
@@ -2903,9 +2933,17 @@ class TranscriptionOrchestrator @Inject constructor(
         activeBackend: TranscriptionBackend?,
         preferredBackendId: String,
         cohereKeyedBundle: String?,
+        /** TASK-1409 B1-fix3 (review rule 6): a resumed session's frozen
+         * tinyasr pack; when set, IT is the expected path (the saved slot
+         * may name another note's language choice), the one exception to
+         * the saved-path identity below. */
+        tinyasrPackDir: String? = null,
     ): Boolean {
         val loaded = activeBackend?.getModelPath()?.takeIf { it.isNotBlank() } ?: return false
         val expected = when {
+            // The resume's frozen pack is the identity for tinyasr.
+            preferredBackendId == BuiltInBackendIds.TINYASR && tinyasrPackDir != null ->
+                tinyasrPackDir
             preferredBackendId == LlmTranscriptionBackend.BACKEND_ID ->
                 preferencesManager.modelPath.first()
             // TASK-1164 slice 2: the cohere id's saved identity is the KEYED
@@ -3145,6 +3183,18 @@ class TranscriptionOrchestrator @Inject constructor(
     }
 
     /**
+     * TASK-1409 B1-fix3 (review rule 5): the ONE remembered-pack capture
+     * both switch sites share: the RESIDENT engine's own path (the
+     * in-memory authority), the saved path only as a fallback when no
+     * resident answered. Captured BEFORE the switch attempt: a heal inside
+     * the switch must never redefine "previous" by re-reading the saved
+     * path after the fact.
+     */
+    private suspend fun rememberedTinyAsrPackDir(backend: TranscriptionBackend): String? =
+        backend.getModelPath()
+            ?: modelPathForBackend(BuiltInBackendIds.TINYASR)?.takeIf { it.isNotBlank() }
+
+    /**
      * TASK-1409 B1: the pack-switch attempt both auto hooks share (the
      * per-file decision and the whole-file single-chunk policy). A heard
      * language ANOTHER installed pack covers is servable: one switch
@@ -3157,6 +3207,14 @@ class TranscriptionOrchestrator @Inject constructor(
      * TASK-1409 B1-fix (review rule 4): a successful switch tells the row
      * through [onRowPackLoaded] with the covering dir, so the row names the
      * pack that DECODES, not the one the pre-decision credit stamped.
+     *
+     * TASK-1409 B1-fix3 (review rules 5 and 7): the switch loads the
+     * covering pack WITHOUT a language pin (the decode re-hears through
+     * the per-call policy, and a pinned identity made the next automatic
+     * note languageMismatch-reload the SAME pack) and the load NEVER heals
+     * onto a sibling (a corrupt covering pack is removed and reported, not
+     * replaced by a pack that is neither the requested one nor the user's;
+     * the callers' below-threshold return decides what decodes next).
      */
     private suspend fun switchToCoveringPack(
         context: Context,
@@ -3164,8 +3222,9 @@ class TranscriptionOrchestrator @Inject constructor(
         /** The CURRENT row's switch stamp: a mid-run pack change marks the
          *  row that switched, never the one-shot flag the next unrelated
          *  row would consume (the code-review finding). The stamp survives
-         *  ONLY for the load's own corruption heal (the damage class it
-         *  exists for); the switch itself stamps nothing (rule 2). */
+         *  ONLY for the load's saved-pack drift tail (B1-fix3 rule 5: the
+         *  language-driven arm never heals onto a sibling, so it never
+         *  stamps); the switch itself stamps nothing (rule 2). */
         onRowSwitch: (suspend () -> Unit)?,
         onRowPackLoaded: (suspend (String) -> Unit)? = null,
     ): Result<Unit>? {
@@ -3178,7 +3237,7 @@ class TranscriptionOrchestrator @Inject constructor(
         }
         Log.i(TAG, "TinyASR language ${refusal.language} sits in another installed pack; switching")
         return loadTinyAsrBackend(
-            context, refusal.language, onSiblingSwitch = onRowSwitch,
+            context, languageOverride = null, onSiblingSwitch = onRowSwitch,
             // The resolution already proved the language servable; the
             // dir is handed down so the load resolves nothing again.
             pinRefusal = null, resolvedPackDir = resolved.dir,
@@ -3186,8 +3245,7 @@ class TranscriptionOrchestrator @Inject constructor(
             // TASK-1409 B1-fix2 (review rule 2a, /simplify round): the row
             // names the pack that actually LOADED: the RESIDENT engine's
             // own model path (the same in-memory authority variantChanged
-            // trusts; a typed heal inside the switch already moved it onto
-            // the sibling). resolved.dir is only the pre-load request.
+            // trusts). resolved.dir is only the pre-load request.
             val loaded = backendManager.getActiveBackend()?.getModelPath()
             onRowPackLoaded?.invoke(loaded?.takeIf { it.isNotBlank() } ?: resolved.dir)
         }
@@ -3219,8 +3277,12 @@ class TranscriptionOrchestrator @Inject constructor(
      * pin the pack does not cover fails HERE, before any backend is
      * displaced (the task's decision: the typed error, never a silent
      * fallback). A typed corruption/missing verdict from the backend's
-     * pre-native gate rides the SAME heal chain as the generic catalog
-     * loader.
+     * pre-native gate rides ONE of two heals (B1-fix3 rule 5): the
+     * saved-path arm the generic catalog loader also rides (delete, heal
+     * onto the sibling, one retry), while every LANGUAGE-driven
+     * resolution (covering pack, pin, frozen resume pack) rides the
+     * no-sibling heal (delete and report; see
+     * [loadWithLanguageSwitchHeal]).
      */
     private suspend fun loadTinyAsrBackend(
         context: Context,
@@ -3240,6 +3302,12 @@ class TranscriptionOrchestrator @Inject constructor(
          *  dir is TRUSTED (its variant was validated by the resolution
          *  that produced it, typically this same request). */
         resolvedPackDir: String? = null,
+        /** TASK-1409 B1-fix3 (review rule 6): the resumed session's FROZEN
+         *  pack loads WITHOUT touching the saved path (another note's
+         *  language decision moved it; the session's own stint must not
+         *  fight over the global preference). False suppresses the
+         *  save-after-success persist and the drift arm. */
+        persistResolution: Boolean = true,
     ): Result<Unit> {
         val entry = BundledCatalog.byId(BuiltInBackendIds.TINYASR)
             ?: return Result.failure(TranscriptionException.NotInitialized())
@@ -3310,17 +3378,87 @@ class TranscriptionOrchestrator @Inject constructor(
                 config = config)
         }
         val load = loadOn(resolvedDir)
-        // The heal chain owns its own persist (healModelDir saves the
-        // sibling it retries on) and its own stamps; its answer is final.
-        val healed = loadWithTypedHeal(context, descriptor, resolvedDir, onSiblingSwitch, ::loadOn, load)
+        // TASK-1409 B1-fix3 (review rule 5): a pack resolution the LANGUAGE
+        // drove (a handed-down covering dir, a concrete pin, the frozen
+        // resume pack) NEVER heals onto a sibling: the no-sibling heal
+        // removes the broken pack and answers the typed verdict for the
+        // caller's below-threshold return to decide what decodes next.
+        // The sibling heal exists for the saved-path damage class; applied
+        // during a language change it loaded a pack that was neither the
+        // requested one nor the user's, moved the saved path onto it, and
+        // the re-decision then refused on it.
+        val noSiblingHeal = resolvedPackDir != null || language.isNotBlank()
+        val healed = if (noSiblingHeal) {
+            loadWithLanguageSwitchHeal(context, descriptor, resolvedDir, savedDir, load)
+        } else {
+            // The saved-path arm keeps the classic heal chain (it owns its
+            // own persist and stamps; its answer is final).
+            loadWithTypedHeal(context, descriptor, resolvedDir, onSiblingSwitch, ::loadOn, load)
+        }
         if (healed != null) return healed
-        if (load.isSuccess && resolvedDir != savedDir) {
+        if (persistResolution && load.isSuccess && resolvedDir != savedDir) {
             descriptor.saveModelPath(preferencesManager, resolvedDir)
             if (!savedPackHealthy &&
                 armOrFlagAutoResolutionDrift(entry, BuiltInBackendIds.TINYASR, savedDir, resolvedDir, onSiblingSwitch)
             ) {
                 onSiblingSwitch?.invoke()
             }
+        }
+        return load
+    }
+
+    /**
+     * TASK-1409 B1-fix3 (review rule 5): the language-driven arm's typed
+     * heal: remove the corrupt/missing pack and answer the load's own
+     * verdict, with NO sibling retry (the rule 5 text: the repair never
+     * picks a brother during a change for language). The saved path moves
+     * ONLY when it names the removed dir itself (clearing a dangling
+     * preference is deletion hygiene, not a takeover; another installed
+     * pack is never persisted here). When the removed pack was the LAST
+     * one, the entry goes not-installed and the same share-surface
+     * retirement healModelDir applies fires (the alias must not stay
+     * selectable). The twin-check/delete head is deliberately the second
+     * copy of healModelDir's (a third lives in loadCohereBackend): the
+     * tails differ by rule, and unifying them would parameterize the
+     * sibling takeover this arm exists to refuse.
+     */
+    private suspend fun loadWithLanguageSwitchHeal(
+        context: Context,
+        descriptor: BackendDescriptor,
+        resolvedPath: String,
+        savedDir: String?,
+        load: Result<Unit>,
+    ): Result<Unit>? {
+        val loadFailure = load.exceptionOrNull()
+        if (loadFailure !is TranscriptionException.CorruptModelFiles &&
+            loadFailure !is TranscriptionException.MissingModelFiles
+        ) {
+            return null
+        }
+        if (updateTwinOwns(File(resolvedPath))) {
+            return Result.failure(updateTwinDeferralError(File(resolvedPath)))
+        }
+        val manager = SherpaModelManager.of(descriptor.backendId)
+        if (!manager.deleteModel(resolvedPath)) {
+            return Result.failure(TranscriptionException.ModelLoadError(
+                "model dir could not be removed: $resolvedPath"))
+        }
+        Log.w(TAG, "Language-driven load removed the broken pack $resolvedPath; " +
+            "no sibling taken (the Models tab re-offers the download)")
+        val savedNamedRemoved = savedDir != null &&
+            File(savedDir).absolutePath == File(resolvedPath).absolutePath
+        val remaining = manager.resolveActiveModelPath(context)
+        if (savedNamedRemoved) {
+            descriptor.clearModelPath(preferencesManager)
+        }
+        if (remaining == null) {
+            // The entry just went not-installed: the same retirement
+            // healModelDir applies (a stale drift flag, the selectable
+            // share alias, a dangling refinement pin).
+            preferencesManager.clearHealedPathDrift(descriptor.backendId)
+            shareTargetManager.onModelDeletedNow(descriptor.backendId)
+            shareShortcutManager.refresh()
+            preferencesManager.clearRefinementPinIfNaming(descriptor.backendId)
         }
         return load
     }
@@ -5373,9 +5511,16 @@ class TranscriptionOrchestrator @Inject constructor(
             // the existing load path, then the whole-chunk decode retries
             // under the switched pack; the download offer replaces the
             // refusal when only a non-installed pack covers the language.
+            // B1-fix3 (review rule 5): whether the chunk decoded on the
+            // RETURNED-to pack (a blank there is the language-suspect
+            // class, not the generic no-transcription one).
+            var decodedOnReturnedPack = false
             (result.exceptionOrNull() as? TranscriptionException.LanguageNotAvailable)
                 ?.takeIf { backend.id == BuiltInBackendIds.TINYASR }
                 ?.let { refusal ->
+                    // The pack this run started on, remembered BEFORE the
+                    // switch can move anything (rule 5).
+                    val previousPack = rememberedTinyAsrPackDir(backend)
                     when (val switched = switchToCoveringPack(
                         context, refusal, rowSwitchStamp(taskId),
                         rowPackNameUpdater(taskId, context))) {
@@ -5402,9 +5547,10 @@ class TranscriptionOrchestrator @Inject constructor(
                                     refusal.belowThresholdVerdict
                                 ) {
                                     val default = returnToPreviousTinyAsrPack(
-                                        context, rowSwitchStamp(taskId),
+                                        context, previousPack, rowSwitchStamp(taskId),
                                         rowPackNameUpdater(taskId, context))
                                     result = (if (default != null) {
+                                        decodedOnReturnedPack = true
                                         backend.fileLanguageGate?.transcribeGroup(
                                             preprocessingResult.chunks.first(),
                                             preprocessingResult.sampleRate,
@@ -5514,6 +5660,19 @@ class TranscriptionOrchestrator @Inject constructor(
                         // pre-A3 defect stays for the non-gated engines
                         // (reviewer directive: annotate, do not touch).
                         val noSpeech = wholeFileNoSpeech()
+                        if (decodedOnReturnedPack && !noSpeech) {
+                            // TASK-1409 B1-fix3 (review rule 5): the chunk
+                            // decoded on the pack the failed switch
+                            // returned to, under that pack's default
+                            // language; a blank there is the SUSPECT
+                            // LANGUAGE class (the engine heard nothing
+                            // because it likely heard the wrong language),
+                            // not the generic no-transcription one, and it
+                            // never counts toward demotion. Proven silence
+                            // keeps the honest no-speech verdict below.
+                            return Result.failure(
+                                TranscriptionException.EmptyTranscriptLanguageSuspect())
+                        }
                         silentDecodeFailure(
                             backend, 1,
                             vadEnabled && preprocessingResult.totalDurationSeconds > 0.0,
@@ -5873,6 +6032,9 @@ class TranscriptionOrchestrator @Inject constructor(
             if (error is TranscriptionException.LanguageNotAvailable &&
                 backend.id == BuiltInBackendIds.TINYASR
             ) {
+                // B1-fix3 (review rule 5): the pack this run started on,
+                // remembered BEFORE any switch can move the saved path.
+                val previousPack = rememberedTinyAsrPackDir(backend)
                 return when (val switched =
                     switchToCoveringPack(context, error, onRowSwitch, onRowPackLoaded)) {
                     null -> first
@@ -5880,7 +6042,8 @@ class TranscriptionOrchestrator @Inject constructor(
                         onSuccess = {
                             // The singleton reloaded under the covering
                             // pack; the CURRENT gate decides again (a
-                            // switch can swap the gated instance).
+                            // switch can swap the gated instance; the
+                            // identity is auto, so the re-hear runs tinylid).
                             backend.fileLanguageGate?.decide(probe, sampleRate) ?: first
                         },
                         onFailure = { switchError ->
@@ -5897,7 +6060,7 @@ class TranscriptionOrchestrator @Inject constructor(
                             if (switchError !is TranscriptionException.LanguagePackNotInstalled &&
                                 error.belowThresholdVerdict
                             ) {
-                                returnToPreviousTinyAsrPack(context, onRowSwitch, onRowPackLoaded)
+                                returnToPreviousTinyAsrPack(context, previousPack, onRowSwitch, onRowPackLoaded)
                                     ?.let { return Result.success(it) }
                             }
                             Result.failure(switchError)
@@ -5909,23 +6072,25 @@ class TranscriptionOrchestrator @Inject constructor(
 
         /**
          * TASK-1409 B1-fix2 (review rule 3): the failed switch's return.
-         * The saved path still names the healthy pack the run started on
-         * (the failed switch persisted nothing, the save-after-success
-         * rule), so it is reloaded and the file decodes under that pack's
-         * DETERMINISTIC DEFAULT (engine order, the same fallback
-         * [TinyAsrLanguageChoice.choose] applies to a no-speech verdict);
-         * the empty-transcript message owns the wrong-language case
-         * downstream. The answer is the default language code; null = no
-         * return was possible (no saved pack, an unhealthy one, a failed
-         * reload): the caller keeps the switch's failure.
+         * B1-fix3 (review rule 5): the pack the run started on arrives as
+         * [rememberedPackDir], captured BEFORE the switch attempt (see the
+         * orchestrator's rememberedTinyAsrPackDir); there is deliberately
+         * NO fallback re-read here: "previous" is what was captured, and
+         * null means no return was possible (no remembered pack, an
+         * unhealthy one, a failed reload): the caller keeps the switch's
+         * failure. The remembered pack is reloaded and the file decodes
+         * under its DETERMINISTIC DEFAULT (engine order, the same
+         * fallback [TinyAsrLanguageChoice.choose] applies to a no-speech
+         * verdict); the empty-transcript message owns the wrong-language
+         * case downstream. The answer is the default language code.
          */
         private suspend fun returnToPreviousTinyAsrPack(
             context: Context,
+            rememberedPackDir: String?,
             onRowSwitch: (suspend () -> Unit)?,
             onRowPackLoaded: (suspend (String) -> Unit)?,
         ): String? {
-            val savedDir = modelPathForBackend(BuiltInBackendIds.TINYASR)
-                .takeIf { it.isNotBlank() } ?: return null
+            val savedDir = rememberedPackDir ?: return null
             if (!SherpaModelManager.of(BuiltInBackendIds.TINYASR).isValidModelPath(savedDir)) return null
             val entry = BundledCatalog.byId(BuiltInBackendIds.TINYASR) ?: return null
             val defaultLanguage = entry.recognizedVariantForSavedPath(savedDir)
@@ -5935,6 +6100,12 @@ class TranscriptionOrchestrator @Inject constructor(
             return loadTinyAsrBackend(
                 context, languageOverride = "", onSiblingSwitch = onRowSwitch,
                 pinRefusal = null, resolvedPackDir = savedDir,
+                // The return NEVER moves the saved path: the pack it loads
+                // is the one the run started on, so any difference from
+                // the saved slot is ANOTHER note's decision (a resumed
+                // stint's frozen pack must not fight it; the code review's
+                // important finding on rule 6).
+                persistResolution = false,
             ).onSuccess { onRowPackLoaded?.invoke(savedDir) }
                 .map { defaultLanguage }
                 .getOrNull()
@@ -8499,10 +8670,26 @@ class TranscriptionOrchestrator @Inject constructor(
         // must be the frozen path AND the file must exist. A variant switch,
         // a heal to a sibling, or a deleted model all refuse (resuming under
         // a different model is out of the plan's scope by design).
-        val currentModelPath = runCatching { modelPathForBackend(session.backendId) }.getOrDefault("")
-        if (currentModelPath.isBlank() || currentModelPath != session.modelPath ||
-            !File(session.modelPath).exists()
-        ) {
+        // TASK-1409 B1-fix3 (review rule 6): TinyASR is the exception: its
+        // saved path moves with OTHER notes' per-file language decisions,
+        // so the global path is not this session's identity. The FROZEN
+        // pack alone decides (installed on disk means resumable), and the
+        // stint reloads THE FROZEN PACK (tinyasrPackDir below), never the
+        // pack another note left in the saved slot.
+        val tinyasrFrozen = session.backendId == BuiltInBackendIds.TINYASR
+        val modelMissing = if (tinyasrFrozen) {
+            // The structural installed-check every other installed-check
+            // uses (a partially wiped pack must REFUSE here, not pass the
+            // gate and die mid-stint; the code review's nit on rule 6).
+            !SherpaModelManager.of(BuiltInBackendIds.TINYASR).isValidModelPath(session.modelPath)
+        } else {
+            val currentModelPath = runCatching {
+                modelPathForBackend(session.backendId)
+            }.getOrDefault("")
+            currentModelPath.isBlank() || currentModelPath != session.modelPath ||
+                !File(session.modelPath).exists()
+        }
+        if (modelMissing) {
             val reason = "Resume refused: the session's model is no longer available at its frozen path"
             closeSessionAsPartial(taskId, reason, context)
             return SessionResumePlan.Closed(reason)
@@ -8515,6 +8702,7 @@ class TranscriptionOrchestrator @Inject constructor(
             senderName = session.senderName,
             backendOverride = session.backendId,
             languageOverride = session.languagePin,
+            tinyasrPackDir = session.modelPath.takeIf { tinyasrFrozen },
         )
     }
 
@@ -8873,9 +9061,19 @@ class TranscriptionOrchestrator @Inject constructor(
 
     /** Internal: TASK-842's intake guard mirrors the row's exact model
      *  name so the hash+model lookup cannot drift from what was stamped. */
-    internal suspend fun displayNameForBackend(context: Context, backendId: String): String {
+    internal suspend fun displayNameForBackend(
+        context: Context,
+        backendId: String,
+        /** TASK-1409 B1-fix3 (review rule 3): the RESIDENT engine's model
+         * path when the caller can hand it (the TinyASR pack credit); null
+         * keeps the saved-path read. The IDENTITY stays the caller's
+         * backendId: a lane that loads under another instance id (Cohere
+         * rides "llm") must be credited under its OWN name, never the
+         * engine lane's. */
+        residentPath: String? = null,
+    ): String {
         backendRegistry.byBackendId(backendId)
-            ?.let { variantAwareDisplayName(context, it, modelPathForBackend(backendId)) }
+            ?.let { variantAwareDisplayName(context, it, residentPath ?: modelPathForBackend(backendId)) }
             ?.takeIf { it.isNotBlank() }
             ?.let { return it }
         // Review: a deleted external record has no descriptor; its store row
@@ -9565,6 +9763,10 @@ class TranscriptionOrchestrator @Inject constructor(
             val senderName: String?,
             val backendOverride: String,
             val languageOverride: String?,
+            /** TASK-1409 B1-fix3 (review rule 6): the FROZEN TinyASR pack the
+             * stint must reload (null for every other backend and for a
+             * session whose backend is not tinyasr). */
+            val tinyasrPackDir: String? = null,
         ) : SessionResumePlan
 
         /** The session cannot resume; it is ALREADY closed as partial with the stated reason. */

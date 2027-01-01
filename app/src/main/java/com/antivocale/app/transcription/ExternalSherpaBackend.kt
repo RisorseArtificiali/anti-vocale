@@ -486,15 +486,21 @@ class ExternalSherpaBackend @Inject constructor(
                 val modelConfig = support.buildModelConfig(
                     record, externalConfig.numThreads, externalConfig.provider,
                     languageOverride = externalConfig.languageOverride)
-                // Review: the SAME "auto" normalization the built-in applies,
-                // so the residency check compares like with like (a raw record
-                // default like canary's "en" against an "auto" expectation
-                // would re-initialize the engine on EVERY request).
-                configuredLanguage = (
-                    modelConfig.whisper?.language
-                        ?: modelConfig.senseVoice?.language
-                        ?: modelConfig.canary?.srcLang
-                        ?: "").ifBlank { "auto" }
+                // TASK-1409 B1-fix3 (review rule 2): the residency claim is
+                // the value finalConfigLanguage PRODUCED, saved directly.
+                // Re-reading it off the built config was wrong: the AAR's
+                // OfflineModelConfig.getWhisper() is NOT nullable and the
+                // Kotlin OfflineWhisperModelConfig defaults language to
+                // "en" (javap on the pinned AAR), so the whisper arm answered
+                // "en" for EVERY family and the chain never reached the
+                // sense-voice or canary arms (every non-whisper record
+                // reloaded on each request; a de/zh canary never reloaded
+                // when the pin moved to en). The SAME "auto" normalization
+                // the built-in applies keeps the residency comparison
+                // like-with-like.
+                configuredLanguage = support
+                    .finalConfigLanguage(record, externalConfig.languageOverride)
+                    .ifBlank { "auto" }
 
                 // TASK-994: transducer-family externals bias when the model
                 // ships a bpe.vocab (CDN publishers like Daniel's Fritter

@@ -114,6 +114,17 @@ object Language {
     /** Whisper Distil-Large-V3-IT: Italian only. */
     val WHISPER_DISTIL_IT: Set<String> = setOf("it")
 
+    /** SenseVoice: the ONLY codes sherpa accepts. Read on the pinned source
+     *  (commit 4d40f91e): sherpa-onnx/csrc/offline-sense-voice-model-config.cc,
+     *  ValidateOfflineSenseVoiceModelConfig returns false for any non-empty
+     *  language outside this set, and offline-recognizer.cc's
+     *  ValidateOfflineRecognizerConfig folds that false into a failed
+     *  recognizer creation, so an outside code is a MODEL LOAD ERROR, never a
+     *  silent degradation (B1-fix3: this family is Strict, not Lenient).
+     *  The blank value is the auto-detect sentinel (empty means auto there
+     *  too, so it never needs a row in this table). */
+    val SENSE_VOICE: Set<String> = setOf("auto", "zh", "en", "ja", "ko", "yue")
+
     /** Qwen3-ASR 0.6B: 52 languages (Qwen model card). */
     val QWEN3_ASR: Set<String> = setOf(
         "af", "am", "ar", "az", "be", "bg", "bn", "bs", "ca", "cs",

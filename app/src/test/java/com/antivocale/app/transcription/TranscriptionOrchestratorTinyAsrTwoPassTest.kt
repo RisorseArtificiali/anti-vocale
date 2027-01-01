@@ -85,10 +85,18 @@ class TranscriptionOrchestratorTinyAsrTwoPassTest : TranscriptionOrchestratorTes
         }
         // The manager as a store: the load swaps the resident (whisper for
         // the fast pass, tinyasr for phase 2), the decodes read whoever is
-        // active in THEIR phase.
+        // active in THEIR phase. The tinyasr resident's MODEL PATH follows
+        // its load (B1-fix3: the phase-2 credit derives the pack name from
+        // the RESIDENT path, the same in-memory authority production reads).
+        val tinyasrLoadedDir = java.util.concurrent.atomic.AtomicReference<String?>(
+            File(context.filesDir, "tinyasr/tinyasr-en-es-it-pt").absolutePath)
+        every { accurateBackend.getModelPath() } answers { tinyasrLoadedDir.get() }
         coEvery { backendManager.setActiveBackend(any(), any(), any()) } coAnswers {
             activeBackend.value = if (firstArg<String>() == BuiltInBackendIds.WHISPER) fastBackend
             else accurateBackend
+            (thirdArg<BackendConfig>() as? BackendConfig.TinyAsrConfig)?.asrPath?.let {
+                tinyasrLoadedDir.set(File(File(it).parent).absolutePath)
+            }
             Result.success(Unit)
         }
         coEvery { fastBackend.transcribeAudioStreaming(any(), any(), any(), any()) } returns

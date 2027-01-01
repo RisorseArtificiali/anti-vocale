@@ -135,6 +135,48 @@ class ExternalSherpaBackendTest {
     private fun config(record: ExternalModelRecord) =
         BackendConfig.ExternalConfig(record, numThreads = 4, provider = "cpu")
 
+    /** The shared fixture convention: the .onnx carries the protobuf first
+     *  byte and the size floor, the tokens their own floor, so the load
+     *  passes the structural integrity gate and reaches the config
+     *  construction where the residency claim is assigned. */
+    private fun stageSenseVoiceDir(folder: String): java.io.File {
+        val dir = tmp.newFolder(folder)
+        dir.resolve("model.int8.onnx").writeBytes(ByteArray(2048).also { it[0] = 0x08 })
+        dir.resolve(SherpaBackend.CANONICAL_TOKENS).writeBytes(ByteArray(128))
+        return dir
+    }
+
+    /**
+     * TASK-1409 B1-fix3 (review rule 2): the residency claim is the value
+     * finalConfigLanguage PRODUCED, saved directly. The AAR's
+     * OfflineModelConfig.getWhisper() is non-null and its language defaults
+     * to "en" (javap on the pinned AAR), so re-reading the built config
+     * answered "en" for EVERY non-whisper family (the chain never reached
+     * the sense-voice or canary arms). Asserted on the REAL backend: the
+     * JVM load fails after the assignment (the biasing reads hit the
+     * unstubbed preference mock), and the field keeps the fold's answer.
+     */
+    @Test
+    fun `configured language is the fold finalConfigLanguage produced never the config whisper default`() = runTest {
+        val dir = stageSenseVoiceDir("sv-residency")
+        val result = backend.initialize(mockk(), config(
+            record(dir, ModelFamily.SENSE_VOICE, "sense_voice")
+                .copy(languages = listOf("zh"),
+                    options = mapOf("sensevoice.language" to "zh"))))
+        // The JVM load cannot finish; the claim was assigned before it.
+        assertTrue(result.isFailure)
+        assertEquals("zh", backend.getConfiguredLanguage())
+    }
+
+    @Test
+    fun `configured language of an empty record is auto never the config whisper default`() = runTest {
+        val dir = stageSenseVoiceDir("sv-residency-auto")
+        backend.initialize(mockk(), config(record(dir, ModelFamily.SENSE_VOICE, "sense_voice")))
+        // No pin, no default: the blank fold normalizes to "auto" (the
+        // residency convention), while the old whisper-arm read said "en".
+        assertEquals("auto", backend.getConfiguredLanguage())
+    }
+
 
     @Test
     fun `whisper family reports 29s chunking others report single-pass (TASK-402, TASK-718)`() {

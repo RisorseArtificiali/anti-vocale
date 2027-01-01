@@ -156,17 +156,34 @@ sealed interface ModelFamilySupport {
     val family: ModelFamily
 
     /**
-     * TASK-1409 B1-fix2 (review rule 1): the DESTINATION engine's
-     * authoritative language vocabulary, read off the pinned sherpa-onnx
-     * source (commit 4d40f91e): Whisper EXITS the process on an unknown
-     * code, so it declares the strict whisper table; canary and
-     * sense-voice only log and degrade, so they are lenient; every other
-     * family never reads the language. This ONE declaration drives
-     * [languageCapable], the picker's offered set, the pin gate and the
-     * [finalConfigLanguage] fold, so no two sites can disagree about what
-     * "the model's languages" means. Default [DestinationVocabulary.None]:
-     * a family that starts reading the language must declare a vocabulary
-     * or stay honestly incapable.
+     * TASK-1409 B1-fix2 (review rule 1), corrected B1-fix3 (review rule 1):
+     * the DESTINATION engine's authoritative language vocabulary, read off
+     * the pinned sherpa-onnx source (commit 4d40f91e) per family, BOTH the
+     * family's *-model-config.cc Validate AND its decoder:
+     * - Whisper: offline-whisper-model-config.cc
+     *   ValidateOfflineWhisperModelConfig checks paths only, and the
+     *   decoder (offline-whisper-greedy-search-decoder.cc, Decode) resolves
+     *   the configured language through lang2id and calls
+     *   SHERPA_ONNX_EXIT(-1) on a miss: STRICT, the whisper table.
+     * - SenseVoice: offline-sense-voice-model-config.cc
+     *   ValidateOfflineSenseVoiceModelConfig REJECTS any non-empty
+     *   language outside {auto, zh, en, ja, ko, yue} and
+     *   offline-recognizer.cc's ValidateOfflineRecognizerConfig folds that
+     *   into a failed recognizer creation (the Kotlin constructor throws):
+     *   STRICT, that literal set (B1-fix2's "lenient" claim was wrong; the
+     *   decoder's id-0 degradation is unreachable past the Validate).
+     * - Canary: offline-canary-model-config.cc
+     *   ValidateOfflineCanaryModelConfig checks paths only, and
+     *   offline-recognizer-canary-impl.h ResolveCanaryLang logs "not
+     *   offered by this model" and falls back to the en-token: LENIENT.
+     * - Transducer (incl. streaming zipformer), CTC/nemo, moonshine,
+     *   dolphin: their *-model-config.cc carries NO language member at
+     *   all (online-transducer-model-config.cc likewise): None.
+     * This ONE declaration drives [languageCapable], the picker's offered
+     * set, the pin gate and the [finalConfigLanguage] fold, so no two
+     * sites can disagree about what "the model's languages" means.
+     * Default [DestinationVocabulary.None]: a family that starts reading
+     * the language must declare a vocabulary or stay honestly incapable.
      */
     val languageVocabulary: DestinationVocabulary get() = DestinationVocabulary.None
 
@@ -189,26 +206,61 @@ sealed interface ModelFamilySupport {
     fun languageDefault(record: ExternalModelRecord): String = ""
 
     /**
-     * TASK-1409 B1-fix2 (review rule 1): the FINAL language value this
-     * family's config carries: the resolved pin, or the record's own
-     * [languageDefault] when the pin is blank, folded through
-     * [languageVocabulary]. A strict destination coerces the value onto
-     * its table or answers "" (detection): never an unknown code to an
-     * engine that exits the process, whatever source proposed it. A
-     * lenient destination passes both the pin and the default through as
-     * spelled. ONE owner: [buildModelConfig] and the residency
-     * comparison's expected side ([TranscriptionLanguagePolicy.externalConfigLanguage])
-     * both read this, so the resident engine and the expected language
-     * can never disagree about the fold.
+     * TASK-1409 B1-fix3 (review rule 4): the FINAL language value this
+     * family's config carries, folded through [languageVocabulary] AND the
+     * record's DECLARED languages, in this order:
+     * (a) the record declares languages and the pin (with the coercion
+     * scale) matches NONE of them: the pin does not apply, the record's own
+     * [languageDefault] (options, then the family's declared-language
+     * ladder) carries, reduced to the vocabulary (else "");
+     * (b) the pin matches a declared language: it carries into the
+     * vocabulary with the scale; a code the vocabulary lacks (gsw on the
+     * whisper table) falls back to the record default REDUCED onto the
+     * vocabulary, which may still be detection (a record whose own
+     * default is outside the table has no concrete language to run);
+     * (c) the record declares nothing (or no pin resolved): the vocabulary
+     * alone decides (the pin coerced, else the default, else "").
+     * ONE owner: [buildModelConfig], the residency comparison's expected
+     * side ([TranscriptionLanguagePolicy.externalConfigLanguage]) and the
+     * History row's chip all read this, so the resident engine, the
+     * expected language and the recorded pin can never disagree about the
+     * fold. The rule closes the two B1-fix2 defects: a pin the record
+     * cannot serve used to force a wrong-language decode on a strict
+     * engine, and the lenient pin used to pass raw into engines whose
+     * config Validate rejects it.
      */
-    fun finalConfigLanguage(record: ExternalModelRecord, languageOverride: String): String =
-        when (val vocabulary = languageVocabulary) {
-            is DestinationVocabulary.None -> ""
-            is DestinationVocabulary.Lenient ->
-                languageOverride.ifBlank { languageDefault(record) }
-            is DestinationVocabulary.Strict -> TranscriptionLanguagePolicy.coercePin(
-                languageOverride.ifBlank { languageDefault(record) }, vocabulary.codes) ?: ""
+    fun finalConfigLanguage(record: ExternalModelRecord, languageOverride: String): String {
+        val vocabulary = languageVocabulary
+        if (vocabulary is DestinationVocabulary.None) return ""
+
+        fun reduced(value: String): String = when (vocabulary) {
+            is DestinationVocabulary.Strict ->
+                TranscriptionLanguagePolicy.coercePin(value, vocabulary.codes) ?: ""
+            else -> value
         }
+
+        val default = languageDefault(record)
+        val declared = record.languages
+        if (declared.isEmpty() || languageOverride.isBlank()) {
+            // (c) and the no-pin arm: the vocabulary alone.
+            return reduced(languageOverride.ifBlank { default })
+        }
+        val matched = TranscriptionLanguagePolicy.coercePin(languageOverride, declared.toSet())
+        return when {
+            // (b) the pin matches a declared language: carry IT into the
+            // vocabulary with the scale (pt over [en, pt-BR] answers pt);
+            // a strict vocabulary that still refuses it (gsw on whisper)
+            // falls back to the record default, not to detection.
+            matched != null -> when (vocabulary) {
+                is DestinationVocabulary.Strict ->
+                    TranscriptionLanguagePolicy.coercePin(languageOverride, vocabulary.codes)
+                        ?: reduced(default)
+                else -> matched
+            }
+            // (a) the pin does not apply.
+            else -> reduced(default)
+        }
+    }
 
     /**
      * Mel-band count the recognizer's FeatureConfig must carry. Every family
@@ -550,12 +602,17 @@ object WhisperSupport : ModelFamilySupport {
     override val family: ModelFamily = ModelFamily.WHISPER
 
     /**
-     * TASK-1409 B1-fix2: the STRICT table. sherpa's whisper greedy decoder
+     * TASK-1409 B1-fix2: the STRICT table. Read on the pinned source
+     * (commit 4d40f91e), BOTH sides: the config
+     * (sherpa-onnx/csrc/offline-whisper-model-config.cc,
+     * ValidateOfflineWhisperModelConfig) checks paths only and leaves the
+     * language unchecked, and the decoder
+     * (sherpa-onnx/csrc/offline-whisper-greedy-search-decoder.cc, Decode)
      * resolves the CONFIGURED language through lang2id and calls
-     * SHERPA_ONNX_EXIT(-1) on a miss (offline-whisper-greedy-search-decoder.cc
-     * at the pinned commit 4d40f91e), so the final config value must be
+     * SHERPA_ONNX_EXIT(-1) on a miss, so the final config value must be
      * blank or belong to [Language.WHISPER_MULTILINGUAL] (the table the
-     * TASK-944 audit pinned to the shipped all_language_codes metadata).
+     * TASK-944 audit pinned to the shipped all_language_codes metadata,
+     * equal to GetAllWhisperLanguageCodes' kLanguageCodes 99/99).
      * Declared residual: a hypothetical export whose lang2id differs from
      * the multilingual table; the table is what every real whisper export
      * ships.
@@ -763,8 +820,9 @@ object CtcSupport : ModelFamilySupport {
  * import time instead of as a runtime exit(255).
  *
  * Language: [options]["sensevoice.language"], defaulting to "" (the
- * auto-detect sentinel; the pinned source logs and falls back to id 0 on
- * an unknown code, the lenient [DestinationVocabulary.Lenient] fold).
+ * auto-detect sentinel; the pinned source's Validate REJECTS any non-empty
+ * code outside {auto, zh, en, ja, ko, yue}, the strict
+ * [DestinationVocabulary.Strict] fold over [Language.SENSE_VOICE]).
  * ITN: [options]["sensevoice.itn"] where "true"/"1" enable inverse text
  * normalization and anything else (including absent) leaves it off.
  *
@@ -778,13 +836,20 @@ object SenseVoiceSupport : ModelFamilySupport {
     override val family: ModelFamily = ModelFamily.SENSE_VOICE
 
     /**
-     * TASK-1409 B1-fix2: LENIENT. sherpa's sense-voice impl logs "Unknown
-     * language: %s. Use 0 instead" and decodes with language id 0 (auto)
-     * on an unknown code at the pinned commit, so an imperfect record or
-     * pin degrades inside the engine instead of dying; the pin passes
-     * through as spelled.
+     * TASK-1409 B1-fix3 (review rule 1): STRICT. Read on the pinned source
+     * (commit 4d40f91e): sherpa-onnx/csrc/offline-sense-voice-model-config.cc,
+     * ValidateOfflineSenseVoiceModelConfig returns false for any non-empty
+     * language outside {auto, zh, en, ja, ko, yue}, and
+     * sherpa-onnx/csrc/offline-recognizer.cc's
+     * ValidateOfflineRecognizerConfig folds that false into a failed
+     * recognizer creation (the Kotlin OfflineRecognizer constructor throws,
+     * so the load answers ModelLoadError). The B1-fix2 "lenient" claim read
+     * only the decoder's id-0 degradation and missed the Validate that
+     * fires first; a global it pin over a sense-voice record used to fail
+     * EVERY request at load time.
      */
-    override val languageVocabulary: DestinationVocabulary = DestinationVocabulary.Lenient
+    override val languageVocabulary: DestinationVocabulary =
+        DestinationVocabulary.Strict(Language.SENSE_VOICE)
 
     override fun languageDefault(record: ExternalModelRecord): String =
         record.options[ModelFamilySupport.OPTION_SENSEVOICE_LANGUAGE] ?: ""
@@ -854,11 +919,15 @@ object CanarySupport : ModelFamilySupport {
     override val family: ModelFamily = ModelFamily.CANARY
 
     /**
-     * TASK-1409 B1-fix2: LENIENT. sherpa's ResolveCanaryLang logs "not
-     * offered by this model" and falls back to "en" (or the lowest token
-     * id) on an unknown code at the pinned commit, so the pin passes
-     * through as spelled and an imperfect record degrades inside the
-     * engine.
+     * TASK-1409 B1-fix2: LENIENT. Read on the pinned source (commit
+     * 4d40f91e), BOTH sides: the config
+     * (sherpa-onnx/csrc/offline-canary-model-config.cc,
+     * ValidateOfflineCanaryModelConfig) checks paths only, and the
+     * recognizer (sherpa-onnx/csrc/offline-recognizer-canary-impl.h,
+     * ResolveCanaryLang) logs "not offered by this model" and falls back
+     * to the en token on an unknown code, so the pin passes reduced by the
+     * record's declared languages ([finalConfigLanguage] rule b) and an
+     * imperfect spelling degrades inside the engine.
      */
     override val languageVocabulary: DestinationVocabulary = DestinationVocabulary.Lenient
 

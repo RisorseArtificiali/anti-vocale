@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
@@ -477,6 +478,76 @@ class TranscriptionOrchestratorLanguageTest : TranscriptionOrchestratorTestBase(
 
         coVerify(atLeast = 1) { logDao.updateRunTerminal(any(), match { it.languagePin == "no" }) }
         coVerify(exactly = 0) { logDao.updateRunTerminal(any(), match { it.languagePin == "nb" }) }
+    }
+
+    /**
+     * TASK-1409 B1-fix3 (review rule 3): the row's model credit keys on the
+     * REQUESTED backend id, never on the resident instance's. Cohere loads
+     * through the shared "llm" engine lane, so the B1-fix2 "derive the name
+     * from the resident backend" credit named the GEMMA lane on every
+     * successful Cohere run (and the TASK-842 duplicate guard's hash+name
+     * key stopped recognizing Cohere rows).
+     */
+    @Test
+    fun `a successful cohere load credits the cohere name not the llm lane's`() = runTest {
+        // A STRING-resolving context (variantTitle reads real resources; a
+        // relaxed context would answer blanks and void the assertion).
+        val filesRoot = File(System.getProperty("java.io.tmpdir"), "cohere-credit-${System.nanoTime()}")
+            .apply { mkdirs(); tempDirs.add(this) }
+        val context = com.antivocale.app.testing.mockStrContext(filesRoot)
+        val entry = BundledCatalog.byId(BuiltInBackendIds.COHERE_TRANSCRIBE)!!
+        val variant = entry.variant("nano-it")!!
+        val storageRoot = File(context.filesDir, entry.storageDir ?: BuiltInBackendIds.COHERE_TRANSCRIBE)
+            .apply { mkdirs() }
+        tempDirs.add(storageRoot)
+        val dir = File(storageRoot, variant.dirName).apply { mkdirs() }
+        variant.files.forEach { File(dir, it.name).writeBytes(byteArrayOf(1)) }
+
+        every { preferencesManager.transcriptionBackend } returns
+            flowOf(BuiltInBackendIds.COHERE_TRANSCRIBE)
+        every { preferencesManager.sherpaModelPath(BuiltInBackendIds.COHERE_TRANSCRIBE) } returns
+            flowOf(dir.absolutePath)
+        every { preferencesManager.keepAliveTimeout } returns flowOf(5)
+        every { preferencesManager.threadCount } returns flowOf(4)
+        every { preferencesManager.healedPathDrift } returns flowOf(emptySet<String>())
+        every { backendManager.hasActiveBackend() } returns false
+        coEvery { backendManager.setActiveBackend(any(), any(), any()) } returns Result.success(Unit)
+        // The resident after the cohere load is the shared llm engine: its
+        // INSTANCE id is the lane's, and the credit must not follow it.
+        // The residency pre-checks read the resident's path and configured
+        // language, so both answer (blank = no claim, stays warm).
+        every { backendManager.getActiveBackend() } returns mockk<TranscriptionBackend> {
+            every { id } returns LlmTranscriptionBackend.BACKEND_ID
+            every { displayName } returns "Gemma"
+            every { supportsText } returns true
+            every { isReady() } returns true
+            every { getModelPath() } returns ""
+            every { getConfiguredLanguage() } returns ""
+            coEvery { generateText(any()) } returns Result.success("ok")
+        }
+
+        orchestrator.processRequest(
+            taskId = "cohere-credit",
+            requestType = "text",
+            filePath = null,
+            overrides = RequestOverrides(prompt = "hi", source = null, sourcePackage = null),
+            queuePosition = 1,
+            queueTotal = 1,
+            context = context,
+            cacheDir = File("/cache"),
+            listener = listener,
+            coroutineScope = this
+        )
+
+        val names = mutableListOf<String>()
+        coVerify(atLeast = 1) { logDao.setModelName(eq("cohere-credit"), capture(names)) }
+        val cohereTitle = context.variantTitle(
+            com.antivocale.app.transcription.CatalogVariantUi.of(
+                BuiltInBackendIds.COHERE_TRANSCRIBE, "nano-it"))
+        assertTrue("the credit names the Cohere variant (names=$names)",
+            names.last().contains(cohereTitle))
+        assertTrue("never the llm lane's Gemma name (names=$names)",
+            names.none { it.contains("Gemma") })
     }
 
     /**

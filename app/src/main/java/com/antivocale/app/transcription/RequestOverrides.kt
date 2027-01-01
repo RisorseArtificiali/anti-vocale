@@ -21,9 +21,9 @@ package com.antivocale.app.transcription
  * ([TranscriptionOrchestrator.prepareSessionResume] returning
  * [TranscriptionOrchestrator.SessionResumePlan.Ready], copied into the
  * queued request by InferenceService before the run starts) rewrites
- * prompt, source, sourcePackage, senderName, backendOverride and
- * languageOverride from the row: the hydrated request wins for those six,
- * but only on the service drain path. The speaker-count hint is the
+ * prompt, source, sourcePackage, senderName, backendOverride,
+ * languageOverride and tinyasrPackDir from the row: the hydrated request
+ * wins for those seven, but only on the service drain path. The speaker-count hint is the
  * exception to AudioRequestIntent's contract sentence "the service reads
  * everything else from the session row": the orchestrator restores it
  * unconditionally from the row at resume entry, so a request-carried
@@ -71,4 +71,10 @@ data class RequestOverrides(
      *  session's frozen identity; default null keeps every other caller
      *  unchanged. */
     val senderName: String? = null,
+    /** TASK-1409 B1-fix3 (review rule 6): the FROZEN TinyASR pack a
+     *  resumed stint must reload ([TranscriptionOrchestrator.prepareSessionResume]
+     *  hands it from the session row; another note's language decision may
+     *  have moved the global saved path meanwhile). Null for every other
+     *  caller: the ordinary TinyASR resolution owns the pack. */
+    val tinyasrPackDir: String? = null,
 )

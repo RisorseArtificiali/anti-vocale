@@ -45,32 +45,12 @@ class TranscriptionOrchestratorTinyAsrPackTest : TranscriptionOrchestratorTestBa
     /** The resident's dir, starting stale (the load gate's driver). */
     private val lastLoadedDir = java.util.concurrent.atomic.AtomicReference<String?>("/models/tinyasr-stale-resident")
 
-    /** The gate the stubbed tinyasr backend answers through. */
-    internal class RecordingGate : TranscriptionBackend.FileLanguageGate {
-        var decideCalls = 0
-        var decideAnswer: Result<String> = Result.success("it")
-        /** A FIFO of answers, polled before [decideAnswer] (the switch's
-         *  re-decide must be able to succeed). */
-        var decideAnswers: ArrayDeque<Result<String>>? = null
-        val groups = mutableListOf<String>()
+    /** The resident's configured LANGUAGE, following the load exactly like
+     *  the real backend's languageIdentity (blank config -> "auto"): the
+     *  residency comparison's resident side. */
+    private val lastLoadedLanguage = java.util.concurrent.atomic.AtomicReference("auto")
 
-        override suspend fun decide(samples: FloatArray, sampleRate: Int): Result<String> {
-            decideCalls++
-            return decideAnswers?.removeFirstOrNull() ?: decideAnswer
-        }
-
-        override suspend fun transcribeGroup(
-            samples: FloatArray,
-            sampleRate: Int,
-            prompt: String,
-            decidedLanguage: String,
-        ): Result<TranscriptionResult> {
-            groups += decidedLanguage
-            return Result.success(TranscriptionResult(text = "ciao", detectedLanguage = decidedLanguage))
-        }
-    }
-
-    private val gate = RecordingGate()
+    private val gate: RecordingGate = RecordingGate()
     private lateinit var backend: TranscriptionBackend
 
     /** Unpacked-name dir for one pack variant, valid to the manager. The
@@ -98,7 +78,8 @@ class TranscriptionOrchestratorTinyAsrPackTest : TranscriptionOrchestratorTestBa
             val cfg = thirdArg<BackendConfig>()
             (cfg as? BackendConfig.TinyAsrConfig)?.let {
                 loadedDirs += File(File(it.asrPath).parent).name
-                lastLoadedDir.set(File(File(it.asrPath).parent).absolutePath) }
+                lastLoadedDir.set(File(File(it.asrPath).parent).absolutePath)
+                lastLoadedLanguage.set(it.language.ifBlank { "auto" }) }
             Result.success(Unit)
         }
         // stubStreamingBackend itself re-stubs the manager WARM on its
@@ -110,8 +91,10 @@ class TranscriptionOrchestratorTinyAsrPackTest : TranscriptionOrchestratorTestBa
         // variant triggers a reload in production.
         backend = stubStreamingBackend("tinyasr", "TinyASR")
         // The resident's model path follows the load (the in-memory
-        // authority the switch site's row naming reads).
+        // authority the switch site's row naming reads), and so does its
+        // configured language (the residency comparison's resident side).
         every { backend.getModelPath() } answers { lastLoadedDir.get() }
+        every { backend.getConfiguredLanguage() } answers { lastLoadedLanguage.get() }
         every { backend.fileLanguageGate } returns gate
         // The multi-group progressive arm drives the per-file decision and
         // the pack switch; the fixtures mirror the A2 gate test.
@@ -403,6 +386,7 @@ class TranscriptionOrchestratorTinyAsrPackTest : TranscriptionOrchestratorTestBa
             else {
                 loadedDirs += File(dir).name
                 lastLoadedDir.set(dir)
+                lastLoadedLanguage.set(cfg.language.ifBlank { "auto" })
                 Result.success(Unit)
             }
         }
@@ -522,45 +506,161 @@ class TranscriptionOrchestratorTinyAsrPackTest : TranscriptionOrchestratorTestBa
         }
     }
 
-    // ---- TASK-1409 B1-fix2 (review rule 2a): the row names the pack that
-    // actually LOADED, also when a corruption heal took a sibling inside the
-    // switch ----
+    // ---- TASK-1409 B1-fix3 (review rule 5): a language switch NEVER heals
+    // onto a sibling pack ----
 
     @Test
-    fun `auto - a corrupt covering pack heals onto the sibling and the row names the sibling`() = runTest {
+    fun `auto - a corrupt covering pack is removed without any sibling and the honest verdict stands`() = runTest {
+        installPack("en-es-it-pt")
+        installPack("zh")
+        val savedEnDir = File(filesDir, "tinyasr/tinyasr-en-es-it-pt").absolutePath
+        tinyasrSavedPath.value = savedEnDir
+        val zhDir = File(filesDir, "tinyasr/tinyasr-zh")
+        failLoadOn(zhDir.absolutePath,
+            TranscriptionException.CorruptModelFiles("corrupt covering pack (test)"))
+        // A CONFIDENT hearing: no below-threshold return, so the corruption
+        // verdict is the honest failure.
+        gate.decideAnswer = Result.failure(
+            TranscriptionException.LanguageNotAvailable(
+                "zh-Hans", listOf("en", "es", "it", "pt")))
+
+        val s = scope()
+        try {
+            val result = s.runAudio()
+            assertTrue("the corruption verdict must stand, got ${result.exceptionOrNull()}",
+                result.exceptionOrNull() is TranscriptionException.CorruptModelFiles)
+            assertTrue("the corrupt pack was removed for the re-download",
+                !zhDir.isDirectory)
+            assertEquals("only the user's own pack ever loaded, no sibling (dirs=$loadedDirs)",
+                listOf("tinyasr-en-es-it-pt"), loadedDirs)
+            // The saved path keeps naming the user's pack: a heal inside a
+            // language switch never moves it onto a third pack.
+            assertEquals(savedEnDir, tinyasrSavedPath.value)
+        } finally {
+            s.cancel()
+        }
+    }
+
+    @Test
+    fun `auto - a corrupt covering pack under a below-threshold hearing returns to the REMEMBERED pack`() = runTest {
+        installPack("en-es-it-pt")
+        installPack("zh")
+        installPack("fr-de")
+        // The run starts on fr-de (the user's pack, NOT catalog-first): the
+        // old sibling heal would have "returned" through the saved path the
+        // heal itself moved onto en-es-it-pt.
+        val savedFrDir = File(filesDir, "tinyasr/tinyasr-fr-de").absolutePath
+        tinyasrSavedPath.value = savedFrDir
+        val zhDir = File(filesDir, "tinyasr/tinyasr-zh")
+        failLoadOn(zhDir.absolutePath,
+            TranscriptionException.CorruptModelFiles("corrupt covering pack (test)"))
+        gate.decideAnswer = Result.failure(
+            TranscriptionException.LanguageNotAvailable(
+                "zh-Hans", listOf("en", "es", "it", "pt"), belowThresholdVerdict = true))
+
+        val s = scope()
+        try {
+            val result = s.runAudio()
+            assertTrue("run failed: ${result.exceptionOrNull()}", result.isSuccess)
+            assertEquals("the run loaded only the remembered pack (its own load and the return's reload)",
+                listOf("tinyasr-fr-de", "tinyasr-fr-de"), loadedDirs)
+            assertEquals("decoded under the remembered pack's deterministic default",
+                listOf("fr", "fr"), gate.groups)
+            assertEquals("no re-decide after the return", 1, gate.decideCalls)
+            assertTrue("the corrupt pack was removed", !zhDir.isDirectory)
+            assertEquals("the saved path still names the user's pack", savedFrDir, tinyasrSavedPath.value)
+            // The row names the pack that actually decoded after the return.
+            val names = mutableListOf<String>()
+            io.mockk.coVerify(atLeast = 1) { logDao.setModelName(eq("test-pack"), capture(names)) }
+            val frTitle = context.variantTitle(
+                com.antivocale.app.transcription.CatalogVariantUi.of(
+                    BuiltInBackendIds.TINYASR, "fr-de"))
+            assertTrue("the row names the returned-to pack (names=$names)",
+                names.last().contains(frTitle))
+        } finally {
+            s.cancel()
+        }
+    }
+
+    // ---- TASK-1409 B1-fix3 (review rule 7): a switch leaves no stale
+    // language identity behind (the next automatic note stays warm) ----
+
+    @Test
+    fun `auto - the note after a pack switch stays warm with no reload`() = runTest {
+        installPack("en-es-it-pt")
+        installPack("zh")
+        gate.decideAnswers = ArrayDeque(listOf(
+            Result.failure(TranscriptionException.LanguageNotAvailable(
+                "zh-Hans", listOf("en", "es", "it", "pt"))),
+            Result.success("zh-Hans"),
+            Result.success("zh-Hans"),
+        ))
+
+        val s = scope()
+        try {
+            val first = s.runAudio()
+            assertTrue("first run failed: ${first.exceptionOrNull()}", first.isSuccess)
+            assertEquals("the switch loaded the zh pack (dirs=$loadedDirs)",
+                "tinyasr-zh", loadedDirs.lastOrNull())
+            val loadsAfterFirst = loadedDirs.size
+
+            val second = s.runAudio()
+            assertTrue("second run failed: ${second.exceptionOrNull()}", second.isSuccess)
+            assertEquals("the second note reloaded nothing (dirs=$loadedDirs)",
+                loadsAfterFirst, loadedDirs.size)
+        } finally {
+            s.cancel()
+        }
+    }
+
+    // ---- TASK-1409 B1-fix3 (review rule 5): a blank decode on the
+    // returned-to pack is the language-suspect class ----
+
+    /** The recording gate with a BLANK group decode (the wrong-language
+     *  shape on the returned-to pack). */
+    private class BlankGroupGate : RecordingGate() {
+        override suspend fun transcribeGroup(
+            samples: FloatArray,
+            sampleRate: Int,
+            prompt: String,
+            decidedLanguage: String,
+        ): Result<TranscriptionResult> {
+            groups += decidedLanguage
+            return Result.success(TranscriptionResult(text = "", detectedLanguage = decidedLanguage))
+        }
+    }
+
+    @Test
+    fun `single chunk - a blank decode on the returned-to pack says the language is suspect`() = runTest {
         installPack("en-es-it-pt")
         installPack("zh")
         val savedEnDir = File(filesDir, "tinyasr/tinyasr-en-es-it-pt").absolutePath
         tinyasrSavedPath.value = savedEnDir
         failLoadOn(File(filesDir, "tinyasr/tinyasr-zh").absolutePath,
-            TranscriptionException.CorruptModelFiles("corrupt covering pack (test)"))
-        // The re-decide on the healed (en) pack still hears zh: the typed
-        // refusal stands (the corrupt pack was deleted; nothing serves zh
-        // now), but the ROW keeps the name of the pack that loaded.
-        gate.decideAnswers = ArrayDeque(listOf(
-            Result.failure(TranscriptionException.LanguageNotAvailable(
-                "zh-Hans", listOf("en", "es", "it", "pt"))),
-            Result.failure(TranscriptionException.LanguageNotAvailable(
-                "zh-Hans", listOf("en", "es", "it", "pt"))),
-        ))
+            TranscriptionException.ModelLoadError("switch load failed (test)"))
+        val blankGate = BlankGroupGate()
+        every { backend.fileLanguageGate } returns blankGate
+        stubPreprocessing(
+            chunks = listOf(FloatArray(1000) { 1f }),
+            totalDurationSeconds = 6.0,
+            isVadSegmented = true,
+        )
+        coEvery { backend.transcribeAudioStreaming(any(), any(), any(), any()) } returns Result.failure(
+            TranscriptionException.LanguageNotAvailable(
+                "zh-Hans", listOf("en", "es", "it", "pt"), belowThresholdVerdict = true))
 
         val s = scope()
         try {
             val result = s.runAudio()
-            assertTrue("the refusal must stand, got ${result.exceptionOrNull()}",
-                result.exceptionOrNull() is TranscriptionException.LanguageNotAvailable)
-            val names = mutableListOf<String>()
-            io.mockk.coVerify(atLeast = 1) { logDao.setModelName(eq("test-pack"), capture(names)) }
-            val enTitle = context.variantTitle(
-                com.antivocale.app.transcription.CatalogVariantUi.of(
-                    BuiltInBackendIds.TINYASR, "en-es-it-pt"))
-            val zhTitle = context.variantTitle(
-                com.antivocale.app.transcription.CatalogVariantUi.of(
-                    BuiltInBackendIds.TINYASR, "zh"))
-            assertTrue("the row names the sibling that loaded (names=$names)",
-                names.last().contains(enTitle))
-            assertTrue("never the corrupt requested pack (names=$names)",
-                names.none { it.contains(zhTitle) })
+            // The suspect-language message, NOT the generic
+            // NoTranscriptionProduced (the same early return keeps the
+            // blank off the demotion counter).
+            assertTrue("the blank return must say suspect language, got ${result.exceptionOrNull()}",
+                result.exceptionOrNull() is TranscriptionException.EmptyTranscriptLanguageSuspect)
+            assertEquals("the chunk decoded on the returned-to pack's default",
+                listOf("en"), blankGate.groups)
+            assertEquals("the run returned to the pack that works",
+                "tinyasr-en-es-it-pt", loadedDirs.lastOrNull())
         } finally {
             s.cancel()
         }
