@@ -1383,4 +1383,5 @@
     <string name="error_action_open_models">打开模型页</string>
     <string name="tinyasr_crash_interrupted_cause">已中断：TinyASR 在此笔记的模型包上意外关闭。该包已被搁置；打开模型标签页以重试或选择其他模型。</string>
     <string name="tinyasr_crash_notification_title">TinyASR 意外关闭</string>
+    <string name="fallback_rerun_restarted_row">此笔记已在另一个模型上从头重新开始；上方的部分文本是中断的那一轮已保存的内容。</string>
 </resources>

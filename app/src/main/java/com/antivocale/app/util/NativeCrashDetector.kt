@@ -92,9 +92,15 @@ object NativeCrashDetector {
 
             // Map the OS exit reason to our sealed variant. Only these two are actionable;
             // every other reason (ANR, user-initiated, etc.) maps to None.
-            val matched: CrashCheckResult = when (mostRecent.reason) {
-                ApplicationExitInfo.REASON_CRASH_NATIVE -> CrashCheckResult.NativeCrash(crashTime)
-                ApplicationExitInfo.REASON_LOW_MEMORY -> CrashCheckResult.LowMemory(crashTime)
+            // TASK-1409 B2-fix2 (review): the banner and the crash sweep
+            // share the ONE native-crash predicate, so a TinyASR abort the
+            // OEM reports as the signaled pair themes the dialog too, not
+            // just the set-aside.
+            val matched: CrashCheckResult = when {
+                isNativeCrashExit(mostRecent.reason, mostRecent.status) ->
+                    CrashCheckResult.NativeCrash(crashTime)
+                mostRecent.reason == ApplicationExitInfo.REASON_LOW_MEMORY ->
+                    CrashCheckResult.LowMemory(crashTime)
                 else -> return CrashCheckResult.None
             }
 
@@ -140,6 +146,11 @@ object NativeCrashDetector {
         val importance: Int = 0,
         val pssKb: Long = 0L,
         val rssKb: Long = 0L,
+        /** TASK-1409 B2-fix2 (rule B): the exit status (the signal number
+         * for REASON_SIGNALED deaths; 0 for every other reason shape).
+         * abort() surfaces as SIGNALED + SIGABRT, and that pair IS a
+         * native crash for the set-aside attribution. */
+        val status: Int = 0,
     )
 
     /**
@@ -156,7 +167,45 @@ object NativeCrashDetector {
         info.importance,
         info.pss,
         info.rss,
+        info.status,
     )
+
+    /**
+     * TASK-1409 B2-fix2 (rule B): whether this exit record is a NATIVE
+     * CRASH for the set-aside attribution. REASON_CRASH_NATIVE by itself,
+     * and REASON_SIGNALED with SIGABRT: a Rust panic=abort death surfaces
+     * as the signaled pair on some OEM exit-info implementations, and the
+     * marker's presence (the caller's evidence) is what separates it from
+     * an OEM killer's signal. Pure and internal for the sweep's tests.
+     *
+     * The abort signal is the LITERAL 6, never OsConstants.SIGABRT: the
+     * JVM suite's mockable android.jar stubs every OsConstants field to
+     * zero, which turned every plain REASON_SIGNALED death into an abort.
+     */
+    @android.annotation.SuppressLint("InlinedApi") // compile-time-int constants
+    internal fun isNativeCrashExit(reason: Int, status: Int): Boolean =
+        reason == ApplicationExitInfo.REASON_CRASH_NATIVE ||
+            (reason == ApplicationExitInfo.REASON_SIGNALED && status == ABORT_SIGNAL)
+
+    /** POSIX SIGABRT: the only signal an abort() death reports. */
+    internal const val ABORT_SIGNAL = 6
+
+    /**
+     * TASK-1409 B2-fix2 (review): un-consume the banner's dedupe mark for
+     * [crashTime]. The startup dialog now waits for the sweep gate before
+     * showing; if the activity dies inside that wait the death would be
+     * lost forever (the mark was written, the dialog never seen). The
+     * deferred show releases the mark on skip, so the recreated activity
+     * re-offers the explanation.
+     */
+    internal fun unmarkNativeCrashShown(context: Context, crashTime: Long) {
+        runCatching {
+            context.getSharedPreferences(DEDUPE_PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putLong(KEY_LAST_NATIVE_CRASH_TS, crashTime - 1L)
+                .apply()
+        }
+    }
 
     /**
      * TASK-684: the raw most-recent process death, read WITHOUT touching this

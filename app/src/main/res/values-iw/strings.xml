@@ -1569,4 +1569,5 @@
     <string name="error_action_open_models">פתח את המודלים</string>
     <string name="tinyasr_crash_interrupted_cause">הופסק: TinyASR נסגר באופן בלתי צפוי על חבילת המודלים של הפתק הזה. החבילה הושהתה; פתחו את לשונית המודלים כדי לנסות שוב או לבחור מודל אחר.</string>
     <string name="tinyasr_crash_notification_title">TinyASR נסגר באופן בלתי צפוי</string>
+    <string name="fallback_rerun_restarted_row">הפתק הזה התחיל מחדש מההתחלה על מודל אחר; הטקסט החלקי למעלה הוא מה שהמעבר המופסק שמר.</string>
 </resources>

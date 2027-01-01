@@ -390,6 +390,41 @@ class TinyAsrBackendTest {
         assertEquals("no transcription opened", 0, engine.calls.count { it.startsWith("begin") })
     }
 
+    @Test
+    fun `a below-threshold hearing only a set-aside pack covers refuses instead of decoding the default`() = runBlocking {
+        // Code-review round (important): the among-installed detection
+        // must HEAR the set-aside packs' languages too, or the refusal
+        // the set-aside rule keys on is unreachable in production and
+        // the note decodes in the loaded pack's default with a SUCCESS.
+        val filesRoot = tmp.newFolder()
+        val walkContext = mockStrContext(filesRoot)
+        val walkPrefs = CountingPrefs()
+        io.mockk.every { walkContext.getSharedPreferences(any<String>(), any<Int>()) } answers { walkPrefs }
+        backend = TinyAsrBackend(CoroutineScope(Dispatchers.Default), walkContext, engine)
+        val itDir = stageTinyasrPack(filesRoot, "en-es-it-pt")
+        stageTinyasrPack(filesRoot, "fr-de")
+        com.antivocale.app.transcription.TinyAsrPackQuarantine.quarantine(walkContext, itDir.absolutePath)
+        backend.initialize(mockStrContext(filesRoot), config(packDir())).getOrThrow()
+        // The loaded pack is Greek (the emulator shape): it covers NEITHER
+        // the installed fr+de union NOR the set-aside en/es/it/pt pack.
+        engine.languages = listOf("el")
+        // Italian heard at 0.6: below the refusal line, covered only by
+        // the SET-ASIDE pack.
+        engine.detectAll = "it" to 0.6f
+        engine.detectPack = "it" to 0.6f
+
+        val failure = backend.transcribeAudio(FloatArray(16000 * 3), 16000, "").exceptionOrNull()
+        assertTrue("the switchable refusal for the set-aside-only hearing, got $failure",
+            failure is TranscriptionException.LanguageNotAvailable)
+        assertEquals("it", (failure as TranscriptionException.LanguageNotAvailable).language)
+        assertTrue(failure.belowThresholdVerdict)
+        assertEquals(
+            "tinylid heard over installed + set-aside, got '${engine.lastCandidates}'",
+            setOf("fr", "de", "en", "es", "it", "pt"),
+            engine.lastCandidates?.split(',')?.map { it.trim() }?.toSet())
+        assertEquals("no transcription opened", 0, engine.calls.count { it.startsWith("begin") })
+    }
+
     // ---- TASK-1409 A2 (review): the per-file language gate ----
 
     @Test
@@ -429,6 +464,40 @@ class TinyAsrBackendTest {
         assertEquals(1, engine.calls.count { it == "begin:it" })
     }
 
+    // ---- TASK-1409 B2-fix2 (rule B): the streak and the free bracket ----
+
+    @Test
+    fun `a successful decode clears the below-API-30 marker-death streak`() = runBlocking {
+        val backend = initialized()
+        // A half-pair from a previous death names THIS pack: one successful
+        // decode between the two user swipes must reset it, or two kills
+        // days apart set a healthy pack aside (the streak only ever died
+        // at the cold-start sweep before this).
+        heartbeatPrefs.values["marker_streak_dir"] = "/streak/pack"
+        heartbeatPrefs.values["marker_streak"] = 1
+
+        backend.transcribeAudio(FloatArray(16000 * 3), 16000, "").getOrThrow()
+
+        org.junit.Assert.assertNull("the streak died with the decode",
+            heartbeatPrefs.values["marker_streak_dir"])
+        org.junit.Assert.assertNull(heartbeatPrefs.values["marker_streak"])
+    }
+
+    @Test
+    fun `a failing engine free never escapes the drain`() = runBlocking {
+        val backend = initialized()
+        var freed = 0
+        // free() is a native call: a JNI-raised failure must die inside
+        // the bracket, not kill the keep-alive drain thread.
+        engine.freeHook = { freed++; throw UnsatisfiedLinkError("free blew up") }
+        backend.unload()
+        // The drain release runs on the keep-alive scope; give it a beat.
+        kotlinx.coroutines.withTimeoutOrNull(2_000) {
+            while (freed == 0) kotlinx.coroutines.delay(10)
+        }
+        org.junit.Assert.assertEquals("the free ran exactly once", 1, freed)
+    }
+
     /** Records the call sequence; parks inside push when asked. */
     private class FakeEngine : TinyAsrEngine {
         val calls = CopyOnWriteArrayList<String>()
@@ -451,6 +520,8 @@ class TinyAsrBackendTest {
         /** The same probe for the load bracket's native call. */
         var loadProbe: (() -> Boolean)? = null
         var loadProbeResult: Boolean? = null
+        /** TASK-1409 B2-fix2 (rule B): runs inside free() when set. */
+        var freeHook: (() -> Unit)? = null
 
         override val available: Boolean = true
 
@@ -507,6 +578,7 @@ class TinyAsrBackendTest {
 
         override fun free() {
             calls += "free"
+            freeHook?.invoke()
         }
 
         override fun lastError(): String = "fake"

@@ -95,7 +95,9 @@ object SuspendedRunClassifier {
         if ((evidence.heartbeat?.timestampMs ?: Long.MIN_VALUE) > exitMs) return Verdict.Unknown
         // NativeCrashDetector's own signals win: the crash banner and the OOM
         // sweep advice own those deaths, whatever the gap says.
-        if (exitReason == ApplicationExitInfo.REASON_CRASH_NATIVE ||
+        // TASK-1409 B2-fix2 (rule B): SIGNALED + SIGABRT is a native crash
+        // too (abort() can surface as the signaled pair).
+        if (NativeCrashDetector.isNativeCrashExit(exitReason, exit.status) ||
             exitReason == ApplicationExitInfo.REASON_LOW_MEMORY
         ) return Verdict.NativeCrashLineage
         val silentBeforeDeathMs = exitMs - heartbeat.timestampMs
@@ -142,6 +144,29 @@ object SuspendedRunRecovery {
     const val SUSPENDED_ERROR_CLASS = "SystemSuspended"
 
     /**
+     * TASK-1409 B2-fix2 (rule C): the TinyASR-crash row's own class. It is
+     * deliberately NOT [SUSPENDED_ERROR_CLASS]: `countInterruptedSince`
+     * counts the suspension class for the background-kill advice, and a
+     * death the engine caused must not feed the "enable freeze
+     * protection" recommendation (its remedy does nothing for a native
+     * abort).
+     */
+    const val TINYASR_CRASH_ERROR_CLASS = "TinyAsrCrash"
+
+    /**
+     * TASK-1409 B2-fix2 (rule C): the set-aside THIS launch's sweep wrote
+     * from crash evidence, or null. The startup crash dialog waits for the
+     * [StartupSweepGate] and decides on THIS outcome, never on a
+     * wall-clock window between an old set-aside timestamp and the death
+     * record (a user reopening two minutes late read "your file may be
+     * corrupt, re-download" for a pack the engine, not the bytes, had
+     * killed the app on).
+     */
+    @Volatile
+    var lastLaunchCrashSetAsideDir: String? = null
+        private set
+
+    /**
      * Closes the rows a process death orphaned, classifying the freezer case.
      * Order matters: the suspension marker writes first (non-terminal rows
      * only), then the generic sweep closes whatever is left, so the two can
@@ -169,9 +194,14 @@ object SuspendedRunRecovery {
         // No live-run evidence (the run never ticked, or it ended normally
         // and the heartbeat was cleared): exit stays null, the classifier
         // answers Unknown, and the generic interrupted sweep closes the rows.
+        // TASK-1409 B2-fix2 (rule B): without a heartbeat (the Open
+        // Transcribe shape: its service never ticks one) the death record
+        // is read off the MOST RECENT exit instead, so the marker-based
+        // attribution below has its exit reason to decide on.
+        val markerIdentity = RunHeartbeat.readDecodeIdentity(context)
         val exit = heartbeat?.let {
             NativeCrashDetector.earliestExitAtOrAfter(context, it.timestampMs)
-        }
+        } ?: markerIdentity?.let { NativeCrashDetector.mostRecentExit(context) }
         val rows = runCatching { logDao.getNonTerminal() }.getOrElse { e ->
             Log.w(TAG, "Non-terminal row read failed; generic sweep only", e)
             emptyList()
@@ -188,16 +218,23 @@ object SuspendedRunRecovery {
         // simulated marker (docs/testing-spi.md) rides the same arm: a
         // real native crash cannot be scripted for the emulator proof.
         val simSetAsideDir = TinyAsrPackQuarantine.consumeSimulatedNativeCrash(context)
-        // The heartbeat's TinyASR marker, derived ONCE: the R+ arm needs it
-        // with a native-crash exit record, the below-R arm without one.
-        val tinyasrMarkerDir = heartbeat
+        // TASK-1409 B2-fix2 (rule B): the marker the sweep decides on is
+        // the NATIVE-SECTION marker itself, read without the liveness
+        // pair: the Open Transcribe service never ticks a task heartbeat,
+        // so the old heartbeat-derived read left a live marker unseen and
+        // an OT crash unattributed. The marker is call-scoped by
+        // construction (stamped before each native group, cleared in the
+        // finally), so a surviving one is honest evidence on its own.
+        val tinyasrMarkerDir = markerIdentity
             ?.takeIf {
                 it.decodeBackendId == BuiltInBackendIds.TINYASR &&
                     !it.decodePackDir.isNullOrBlank()
             }
             ?.decodePackDir
+        // TASK-1409 B2-fix2 (rule B): SIGNALED + SIGABRT is a native crash
+        // for the attribution (abort() can surface as the signaled pair).
         val crashedPackDir = tinyasrMarkerDir
-            ?.takeIf { exit?.reason == ApplicationExitInfo.REASON_CRASH_NATIVE }
+            ?.takeIf { exit != null && NativeCrashDetector.isNativeCrashExit(exit.reason, exit.status) }
         // TASK-1409 B2-fix (rule 1): below API 30 there is no
         // ApplicationExitInfo, so the marker alone cannot separate an
         // abort from a swipe; TWO consecutive deaths naming the SAME pack
@@ -216,6 +253,10 @@ object SuspendedRunRecovery {
         if (setAsideDir != null) {
             TinyAsrPackQuarantine.quarantine(context, setAsideDir)
         }
+        // TASK-1409 B2-fix2 (rule C): THIS launch's outcome, the startup
+        // dialog's input. Only a set-aside the crash evidence drove counts
+        // (a simulated marker has no death record to theme a dialog on).
+        lastLaunchCrashSetAsideDir = crashedPackDir ?: belowRStreakDir
         // TASK-1409 B2-fix (rule 3): the attributed run's OWN row closes
         // with the specific cause (the generic "Interrupted by app
         // restart" says nothing), and its notification carries the re-run
@@ -395,14 +436,24 @@ object SuspendedRunRecovery {
         // generic sweep's WHERE clause then closes the rest (its batch
         // excludes a row this arm already closed, markTinyAsrCrash being
         // terminal-only by definition).
+        // TASK-1409 B2-fix2 (rule C): a row whose session was PARKED above
+        // keeps the paused surface only (its notification already carries
+        // the specific cause and the Resume action); the crash
+        // "Retranscribe" notification on top of it would tell the user to
+        // redo a note the app is already offering to resume.
         attributedRow?.let { (row, dir) ->
+            if (row.taskId in parkedTaskIds) {
+                Log.i(TAG, "TinyASR-crash row ${row.taskId} owns a parked session; " +
+                    "the paused notification replaces the crash one")
+                return@let
+            }
             val message = context.getString(R.string.tinyasr_crash_interrupted_cause)
             runCatching {
                 logDao.markSuspendedBySystem(
                     taskId = row.taskId,
                     errorMessage = message,
                     failureContext = FailureContextJson.toJson(
-                        FailureContext(errorClass = SUSPENDED_ERROR_CLASS, setAsidePack = dir)),
+                        FailureContext(errorClass = TINYASR_CRASH_ERROR_CLASS, setAsidePack = dir)),
                 )
             }.onFailure { Log.w(TAG, "Failed to mark tinyasr-crash row ${row.taskId}", it) }
             Log.i(TAG, "Run ${row.taskId} closed with the TinyASR cause (set-aside pack $dir)")
@@ -446,6 +497,13 @@ object SuspendedRunRecovery {
         // Single-use evidence: the heartbeat describes a dead run and must not
         // survive into this process's own lifetime.
         heartbeat?.let { RunHeartbeat.clear(context, it.taskId) }
+        // TASK-1409 B2-fix2 (rule B): the decode-identity marker is the
+        // same single-use class. A surviving marker described the DEAD
+        // process's last native call; left in place it would re-theme the
+        // NEXT cold start's attribution (and the startup dialog) with a
+        // crash this sweep already consumed. Clear runs before this
+        // process's own first transcription stamps a fresh one.
+        RunHeartbeat.clearDecodeIdentity(context)
     }
 
     /**

@@ -207,5 +207,25 @@ class TinyAsrLanguageChoiceTest {
         assertEquals(Decision.Use("zh-Hans"), d)
     }
 
+    // ---- TASK-1409 B2-fix2 (rule A): the set-aside coverage refusal ----
+
+    @Test
+    fun `below the threshold a language only a set-aside pack covers is the switchable refusal`() {
+        // The emulator shape inside the pure decision: the loaded pack is
+        // Greek, the installed union (set-aside packs excluded) is Greek,
+        // and the heard Italian sits ONLY in the set-aside pack's set.
+        val d = TinyAsrLanguageChoice.choose(
+            pinned = null,
+            packLanguages = listOf("el"),
+            detectedEveryLanguage = Verdict("it", 0.4f),
+            detectedAmongInstalled = Verdict("it", 0.5f),
+            installedLanguages = listOf("el"),
+            setAsideLanguages = setOf("en", "es", "it", "pt"))
+        assertTrue("the refusal, not a default-language decode (got $d)",
+            d is Decision.NotAvailable)
+        assertEquals("it", (d as Decision.NotAvailable).language)
+        assertTrue(d.belowThresholdVerdict)
+    }
+
     private fun zhPack() = listOf("zh-Hans", "zh-Hant")
 }

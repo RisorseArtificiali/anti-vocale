@@ -1467,4 +1467,5 @@
     <string name="error_action_open_models">افتح النماذج</string>
     <string name="tinyasr_crash_interrupted_cause">توقّف: أُغلق TinyASR بشكل غير متوقع على حزمة نماذج هذه الملاحظة. الحزمة موقوفة؛ افتح تبويب النماذج لإعادة المحاولة أو اختيار نموذج آخر.</string>
     <string name="tinyasr_crash_notification_title">أُغلق TinyASR بشكل غير متوقع</string>
+    <string name="fallback_rerun_restarted_row">بدأت هذه الملاحظة من جديد من البداية على نموذج آخر؛ النص الجزئي أعلاه هو ما أنقذته المحاولة المتوقفة.</string>
 </resources>

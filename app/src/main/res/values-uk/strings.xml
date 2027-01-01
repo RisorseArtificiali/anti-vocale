@@ -1591,4 +1591,5 @@
     <string name="error_action_open_models">Відкрити «Моделі»</string>
     <string name="tinyasr_crash_interrupted_cause">Перервано: TinyASR несподівано закрився на пакеті моделей цієї нотатки. Пакет відкладено; відкрийте вкладку «Моделі», щоб повторити спробу або вибрати іншу модель.</string>
     <string name="tinyasr_crash_notification_title">TinyASR несподівано закрився</string>
+    <string name="fallback_rerun_restarted_row">Ця нотатка перезапущена з початку на іншій моделі; частковий текст вище це те, що зберіг перерваний прохід.</string>
 </resources>

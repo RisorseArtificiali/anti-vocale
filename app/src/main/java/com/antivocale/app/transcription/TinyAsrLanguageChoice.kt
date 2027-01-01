@@ -132,6 +132,17 @@ object TinyAsrLanguageChoice {
         detectedAmongInstalled: Verdict?,
         /** The union of every installed pack's languages (raw codes). */
         installedLanguages: List<String>,
+        /**
+         * TASK-1409 B2-fix2 (rule A): the languages of the installed packs
+         * the store SET ASIDE (the engine closed the app on them). A
+         * below-threshold verdict this set covers is the SWITCHABLE
+         * refusal too, never the deterministic default: without it the
+         * heard language fell to the loaded pack's first code and Italian
+         * decoded as Greek with a SUCCESS, the exact outcome the refusal
+         * exists to prevent (the pack-switch owner turns the refusal into
+         * the typed set-aside error the funnel reruns on).
+         */
+        setAsideLanguages: Set<String> = emptySet(),
     ): Decision {
         if (packLanguages.isEmpty()) {
             // Unreachable for a real pack (the engine names at least the
@@ -173,6 +184,16 @@ object TinyAsrLanguageChoice {
             // costs one pack switch that decodes in the covering pack, not
             // a wrong-language decode in the loaded one.
             if (isCovered(heard, installedLanguages)) {
+                return Decision.NotAvailable(heard, installedLanguages,
+                    belowThresholdVerdict = true)
+            }
+            // TASK-1409 B2-fix2 (rule A): covered only by a pack the
+            // store set aside. The refusal is the same switchable shape:
+            // the orchestrator's switch resolves the set-aside verdict
+            // and the funnel reruns the note on a covering engine,
+            // instead of the deterministic default decoding the note in
+            // the loaded pack's first language.
+            if (setAsideLanguages.isNotEmpty() && isCovered(heard, setAsideLanguages.toList())) {
                 return Decision.NotAvailable(heard, installedLanguages,
                     belowThresholdVerdict = true)
             }

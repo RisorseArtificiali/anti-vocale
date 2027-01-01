@@ -6,6 +6,7 @@ import com.antivocale.app.data.HuggingFaceTokenManager
 import com.antivocale.app.data.catalog.CatalogEntry
 import com.antivocale.app.data.catalog.CatalogVariant
 import com.antivocale.app.data.huggingFaceAuthHeader
+import com.antivocale.app.transcription.TinyAsrPackQuarantine
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -67,7 +68,25 @@ class CatalogModelDownloader private constructor(
         } else {
             null
         }
-        return delegate.downloadModel(context, VARIANT_KEY, onProgress, onStateChange, authHeader)
+        // TASK-1409 B2-fix2 (rule C): the download's OWN completion is the
+        // explicit-choice seam for the after-crash set-aside (a re-download
+        // is one of the user's two lift commands; the other is a
+        // re-selection). It lives HERE, in the owner of the completion,
+        // not in the Models tab's UI callback: every driver of a catalog
+        // download (the tab, a future SPI or notification retry) inherits
+        // the lift structurally, and both completion shapes fire it (the
+        // real download and the already-installed fast path, which is
+        // itself an explicit command).
+        return delegate.downloadModel(
+            context, VARIANT_KEY, onProgress,
+            { state ->
+                if (state is DownloadState.Complete) {
+                    TinyAsrPackQuarantine
+                        .liftForExplicitChoice(context, entry.id, state.file.absolutePath)
+                }
+                onStateChange(state)
+            },
+            authHeader)
     }
 
     fun cancel() = delegate.cancel(VARIANT_KEY)

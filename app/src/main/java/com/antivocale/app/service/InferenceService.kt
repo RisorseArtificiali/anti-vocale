@@ -1094,7 +1094,15 @@ class InferenceService : Service(), TranscriptionListener {
                                 // the run's own load re-stamps it.
                                 RunHeartbeat.clearDecodeIdentity(applicationContext)
                                 while (isActive) {
-                                    RunHeartbeat.touch(applicationContext, request.taskId)
+                                    // TASK-1409 B2-fix2 (review): the liveness
+                                    // pair keys on the CURRENT id, so an
+                                    // engine-fallback reassignment mid-run
+                                    // re-keys the heartbeat to the row that
+                                    // is actually decoding (a death during
+                                    // the rerun then classifies THAT row,
+                                    // not the already-closed partial).
+                                    RunHeartbeat.touch(
+                                        applicationContext, currentTaskId ?: request.taskId)
                                     delay(RunHeartbeat.TICK_MS)
                                 }
                             }
@@ -1127,7 +1135,15 @@ class InferenceService : Service(), TranscriptionListener {
                                 )
                             } finally {
                                 heartbeat.cancel()
-                                RunHeartbeat.clear(applicationContext, request.taskId)
+                                // TASK-1409 B2-fix2 (review): clear the id the
+                                // heartbeat last named (an engine-fallback
+                                // reassignment may have moved it off the
+                                // enqueue id mid-run) and drain a cancel
+                                // marker recorded for the OLD id after the
+                                // rename, so a stale tap cannot strand.
+                                RunHeartbeat.clear(
+                                    applicationContext, currentTaskId ?: request.taskId)
+                                pendingUserCancels.remove(request.taskId)
                                 // Always release the taskId so a future request with the
                                 // same id is accepted. Runs on success, error, cancel.
                                 inFlightTaskIds.remove(request.taskId)
@@ -1990,6 +2006,24 @@ class InferenceService : Service(), TranscriptionListener {
             // the Models screen with the open-models action label, never
             // the download-one label an installed pack forbids.
             isSetAsideError = isSetAsideError)
+    }
+
+    override fun onTaskIdReassigned(fromTaskId: String, toTaskId: String) {
+        // TASK-1409 B2-fix2 (rule C): the engine-fallback rerun landed the
+        // session's partial on the OLD row and continues on a NEW one.
+        // Follow the rename: the reply record moves (the Tasker/OT reply
+        // must fire for the id that will actually deliver) and the
+        // in-flight cancel target follows the row the user can now see.
+        // The per-task finally still releases the ORIGINAL id (the
+        // enqueue-time key), and the new id was never enqueued, so no
+        // inFlightTaskIds bookkeeping moves here.
+        requesterByTask.remove(fromTaskId)?.let { request ->
+            requesterByTask[toTaskId] = request
+            Log.i(TAG, "Task id reassigned $fromTaskId -> $toTaskId (fallback rerun)")
+        }
+        if (currentTaskId == fromTaskId) {
+            currentTaskId = toTaskId
+        }
     }
 
     // ---- Broadcast Replies ----

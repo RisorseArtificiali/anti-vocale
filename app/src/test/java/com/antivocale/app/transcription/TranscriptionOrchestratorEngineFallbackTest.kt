@@ -38,6 +38,8 @@ class TranscriptionOrchestratorEngineFallbackTest : TranscriptionOrchestratorTes
 
     private lateinit var context: Context
     private lateinit var filesDir: File
+    /** The tinyasr saved-path holder the persistence assertions read. */
+    private lateinit var savedPathFlow: kotlinx.coroutines.flow.MutableStateFlow<String>
     private val loadedBackendIds = mutableListOf<String>()
     private val loadedDirs = mutableListOf<String>()
     private val sessionDao = RecordingSessionDao()
@@ -97,7 +99,7 @@ class TranscriptionOrchestratorEngineFallbackTest : TranscriptionOrchestratorTes
         every { preferencesManager.transcriptionBackend } returns flowOf("tinyasr")
         every { preferencesManager.threadCount } returns flowOf(4)
         every { preferencesManager.keepAliveTimeout } returns flowOf(5)
-        stubTinyAsrSavedPathStore()
+        savedPathFlow = stubTinyAsrSavedPathStore()
         every { preferencesManager.vadEnabled } returns flowOf(true)
         every { preferencesManager.inferenceProvider } returns flowOf("auto")
         every { preferencesManager.defaultPrompt } returns flowOf("")
@@ -162,7 +164,115 @@ class TranscriptionOrchestratorEngineFallbackTest : TranscriptionOrchestratorTes
         return dir
     }
 
-    private suspend fun CoroutineScope.runAudio(taskId: String = "fallback-run"): Result<String> {
+    /**
+     * TASK-1409 B2-fix2: the emulator-case fixture layer. The gate hears
+     * the AUDIO (its answer is the caller's, never a fixed "en"), the
+     * active backend follows the LAST successful load per id, and every
+     * candidate engine is a DISTINCT stub answering its own text. The
+     * recording listener sees the order the funnel stamps vs delivers.
+     */
+    private class RecordingListener : com.antivocale.app.service.TranscriptionListener {
+        val events = mutableListOf<String>()
+        var reassignedTo: String? = null
+        override fun onStatusUpdate(message: String) {}
+        override fun onInterimResult(
+            contentText: String, bigText: String, subText: String,
+            chunkIndex: Int, chunkText: String?, totalChunks: Int,
+        ) {}
+        override fun onSuccess(
+            taskId: String, resultText: String, isShareRequest: Boolean,
+            sourcePackage: String?, durationMs: Long, confidence: Float?,
+            detectedLanguage: String?, isPartial: Boolean, failedChunkCount: Int,
+            streamedWithoutVad: Boolean, segments: List<TimedSegment>,
+            refinementOutcome: String?, repetitionSuspected: Boolean,
+        ) { events += "success:$taskId" }
+        override fun onError(
+            taskId: String, errorCode: String, errorMessage: String,
+            isShareRequest: Boolean, isNoModelError: Boolean, durationMs: Long,
+            isMemoryFailure: Boolean, isDecodeError: Boolean, noSpeech: Boolean,
+            isDownloadOfferError: Boolean, isSetAsideError: Boolean,
+        ) { events += "error:$taskId:$errorCode" }
+        override fun onProgress(
+            contentText: String, progressPercent: Int, etaText: String,
+            durationSeconds: Int, startTimeMillis: Long, queuedCount: Int,
+        ) {}
+        override fun onIndeterminateProgress(message: String) {}
+        override fun onTaskIdReassigned(fromTaskId: String, toTaskId: String) {
+            reassignedTo = toTaskId
+            events += "reassigned:$fromTaskId->$toTaskId"
+        }
+    }
+
+    /** The per-id backend map + follower stubs; returns the event list the
+     * engine-fallback stamp writes append to (order vs the listener's).
+     * The per-call decode stubs answer the text ONCE (the FIRST call) and
+     * blank afterwards, so a multi-chunk run assembles exactly one copy
+     * of the candidate's text; [tinyasrFailure] (when set) makes the
+     * tinyasr stub's FIRST decode answer the failure instead, the whole-
+     * file arm's RETURNED-decode shape. */
+    private fun wirePerIdBackends(
+        texts: Map<String, String> = emptyMap(),
+        tinyasrFailure: Throwable? = null,
+    ): MutableList<String> {
+        val events = mutableListOf<String>()
+        val current = java.util.concurrent.atomic.AtomicReference(BuiltInBackendIds.TINYASR)
+        val byId = mutableMapOf<String, TranscriptionBackend>()
+        // The warm-resident dance the base fixture documents: the tinyasr
+        // stub answers a STALE path so the residency rule enters the load
+        // dispatch, and the path FOLLOWS every successful load.
+        val lastTinyasrDir = java.util.concurrent.atomic.AtomicReference("/models/tinyasr-stale-resident")
+        fun register(id: String, text: String?) {
+            val stub = stubStreamingBackend(id, id)
+            if (id == BuiltInBackendIds.TINYASR) {
+                every { stub.fileLanguageGate } returns gate
+                every { stub.getModelPath() } answers { lastTinyasrDir.get() }
+            }
+            if (text != null) {
+                val served = java.util.concurrent.atomic.AtomicBoolean(false)
+                fun answer(): Result<TranscriptionResult> {
+                    val first = !served.getAndSet(true)
+                    return when {
+                        first && id == BuiltInBackendIds.TINYASR && tinyasrFailure != null ->
+                            Result.failure(tinyasrFailure!!)
+                        first -> Result.success(TranscriptionResult(text = text))
+                        else -> Result.success(TranscriptionResult(text = ""))
+                    }
+                }
+                coEvery { stub.transcribeAudio(any(), any(), any()) } answers { answer() }
+                coEvery { stub.transcribeAudioStreaming(any(), any(), any(), any()) } answers { answer() }
+            }
+            byId[id] = stub
+        }
+        register(BuiltInBackendIds.TINYASR, texts[BuiltInBackendIds.TINYASR])
+        texts.forEach { (id, text) ->
+            if (id != BuiltInBackendIds.TINYASR) register(id, text)
+        }
+        every { backendManager.hasActiveBackend() } returns true
+        every { backendManager.getActiveBackend() } answers { byId[current.get()] }
+        coEvery { backendManager.setActiveBackend(any(), any(), any()) } answers {
+            val id = firstArg<String>()
+            loadedBackendIds += id
+            when (val cfg = thirdArg<BackendConfig>()) {
+                is BackendConfig.TinyAsrConfig -> {
+                    loadedDirs += File(File(cfg.asrPath).parent).name
+                    lastTinyasrDir.set(File(File(cfg.asrPath).parent).absolutePath)
+                }
+                else -> Unit
+            }
+            current.set(id)
+            Result.success(Unit)
+        }
+        coEvery { logDao.setEngineFallbackFrom(any(), any()) } coAnswers {
+            events += "stamp:${firstArg<String>()}:${secondArg<String>()}"
+            Unit
+        }
+        return events
+    }
+
+    private suspend fun CoroutineScope.runAudio(
+        taskId: String = "fallback-run",
+        listenerOverride: com.antivocale.app.service.TranscriptionListener = listener,
+    ): Result<String> {
         val audioFile = File(temporaryFolder.root, "audio.wav")
         audioFile.writeBytes(byteArrayOf(1, 2, 3, 4))
         return orchestrator.processRequest(
@@ -174,7 +284,7 @@ class TranscriptionOrchestratorEngineFallbackTest : TranscriptionOrchestratorTes
             queueTotal = 1,
             context = context,
             cacheDir = temporaryFolder.root,
-            listener = listener,
+            listener = listenerOverride,
             coroutineScope = this,
         )
     }
@@ -238,6 +348,7 @@ class TranscriptionOrchestratorEngineFallbackTest : TranscriptionOrchestratorTes
         val enDir = stageTinyasrPack(filesDir, "en-es-it-pt")
         stageTinyasrPack(filesDir, "zh")
         TinyAsrPackQuarantine.quarantine(context, enDir.absolutePath)
+        savedPathFlow.value = enDir.absolutePath
 
         val s = scope()
         try {
@@ -306,6 +417,7 @@ class TranscriptionOrchestratorEngineFallbackTest : TranscriptionOrchestratorTes
     fun `a parked session on a set-aside pack reruns fresh on a working engine`() = runTest {
         val enDir = stageTinyasrPack(filesDir, "en-es-it-pt")
         TinyAsrPackQuarantine.quarantine(context, enDir.absolutePath)
+        savedPathFlow.value = enDir.absolutePath
         stageFallbackEngine()
         val audioFile = File(temporaryFolder.root, "resume.wav")
         audioFile.writeBytes(byteArrayOf(1, 2, 3, 4))
@@ -337,11 +449,14 @@ class TranscriptionOrchestratorEngineFallbackTest : TranscriptionOrchestratorTes
                 listener = listener, coroutineScope = s)
             assertTrue("the resumed note must deliver fresh (got ${result.exceptionOrNull()})",
                 result.isSuccess)
-            assertEquals("the conversion never loaded tinyasr, the rerun loaded the fallback " +
+            // B2-fix2: the frozen pack's set-aside guard refuses BEFORE any
+            // activation (no tinyasr load attempt reaches the manager) and
+            // the FUNNEL reruns on the fallback.
+            assertEquals("only the rerun's fallback load is on the record " +
                 "(ids=$loadedBackendIds)", listOf("sherpa-onnx"), loadedBackendIds)
             assertEquals("the unusable session is gone",
                 null, sessionDao.getSession("resume-aside"))
-            coVerify { logDao.setEngineFallbackFrom("resume-aside", "tinyasr") }
+            coVerify { logDao.setEngineFallbackFrom(match { it.startsWith(TranscriptionOrchestrator.FALLBACK_RERUN_ID_PREFIX) }, "tinyasr") }
         } finally {
             s.cancel()
         }
@@ -351,6 +466,7 @@ class TranscriptionOrchestratorEngineFallbackTest : TranscriptionOrchestratorTes
     fun `a parked session with no working engine keeps the text and answers no-model`() = runTest {
         val enDir = stageTinyasrPack(filesDir, "en-es-it-pt")
         TinyAsrPackQuarantine.quarantine(context, enDir.absolutePath)
+        savedPathFlow.value = enDir.absolutePath
         val audioFile = File(temporaryFolder.root, "resume-none.wav")
         audioFile.writeBytes(byteArrayOf(1, 2, 3, 4))
         coEvery { logDao.getByTaskId("resume-none") } returns
@@ -443,9 +559,468 @@ class TranscriptionOrchestratorEngineFallbackTest : TranscriptionOrchestratorTes
                 "(ids=$loadedBackendIds)", listOf("tinyasr", "sherpa-onnx"), loadedBackendIds)
             assertEquals("the frozen session is closed",
                 null, sessionDao.getSession("resume-load"))
-            coVerify { logDao.setEngineFallbackFrom("resume-load", "tinyasr") }
         } finally {
             s.cancel()
+        }
+    }
+
+    // ---- TASK-1409 B2-fix2: the funnel owns every fallback decision ----
+
+    @Test
+    fun `a set-aside covering pack reruns the heard-language note on a distinct engine through the funnel`() = runTest {
+        // The emulator case, verbatim: the en-es-it-pt pack set aside, the
+        // el pack installed and loaded, the gate hearing ITALIAN off the
+        // audio (never a fixed answer), two healthy engines with DISTINCT
+        // backends answering distinct texts.
+        val itDir = stageTinyasrPack(filesDir, "en-es-it-pt")
+        TinyAsrPackQuarantine.quarantine(context, itDir.absolutePath)
+        savedPathFlow.value = itDir.absolutePath
+        stageTinyasrPack(filesDir, "el")
+        val whisperDir = stageCatalogVariant(filesDir, "whisper", "small")
+        every { preferencesManager.sherpaModelPath("whisper") } returns flowOf(whisperDir.absolutePath)
+        val parakeetDir = stageCatalogVariant(filesDir, "sherpa-onnx")
+        every { preferencesManager.sherpaModelPath("sherpa-onnx") } returns flowOf(parakeetDir.absolutePath)
+        // Pad whisper past 3 MB so the walk's size order puts parakeet
+        // first deterministically (the staged dirs are far below the
+        // megabyte floor otherwise, and the registry tie would own it).
+        File(whisperDir, whisperDir.listFiles()!!.first().name)
+            .appendBytes(ByteArray(3 * 1024 * 1024))
+        val events = wirePerIdBackends(mapOf(
+            "whisper" to "testo whisper small",
+            "sherpa-onnx" to "testo parakeet"))
+        gate.decideAnswer = Result.failure(
+            TranscriptionException.LanguageNotAvailable("it", listOf("el")))
+        every { preferencesManager.progressiveTranscription } returns flowOf(true)
+        stubPreprocessing(
+            chunks = listOf(FloatArray(1000) { 1f }, FloatArray(1000) { 1f }),
+            totalDurationSeconds = 90.0,
+            isVadSegmented = true,
+        )
+
+        val s = scope()
+        try {
+            val recording = RecordingListener()
+            val result = s.runAudio("funnel-run", recording)
+            assertTrue("the note must deliver on the fallback (got ${result.exceptionOrNull()})",
+                result.isSuccess)
+            assertEquals("the candidate's own text delivers", "testo parakeet", result.getOrThrow())
+            assertEquals("tinyasr loaded el, then the rerun loaded parakeet (ids=$loadedBackendIds)",
+                listOf("tinyasr", "sherpa-onnx"), loadedBackendIds)
+            assertEquals("auto resolved onto el while the saved pack is set aside (dirs=$loadedDirs)",
+                listOf("tinyasr-el"), loadedDirs)
+            assertEquals(
+                "the stamp lands BEFORE the listener hears success (events=${recording.events + events})",
+                listOf("stamp:funnel-run:tinyasr", "success:funnel-run"),
+                events + recording.events)
+            assertEquals("the saved choice stays on the set-aside pack",
+                itDir.absolutePath, savedPathFlow.value)
+        } finally {
+            s.cancel()
+        }
+    }
+
+    @Test
+    fun `a native error RETURNED by the decode reaches the funnel and reruns the note`() = runTest {
+        val itDir = stageTinyasrPack(filesDir, "en-es-it-pt")
+        TinyAsrPackQuarantine.quarantine(context, itDir.absolutePath)
+        savedPathFlow.value = itDir.absolutePath
+        stageTinyasrPack(filesDir, "el")
+        val whisperDir = stageCatalogVariant(filesDir, "whisper", "small")
+        every { preferencesManager.sherpaModelPath("whisper") } returns flowOf(whisperDir.absolutePath)
+        val events = wirePerIdBackends(
+            texts = mapOf(
+                BuiltInBackendIds.TINYASR to "testo el",
+                "whisper" to "testo whisper small"),
+            tinyasrFailure = TranscriptionException.NativeError("TinyASR push failed"))
+        // The whole-file arm: the decode RETURNS the native refusal (no
+        // throw, no gate), exactly the unreachable arm the old decode
+        // catch waited on.
+        stubPreprocessing(
+            chunks = listOf(FloatArray(1000) { 1f }),
+            totalDurationSeconds = 90.0,
+            isVadSegmented = true,
+        )
+
+        val s = scope()
+        try {
+            val recording = RecordingListener()
+            val result = s.runAudio("native-returned", recording)
+            assertTrue("the note must deliver (got ${result.exceptionOrNull()})", result.isSuccess)
+            assertEquals("the whisper text delivers (ids=$loadedBackendIds)",
+                "testo whisper small", result.getOrThrow())
+            assertEquals(listOf("stamp:native-returned:tinyasr", "success:native-returned"),
+                events + recording.events)
+        } finally {
+            s.cancel()
+        }
+    }
+
+    @Test
+    fun `the queue advances when the first candidate's load fails for memory`() = runTest {
+        val itDir = stageTinyasrPack(filesDir, "en-es-it-pt")
+        TinyAsrPackQuarantine.quarantine(context, itDir.absolutePath)
+        savedPathFlow.value = itDir.absolutePath
+        stageTinyasrPack(filesDir, "el")
+        val whisperDir = stageCatalogVariant(filesDir, "whisper", "small")
+        every { preferencesManager.sherpaModelPath("whisper") } returns flowOf(whisperDir.absolutePath)
+        val parakeetDir = stageCatalogVariant(filesDir, "sherpa-onnx")
+        every { preferencesManager.sherpaModelPath("sherpa-onnx") } returns flowOf(parakeetDir.absolutePath)
+        wirePerIdBackends(mapOf(
+            "whisper" to "testo whisper small",
+            "sherpa-onnx" to "testo parakeet"))
+        // parakeet is the first candidate (the registry tie owns the
+        // staged dirs' sub-megabyte sizes); its load is refused by the
+        // memory pre-flight class: ANY load failure advances the queue.
+        coEvery { backendManager.setActiveBackend(eq("sherpa-onnx"), any(), any()) } answers {
+            loadedBackendIds += "sherpa-onnx"
+            Result.failure(TranscriptionException.InsufficientMemory(
+                "not enough RAM", MemoryRefusalGate.LOAD_PREFLIGHT))
+        }
+        gate.decideAnswer = Result.failure(
+            TranscriptionException.LanguageNotAvailable("it", listOf("el")))
+        every { preferencesManager.progressiveTranscription } returns flowOf(true)
+        stubPreprocessing(
+            chunks = listOf(FloatArray(1000) { 1f }, FloatArray(1000) { 1f }),
+            totalDurationSeconds = 90.0,
+            isVadSegmented = true,
+        )
+
+        val s = scope()
+        try {
+            val result = s.runAudio("memory-advance")
+            assertTrue("the second candidate serves (got ${result.exceptionOrNull()})", result.isSuccess)
+            assertEquals("testo whisper small", result.getOrThrow())
+            assertEquals("tinyasr, the refused parakeet, then whisper (ids=$loadedBackendIds)",
+                listOf("tinyasr", "sherpa-onnx", "whisper"), loadedBackendIds)
+        } finally {
+            s.cancel()
+        }
+    }
+
+    @Test
+    fun `a below-threshold verdict whose only covering pack is set aside never decodes the default language`() = runTest {
+        val itDir = stageTinyasrPack(filesDir, "en-es-it-pt")
+        TinyAsrPackQuarantine.quarantine(context, itDir.absolutePath)
+        savedPathFlow.value = itDir.absolutePath
+        stageTinyasrPack(filesDir, "el")
+        val whisperDir = stageCatalogVariant(filesDir, "whisper", "small")
+        every { preferencesManager.sherpaModelPath("whisper") } returns flowOf(whisperDir.absolutePath)
+        wirePerIdBackends(mapOf("whisper" to "testo whisper small"))
+        gate.decideAnswer = Result.failure(
+            TranscriptionException.LanguageNotAvailable("it", listOf("el"),
+                belowThresholdVerdict = true))
+        every { preferencesManager.progressiveTranscription } returns flowOf(true)
+        stubPreprocessing(
+            chunks = listOf(FloatArray(1000) { 1f }, FloatArray(1000) { 1f }),
+            totalDurationSeconds = 90.0,
+            isVadSegmented = true,
+        )
+
+        val s = scope()
+        try {
+            val result = s.runAudio("below-threshold")
+            assertTrue("the funnel reruns instead of decoding Greek (got ${result.exceptionOrNull()})",
+                result.isSuccess)
+            assertEquals("testo whisper small", result.getOrThrow())
+            assertTrue("no group may decode under the loaded pack's default (groups=${gate.groups})",
+                gate.groups.isEmpty())
+        } finally {
+            s.cancel()
+        }
+    }
+
+    @Test
+    fun `a pin no pack covers answers the honest offer, never a SUCCESS`() = runTest {
+        // Persian pin, only TinyASR installed, the fa pack NOT installed:
+        // the honest typed refusal with its own surface; the funnel's
+        // predicate does not fire (no set-aside covers fa).
+        stageTinyasrPack(filesDir, "en-es-it-pt")
+        every { preferencesManager.transcriptionLanguage } returns flowOf("fa")
+
+        val s = scope()
+        try {
+            val result = s.runAudio("pin-fa")
+            val error = result.exceptionOrNull()
+            assertTrue("the honest offer, got $error",
+                error is TranscriptionException.LanguagePackNotInstalled)
+            assertEquals("fa", (error as TranscriptionException.LanguagePackNotInstalled).language)
+            assertTrue("no engine may load (ids=$loadedBackendIds)", loadedBackendIds.isEmpty())
+        } finally {
+            s.cancel()
+        }
+    }
+
+    @Test
+    fun `the substitute pack of an auto run is not persisted while the saved pack is set aside`() = runTest {
+        val enDir = stageTinyasrPack(filesDir, "en-es-it-pt")
+        TinyAsrPackQuarantine.quarantine(context, enDir.absolutePath)
+        savedPathFlow.value = enDir.absolutePath
+        stageTinyasrPack(filesDir, "zh")
+        val events = wirePerIdBackends(mapOf("tinyasr" to "testo el"))
+        stubPreprocessing(
+            chunks = listOf(FloatArray(1000) { 1f }),
+            totalDurationSeconds = 90.0,
+            isVadSegmented = true,
+        )
+
+        val s = scope()
+        try {
+            val result = s.runAudio("auto-substitute")
+            assertTrue("the note delivers on the substitute pack (got ${result.exceptionOrNull()})",
+                result.isSuccess)
+            assertEquals("auto resolved onto zh (dirs=$loadedDirs)", listOf("tinyasr-zh"), loadedDirs)
+            assertEquals("the saved slot still names the set-aside pack",
+                enDir.absolutePath, savedPathFlow.value)
+            assertEquals("no fallback stamp: tinyasr served the note itself",
+                emptyList<String>(), events)
+        } finally {
+            s.cancel()
+        }
+    }
+
+    @Test
+    fun `an unresumable set-aside session parks its row PAUSED with the true error`() = runTest {
+        val enDir = stageTinyasrPack(filesDir, "en-es-it-pt")
+        TinyAsrPackQuarantine.quarantine(context, enDir.absolutePath)
+        savedPathFlow.value = enDir.absolutePath
+        val audioFile = File(temporaryFolder.root, "resume-paused.wav")
+        audioFile.writeBytes(byteArrayOf(1, 2, 3, 4))
+        coEvery { logDao.getByTaskId("resume-paused") } returns
+            com.antivocale.app.data.local.LogEntity(
+                id = "1", timestamp = 0L, taskId = "resume-paused",
+                type = "AUDIO", status = "PAUSED", prompt = "",
+                filePath = audioFile.absolutePath, result = "testo parcheggiato")
+        sessionDao.upsertSession(TranscriptionSessionEntity(
+            taskId = "resume-paused",
+            filePath = audioFile.absolutePath,
+            fileSizeBytes = audioFile.length(), fileMtimeMs = audioFile.lastModified(),
+            backendId = "tinyasr", modelPath = enDir.absolutePath,
+            source = "share", state = TranscriptionSessionEntity.STATE_PAUSED_USER,
+            createdAtMs = 1L, updatedAtMs = 1L,
+        ))
+
+        val s = scope()
+        try {
+            val recording = RecordingListener()
+            val result = orchestrator.processRequest(
+                taskId = "resume-paused",
+                requestType = "audio",
+                filePath = audioFile.absolutePath,
+                overrides = RequestOverrides(
+                    source = "share", sourcePackage = "org.telegram.messenger",
+                    backendOverride = "tinyasr",
+                    tinyasrPackDir = enDir.absolutePath),
+                queuePosition = 1, queueTotal = 1,
+                context = context, cacheDir = temporaryFolder.root,
+                listener = recording, coroutineScope = s)
+            val error = result.exceptionOrNull()
+            assertTrue("the honest set-aside error, got $error",
+                error is TranscriptionException.TinyAsrCrashUnrecoverable)
+            coVerify { logDao.parkProcessingAsPaused(eq("resume-paused"), any()) }
+            assertEquals("the row parks with the true error, exactly one terminal",
+                1, recording.events.count { it.startsWith("error:resume-paused") })
+            assertEquals("the session stays restorable",
+                "resume-paused", sessionDao.getSession("resume-paused")?.taskId)
+        } finally {
+            s.cancel()
+        }
+    }
+
+    @Test
+    fun `the rerun after a partial landing is born on a NEW task id`() = runTest {
+        val enDir = stageTinyasrPack(filesDir, "en-es-it-pt")
+        TinyAsrPackQuarantine.quarantine(context, enDir.absolutePath)
+        savedPathFlow.value = enDir.absolutePath
+        stageFallbackEngine()
+        val audioFile = File(temporaryFolder.root, "resume-newid.wav")
+        audioFile.writeBytes(byteArrayOf(1, 2, 3, 4))
+        coEvery { logDao.getByTaskId("resume-newid") } returns
+            com.antivocale.app.data.local.LogEntity(
+                id = "1", timestamp = 0L, taskId = "resume-newid",
+                type = "AUDIO", status = "PAUSED", prompt = "",
+                filePath = audioFile.absolutePath, result = "testo parziale atterrato")
+        sessionDao.upsertSession(TranscriptionSessionEntity(
+            taskId = "resume-newid",
+            filePath = audioFile.absolutePath,
+            fileSizeBytes = audioFile.length(), fileMtimeMs = audioFile.lastModified(),
+            backendId = "tinyasr", modelPath = enDir.absolutePath,
+            source = "share", state = TranscriptionSessionEntity.STATE_PAUSED_USER,
+            createdAtMs = 1L, updatedAtMs = 1L,
+            languagePin = "en",
+        ))
+        val inserted = mutableListOf<com.antivocale.app.data.local.LogEntity>()
+        coEvery { logDao.insert(any()) } coAnswers {
+            inserted += firstArg<com.antivocale.app.data.local.LogEntity>(); Unit
+        }
+        val events = mutableListOf<String>()
+        coEvery { logDao.setEngineFallbackFrom(any(), any()) } coAnswers {
+            events += "stamp:${firstArg<String>()}"; Unit
+        }
+        coEvery { logDao.failNonTerminal(any(), any(), any()) } coAnswers {
+            events += "closed:${firstArg<String>()}"; Unit
+        }
+        gate.decideAnswer = Result.success("en")
+
+        val s = scope()
+        try {
+            val recording = RecordingListener()
+            val result = orchestrator.processRequest(
+                taskId = "resume-newid",
+                requestType = "audio",
+                filePath = audioFile.absolutePath,
+                overrides = RequestOverrides(
+                    source = "share", sourcePackage = "org.telegram.messenger",
+                    backendOverride = "tinyasr",
+                    tinyasrPackDir = enDir.absolutePath),
+                queuePosition = 1, queueTotal = 1,
+                context = context, cacheDir = temporaryFolder.root,
+                listener = recording, coroutineScope = s)
+            assertTrue("the rerun delivers (got ${result.exceptionOrNull()})", result.isSuccess)
+            val newRow = inserted.singleOrNull { it.taskId != "resume-newid" }
+            assertTrue("a NEW row is born for the rerun (inserted=${inserted.map { it.taskId }})",
+                newRow != null)
+            val rerunId = newRow!!.taskId
+            assertTrue("the rerun id is a fresh fallback id ($rerunId)",
+                rerunId.startsWith(TranscriptionOrchestrator.FALLBACK_RERUN_ID_PREFIX))
+            assertEquals("the old row closes with the restart note",
+                listOf("closed:resume-newid"), events.filter { it.startsWith("closed") })
+            assertEquals("the fallback stamp lands on the RERUN row",
+                listOf("stamp:$rerunId"), events.filter { it.startsWith("stamp") })
+            assertEquals("the listener follows the rename",
+                rerunId, recording.reassignedTo)
+            assertEquals("the frozen session is gone once the landing held",
+                null, sessionDao.getSession("resume-newid"))
+        } finally {
+            s.cancel()
+        }
+    }
+
+    @Test
+    fun `a failed partial landing keeps the session restorable`() = runTest {
+        val enDir = stageTinyasrPack(filesDir, "en-es-it-pt")
+        TinyAsrPackQuarantine.quarantine(context, enDir.absolutePath)
+        savedPathFlow.value = enDir.absolutePath
+        stageFallbackEngine()
+        val audioFile = File(temporaryFolder.root, "resume-landing.wav")
+        audioFile.writeBytes(byteArrayOf(1, 2, 3, 4))
+        coEvery { logDao.getByTaskId("resume-landing") } returns
+            com.antivocale.app.data.local.LogEntity(
+                id = "1", timestamp = 0L, taskId = "resume-landing",
+                type = "AUDIO", status = "PAUSED", prompt = "",
+                filePath = audioFile.absolutePath, result = "testo parziale")
+        sessionDao.upsertSession(TranscriptionSessionEntity(
+            taskId = "resume-landing",
+            filePath = audioFile.absolutePath,
+            fileSizeBytes = audioFile.length(), fileMtimeMs = audioFile.lastModified(),
+            backendId = "tinyasr", modelPath = enDir.absolutePath,
+            source = "share", state = TranscriptionSessionEntity.STATE_PAUSED_USER,
+            createdAtMs = 1L, updatedAtMs = 1L,
+            languagePin = "en",
+        ))
+        // The assembled partial must be non-empty for the LANDING to be
+        // the thing that fails: park one checkpointed chunk.
+        (sessionDao as RecordingSessionDao).chunks["resume-landing"] = mutableListOf(
+            com.antivocale.app.data.local.SessionChunkEntity(
+                taskId = "resume-landing", startSample = 0L, endSample = 16000L,
+                text = "testo parziale",
+            ))
+        // The landing store refuses: the saved text could not be written,
+        // so the session must survive for a later manual Resume.
+        coEvery { transcriptTextStore.landFullInterim(any(), any()) } throws
+            java.io.IOException("disk full")
+        gate.decideAnswer = Result.success("en")
+
+        val s = scope()
+        try {
+            val result = orchestrator.processRequest(
+                taskId = "resume-landing",
+                requestType = "audio",
+                filePath = audioFile.absolutePath,
+                overrides = RequestOverrides(
+                    source = "share", sourcePackage = "org.telegram.messenger",
+                    backendOverride = "tinyasr",
+                    tinyasrPackDir = enDir.absolutePath),
+                queuePosition = 1, queueTotal = 1,
+                context = context, cacheDir = temporaryFolder.root,
+                listener = listener, coroutineScope = s)
+            assertTrue("the rerun still delivers (got ${result.exceptionOrNull()})", result.isSuccess)
+            assertEquals("a failed landing keeps the session restorable",
+                "resume-landing", sessionDao.getSession("resume-landing")?.taskId)
+        } finally {
+            s.cancel()
+        }
+    }
+
+    @Test
+    fun `an unknown language walks only genuinely multilingual engines`() = runTest {
+        val gigaamDir = stageCatalogVariant(filesDir, "gigaam")
+        every { preferencesManager.sherpaModelPath("gigaam") } returns flowOf(gigaamDir.absolutePath)
+        val parakeetDir = stageCatalogVariant(filesDir, "sherpa-onnx")
+        every { preferencesManager.sherpaModelPath("sherpa-onnx") } returns flowOf(parakeetDir.absolutePath)
+
+        val candidates = orchestrator.pickTinyAsrFallbackCandidates(context, null)
+        assertEquals("only the multilingual engine qualifies (got $candidates)",
+            listOf("sherpa-onnx"), candidates)
+    }
+
+    @Test
+    fun `the candidate order follows the real dir size and flips when the data changes`() = runTest {
+        val whisperDir = stageCatalogVariant(filesDir, "whisper", "small")
+        every { preferencesManager.sherpaModelPath("whisper") } returns flowOf(whisperDir.absolutePath)
+        val parakeetDir = stageCatalogVariant(filesDir, "sherpa-onnx")
+        every { preferencesManager.sherpaModelPath("sherpa-onnx") } returns flowOf(parakeetDir.absolutePath)
+
+        val before = orchestrator.pickTinyAsrFallbackCandidates(context, "it")
+        // The staged dirs sit far below the walk's megabyte floor, so the
+        // registry's stable tie owns the order; the REAL byte walk flips
+        // it once one footprint crosses the floor.
+        assertEquals(listOf("sherpa-onnx", "whisper"), before)
+
+        File(parakeetDir, parakeetDir.listFiles()!!.first().name)
+            .appendBytes(ByteArray(3 * 1024 * 1024))
+        val after = orchestrator.pickTinyAsrFallbackCandidates(context, "it")
+        assertEquals("the size flip reorders the walk", listOf("whisper", "sherpa-onnx"), after)
+    }
+
+    @Test
+    fun `the candidate order follows the measured wer when the accuracy data names the variant`() = runTest {
+        val whisperDir = stageCatalogVariant(filesDir, "whisper", "small")
+        every { preferencesManager.sherpaModelPath("whisper") } returns flowOf(whisperDir.absolutePath)
+        val parakeetDir = stageCatalogVariant(filesDir, "sherpa-onnx")
+        every { preferencesManager.sherpaModelPath("sherpa-onnx") } returns flowOf(parakeetDir.absolutePath)
+        fun stubAccuracy(whisperWer: Double, parakeetWer: Double) {
+            // The asset's real shape: an object carrying the measurements
+            // array (the rows key on the model id and the VARIANT dirName,
+            // exactly the two reads the walk fixed).
+            val json = """
+                {"measurements": [
+                  {"modelId":"whisper","variant":"sherpa-onnx-whisper-small","language":"it","metric":"WER","value":$whisperWer},
+                  {"modelId":"sherpa-onnx","variant":"parakeet-tdt-0.6b-v3-int8","language":"it","metric":"WER","value":$parakeetWer}
+                ]}
+            """.trimIndent()
+            val assets = io.mockk.mockk<android.content.res.AssetManager>(relaxed = true)
+            every { assets.open(any<String>()) } returns java.io.ByteArrayInputStream(json.toByteArray())
+            every { context.assets } returns assets
+            val field = com.antivocale.app.data.ModelAccuracy::class.java
+                .getDeclaredField("cached")
+            field.isAccessible = true
+            field.set(null, null)
+        }
+
+        try {
+            stubAccuracy(whisperWer = 9.0, parakeetWer = 4.0)
+            assertEquals("parakeet measures better for it",
+                listOf("sherpa-onnx", "whisper"),
+                orchestrator.pickTinyAsrFallbackCandidates(context, "it"))
+            stubAccuracy(whisperWer = 2.0, parakeetWer = 8.0)
+            assertEquals("the accuracy flip reorders the walk",
+                listOf("whisper", "sherpa-onnx"),
+                orchestrator.pickTinyAsrFallbackCandidates(context, "it"))
+        } finally {
+            val field = com.antivocale.app.data.ModelAccuracy::class.java
+                .getDeclaredField("cached")
+            field.isAccessible = true
+            field.set(null, null)
         }
     }
 }

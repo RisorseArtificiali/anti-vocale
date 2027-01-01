@@ -1559,4 +1559,5 @@
     <string name="error_action_open_models">Apri Modelli</string>
     <string name="tinyasr_crash_interrupted_cause">Interrotto: TinyASR si è chiuso in modo inatteso sul pacchetto di modelli di questa nota. Il pacchetto è messo da parte; apri la scheda Modelli per riprovarci o scegliere un altro modello.</string>
     <string name="tinyasr_crash_notification_title">TinyASR si è chiuso in modo inatteso</string>
+    <string name="fallback_rerun_restarted_row">Questa nota è ripartita dall\'inizio su un altro modello; il testo parziale qui sopra è ciò che il passaggio interrotto aveva salvato.</string>
 </resources>

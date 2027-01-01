@@ -263,9 +263,16 @@ class TinyAsrBackend @Inject internal constructor(
                     if (packDir == null) {
                         return@withWork Result.failure(TranscriptionException.NotInitialized())
                     }
+                    // TASK-1409 B2-fix2 (rule B): the pack dir is captured
+                    // BESIDE the identity, before the dispatcher hop into
+                    // the native section: unload() clears both fields
+                    // without this mutex, so a read after the hop could
+                    // observe the reset and stamp a marker for no pack (or
+                    // none for a live call).
+                    val callPackDir = packDir
                     val identity = languageIdentity
                     val decision = withContext(Dispatchers.IO) {
-                        withNativeMarker(packDir) { chooseLanguage(samples, identity) }
+                        withNativeMarker(callPackDir) { chooseLanguage(samples, identity) }
                     }
                     when (decision) {
                         is TinyAsrLanguageChoice.Decision.NotAvailable ->
@@ -317,6 +324,12 @@ class TinyAsrBackend @Inject internal constructor(
             if (packDir == null) {
                 return@withWork Result.failure(TranscriptionException.NotInitialized())
             }
+            // TASK-1409 B2-fix2 (rule B): the pack dir is captured TOGETHER
+            // with the identity (the same unload race the identity's
+            // capture documents) and handed down to the decode bracket, so
+            // the marker stamps the pack THIS call started under even if an
+            // unload resets the field mid-flight.
+            val callPackDir = packDir
             val identity = languageIdentity
             val language: String
             if (decidedLanguage != null) {
@@ -324,7 +337,7 @@ class TinyAsrBackend @Inject internal constructor(
                 language = decidedLanguage
             } else {
                 val decision = withContext(Dispatchers.IO) {
-                    withNativeMarker(packDir) { chooseLanguage(samples, identity) }
+                    withNativeMarker(callPackDir) { chooseLanguage(samples, identity) }
                 }
                 language = when (decision) {
                     is TinyAsrLanguageChoice.Decision.NotAvailable ->
@@ -332,7 +345,7 @@ class TinyAsrBackend @Inject internal constructor(
                     is TinyAsrLanguageChoice.Decision.Use -> decision.language
                 }
             }
-            val words = withContext(Dispatchers.IO) { decode(samples, language) }
+            val words = withContext(Dispatchers.IO) { decode(samples, language, callPackDir) }
             return@withWork words.fold(
                 onSuccess = { result ->
                     if (result.words.isEmpty()) {
@@ -520,14 +533,27 @@ class TinyAsrBackend @Inject internal constructor(
         val installed = runCatching {
             SherpaModelManager.tinyasrInstalledLanguages(appContext).toList()
         }.getOrDefault(emptyList())
-        val candidates = installed.ifEmpty { pack }
+        val setAside = runCatching {
+            SherpaModelManager.tinyasrSetAsideLanguages(appContext)
+        }.getOrDefault(emptySet())
+        // Code-review round (important): tinylid answers only INSIDE the
+        // candidate list it is handed, so the among-installed detection
+        // must hear the set-aside packs' languages too, or a below-
+        // threshold verdict could never NAME one and the set-aside
+        // refusal would be unreachable in production (the pure test
+        // hand-fed a verdict the restricted run cannot produce). The
+        // COVERAGE vocabulary below stays the non-quarantined union: a
+        // set-aside-only hearing routes to the refusal, never to a load.
+        val detectionCandidates = (installed + setAside).distinct()
+            .ifEmpty { pack }
         return TinyAsrLanguageChoice.choose(
             pinned = null,
             packLanguages = pack,
             detectedEveryLanguage = engine.detectLanguage(lidInput, ""),
             detectedAmongInstalled = engine.detectLanguage(
-                lidInput, candidates.joinToString(",")),
-            installedLanguages = candidates,
+                lidInput, detectionCandidates.joinToString(",")),
+            installedLanguages = installed.ifEmpty { pack },
+            setAsideLanguages = setAside,
         )
     }
 
@@ -536,11 +562,21 @@ class TinyAsrBackend @Inject internal constructor(
      * cancellation check between them, finish; the finally ALWAYS closes
      * the transcription (a cancelled or failed decode leaves no open
      * file for the next one to trip on).
+     *
+     * TASK-1409 B2-fix2 (rule B): [packDirAtCall] is the caller's
+     * pre-section capture (unload can reset the field without the decode
+     * mutex), and a SUCCESSFUL decode clears the below-API-30
+     * marker-death streak: two user swipes days apart must not
+     * accumulate into a set-aside of a healthy pack, and a decode that
+     * completed between them is the proof the pack was serving fine (the
+     * cold-start sweep alone could wipe the streak only at the next
+     * cold start, when the second swipe's half-pair was already armed).
      */
     private suspend fun decode(
         samples: FloatArray,
         language: String,
-    ): Result<DecodeOutcome> = withNativeMarker(packDir) {
+        packDirAtCall: String?,
+    ): Result<DecodeOutcome> = withNativeMarker(packDirAtCall) {
         try {
         withContext(Dispatchers.IO) {
             val fileLanguage = engine.beginTranscription(language, BEAM)
@@ -564,6 +600,7 @@ class TinyAsrBackend @Inject internal constructor(
                 ?: return@withContext Result.failure<DecodeOutcome>(
                     TranscriptionException.NativeError(
                         "TinyASR finish failed: " + engine.lastError()))
+            TinyAsrPackQuarantine.clearMarkerStreak(appContext)
             Result.success(DecodeOutcome(words, fileLanguage))
         }
         } finally {
@@ -582,11 +619,17 @@ class TinyAsrBackend @Inject internal constructor(
      * The ONE guarded deferred reset: a release captured at epoch X frees
      * the engine only while X is still the current load generation (the
      * whistle discipline; the bridge closes any open transcription
-     * before the models).
+     * before the models). TASK-1409 B2-fix2 (rule B): the free itself is
+     * a native call, so it rides inside a bracket like every other one;
+     * a JNI-raised failure must not kill the drain thread that owns the
+     * keep-alive release.
      */
     private fun requestGuardedResetAtDrain(capturedEpoch: Long) {
         keepAlive.requestDrainRelease {
-            if (loadEpoch.get() == capturedEpoch) engine.free()
+            if (loadEpoch.get() == capturedEpoch) {
+                runCatching { engine.free() }
+                    .onFailure { Log.w(TAG, "TinyASR engine free failed", it) }
+            }
         }
     }
 

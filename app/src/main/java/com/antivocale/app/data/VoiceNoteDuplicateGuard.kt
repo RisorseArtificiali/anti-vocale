@@ -1,6 +1,7 @@
 package com.antivocale.app.data
 
 import com.antivocale.app.data.local.LogDao
+import com.antivocale.app.transcription.BuiltInBackendIds
 import java.io.File
 import java.security.MessageDigest
 import javax.inject.Inject
@@ -72,17 +73,24 @@ class VoiceNoteDuplicateGuard @Inject constructor(
         val modelName = orchestrator.displayNameForRequest(context, backendOverride)
         logDao.findTaskIdByContentHashAndModel(contentHash, modelName)
             ?.let { return DuplicateHit(existingTaskId = it, modelName = modelName, contentHash = contentHash) }
-        // TASK-1409 B2-fix (rule 2): the fallback leg. The note may have
-        // been delivered under ANOTHER engine's name (the fallback owner's
-        // rerun); the row still identifies it through its fallback stamp.
-        // Deliberately note-level (hash-keyed): the interactive dialog's
-        // Reprocess arm remains the re-transcribe-under-another-model
-        // path, so recognizing the row never silently drops the request.
-        logDao.findFallbackRowByContentHash(contentHash)?.let { row ->
-            return DuplicateHit(
-                existingTaskId = row.taskId,
-                modelName = row.modelName ?: modelName,
-                contentHash = contentHash)
+        // TASK-1409 B2-fix2 (rule A): the fallback leg recognizes a row the
+        // TINYASR request itself would deliver the same way (the rerun its
+        // funnel performs), and ONLY then. The requested engine must be
+        // TinyASR (compared at the ID level, never through the
+        // variant-aware display name): an explicit share to Whisper of a
+        // note the fallback once delivered is a genuine re-transcribe
+        // request, not a duplicate (the old hash-only comparison flagged
+        // it and silently pointed the user at the old row instead of
+        // their explicit ask).
+        val requestedTinyAsr =
+            orchestrator.backendIdForRequest(backendOverride) == BuiltInBackendIds.TINYASR
+        if (requestedTinyAsr) {
+            logDao.findFallbackRowByContentHash(contentHash)?.let { row ->
+                return DuplicateHit(
+                    existingTaskId = row.taskId,
+                    modelName = row.modelName ?: modelName,
+                    contentHash = contentHash)
+            }
         }
         return null
     }

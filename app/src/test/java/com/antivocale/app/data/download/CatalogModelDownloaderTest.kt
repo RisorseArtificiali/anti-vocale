@@ -182,4 +182,32 @@ class CatalogModelDownloaderTest {
         assertTrue(downloader.isModelDownloaded(context, variantName))
         assertNotNull(downloader.getModelPath(context, variantName))
     }
+
+    // ---- TASK-1409 B2-fix2 (rule C): the completion seam owns the lift ----
+
+    @Test
+    fun `a completed tinyasr pack download lifts the after-crash set-aside`() {
+        // The download owner (not the Models tab's callback) is the
+        // explicit-choice seam: the already-installed fast path IS an
+        // explicit command, and both completion shapes must lift.
+        val entry = BundledCatalog.byId("tinyasr")!!
+        val variant = entry.variants.first { it.name == "el" }
+        val modelDir = File(context.filesDir, "tinyasr/${variant.dirName}")
+        com.antivocale.app.data.download.CatalogGunzip.requiredFileNames(variant).forEach { name ->
+            val f = File(modelDir, name)
+            f.parentFile?.mkdirs()
+            f.writeBytes(ByteArray(64))
+        }
+        com.antivocale.app.transcription.TinyAsrPackQuarantine.quarantine(context, modelDir.absolutePath)
+        assertTrue(com.antivocale.app.transcription.TinyAsrPackQuarantine
+            .isQuarantined(context, modelDir.absolutePath))
+
+        val downloader = CatalogModelDownloader.of(entry, "el")
+        val result = kotlinx.coroutines.runBlocking { downloader.downloadModel(context) }
+
+        assertTrue(result.isSuccess)
+        assertFalse("the re-download lifted the set-aside",
+            com.antivocale.app.transcription.TinyAsrPackQuarantine
+                .isQuarantined(context, modelDir.absolutePath))
+    }
 }

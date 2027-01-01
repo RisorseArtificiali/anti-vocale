@@ -1421,4 +1421,5 @@
     <string name="error_action_open_models">Abrir Modelos</string>
     <string name="tinyasr_crash_interrupted_cause">Interrompido: o TinyASR foi encerrado inesperadamente no pacote de modelos desta nota. O pacote foi posto de lado; abra a aba Modelos para tentá-lo novamente ou escolher outro modelo.</string>
     <string name="tinyasr_crash_notification_title">O TinyASR foi encerrado inesperadamente</string>
+    <string name="fallback_rerun_restarted_row">Esta nota foi reiniciada do início em outro modelo; o texto parcial acima é o que a passagem interrompida havia salvo.</string>
 </resources>

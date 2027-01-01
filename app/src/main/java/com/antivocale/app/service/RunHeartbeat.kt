@@ -158,4 +158,30 @@ object RunHeartbeat {
         Log.w(TAG, "Failed to read run heartbeat", e)
         null
     }
+
+    /**
+     * TASK-1409 B2-fix2 (rule B): the native-section marker ALONE, without
+     * the liveness pair. The heartbeat's [read] answers null whenever no
+     * task id was written, and the Open Transcribe service never ticks one
+     * (its requests are not the service's own queue), so a crash inside an
+     * OT tinyasr decode left a live marker the sweep could not see. The
+     * marker is call-scoped by construction (stamped before every native
+     * group, cleared in the finally), so a SURVIVING marker is honest
+     * attribution evidence on its own, independent of which caller owned
+     * the run. Null when no marker is armed.
+     */
+    fun readDecodeIdentity(context: Context): Snapshot? = try {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val backend = prefs.getString(KEY_DECODE_BACKEND, null) ?: return null
+        val packDir = prefs.getString(KEY_DECODE_PACK, null)
+        if (backend.isBlank() && packDir.isNullOrBlank()) null else Snapshot(
+            taskId = prefs.getString(KEY_TASK_ID, null).orEmpty(),
+            timestampMs = prefs.getLong(KEY_TIMESTAMP, 0L),
+            decodeBackendId = backend,
+            decodePackDir = packDir,
+        )
+    } catch (e: Exception) {
+        Log.w(TAG, "Failed to read the decode identity marker", e)
+        null
+    }
 }

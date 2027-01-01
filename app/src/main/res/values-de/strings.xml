@@ -1553,4 +1553,5 @@
     <string name="error_action_open_models">Modelle öffnen</string>
     <string name="tinyasr_crash_interrupted_cause">Unterbrochen: TinyASR wurde beim Modellpaket dieser Notiz unerwartet geschlossen. Das Paket ist zurückgestellt; öffne den Tab Modelle, um es erneut zu versuchen oder ein anderes Modell zu wählen.</string>
     <string name="tinyasr_crash_notification_title">TinyASR wurde unerwartet geschlossen</string>
+    <string name="fallback_rerun_restarted_row">Diese Notiz wurde auf einem anderen Modell von vorne neu gestartet; der obige Teiltext ist, was der unterbrochene Durchlauf gespeichert hatte.</string>
 </resources>

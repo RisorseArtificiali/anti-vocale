@@ -1589,4 +1589,5 @@
     <string name="error_action_open_models">Otwórz Modele</string>
     <string name="tinyasr_crash_interrupted_cause">Przerwano: TinyASR nieoczekiwanie zamknął się na pakiecie modeli tej notatki. Pakiet jest odłożony; otwórz kartę Modele, aby spróbować ponownie lub wybrać inny model.</string>
     <string name="tinyasr_crash_notification_title">TinyASR nieoczekiwanie zamknął się</string>
+    <string name="fallback_rerun_restarted_row">Ta notatka została uruchomiona ponownie od początku na innym modelu; częściowy tekst powyżej to to, co zapisał przerwany przebieg.</string>
 </resources>

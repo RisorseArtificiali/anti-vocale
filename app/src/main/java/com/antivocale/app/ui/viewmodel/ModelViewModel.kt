@@ -1190,14 +1190,11 @@ class ModelViewModel @Inject constructor(
                             // on the FIRST row after the user re-downloaded
                             // the chosen pack, a note decoding on exactly
                             // the pack they asked for.
+                            // TASK-1409 B2-fix2 (rule C): the set-aside LIFT
+                            // moved into the download's own owner
+                            // (CatalogModelDownloader's completion seam), so
+                            // every driver of a pack download inherits it.
                             preferencesManager.clearHealedPathDrift(entryId)
-                            // TASK-1409 B2 (criterion 3): a re-download of a
-                            // TinyASR pack is one of the user's two explicit
-                            // lift commands for the after-crash set-aside
-                            // (the other is a re-selection); the fresh bytes
-                            // get their chance to decode.
-                            com.antivocale.app.transcription.TinyAsrPackQuarantine
-                                .liftForExplicitChoice(ctx, entryId, file.absolutePath)
                         }
                         // Test seam (see completionArmsForTest): the arm's
                         // resolve+write is done, both branches included.
@@ -2295,6 +2292,15 @@ class ModelViewModel @Inject constructor(
 
                 _snackbarEvent.tryEmit(SnackbarEvent.Message(message))
                 llmManager.resetKeepAliveTimer()
+                // TASK-1409 B2-fix2 (rule C): the set-aside banner's state
+                // is sweep-derived, and the activator's explicit-choice
+                // lift commits synchronously inside activateCatalog; the
+                // re-derivation is what makes the banner disappear AT THE
+                // TAP instead of surviving until the next unrelated sweep
+                // (the device dump still showed it right after Retry).
+                if (entryId == BuiltInBackendIds.TINYASR) {
+                    refreshCatalogEntries()
+                }
             } else {
                 // No valid model directory resolved: previously a SILENT no-op, which
                 // left the previous backend preference (possibly a dangling external id)

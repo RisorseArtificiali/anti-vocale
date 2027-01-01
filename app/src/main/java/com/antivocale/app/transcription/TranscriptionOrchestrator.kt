@@ -120,6 +120,23 @@ class TranscriptionOrchestrator @Inject constructor(
     companion object {
         private const val TAG = "TranscriptionOrchestrator"
 
+        /**
+         * TASK-1409 B2-fix2 (rule C): the task-id prefix of an
+         * engine-fallback rerun's fresh row (named because the suite's
+         * structure test pins it; the per-site generation convention is
+         * the share-targets' ms+uuid form).
+         */
+        internal const val FALLBACK_RERUN_ID_PREFIX = "fallback_"
+
+        /**
+         * TASK-1409 B2-fix2 (rule A): the declared-language count from
+         * which an engine counts as genuinely multilingual for an
+         * UNKNOWN-language fallback walk (GigaAM's ru+en entry claim is
+         * the named exclusion; a bilingual engine handed an unknown
+         * note is a coin flip, not a hearing).
+         */
+        private const val MIN_DECLARED_LANGUAGES_FOR_UNKNOWN_NOTE = 3
+
         /** Row states a user cancel may give the chunks' text: in flight, or
          *  already closed by the service's own "Cancelled" write. Never a
          *  PAUSED or SUCCESS row. */
@@ -678,17 +695,43 @@ class TranscriptionOrchestrator @Inject constructor(
         // comparing against the shrinking value would refuse the last
         // candidate's rerun).
         var engineFallbackRerunBound = -1
+        suspend fun consumeRestart(restart: RequestMainOutcome.Restart) {
+            if (engineFallbackRerunBound < 0) {
+                engineFallbackRerunBound = 1 + restart.remainingFallbacks.size
+            }
+            check(++engineFallbackReruns <= engineFallbackRerunBound) {
+                "engine-fallback rerun loop (backend=${restart.backendOverride})"
+            }
+            state = state.forEngineFallbackRerun(
+                restart.backendOverride, restart.fallbackFrom, restart.remainingFallbacks,
+                restart.rerunTaskId)
+        }
         while (true) {
             val outcome = runRequestMain(state)
+            // TASK-1409 B2-fix2 (rule A): the funnel is the ONE fallback
+            // owner. The phases NEVER decide a rerun themselves: the decode
+            // fold asks [decideEngineFallback] before it surfaces anything
+            // (inside [runFinalFunnel]), and the two outcomes that reach
+            // this frame un-surfaced (a refused load, a thrown decode
+            // error) ask it HERE, before [finishRequestOutcome] can report
+            // them. Zero triggers outside this decision chain.
+            val failure = when (outcome) {
+                is RequestMainOutcome.LoadFailed -> outcome.error
+                is RequestMainOutcome.Errored -> outcome.error
+                is RequestMainOutcome.Restart -> null // already a rerun ask
+                else -> null
+            }
+            if (failure != null) {
+                decideEngineFallback(
+                    state, failure,
+                    fromLoadFailure = outcome is RequestMainOutcome.LoadFailed)
+                    ?.let { restart ->
+                        consumeRestart(restart)
+                        continue
+                    }
+            }
             if (outcome is RequestMainOutcome.Restart) {
-                if (engineFallbackRerunBound < 0) {
-                    engineFallbackRerunBound = 1 + outcome.remainingFallbacks.size
-                }
-                check(++engineFallbackReruns <= engineFallbackRerunBound) {
-                    "engine-fallback rerun loop (backend=${outcome.backendOverride})"
-                }
-                state = state.forEngineFallbackRerun(
-                    outcome.backendOverride, outcome.fallbackFrom, outcome.remainingFallbacks)
+                consumeRestart(outcome)
                 continue
             }
             return finishRequestOutcome(state, outcome)
@@ -708,14 +751,24 @@ class TranscriptionOrchestrator @Inject constructor(
         class Done(val result: Result<String>) : RequestMainOutcome
 
         /**
+         * TASK-1409 B2-fix2 (rule A): the LOAD phase's failure, carried
+         * UN-surfaced. The old load arm logged the error and notified the
+         * listener itself; that reporting now lives in
+         * [finishRequestOutcome] so the funnel's rerun decision (the loop
+         * above) can see the failure BEFORE the user is told anything.
+         */
+        class LoadFailed(val error: Throwable) : RequestMainOutcome
+
+        /**
          * TASK-1409 B2 (criterion 3): rerun the request on a FALLBACK
-         * engine. Returned by the engine-fallback arms (a TinyASR load
-         * failure with a working engine available; a resumed session whose
-         * frozen pack is set aside after the engine closed the app), the
+         * engine. Produced ONLY by [decideEngineFallback] (the funnel's
+         * single decision: a TinyASR failure the engine cannot serve,
+         * with an installed engine that covers the note's language). The
          * small caller rebuilds the state with the fallback as the
          * backendOverride plus the [fallbackFrom] marker the success row
-         * stamps. Both arms only fire on a run whose marker is null, so
-         * the rerun is terminal (one fallback per request, no chain).
+         * stamps. The decision fires only on a run whose marker is null,
+         * so the rerun is terminal as a chain of ONE, except the queue
+         * walk (a rerun whose own load fails pops the next candidate).
          */
         class Restart(
             val backendOverride: String,
@@ -726,6 +779,10 @@ class TranscriptionOrchestrator @Inject constructor(
              * while the queue lasts (the rule's "if the first does not
              * load, the next is tried"). */
             val remainingFallbacks: List<String> = emptyList(),
+            /** TASK-1409 B2-fix2 (rule C): the row the rerun writes when
+             * it must NOT reuse the landed partial's row (null = rerun in
+             * place, the no-session shape). */
+            val rerunTaskId: String? = null,
         ) : RequestMainOutcome
 
         /** The caller's own cancellation: the job was already inactive when
@@ -805,9 +862,10 @@ class TranscriptionOrchestrator @Inject constructor(
             fallbackBackendId: String,
             failedBackendId: String,
             fallbackQueue: List<String> = emptyList(),
+            rerunTaskId: String? = null,
         ) =
             RequestRunState(
-                taskId = taskId,
+                taskId = rerunTaskId ?: taskId,
                 requestType = requestType,
                 filePath = filePath,
                 prompt = prompt,
@@ -909,48 +967,12 @@ class TranscriptionOrchestrator @Inject constructor(
         } catch (e: OutOfMemoryError) {
             RequestMainOutcome.Oom(e)
         } catch (e: Exception) {
-            // TASK-1409 B2-fix (rule 2): the decode-phase fallback arm. A
-            // NativeError thrown out of the TinyASR decode (a begin/push/
-            // finish refusal the engine answered WITHOUT aborting) gets
-            // the same one-owner decision the load arms get: another
-            // installed engine that covers the language re-runs the note
-            // (the rerun chain's queue pops while it lasts), a partial
-            // session lands its saved text before anything is deleted,
-            // and with no covering engine the note fails honestly with
-            // its own typed verdict. Other exceptions keep their surfaces.
-            if (e is TranscriptionException.NativeError &&
-                state.phase2BackendId == BuiltInBackendIds.TINYASR
-            ) {
-                // Code-review round: the coverage hint prefers the frozen
-                // session's pin (a resumed stint's decided language), then
-                // the request's override; null leaves the unknown-language
-                // shape (every installed engine qualifies).
-                val languageHint = state.resumeSession?.languagePin
-                    ?.takeIf { it.isNotBlank() }
-                    ?: state.languageOverride
-                val queue = if (state.engineFallbackFrom != null) {
-                    state.fallbackQueue
-                } else {
-                    pickTinyAsrFallbackCandidates(state.context, languageHint)
-                }
-                if (queue.isNotEmpty()) {
-                    val session = state.resumeSession
-                    if (session != null && session.backendId == BuiltInBackendIds.TINYASR) {
-                        val partialText = assembledSessionTextOf(state.taskId)
-                        if (partialText.isNotEmpty()) {
-                            runCatching {
-                                transcriptTextStore.landFullInterim(state.taskId, partialText)
-                            }
-                        }
-                        deleteSessionQuietly(state.taskId, "decode-fallback-rerun")
-                    }
-                    Log.w(TAG, "TinyASR decode failed (${e.message}); rerunning the note on " +
-                        "${queue.first()}")
-                    return RequestMainOutcome.Restart(
-                        queue.first(), state.engineFallbackFrom ?: BuiltInBackendIds.TINYASR,
-                        queue.drop(1))
-                }
-            }
+            // TASK-1409 B2-fix2 (rule A): NO fallback decision here. A
+            // NativeError thrown out of a TinyASR decode (a begin/push/
+            // finish refusal the engine answered without aborting) rides
+            // this arm to the SMALL CALLER, whose loop asks the ONE funnel
+            // decision ([decideEngineFallback]) before anything is
+            // surfaced; every other exception keeps its surface there.
             RequestMainOutcome.Errored(e)
         } catch (e: Error) {
             // TASK-1075 code review: the other Errors (StackOverflowError,
@@ -1054,68 +1076,28 @@ class TranscriptionOrchestrator @Inject constructor(
                 // unreadable metadata means no resumable session (the engage
                 // gate and this comment now agree).
                 resumeSession = runCatching { sessionDao.getSession(taskId) }.getOrNull()
-                // TASK-1409 B2 (criterion 3): the quarantined-resume
-                // conversion. A resumed session frozen on a pack the engine
-                // closed the app on (the cold-start set-aside) cannot resume:
-                // the identity columns pin the stint to that pack, and a
-                // cross-model resume would stitch chunks decoded under
-                // different conditions, the exact mismatch the freeze exists
-                // to refuse. The retry the user gets instead: the FILE re-runs
-                // fresh on a working engine (the fallback rerun; the parked
-                // text stays on the row until the fresh run's own writes
-                // land), and the delivered row carries the fallback note.
-                if (this.resumeSession != null && engineFallbackFrom == null &&
+                // TASK-1409 B2-fix2 (rule A): the quarantined-resume gate
+                // keeps ONLY the completeness check. A session frozen on a
+                // pack the engine closed the app on cannot resume (the
+                // identity freeze refuses a cross-model stitch), so its
+                // frozen-pack LOAD will fail with the typed set-aside
+                // verdict and the FUNNEL decides what happens next (the
+                // rerun on a covering engine, landing the saved text on a
+                // NEW row, or the honest kept-session error). A session
+                // whose decode already reached the file's true end (the
+                // same equality the completing-resume arm derives at the
+                // decode dispatch) still delivers from the chunk store:
+                // the refused load serves only a decode, and a complete
+                // decode has nothing left to decode.
+                if (this.resumeSession != null &&
                     this.resumeSession!!.backendId == BuiltInBackendIds.TINYASR &&
-                    TinyAsrPackQuarantine.isQuarantined(context, this.resumeSession!!.modelPath)
+                    TinyAsrPackQuarantine.isQuarantined(context, this.resumeSession!!.modelPath) &&
+                    sessionDecodeIsComplete(taskId, this.resumeSession!!)
                 ) {
-                    val frozenSession = this.resumeSession!!
-                    // TASK-1409 B2-fix (rule 3): completeness FIRST. A
-                    // session whose decode reached the file's true end (the
-                    // same equality the completing-resume arm derives at the
-                    // decode dispatch) delivers from the chunk store: the
-                    // tinyasr load the set-aside guard refuses serves only a
-                    // DECODE, and a complete decode has nothing left to
-                    // decode. Nothing is deleted, nothing reruns; the
-                    // post-pass chain answers at this true end.
-                    if (sessionDecodeIsComplete(taskId, frozenSession)) {
-                        Log.w(TAG, "Session $taskId is frozen on the set-aside pack " +
-                            "${frozenSession.modelPath} but its decode is complete; " +
-                            "delivering from the chunk store")
-                        return null
-                    }
-                    // TASK-1409 B2-fix (rule 2): the fallback owner decides;
-                    // the frozen session's pin is the coverage hint.
-                    val candidates = pickTinyAsrFallbackCandidates(
-                        context, frozenSession.languagePin?.takeIf { it.isNotBlank() })
-                    if (candidates.isEmpty()) {
-                        // TASK-1409 B2-fix (rule 3): the session stays
-                        // RESTORABLE (no close, no delete: a later Resume
-                        // re-runs this arm), and the user reads the typed
-                        // honest error with its two actions, never a wired
-                        // English close.
-                        val typed = TranscriptionException.TinyAsrCrashUnrecoverable(
-                            frozenSession.modelPath,
-                            frozenSession.languagePin?.takeIf { it.isNotBlank() })
-                        Log.w(TAG, "Resume $taskId frozen on the set-aside pack and no " +
-                            "installed fallback covers ${frozenSession.languagePin}; " +
-                            "the session stays restorable")
-                        sessionsKeptOnError.add(taskId)
-                        listener.onError(taskId,
-                            listenerErrorCode(typed, "TINYASR_CRASH_UNRECOVERABLE"),
-                            userFacingErrorMessage(context, typed), isShareRequest,
-                            false, System.currentTimeMillis() - startTime,
-                            isSetAsideError = true)
-                        return RequestMainOutcome.Done(Result.failure(typed))
-                    }
-                    // TASK-1409 B2-fix (rule 3): the saved text lands as
-                    // partial FIRST (the shared landing helper), then the
-                    // file re-runs fresh from the beginning on the fallback.
                     Log.w(TAG, "Session $taskId is frozen on the set-aside pack " +
-                        "${frozenSession.modelPath}; landing its saved text and " +
-                        "rerunning the file fresh on ${candidates.first()}")
-                    val restart = landPartialThenRerun(taskId, candidates, "quarantined-pack-fallback")
-                    resumeSession = null
-                    return restart
+                        "${this.resumeSession!!.modelPath} but its decode is complete; " +
+                        "delivering from the chunk store")
+                    return null
                 }
                 // TASK-1075: a local capture of the once-read row, so the moved
                 // body's null-checked member reads keep their smart casts.
@@ -1407,150 +1389,40 @@ class TranscriptionOrchestrator @Inject constructor(
                 sessionRun = sessionRun?.copy(languagePin = runLanguagePin)
                 measuredSessionRun = measuredSessionRun?.copy(languagePin = runLanguagePin)
                 if (loadResult.isFailure && f4LoadFailure == null) {
-                    var error = loadResult.exceptionOrNull()!!
-                    // TASK-1409 B2-fix (rule 2): a RERUN whose own load
-                    // fails pops the fallback owner's candidate queue (the
-                    // rule's "if the first does not load, the next is
-                    // tried") instead of failing the note while candidates
-                    // remain. A rerun carries no session (the builder
-                    // drops it), so nothing to preserve here.
-                    if (engineFallbackFrom != null && fallbackQueue.isNotEmpty() &&
-                        (error is TranscriptionException.ModelLoadError ||
-                            error is TranscriptionException.NotInitialized)
+                    val error = loadResult.exceptionOrNull()!!
+                    // TASK-1409 B2-fix2 (rule A): the load phase decides
+                    // NOTHING about a rerun and surfaces NOTHING here. The
+                    // two non-fallback concerns the arm still owns:
+                    //
+                    // completeness FIRST. A session whose decode already
+                    // reached the file's true end has nothing left to
+                    // decode: the run continues, the completing-resume arm
+                    // delivers from the chunk store, the failed tinyasr
+                    // load costs nothing. (The engagement gate checks the
+                    // same equality before the frozen pack can even be
+                    // handed down; this is the belt for the load-time
+                    // refusal paths.)
+                    val resumableSession = resumeSession
+                    if (resumableSession != null &&
+                        resumableSession.backendId == BuiltInBackendIds.TINYASR &&
+                        sessionDecodeIsComplete(taskId, resumableSession)
                     ) {
-                        Log.w(TAG, "Fallback ${engineFallbackFrom}'s load failed " +
-                            "(${error.message}); trying ${fallbackQueue.first()}")
-                        return RequestMainOutcome.Restart(
-                            fallbackQueue.first(), engineFallbackFrom, fallbackQueue.drop(1))
+                        Log.w(TAG, "TinyASR load refused but " +
+                            "$taskId's decode is complete; delivering from the chunk store")
+                        return null
                     }
-                    // TASK-1409 B2 (criterion 3): the TinyASR engine-fallback
-                    // arm. A LOAD-class failure on the requested engine (a
-                    // typed load error, a gate-refused or set-aside pack, a
-                    // missing library on this ABI) must not lose the note:
-                    // rerun the request on another installed working engine
-                    // and stamp the delivered row. The language refusals
-                    // (the typed download offer and the not-covered
-                    // verdicts) and the memory class keep their own designed
-                    // surfaces, and the F4 arm above already owns the
-                    // fast-pass degradation, so the trigger is the
-                    // ModelLoadError family plus NotInitialized only. One
-                    // rerun per request (the marker guard); a rerun whose
-                    // own load fails fails the note honestly.
-                    if (phase2BackendId == BuiltInBackendIds.TINYASR && engineFallbackFrom == null &&
-                        (error is TranscriptionException.ModelLoadError ||
-                            error is TranscriptionException.NotInitialized)
-                    ) {
-                        // TASK-1409 B2-fix (rule 3): completeness FIRST,
-                        // before any fallback or deletion. A session whose
-                        // decode already reached the file's true end has
-                        // nothing left to decode: the run continues, the
-                        // completing-resume arm delivers from the chunk
-                        // store, the failed tinyasr load costs nothing.
-                        val resumableSession = resumeSession
-                        if (resumableSession != null &&
-                            resumableSession.backendId == BuiltInBackendIds.TINYASR &&
-                            sessionDecodeIsComplete(taskId, resumableSession)
-                        ) {
-                            Log.w(TAG, "TinyASR load refused on a set-aside pack but " +
-                                "$taskId's decode is complete; delivering from the chunk store")
-                            return null
-                        }
-                        // TASK-1409 B2-fix (rule 3): a TRANSIENT load error
-                        // (the shared readability verdict: a dir the engine
-                        // could not read right now) deletes NOTHING: the
-                        // note fails honestly, the session (if any) stays
-                        // restorable, and a later note or Resume retries.
-                        // The fallback walk does not answer a maybe.
-                        val transient = error is TranscriptionException.UnreadableModelLoad
-                        val languageHint = (error as? TranscriptionException.PackQuarantined)?.language
-                            ?: (error as? TranscriptionException.LanguageNotAvailable)?.language
-                            ?: languageOverride
-                        if (!transient) {
-                            val candidates = pickTinyAsrFallbackCandidates(context, languageHint)
-                            if (candidates.isNotEmpty()) {
-                                // The rerun is FRESH by construction (the
-                                // rerun builder drops the phase state), so a
-                                // resumable session frozen on this backend
-                                // must not survive it: the rerun's gate would
-                                // re-read the row and resume the tinyasr
-                                // stint's tail on a DIFFERENT engine, the
-                                // cross-model stitch the identity freeze
-                                // exists to refuse. The saved text lands as
-                                // partial BEFORE the delete (rule 3: nothing
-                                // saved is thrown away), then the file re-runs
-                                // from the beginning on the fallback.
-                                if (resumableSession != null &&
-                                    resumableSession.backendId == BuiltInBackendIds.TINYASR
-                                ) {
-                                    val restart = landPartialThenRerun(
-                                        taskId, candidates, "engine-fallback-rerun")
-                                    Log.w(TAG, "TinyASR load failed (${error.message}); " +
-                                        "rerunning the note on ${candidates.first()}")
-                                    return restart
-                                }
-                                Log.w(TAG, "TinyASR load failed (${error.message}); " +
-                                    "rerunning the note on ${candidates.first()}")
-                                return RequestMainOutcome.Restart(
-                                    candidates.first(), BuiltInBackendIds.TINYASR, candidates.drop(1))
-                            }
-                            // No installed engine covers the note. The
-                            // corrupt/missing verdicts keep their OWN
-                            // surface (the heal already removed the pack and
-                            // the copy tells the user to re-download;
-                            // swapping them for the no-model class would
-                            // erase that instruction). A SET-ASIDE pack
-                            // becomes the rule 2 honest verdict (the pack is
-                            // INSTALLED; the copy says TinyASR closed
-                            // unexpectedly and carries the retry/open-models
-                            // actions, never "download the pack"); every
-                            // other load failure keeps the honest no-model
-                            // verdict. The real cause stays in logcat.
-                            val keepVerdict = error is TranscriptionException.CorruptModelFiles ||
-                                error is TranscriptionException.MissingModelFiles
-                            if (!keepVerdict) {
-                                if (error is TranscriptionException.PackQuarantined) {
-                                    Log.w(TAG, "TinyASR load refused a set-aside pack and no " +
-                                        "installed fallback covers $languageHint", error)
-                                    error = TranscriptionException.TinyAsrCrashUnrecoverable(
-                                        error.packDir, languageHint)
-                                    if (resumeSession != null) {
-                                        // Rule 3: the frozen session stays
-                                        // restorable; the user decides.
-                                        sessionsKeptOnError.add(taskId)
-                                    }
-                                } else {
-                                    Log.w(TAG, "TinyASR load failed and no fallback engine is installed", error)
-                                    error = TranscriptionException.NotInitialized()
-                                }
-                            }
-                        } else {
-                            Log.w(TAG, "TinyASR load failed transiently; nothing deleted", error)
-                        }
+                    // A TRANSIENT load error (the shared readability
+                    // verdict: a dir the engine could not read right now)
+                    // deletes NOTHING: the note fails honestly, the session
+                    // (if any) stays restorable, and a later note or Resume
+                    // retries. The funnel's predicate refuses a maybe.
+                    if (error is TranscriptionException.UnreadableModelLoad) {
+                        Log.w(TAG, "TinyASR load failed transiently; nothing deleted", error)
                     }
-                    val userMsg = userFacingErrorMessage(context, error)
-                    val logMsg = "Failed to load backend: ${error.message}"
-                    val duration = System.currentTimeMillis() - startTime
-                    val isNoModel = isNoModelConfiguredError(error)
-                    persistFailureContext(taskId, error, context)
-                    // TASK-679: a memory-class load refusal (the opt-in pre-flight)
-                    // leaves the breadcrumb naming who was resident and which load
-                    // was refused; harmless no-op for every other load error.
-                    // TASK-1364: the gate-less wrap of a real OOM is excluded
-                    // here (isMemoryBreadcrumbFailure): its own catch already
-                    // recorded the real OOM.
-                    if (isMemoryBreadcrumbFailure(error)) {
-                        recordMemoryBreadcrumb(
-                            context, error, filePath,
-                            requestBackendId = backendOverride
-                                ?: preferencesManager.transcriptionBackend.first())
-                    }
-                    logError(taskId, logMsg, duration)
-                    listener.onError(taskId, listenerErrorCode(error, "BACKEND_LOAD_FAILED"),
-                        userMsg, isShareRequest, isNoModel, duration,
-                        isMemoryFailure = isMemoryClassFailure(error),
-                        isDownloadOfferError = isDownloadOfferError(error),
-                        isSetAsideError = error is TranscriptionException.TinyAsrCrashUnrecoverable)
-                    return RequestMainOutcome.Done(Result.failure(error))
+                    // The failure rides UN-surfaced to the funnel
+                    // ([finishRequestOutcome] reports it; the small
+                    // caller's loop offers the rerun first).
+                    return RequestMainOutcome.LoadFailed(error)
                 }
                 return null
         }
@@ -1954,6 +1826,18 @@ class TranscriptionOrchestrator @Inject constructor(
      */
     private suspend fun runFinalFunnel(state: RequestRunState): RequestMainOutcome {
         with(state) {
+                // TASK-1409 B2-fix2 (rule A): the funnel asks FIRST. Every
+                // decode-side failure arrives here as a RETURNED result
+                // (thrown ones ride Errored to the small caller's loop,
+                // which asks the same decision); before ANY row write,
+                // listener call or notification, the ONE decision owner
+                // says whether TinyASR cannot serve this note and an
+                // installed engine can. A rerun replaces the outcome; no
+                // error is surfaced for a note that is about to transcribe.
+                speakerLabeled.exceptionOrNull()?.let { failure ->
+                    decideEngineFallback(state, failure, fromLoadFailure = false)
+                        ?.let { return it }
+                }
                 speakerLabeled.fold(
                     onSuccess = { transcriptionResult ->
                         // F8 (review): the delivered text is the FAST model's when
@@ -2010,6 +1894,20 @@ class TranscriptionOrchestrator @Inject constructor(
                                 else -> transcriptionResult.firstPass?.text
                             }
                         )
+                        // TASK-1409 B2-fix2 (rule A): the fallback stamp
+                        // lands BEFORE the listener hears success. The
+                        // service's result notification reads the
+                        // persisted stamp synchronously inside onSuccess
+                        // (readEngineFallbackStamp), so a stamp written
+                        // after the call raced the notification's read and
+                        // the fallback note went missing from the surface
+                        // that most often shows it. Metadata only, the
+                        // same contract the old post-hoc write carried: a
+                        // failed stamp never fails a delivered run.
+                        engineFallbackFrom?.let { from ->
+                            runCatching { logDao.setEngineFallbackFrom(taskId, from) }
+                                .onFailure { Log.w(TAG, "Engine-fallback row stamp failed for $taskId", it) }
+                        }
                         listener.onSuccess(taskId, transcriptionResult.text, isShareRequest, sourcePackage, duration,
                             confidence = transcriptionResult.confidence,
                             detectedLanguage = transcriptionResult.detectedLanguage,
@@ -2094,6 +1992,7 @@ class TranscriptionOrchestrator @Inject constructor(
                 // before returning; reaching here is a dispatcher bug.
                 is RequestMainOutcome.Restart -> throw IllegalStateException(
                     "Restart outcome reached finishRequestOutcome (backend=${outcome.backendOverride})")
+                is RequestMainOutcome.LoadFailed -> handleLoadFailure(state, outcome.error)
                 is RequestMainOutcome.Cancelled -> {
                     // TASK-1074: NO Room work here. The cancellation decision lives
                     // with the caller that cancelled the job: a user cancel settles
@@ -2122,14 +2021,91 @@ class TranscriptionOrchestrator @Inject constructor(
                 }
             }
         }
-        // TASK-1409 B2 (criterion 3): the fallback rerun's success row
-        // says so. Metadata only (the same contract as the pre-decode
-        // credit write): a failed stamp never fails a delivered run.
-        if (state.engineFallbackFrom != null && result.isSuccess) {
-            runCatching { logDao.setEngineFallbackFrom(state.taskId, state.engineFallbackFrom) }
-                .onFailure { Log.w(TAG, "Engine-fallback row stamp failed for ${state.taskId}", it) }
-        }
         return result
+    }
+
+    /**
+     * TASK-1409 B2-fix2 (rule A): the LOAD failure's surfacing, moved out
+     * of the load phase so the funnel's rerun decision (the small
+     * caller's loop) could see the failure before anything was reported.
+     * The verdict mapping the old arm applied when no fallback engine
+     * covers the note lives HERE: the corrupt/missing verdicts keep their
+     * own re-download surface, a set-aside pack becomes the honest
+     * TinyAsrCrashUnrecoverable verdict (the frozen session stays
+     * restorable and the row parks PAUSED with the true error), and every
+     * other uncovered load failure keeps the no-model class.
+     */
+    private suspend fun handleLoadFailure(state: RequestRunState, raw: Throwable): Result<String> {
+        with(state) {
+            // The verdict mapping is the TINYASR no-fallback story; every
+            // other backend's load failure surfaces its own raw verdict,
+            // and so do the classes with their own designed surfaces (the
+            // corrupt/missing re-download copy, the transient refusal,
+            // the language refusals with the pick-a-language error and
+            // the download offer). ONE when, each class listed once.
+            val error = when {
+                phase2BackendId != BuiltInBackendIds.TINYASR -> raw
+                raw is TranscriptionException.PackQuarantined -> {
+                    val quarantined = raw as TranscriptionException.PackQuarantined
+                    val languageHint = quarantined.language ?: languageOverride
+                    Log.w(TAG, "TinyASR load refused a set-aside pack and no " +
+                        "installed fallback covers $languageHint", raw)
+                    TranscriptionException.TinyAsrCrashUnrecoverable(
+                        quarantined.packDir, languageHint)
+                }
+                raw is TranscriptionException.UnreadableModelLoad ||
+                    raw is TranscriptionException.CorruptModelFiles ||
+                    raw is TranscriptionException.MissingModelFiles ||
+                    raw is TranscriptionException.LanguageNotAvailable ||
+                    isDownloadOfferError(raw) -> raw
+                raw is TranscriptionException.ModelLoadError ||
+                    raw is TranscriptionException.NotInitialized -> {
+                    Log.w(TAG, "TinyASR load failed and no fallback engine is installed", raw)
+                    TranscriptionException.NotInitialized()
+                }
+                else -> raw
+            }
+            val userMsg = userFacingErrorMessage(context, error)
+            val logMsg = "Failed to load backend: ${error.message}"
+            val duration = System.currentTimeMillis() - startTime
+            val isNoModel = isNoModelConfiguredError(error)
+            persistFailureContext(taskId, error, context)
+            // TASK-679: a memory-class load refusal (the opt-in pre-flight)
+            // leaves the breadcrumb naming who was resident and which load
+            // was refused; harmless no-op for every other load error.
+            // TASK-1364: the gate-less wrap of a real OOM is excluded
+            // here (isMemoryBreadcrumbFailure): its own catch already
+            // recorded the real OOM.
+            if (isMemoryBreadcrumbFailure(error)) {
+                recordMemoryBreadcrumb(
+                    context, error, filePath,
+                    requestBackendId = backendOverride
+                        ?: preferencesManager.transcriptionBackend.first())
+            }
+            // TASK-1409 B2-fix2 (rule C): a resumed session frozen on the
+            // set-aside pack with no covering engine parks the row PAUSED
+            // with the true error (the resume re-armed it as PROCESSING;
+            // an unwritten row would render in-flight forever) and the
+            // session stays RESTORABLE for a later Retry.
+            if (error is TranscriptionException.TinyAsrCrashUnrecoverable &&
+                resumeSession?.backendId == BuiltInBackendIds.TINYASR
+            ) {
+                sessionsKeptOnError.add(taskId)
+                runCatching { logDao.parkProcessingAsPaused(taskId, userMsg) }
+                    .onFailure { Log.w(TAG, "Failed to park $taskId back to PAUSED", it) }
+                Log.w(TAG, "Resume $taskId frozen on the set-aside pack and no " +
+                    "installed fallback covers ${error.language}; " +
+                    "the row parks PAUSED and the session stays restorable")
+            } else {
+                logError(taskId, logMsg, duration)
+            }
+            listener.onError(taskId, listenerErrorCode(error, "BACKEND_LOAD_FAILED"),
+                userMsg, isShareRequest, isNoModel, duration,
+                isMemoryFailure = isMemoryClassFailure(error),
+                isDownloadOfferError = isDownloadOfferError(error),
+                isSetAsideError = error is TranscriptionException.TinyAsrCrashUnrecoverable)
+            return Result.failure(error)
+        }
     }
 
     /** TASK-1075: the former OOM catch arm, moved verbatim. */
@@ -3658,10 +3634,20 @@ class TranscriptionOrchestrator @Inject constructor(
     ): Result<Unit>? {
         val resolution = tinyasrResolvePack(context, refusal.language)
         val resolved = resolution as? TinyAsrPackResolution.Resolved ?: run {
-            // Not switchable: the download offer replaces the refusal when
-            // a catalog pack covers the language; else keep the original.
-            return (resolution as? TinyAsrPackResolution.Offer)
-                ?.let { Result.failure(it.toError(refusal.language)!!) }
+            // Not switchable. TASK-1409 B2-fix2 (rule A): a covering pack
+            // that is INSTALLED but SET ASIDE is its own verdict, not the
+            // original refusal and not silence: the typed set-aside error
+            // rides to the callers, whose below-threshold return must NOT
+            // decode the note on the remaining packs' default (Italian
+            // delivered as French with a SUCCESS) but hand it to the
+            // funnel's decision instead.
+            return when (resolution) {
+                is TinyAsrPackResolution.Offer ->
+                    Result.failure(resolution.toError(refusal.language)!!)
+                is TinyAsrPackResolution.SetAside ->
+                    Result.failure(resolution.toError(refusal.language)!!)
+                else -> null
+            }
         }
         Log.i(TAG, "TinyASR language ${refusal.language} sits in another installed pack; switching")
         return loadTinyAsrBackend(
@@ -3684,6 +3670,21 @@ class TranscriptionOrchestrator @Inject constructor(
             onRowPackLoaded?.invoke(loaded?.takeIf { it.isNotBlank() } ?: resolved.dir)
         }
     }
+
+    /**
+     * TASK-1409 B2-fix2 (/simplify round): the ONE rule both below-
+     * threshold switch arms apply. A failed switch may return to the
+     * previous pack and decode its deterministic default ONLY for a
+     * plain load failure: the download OFFER keeps its remedy (the
+     * covering pack is not installed), and the set-aside verdict is not
+     * a load failure to return from but TinyASR saying it cannot serve
+     * the note, which the funnel reruns on a covering engine instead.
+     */
+    private fun switchFailureAllowsReturnToPreviousPack(
+        switchError: Throwable,
+    ): Boolean =
+        switchError !is TranscriptionException.LanguagePackNotInstalled &&
+            switchError !is TranscriptionException.PackQuarantined
 
     /** The row-stamp closure the switch and the dispatch site share. */
     private fun rowSwitchStamp(taskId: String): suspend () -> Unit =
@@ -3848,7 +3849,17 @@ class TranscriptionOrchestrator @Inject constructor(
             loadWithTypedHeal(context, descriptor, resolvedDir, onSiblingSwitch, ::loadOn, load)
         }
         if (healed != null) return healed
-        if (persistResolution && load.isSuccess && resolvedDir != savedDir) {
+        // TASK-1409 B2-fix2 (rule A): while the SAVED pack is set aside,
+        // the substitute the auto resolution fell onto serves THIS NOTE
+        // ONLY. Persisting it would silently rewrite the user's choice
+        // the moment the set-aside lifts (the saved slot would name a
+        // pack they never picked, the exact drift the store exists to
+        // keep visible); a blank or broken-beyond-repair saved slot keeps
+        // the classic persist (a fresh install's first resolution, or a
+        // removed pack's successor).
+        val savedSetAside = !savedDir.isNullOrBlank() &&
+            TinyAsrPackQuarantine.isQuarantined(context, savedDir)
+        if (persistResolution && !savedSetAside && load.isSuccess && resolvedDir != savedDir) {
             descriptor.saveModelPath(preferencesManager, resolvedDir)
             if (!savedPackHealthy &&
                 armOrFlagAutoResolutionDrift(entry, BuiltInBackendIds.TINYASR, savedDir, resolvedDir, onSiblingSwitch)
@@ -3900,6 +3911,129 @@ class TranscriptionOrchestrator @Inject constructor(
             manager.isValidModelDir(it) &&
                 !TinyAsrPackQuarantine.isQuarantined(context, it.absolutePath)
         }
+
+    /**
+     * TASK-1409 B2-fix2 (rule A): THE funnel decision, the one owner of
+     * every engine-fallback rerun. Called from exactly three failure
+     * exits and nowhere else: the decode fold ([runFinalFunnel], before
+     * anything is surfaced), and the small caller's loop (for the load
+     * phase's [RequestMainOutcome.LoadFailed] and a THROWN decode error
+     * riding [RequestMainOutcome.Errored]). A fresh TinyASR run whose
+     * failure the pure predicate classes as "this engine cannot serve
+     * the note" reruns on the first covering candidate; a RERUN whose
+     * own LOAD failed pops the queue on ANY failure class (the rule's
+     * "if the first does not load, the next is tried"). Null = surface
+     * the failure on its own designed surface.
+     */
+    private suspend fun decideEngineFallback(
+        state: RequestRunState,
+        failure: Throwable,
+        /** Whether this failure left the run at the LOAD phase (the
+         * loop's LoadFailed outcome) rather than the decode fold: the
+         * queue-advance rule accepts ANY load class, while a rerun's
+         * decode failure fails the note honestly. */
+        fromLoadFailure: Boolean,
+    ): RequestMainOutcome.Restart? {
+        if (state.engineFallbackFrom != null) {
+            if (fromLoadFailure && state.fallbackQueue.isNotEmpty()) {
+                Log.w(TAG, "Fallback ${state.engineFallbackFrom}'s load failed " +
+                    "(${failure.message}); trying ${state.fallbackQueue.first()}")
+                return RequestMainOutcome.Restart(
+                    state.fallbackQueue.first(), state.engineFallbackFrom,
+                    state.fallbackQueue.drop(1))
+            }
+            return null
+        }
+        if (state.phase2BackendId != BuiltInBackendIds.TINYASR) return null
+        if (!tinyAsrCannotServeFailure(state.context, failure)) return null
+        val language = engineFallbackLanguageHint(state, failure)
+        val candidates = pickTinyAsrFallbackCandidates(state.context, language)
+        if (candidates.isEmpty()) return null
+        // Code-review round (important): ask the STORE, not the run state.
+        // A session can ENGAGE mid-run (the measured arm writes its row
+        // long after the gate hydrated resumeSession), and a live tinyasr
+        // session must not survive a same-id restart: the rerun's gate
+        // would hydrate it and resume the stint's tail on ANOTHER engine,
+        // the cross-model stitch the identity freeze refuses.
+        val session = runCatching { sessionDao.getSession(state.taskId) }.getOrNull()
+            ?: state.resumeSession
+        if (session != null && session.backendId == BuiltInBackendIds.TINYASR) {
+            return landPartialThenRerun(state, candidates)
+        }
+        Log.w(TAG, "TinyASR cannot serve the note (${failure.message}); " +
+            "rerunning it on ${candidates.first()}")
+        return RequestMainOutcome.Restart(
+            candidates.first(), BuiltInBackendIds.TINYASR, candidates.drop(1))
+    }
+
+    /**
+     * TASK-1409 B2-fix2 (rule A): the pure predicate. Is this failure one
+     * of the classes where TinyASR cannot serve the note? The load
+     * family's non-transient members (a typed load error, the set-aside
+     * refusal; the corrupt/missing verdicts keep their re-download
+     * surface and an unreadable dir is a maybe the walk never answers),
+     * a native refusal the engine answered without aborting, an
+     * unhealable not-initialized, and the language refusals ONLY when an
+     * installed pack the store set aside covers that language (otherwise
+     * the honest answer is the pick-a-language error or the download
+     * offer, both their own designed surfaces). Internal for the funnel
+     * tests.
+     */
+    internal fun tinyAsrCannotServeFailure(context: Context, failure: Throwable): Boolean {
+        if (failure is TranscriptionException.NativeError) return true
+        if (failure is TranscriptionException.NotInitialized) return true
+        if (failure is TranscriptionException.PackQuarantined) return true
+        if (failure is TranscriptionException.UnreadableModelLoad) return false
+        if (failure is TranscriptionException.CorruptModelFiles) return false
+        if (failure is TranscriptionException.MissingModelFiles) return false
+        if (failure is TranscriptionException.ModelLoadError) return true
+        val language = when (failure) {
+            is TranscriptionException.LanguageNotAvailable -> failure.language
+            is TranscriptionException.LanguagePackNotInstalled -> failure.language
+            else -> return false
+        }
+        return setAsidePackCoversLanguage(context, language)
+    }
+
+    /**
+     * TASK-1409 B2-fix2 (rule A): does an INSTALLED pack the store set
+     * aside cover [language]? The language refusals qualify for the
+     * funnel only in that shape: the pack exists on disk, the engine
+     * closed the app on it, and the note's language is exactly what it
+     * would have served (the emulator case: Italian heard, the Greek
+     * pack loaded, the Italian pack set aside). The coverage vocabulary
+     * is the manager's set-aside walk (dir-validity checked) through the
+     * ONE membership rule, the same pairing the backend's choice uses.
+     */
+    private fun setAsidePackCoversLanguage(context: Context, language: String): Boolean =
+        language.isNotBlank() && TinyAsrLanguageChoice.isCovered(
+            language, SherpaModelManager.tinyasrSetAsideLanguages(context).toList())
+
+    /**
+     * TASK-1409 B2-fix2 (rule A): the note's language for the candidate
+     * walk, in the rule's order: the request's override (through the ONE
+     * raw-pin resolver, so the phone sentinel resolves to the locale code
+     * instead of leaking through as a literal), else the language the
+     * failure itself carries (the heard or pinned language of a language
+     * refusal, the pack verdict's decided language), else unknown (null).
+     * A resumed stint's frozen pin arrives as the request's language
+     * override (the resume hydration), so it needs no arm of its own.
+     */
+    private suspend fun engineFallbackLanguageHint(
+        state: RequestRunState,
+        failure: Throwable,
+    ): String? {
+        runCatching { resolveRawPin(state.context, state.languageOverride) }
+            .getOrNull()
+            ?.takeIf { it.isNotBlank() }
+            ?.let { return it }
+        return when (failure) {
+            is TranscriptionException.LanguageNotAvailable -> failure.language
+            is TranscriptionException.LanguagePackNotInstalled -> failure.language
+            is TranscriptionException.PackQuarantined -> failure.language
+            else -> null
+        }
+    }
 
     /**
      * TASK-1409 B2-fix (rule 2): the ONE fallback owner. The candidates
@@ -4000,27 +4134,49 @@ class TranscriptionOrchestrator @Inject constructor(
                 Candidate(
                     id = id,
                     languages = languages,
-                    sizeMb = File(installedPath).length() / (1024L * 1024L),
-                    // The measured quality key for THIS language when the
-                    // accuracy table has a row; unmeasured sorts after
-                    // measured and breaks ties by size (the tab's rule).
+                    // TASK-1409 B2-fix2 (rule A): the SIZE is the dir
+                    // tree's file sum through the same [modelSizeBytes]
+                    // every other footprint reads (File.length() on a
+                    // DIRECTORY answers the dir entry's own size, a few
+                    // kB that never matched model-accuracy.json's
+                    // footprint and left the order to the registry).
+                    sizeMb = modelSizeBytes(File(installedPath)) / (1024L * 1024L),
+                    // TASK-1409 B2-fix2 (rule A): the VARIANT key for the
+                    // quality table is the installed path's own name: the
+                    // sherpa convention stores the VARIANT DIR as the
+                    // saved path, so parentFile.name named the entry's
+                    // storage root and every wer lookup keyed on a
+                    // variant that does not exist.
                     wer = language?.let {
                         DeviceFitSuggestion.qualityWer(
-                            id, File(installedPath).parentFile?.name.orEmpty(), it, measurements)
+                            id, File(installedPath).name, it, measurements)
                     },
                 )
             }
         // Rule 2's coverage wall: with a KNOWN language only the engines
         // that cover it are candidates (a fallback that cannot serve the
         // note's language would deliver wrong text as SUCCESS, the exact
-        // outcome the rule bans); with unknown coverage every installed
-        // engine qualifies. The base-code match mirrors the pin
-        // vocabulary (zh-Hans covers zh; no-Bokmal covers no).
+        // outcome the rule bans); with unknown coverage only the
+        // MULTILINGUAL engines qualify (TASK-1409 B2-fix2 rule A: a
+        // single-language engine handed an unknown-language note is a
+        // guaranteed wrong-language decode, never GigaAM's Russian for an
+        // arbitrary voice note; the engines that declare more than one
+        // language are the ones that hear the note and pick). The base-code
+        // match mirrors the pin vocabulary (zh-Hans covers zh; no-Bokmal
+        // covers no).
         val covering = all.filter { candidate ->
-            language == null || candidate.languages.any { declared ->
-                // The project's ONE comparator (the nb/nn->no and
-                // underscore folds the hand-rolled base match lost).
-                com.antivocale.app.util.LanguageTags.sameLanguage(language, declared)
+            if (language == null) {
+                // TASK-1409 B2-fix2 (rule A): unknown language, so the
+                // candidate must decide the language itself: only
+                // genuinely multilingual coverage qualifies (the named
+                // threshold's comment carries the rule).
+                candidate.languages.size >= MIN_DECLARED_LANGUAGES_FOR_UNKNOWN_NOTE
+            } else {
+                candidate.languages.any { declared ->
+                    // The project's ONE comparator (the nb/nn->no and
+                    // underscore folds the hand-rolled base match lost).
+                    com.antivocale.app.util.LanguageTags.sameLanguage(language, declared)
+                }
             }
         }
         // The app's own quality order: language coverage first (all
@@ -6181,15 +6337,14 @@ class TranscriptionOrchestrator @Inject constructor(
                             },
                             onFailure = { switchError ->
                                 // TASK-1409 B1-fix2 (review rule 3, code
-                                // review): the SAME return the multi-group
-                                // arms apply: a below-threshold switch whose
+                                // review): a below-threshold switch whose
                                 // load failed goes back to the pack that
                                 // works and decodes the chunk under its
-                                // deterministic default, never over the
-                                // download offer and never for a pin or a
-                                // confident hearing (their failure is
-                                // honest).
-                                if (switchError !is TranscriptionException.LanguagePackNotInstalled &&
+                                // deterministic default (the ONE rule on
+                                // [switchFailureAllowsReturnToPreviousPack]),
+                                // never for a pin or a confident hearing
+                                // (their failure is honest).
+                                if (switchFailureAllowsReturnToPreviousPack(switchError) &&
                                     refusal.belowThresholdVerdict
                                 ) {
                                     val default = returnToPreviousTinyAsrPack(
@@ -6698,12 +6853,12 @@ class TranscriptionOrchestrator @Inject constructor(
                             // born from a below-threshold verdict that
                             // fails returns to the pack that worked and
                             // decodes there, instead of killing the file
-                            // over a transient load failure. The download
-                            // OFFER keeps its remedy (the covering pack is
-                            // not installed), and a pin or confident
-                            // hearing keeps its honest failure: decoding a
-                            // certainly-wrong language is worse.
-                            if (switchError !is TranscriptionException.LanguagePackNotInstalled &&
+                            // over a transient load failure (the ONE rule
+                            // on [switchFailureAllowsReturnToPreviousPack]);
+                            // a pin or confident hearing keeps its honest
+                            // failure: decoding a certainly-wrong language
+                            // is worse.
+                            if (switchFailureAllowsReturnToPreviousPack(switchError) &&
                                 error.belowThresholdVerdict
                             ) {
                                 returnToPreviousTinyAsrPack(context, previousPack, onRowSwitch, onRowPackLoaded)
@@ -9380,23 +9535,68 @@ class TranscriptionOrchestrator @Inject constructor(
         } == true
 
     /**
-     * TASK-1409 B2-fix (/simplify round): the ONE partial landing every
-     * set-aside rerun arm shares: the saved text reaches the row FIRST
-     * (nothing saved is thrown away), then the session goes and the file
-     * re-runs fresh on the next candidate from the beginning.
+     * TASK-1409 B2-fix2 (rule C): the partial landing the funnel's rerun
+     * performs for a tinyasr-frozen session. The saved text reaches the
+     * row FIRST (nothing saved is thrown away); the session goes only
+     * when the landing held it (a failed landing keeps the session for a
+     * later manual Resume, exactly the nothing-thrown-away rule); the
+     * rerun is born on a NEW task id (a same-id rerun's first interim
+     * overwrote the landed text, so the user lost the partial they were
+     * promised); the old row closes as ERROR with the localized note
+     * saying the transcription restarted from the beginning on another
+     * engine; and the listener is told about the id change so the
+     * service's reply bookkeeping follows the row that will deliver.
      */
     private suspend fun landPartialThenRerun(
-        taskId: String,
+        state: RequestRunState,
         candidates: List<String>,
-        deleteReason: String,
     ): RequestMainOutcome.Restart {
-        val partialText = assembledSessionTextOf(taskId)
-        if (partialText.isNotEmpty()) {
-            runCatching { transcriptTextStore.landFullInterim(taskId, partialText) }
+        with(state) {
+            val partialText = assembledSessionTextOf(taskId)
+            val landed = if (partialText.isEmpty()) {
+                true
+            } else {
+                runCatching { transcriptTextStore.landFullInterim(taskId, partialText) }.isSuccess
+            }
+            if (landed) {
+                deleteSessionQuietly(taskId, "engine-fallback-rerun")
+            } else {
+                Log.w(TAG, "Partial landing failed for $taskId; the session stays restorable")
+            }
+            val rerunTaskId = FALLBACK_RERUN_ID_PREFIX +
+                "${System.currentTimeMillis()}_" +
+                java.util.UUID.randomUUID().toString().take(8)
+            // Code-review round (important): the rerun's row inherits the
+            // OLD row's intake hash and origin moments, so the duplicate
+            // guard's fallback leg can still match a re-share of this
+            // note and the History row keeps the source's attribution
+            // (a row without them silently dropped both).
+            val oldRow = runCatching { logDao.getByTaskId(taskId) }.getOrNull()
+            runCatching {
+                logQueued(
+                    taskId = rerunTaskId,
+                    requestType = requestType,
+                    prompt = prompt,
+                    filePath = filePath,
+                    sourcePackageName = sourcePackage,
+                    senderName = senderName,
+                    contentHash = oldRow?.contentHash,
+                    originTimestampMs = oldRow?.originTimestampMs,
+                    originDayOnly = oldRow?.originDayOnly == true,
+                )
+                markProcessing(rerunTaskId)
+            }.onFailure { Log.w(TAG, "Failed to create the fallback rerun's row", it) }
+            runCatching {
+                logDao.failNonTerminal(
+                    taskId, context.getString(R.string.fallback_rerun_restarted_row),
+                    System.currentTimeMillis() - startTime)
+            }.onFailure { Log.w(TAG, "Failed to close $taskId with the restart note", it) }
+            listener.onTaskIdReassigned(taskId, rerunTaskId)
+            Log.w(TAG, "Session $taskId's saved text landed; the note re-runs from the " +
+                "beginning as $rerunTaskId on ${candidates.first()}")
+            return RequestMainOutcome.Restart(
+                candidates.first(), BuiltInBackendIds.TINYASR, candidates.drop(1), rerunTaskId)
         }
-        deleteSessionQuietly(taskId, deleteReason)
-        return RequestMainOutcome.Restart(
-            candidates.first(), BuiltInBackendIds.TINYASR, candidates.drop(1))
     }
 
     private suspend fun assembledSessionTextOf(taskId: String): String =
@@ -9737,6 +9937,15 @@ class TranscriptionOrchestrator @Inject constructor(
      * duplicate dialog (never a wrong one). This also owns the
      * override-or-active resolution (the ONE copy of that expression).
      */
+    /**
+     * TASK-1409 B2-fix2 (/simplify round): the backend ID a request will
+     * run on (the override when present, else the preference), the
+     * id-level fact under [displayNameForRequest]'s name. Callers that
+     * compare engines must key on this, never on display-name equality.
+     */
+    internal suspend fun backendIdForRequest(backendOverride: String?): String =
+        backendOverride ?: preferencesManager.transcriptionBackend.first()
+
     internal suspend fun displayNameForRequest(context: Context, backendOverride: String?): String =
         displayNameForBackend(
             context, backendOverride ?: preferencesManager.transcriptionBackend.first())

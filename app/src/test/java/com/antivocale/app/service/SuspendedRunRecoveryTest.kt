@@ -313,6 +313,93 @@ class SuspendedRunRecoveryTest {
             row.errorMessage)
     }
 
+    // ---- TASK-1409 B2-fix2 (rule B/C): attribution and surfacing ----
+
+    @Test
+    fun `a marker without a task heartbeat still attributes an Open Transcribe crash`() = runBlocking {
+        // The OT service never ticks a run heartbeat; only the native-call
+        // marker survives the death. The sweep must decide on the MARKER.
+        insert("ot-1", "PROCESSING")
+        RunHeartbeat.stampDecodeIdentity(context, "tinyasr", tinyasrPackDir)
+        death(ApplicationExitInfo.REASON_CRASH_NATIVE,
+            System.currentTimeMillis() + 2 * RunHeartbeat.TICK_MS)
+
+        SuspendedRunRecovery.closeInterruptedRuns(context, dao, sessionDao, wasOOMCrash = false)
+
+        assertTrue("the OT crash sets the pack aside (read: the marker, not the heartbeat)",
+            com.antivocale.app.transcription.TinyAsrPackQuarantine.isQuarantined(context, tinyasrPackDir))
+        assertEquals("this launch's sweep outcome feeds the startup dialog",
+            tinyasrPackDir, SuspendedRunRecovery.lastLaunchCrashSetAsideDir)
+        // Single-use evidence: the consumed marker cannot re-theme a later
+        // cold start.
+        assertNull(RunHeartbeat.readDecodeIdentity(context))
+    }
+
+    @Test
+    fun `SIGNALED with SIGABRT and a marker counts as a native crash`() = runBlocking {
+        insert("abort-1", "PROCESSING")
+        RunHeartbeat.touch(context, "abort-1")
+        RunHeartbeat.stampDecodeIdentity(context, "tinyasr", tinyasrPackDir)
+        val am = context.getSystemService(ActivityManager::class.java)
+        Shadows.shadowOf(am).addApplicationExitInfo(
+            org.robolectric.shadows.ShadowActivityManager.ApplicationExitInfoBuilder.newBuilder()
+                .setReason(ApplicationExitInfo.REASON_SIGNALED)
+                .setStatus(android.system.OsConstants.SIGABRT)
+                .setTimestamp(System.currentTimeMillis() + RunHeartbeat.TICK_MS)
+                .setDescription("abort")
+                .build())
+
+        SuspendedRunRecovery.closeInterruptedRuns(context, dao, sessionDao, wasOOMCrash = false)
+
+        assertTrue("abort() surfaced as the signaled pair still sets the pack aside",
+            com.antivocale.app.transcription.TinyAsrPackQuarantine.isQuarantined(context, tinyasrPackDir))
+        val row = dao.getByTaskId("abort-1")!!
+        assertEquals("the crash row carries its own error class",
+            SuspendedRunRecovery.TINYASR_CRASH_ERROR_CLASS,
+            FailureContextJson.fromJson(row.failureContext)!!.errorClass)
+    }
+
+    @Test
+    fun `a plain signal or another engine's marker never sets a pack aside`() = runBlocking {
+        insert("spk-1", "PROCESSING")
+        RunHeartbeat.touch(context, "spk-1")
+        // A sherpa speaker pass left this marker: the wrong engine.
+        RunHeartbeat.stampDecodeIdentity(context, "whisper", "/models/whisper")
+        death(ApplicationExitInfo.REASON_SIGNALED,
+            System.currentTimeMillis() + RunHeartbeat.TICK_MS)
+
+        SuspendedRunRecovery.closeInterruptedRuns(context, dao, sessionDao, wasOOMCrash = false)
+
+        assertFalse("another engine's marker is not a tinyasr attribution",
+            com.antivocale.app.transcription.TinyAsrPackQuarantine.isQuarantined(context, tinyasrPackDir))
+        assertNull("no set-aside outcome for the dialog",
+            SuspendedRunRecovery.lastLaunchCrashSetAsideDir)
+    }
+
+    @Test
+    fun `a parked session gets no crash Retranscribe notification on top of the paused one`() = runBlocking {
+        // The attributed run owns an ACTIVE session: the park arm writes
+        // the specific cause and the Resume action; the crash row's
+        // Retranscribe notification must NOT stack on top of it.
+        insertTinyAsrSession("parked-crash")
+        RunHeartbeat.touch(context, "parked-crash")
+        RunHeartbeat.stampDecodeIdentity(context, "tinyasr", tinyasrPackDir)
+        death(ApplicationExitInfo.REASON_CRASH_NATIVE,
+            System.currentTimeMillis() + 2 * RunHeartbeat.TICK_MS)
+
+        SuspendedRunRecovery.closeInterruptedRuns(context, dao, sessionDao, wasOOMCrash = false)
+
+        assertTrue(com.antivocale.app.transcription.TinyAsrPackQuarantine
+            .isQuarantined(context, tinyasrPackDir))
+        val row = dao.getByTaskId("parked-crash")!!
+        assertEquals("the parked surface owns the row", "PAUSED", row.status)
+        assertNull("no crash Retranscribe notification beside the paused one",
+            shadowNotificationManager().getNotification(SuspendedRunRecovery.NOTIFICATION_ID))
+        assertNotNull("the paused notification with Resume is up",
+            shadowNotificationManager()
+                .getNotification(ResultNotificationFactory.PAUSED_SESSION_NOTIFICATION_ID))
+    }
+
     @Test
     fun `a task start erases the previous decode identity`() = runBlocking {
         // Code review round (criterion 3): touch preserves the keys while

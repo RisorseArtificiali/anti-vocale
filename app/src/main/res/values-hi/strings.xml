@@ -1552,4 +1552,5 @@
     <string name="error_action_open_models">मॉडल खोलें</string>
     <string name="tinyasr_crash_interrupted_cause">बाधित: इस नोट के मॉडल पैक पर TinyASR अनपेक्षित रूप से बंद हो गया। पैक अलग रखा गया है; पुनः प्रयास या दूसरा मॉडल चुनने के लिए मॉडल टैब खोलें।</string>
     <string name="tinyasr_crash_notification_title">TinyASR अनपेक्षित रूप से बंद हो गया</string>
+    <string name="fallback_rerun_restarted_row">यह नोट दूसरे मॉडल पर शुरू से फिर शुरू हुआ; ऊपर का आंशिक टेक्स्ट वही है जो बाधित पास ने सहेजा था।</string>
 </resources>

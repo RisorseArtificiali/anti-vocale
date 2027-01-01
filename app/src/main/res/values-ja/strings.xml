@@ -1383,4 +1383,5 @@
     <string name="error_action_open_models">モデルを開く</string>
     <string name="tinyasr_crash_interrupted_cause">中断されました：このノートのモデルパックで TinyASR が予期せず終了しました。パックは保留中です。モデルタブを開いて再試行するか、別のモデルを選んでください。</string>
     <string name="tinyasr_crash_notification_title">TinyASR が予期せず終了しました</string>
+    <string name="fallback_rerun_restarted_row">このノートは別のモデルで最初からやり直されました。上の部分的なテキストは、中断されたパスが保存していた内容です。</string>
 </resources>

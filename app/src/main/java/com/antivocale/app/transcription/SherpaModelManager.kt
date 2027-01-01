@@ -147,6 +147,30 @@ class SherpaModelManager private constructor(val entryId: String) {
          */
         internal fun tinyasrInstalledLanguages(
             context: android.content.Context,
+        ): Set<String> = tinyasrLanguagesFor(context, quarantined = false)
+
+        /**
+         * TASK-1409 B2-fix2 (rule A): the languages of the installed
+         * TinyASR packs the store SET ASIDE (the same walk with the
+         * quarantine filter INVERTED). The below-threshold choice refuses
+         * on this coverage too, so a heard language only a set-aside pack
+         * covers reaches the pack-switch owner instead of a wrong-language
+         * decode under the loaded pack's default.
+         */
+        internal fun tinyasrSetAsideLanguages(
+            context: android.content.Context,
+        ): Set<String> = tinyasrLanguagesFor(context, quarantined = true)
+
+        /**
+         * TASK-1409 B2-fix2 (/simplify round): the ONE variant walk both
+         * coverage sets ride. Dir validity, the storage guard and the
+         * quarantine filter cannot drift between the installed and the
+         * set-aside vocabularies; [quarantined] only flips WHICH side of
+         * the set-aside store a variant must sit on.
+         */
+        private fun tinyasrLanguagesFor(
+            context: android.content.Context,
+            quarantined: Boolean,
         ): Set<String> {
             val entry = com.antivocale.app.data.catalog.BundledCatalog
                 .byId(BuiltInBackendIds.TINYASR) ?: return emptySet()
@@ -158,14 +182,17 @@ class SherpaModelManager private constructor(val entryId: String) {
                 val storage = manager.getModelStorageDir(context)
                 if (!storage.isDirectory) return@runCatching emptySet<String>()
                 entry.variants
-                    .filter { manager.isValidModelDir(java.io.File(storage, it.dirName)) }
+                    .filter { variant ->
+                        val dir = java.io.File(storage, variant.dirName)
+                        manager.isValidModelDir(dir) &&
+                            com.antivocale.app.transcription.TinyAsrPackQuarantine
+                                .isQuarantined(context, dir.absolutePath) == quarantined
+                    }
                     // TASK-1409 B2-fix (rule 3): a set-aside pack is not
                     // coverage the picker or the tinylid candidate union
                     // may count: the engine closed the app on it, so
                     // counting its languages would route notes onto a
                     // pack the loader refuses.
-                    .filter { !com.antivocale.app.transcription.TinyAsrPackQuarantine
-                        .isQuarantined(context, java.io.File(storage, it.dirName).absolutePath) }
                     .flatMap { entry.languagesFor(it) }
                     .toSet()
             }.getOrDefault(emptySet())

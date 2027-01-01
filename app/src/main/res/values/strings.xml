@@ -1619,4 +1619,5 @@
     <string name="error_action_open_models">Open Models</string>
     <string name="tinyasr_crash_interrupted_cause">Interrupted: TinyASR closed unexpectedly on this note\'s model pack. The pack is set aside; open the Models tab to retry it or pick another model.</string>
     <string name="tinyasr_crash_notification_title">TinyASR closed unexpectedly</string>
+    <string name="fallback_rerun_restarted_row">This note restarted from the beginning on another model; the partial text above is what the interrupted pass had saved.</string>
 </resources>

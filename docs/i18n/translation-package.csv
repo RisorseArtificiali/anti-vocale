@@ -1301,6 +1301,7 @@ models_pack_retry,Retry with this pack,plain,
 error_action_open_models,Open Models,plain,
 tinyasr_crash_interrupted_cause,Interrupted: TinyASR closed unexpectedly on this note\'s model pack. The pack is set aside; open the Models tab to retry it or pick another model.,plain,
 tinyasr_crash_notification_title,TinyASR closed unexpectedly,plain,
+fallback_rerun_restarted_row,This note restarted from the beginning on another model; the partial text above is what the interrupted pass had saved.,plain,
 logs_entries_deleted [one],%d entry deleted,plural,supply only the quantities the locale table lists
 logs_entries_deleted [other],%d entries deleted,plural,supply only the quantities the locale table lists
 settings_search_matches [one],%1$d match,plural,supply only the quantities the locale table lists

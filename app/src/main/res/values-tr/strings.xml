@@ -1553,4 +1553,5 @@
     <string name="error_action_open_models">Modelleri aç</string>
     <string name="tinyasr_crash_interrupted_cause">Kesildi: TinyASR bu notun model paketinde beklenmedik şekilde kapandı. Paket bir kenara bırakıldı; yeniden denemek veya başka bir model seçmek için Modeller sekmesini açın.</string>
     <string name="tinyasr_crash_notification_title">TinyASR beklenmedik şekilde kapandı</string>
+    <string name="fallback_rerun_restarted_row">Bu not başka bir modelde baştan yeniden başlatıldı; yukarıdaki kısmi metin, kesilen geçişin kaydettiği içeriktir.</string>
 </resources>

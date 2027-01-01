@@ -1394,4 +1394,5 @@
     <string name="error_action_open_models">Avaa mallit</string>
     <string name="tinyasr_crash_interrupted_cause">Keskeytynyt: TinyASR sulkeutui odottamatta tämän muistiinpanon mallipaketin kohdalla. Paketti on sivuutettu; avaa Mallit-välilehti yrittääksesi uudelleen tai valitaksesi toisen mallin.</string>
     <string name="tinyasr_crash_notification_title">TinyASR sulkeutui odottamatta</string>
+    <string name="fallback_rerun_restarted_row">Tämä muistiinpano aloitettiin alusta toisella mallilla; yllä oleva osittainen teksti on se, mitä keskeytynyt ajo oli tallentanut.</string>
 </resources>

@@ -55,6 +55,18 @@ interface TranscriptionListener {
      */
     fun onPreviewResult(chunkText: String) {}
 
+    /**
+     * TASK-1409 B2-fix2 (rule C): the run's deliverable row changed id
+     * mid-flight (the engine-fallback rerun landed the session's partial
+     * on the OLD row and continues on a NEW one, so the partial survives
+     * beside the fresh transcript). Implementations that key bookkeeping
+     * on the task id (the service's reply records, its in-flight cancel
+     * target) follow the rename; there is no terminal meaning here, the
+     * rerun keeps delivering through the normal callbacks under the new
+     * id.
+     */
+    fun onTaskIdReassigned(fromTaskId: String, toTaskId: String) {}
+
     /** Transcription completed successfully */
     fun onSuccess(
         taskId: String,
