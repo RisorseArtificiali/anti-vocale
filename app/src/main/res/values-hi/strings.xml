@@ -1545,4 +1545,11 @@
     <string name="retired_model_confirm_title">जगह खाली करें?</string>
     <string name="retired_model_confirm_text">बंद की गई Gemma 3n फ़ाइलें (%1$s) हटाएँ? इससे %2$s जगह खाली होगी।</string>
     <string name="retired_model_delete">हटाएँ</string>
+    <string name="tinyasr_pack_set_aside">इस मॉडल पैक पर TinyASR अनपेक्षित रूप से बंद हो गया। पैक स्थापित है पर अलग रखा गया है; पुनः प्रयास या दूसरा मॉडल चुनने के लिए मॉडल टैब खोलें।</string>
+    <string name="native_crash_tinyasr_warning">TinyASR के ट्रांसक्रिप्शन के दौरान ऐप अनपेक्षित रूप से बंद हो गया। सुरक्षा के लिए पैक अलग रखा गया है; पुनः प्रयास या दूसरा मॉडल चुनने के लिए मॉडल टैब खोलें।</string>
+    <string name="models_pack_set_aside">अनपेक्षित बंद होने के बाद अलग रखा गया</string>
+    <string name="models_pack_retry">इस पैक के साथ पुनः प्रयास करें</string>
+    <string name="error_action_open_models">मॉडल खोलें</string>
+    <string name="tinyasr_crash_interrupted_cause">बाधित: इस नोट के मॉडल पैक पर TinyASR अनपेक्षित रूप से बंद हो गया। पैक अलग रखा गया है; पुनः प्रयास या दूसरा मॉडल चुनने के लिए मॉडल टैब खोलें।</string>
+    <string name="tinyasr_crash_notification_title">TinyASR अनपेक्षित रूप से बंद हो गया</string>
 </resources>

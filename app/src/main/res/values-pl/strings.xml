@@ -1582,4 +1582,11 @@
     <string name="retired_model_confirm_title">Zwolnić miejsce?</string>
     <string name="retired_model_confirm_text">Usunąć wycofane pliki Gemma 3n (%1$s)? Zwolni to %2$s.</string>
     <string name="retired_model_delete">Usuń</string>
+    <string name="tinyasr_pack_set_aside">TinyASR nieoczekiwanie zamknął się na tym pakiecie modeli. Pakiet jest zainstalowany, ale odłożony; otwórz kartę Modele, aby spróbować ponownie lub wybrać inny model.</string>
+    <string name="native_crash_tinyasr_warning">Aplikacja nieoczekiwanie zamknęła się podczas transkrypcji TinyASR. Pakiet odłożono dla bezpieczeństwa; otwórz kartę Modele, aby spróbować ponownie lub wybrać inny model.</string>
+    <string name="models_pack_set_aside">Odłożony po nieoczekiwanym zamknięciu</string>
+    <string name="models_pack_retry">Spróbuj ponownie z tym pakietem</string>
+    <string name="error_action_open_models">Otwórz Modele</string>
+    <string name="tinyasr_crash_interrupted_cause">Przerwano: TinyASR nieoczekiwanie zamknął się na pakiecie modeli tej notatki. Pakiet jest odłożony; otwórz kartę Modele, aby spróbować ponownie lub wybrać inny model.</string>
+    <string name="tinyasr_crash_notification_title">TinyASR nieoczekiwanie zamknął się</string>
 </resources>

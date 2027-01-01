@@ -71,7 +71,11 @@ data class ModelVariantCardState<V : ModelVariant>(
     val downloadState: DownloadState,
     val errorMessage: String?,
     val partialDownload: DownloadState.PartiallyDownloaded?,
-    val buttonState: DownloadButtonState
+    val buttonState: DownloadButtonState,
+    /** TASK-1409 B2-fix (rule 3): the pack the TinyASR set-aside store
+     *  currently refuses. The card renders the banner and the retry
+     *  affordance from this; a retried pack clears it on the next sweep. */
+    val setAside: Boolean = false,
 ) {
     val isDownloaded: Boolean get() = buttonState is DownloadButtonState.Downloaded
     val isDownloading: Boolean get() = buttonState is DownloadButtonState.Downloading
@@ -124,6 +128,9 @@ fun ModelVariantCard(
     onKeepCurrentClick: () -> Unit = {},
     /** TASK-1226 slice 3: the update notice slot (FORM A), null = no notice. */
     revisionNotice: RevisionNoticeUi? = null,
+    /** TASK-1409 B2-fix (rule 3): retry a set-aside pack from its card
+     *  (the explicit re-selection the lift owner owns). */
+    onRetrySetAsideClick: (() -> Unit)? = null,
     onDeleteClick: () -> Unit = {},
     onBenchmarkClick: (() -> Unit)? = null,
     /** TASK-742: share the model as an offline transfer bundle; null hides it. */
@@ -266,6 +273,33 @@ fun ModelVariantCard(
                         resumeAvailable = partialResumeAvailable,
                     )
                 }
+            }
+
+            // TASK-1409 B2-fix (rule 3): the set-aside banner. An
+            // installed pack the engine closed the app on shows WHY it
+            // will not decode and carries the retry affordance ON the
+            // card (an installed and active pack has no Use/Download
+            // button to hang it on).
+            if (state.setAside) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.models_pack_set_aside),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.weight(1f)
+                    )
+                    onRetrySetAsideClick?.let { retry ->
+                        TextButton(onClick = retry) {
+                            Text(stringResource(R.string.models_pack_retry))
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(4.dp))
             }
 
             // Action buttons

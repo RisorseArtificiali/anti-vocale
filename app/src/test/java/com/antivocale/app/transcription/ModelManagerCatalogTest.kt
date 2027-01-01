@@ -96,6 +96,33 @@ class ModelManagerCatalogTest {
         }
     }
 
+    // TASK-1409 B2-fix (rule 3): a set-aside pack is NOT coverage. Both
+    // consumers of the union (the Settings picker's offered set and the
+    // fast two-pass arm's tinyasr eligibility) must not route a note onto
+    // a pack the loader refuses; and the all-set-aside shape must answer
+    // EMPTY coverage, never the catalog's offered fallback.
+    @Test
+    fun `a set-aside pack leaves the coverage and the fast arm empty`() {
+        val enDir = installTinyasrPack("en-es-it-pt")
+        val zhDir = installTinyasrPack("zh")
+        TinyAsrPackQuarantine.quarantine(context, enDir.absolutePath)
+        TinyAsrPackQuarantine.quarantine(context, zhDir.absolutePath)
+        kotlinx.coroutines.runBlocking {
+            assertEquals("no installed pack may serve; the catalog fallback must not fire",
+                emptySet<String>(), SherpaModelManager.tinyasrCoverage(context))
+            // The fast arm reads the SAME union: with it empty the tinyasr
+            // candidate is ineligible for any pin (the walk then moves on).
+            assertEquals(false, SherpaModelManager.tinyasrFastArmEligible(
+                BuiltInBackendIds.TINYASR, "en",
+                SherpaModelManager.tinyasrCoverage(context)))
+        }
+        // And a surviving pack keeps only ITS languages counted.
+        TinyAsrPackQuarantine.lift(context, zhDir.absolutePath)
+        kotlinx.coroutines.runBlocking {
+            assertEquals(setOf("zh"), SherpaModelManager.tinyasrCoverage(context))
+        }
+    }
+
     /** Unpacked-name staging for one TinyASR pack (the ONE shared fixture). */
     private fun installTinyasrPack(variantName: String) =
         stageTinyasrPack(context.filesDir, variantName)

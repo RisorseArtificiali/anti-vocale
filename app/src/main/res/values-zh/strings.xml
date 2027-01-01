@@ -1370,4 +1370,11 @@
     <string name="retired_model_confirm_title">释放空间？</string>
     <string name="retired_model_confirm_text">删除已停用的 Gemma 3n 文件（%1$s）？这将释放 %2$s。</string>
     <string name="retired_model_delete">删除</string>
+    <string name="tinyasr_pack_set_aside">TinyASR 在此模型包上意外关闭。该包已安装但被搁置；打开模型标签页以重试或选择其他模型。</string>
+    <string name="native_crash_tinyasr_warning">应用在 TinyASR 转写期间意外关闭。为安全起见已搁置该包；打开模型标签页以重试或选择其他模型。</string>
+    <string name="models_pack_set_aside">意外关闭后已搁置</string>
+    <string name="models_pack_retry">用此包重试</string>
+    <string name="error_action_open_models">打开模型页</string>
+    <string name="tinyasr_crash_interrupted_cause">已中断：TinyASR 在此笔记的模型包上意外关闭。该包已被搁置；打开模型标签页以重试或选择其他模型。</string>
+    <string name="tinyasr_crash_notification_title">TinyASR 意外关闭</string>
 </resources>

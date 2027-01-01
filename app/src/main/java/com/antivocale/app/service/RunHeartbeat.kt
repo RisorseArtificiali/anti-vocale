@@ -77,11 +77,22 @@ object RunHeartbeat {
     }
 
     /**
-     * TASK-1409 B2: stamps WHAT the current run would execute on its next
-     * native call. Called by the orchestrator at every successful load of
-     * the pack-tracking engine (and at every mid-run pack switch, which is
-     * itself a load), so the surviving stamp always names the pack whose
-     * decode the process was in or about to enter.
+     * TASK-1409 B2-fix (rule 1): stamps WHAT a TinyASR native call is
+     * executing RIGHT NOW. The ONE caller is
+     * [com.antivocale.app.transcription.TinyAsrBackend]'s native-call
+     * wrapper: it writes
+     * this immediately BEFORE every TinyASR call group (load, tinylid
+     * detection, decode) and calls [clearDecodeIdentity] immediately
+     * AFTER the group returns, so a panic=abort death inside a call
+     * leaves the marker naming {engine, pack} and every other death
+     * (between calls, on another engine) finds it cleared. The B2
+     * load-scoped stamping lived here per successful load and misread
+     * crashes on other engines; call-scoped is the rule.
+     *
+     * Below API 30 the marker alone cannot separate an abort from a
+     * swipe (ApplicationExitInfo needs R): the cold-start arm there
+     * demands TWO consecutive deaths with the marker naming the SAME
+     * pack (TinyAsrPackQuarantine's marker-streak store).
      */
     fun stampDecodeIdentity(context: Context, backendId: String, packDir: String?) {
         runCatching {
@@ -110,8 +121,12 @@ object RunHeartbeat {
      */
     fun clearDecodeIdentity(context: Context) {
         runCatching {
-            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                .edit()
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            // The steady state is already clear (every bracket's finally
+            // cleared it), so the task-start write is a read-first no-op
+            // guard: no disk write for a marker that is already absent.
+            if (!prefs.contains(KEY_DECODE_BACKEND) && !prefs.contains(KEY_DECODE_PACK)) return
+            prefs.edit()
                 .remove(KEY_DECODE_BACKEND)
                 .remove(KEY_DECODE_PACK)
                 .commit()

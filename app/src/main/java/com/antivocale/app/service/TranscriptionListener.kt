@@ -106,6 +106,11 @@ interface TranscriptionListener {
          *  language is covered only by a NON-installed pack); the error
          *  notification's action opens the Models screen. */
         isDownloadOfferError: Boolean = false,
+        /** TASK-1409 B2-fix (rule 2): the honest set-aside error. The
+         *  notification opens the Models screen too, but its action label
+         *  must NEVER read as "download the pack": the pack is installed,
+         *  and the retry card lives there. */
+        isSetAsideError: Boolean = false,
     )
 
     companion object {

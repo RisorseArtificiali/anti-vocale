@@ -274,7 +274,7 @@ internal class TestSpiOps(
             OP_TOUR -> tourOp(value)
             OP_REVISION_PLANT -> revisionPlant(entry, value, key, sha256, size)
             OP_REVISION_STATE -> revisionStateRead(entry, value)
-            OP_TINYASR_CRASH_SIM -> tinyAsrCrashSim(value)
+            OP_TINYASR_CRASH_SIM -> tinyAsrCrashSim(value, entry)
             OP_HELP -> help()
             else -> help(error = if (op == null) null else "unknown op '$op'")
         }
@@ -4014,7 +4014,16 @@ internal class TestSpiOps(
      * is why the marker exists; it is consumed on the next cold start, so
      * the app after that behaves normally again.
      */
-    private suspend fun tinyAsrCrashSim(packDir: String?): String {
+    /**
+     * TASK-1409 B2-fix: the [entry] argument optionally plants a LANGUAGE
+     * PIN beside the crash marker (written to the transcriptionLanguage
+     * preference, the same slot Settings writes): the B2-fix rule 2
+     * proof's pinned case (a pin on a language ONLY a set-aside pack
+     * covers must answer the honest set-aside error, never the download
+     * offer and never a wrong-language success). The three emulator
+     * cases the docs/testing-spi.md table now names ride this one op.
+     */
+    private suspend fun tinyAsrCrashSim(packDir: String?, languagePin: String?): String {
         val context = appContext
             ?: throw IllegalArgumentException("app context not wired (debug receiver passes it)")
         val dir = packDir?.takeIf { it.isNotBlank() }
@@ -4023,7 +4032,10 @@ internal class TestSpiOps(
                 ?.takeIf { it.isNotBlank() }
         requireNotNull(dir) { "no tinyasr pack selected: pass value=<pack dir>" }
         TinyAsrPackQuarantine.simulateNativeCrash(context, dir)
+        val pin = languagePin?.takeIf { it.isNotBlank() }
+        pin?.let { preferences.saveTranscriptionLanguage(it) }
         return JSONObject().put("op", OP_TINYASR_CRASH_SIM)
+            .put("languagePin", pin ?: JSONObject.NULL)
             .put("packDir", dir)
             .put("consumedBy", "next app cold start")
             .toString()

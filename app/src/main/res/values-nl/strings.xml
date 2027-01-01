@@ -1562,4 +1562,11 @@
     <string name="retired_model_confirm_title">Ruimte vrijmaken?</string>
     <string name="retired_model_confirm_text">De buiten gebruik gestelde Gemma 3n-bestanden (%1$s) verwijderen? Dit maakt %2$s vrij.</string>
     <string name="retired_model_delete">Verwijderen</string>
+    <string name="tinyasr_pack_set_aside">TinyASR is onverwacht afgesloten bij dit modelpakket. Het pakket is geïnstalleerd maar apart gezet; open het tabblad Modellen om het opnieuw te proberen of een ander model te kiezen.</string>
+    <string name="native_crash_tinyasr_warning">De app is onverwacht afgesloten tijdens een TinyASR-transcriptie. Het pakket is voor de zekerheid apart gezet; open het tabblad Modellen om het opnieuw te proberen of een ander model te kiezen.</string>
+    <string name="models_pack_set_aside">Apart gezet na onverwacht afsluiten</string>
+    <string name="models_pack_retry">Opnieuw proberen met dit pakket</string>
+    <string name="error_action_open_models">Modellen openen</string>
+    <string name="tinyasr_crash_interrupted_cause">Onderbroken: TinyASR is onverwacht afgesloten bij het modelpakket van deze notitie. Het pakket is apart gezet; open het tabblad Modellen om het opnieuw te proberen of een ander model te kiezen.</string>
+    <string name="tinyasr_crash_notification_title">TinyASR is onverwacht afgesloten</string>
 </resources>

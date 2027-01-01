@@ -1612,4 +1612,11 @@
     <string name="retired_model_confirm_title">Free up space?</string>
     <string name="retired_model_confirm_text">Delete the retired Gemma 3n files (%1$s)? This frees %2$s.</string>
     <string name="retired_model_delete">Delete</string>
+    <string name="tinyasr_pack_set_aside">TinyASR closed unexpectedly on this model pack. The pack is installed but set aside; open the Models tab to retry it or pick another model.</string>
+    <string name="native_crash_tinyasr_warning">The app closed unexpectedly while TinyASR was transcribing. The pack has been set aside for safety; open the Models tab to retry it or pick another model.</string>
+    <string name="models_pack_set_aside">Set aside after an unexpected close</string>
+    <string name="models_pack_retry">Retry with this pack</string>
+    <string name="error_action_open_models">Open Models</string>
+    <string name="tinyasr_crash_interrupted_cause">Interrupted: TinyASR closed unexpectedly on this note\'s model pack. The pack is set aside; open the Models tab to retry it or pick another model.</string>
+    <string name="tinyasr_crash_notification_title">TinyASR closed unexpectedly</string>
 </resources>

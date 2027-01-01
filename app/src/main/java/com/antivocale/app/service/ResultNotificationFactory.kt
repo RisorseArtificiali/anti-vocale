@@ -56,6 +56,10 @@ data class ResultNotificationSpec(
      *  localized line the History card renders, so the two surfaces cannot
      *  name different outcomes. */
     val switchedToSibling: Boolean = false,
+    /** TASK-1409 B2-fix (rule 2): the delivered text came from a fallback
+     *  engine (the row's engineFallbackFrom); the subText says so beside
+     *  the sibling mark, the same one-string discipline. */
+    val engineFallback: Boolean = false,
     /** GH #43: the fast backend a two-pass run refined (display name), or
      *  the sentinel NOT_REFINED when the first pass shipped unrefined. */
     val refinedFrom: String? = null,
@@ -144,10 +148,15 @@ class ResultNotificationFactory(private val context: Context) {
         /** TASK-1409 B1: the TinyASR download-offer shape: the action (and
          *  the content intent) open the Models screen, where the offered
          *  pack's card sits. No download is ever automatic. */
-        downloadOffer: Boolean = false,
+        isDownloadOfferError: Boolean = false,
+        /** TASK-1409 B2-fix (rule 2): the honest set-aside error. Same
+         *  Models routing as the download offer, but the action label
+         *  never says "download": the pack is INSTALLED, and the retry
+         *  affordance lives on its card there. */
+        isSetAsideError: Boolean = false,
     ): Notification {
         val launch = when {
-            downloadOffer -> modelsTabPendingIntent()
+            isDownloadOfferError || isSetAsideError -> modelsTabPendingIntent()
             memoryAction -> settingsRowPendingIntent(AppNavigation.ROW_KEY_MEMORY_PROTECTION)
             else -> plainLaunchPendingIntent()
         }
@@ -168,10 +177,17 @@ class ResultNotificationFactory(private val context: Context) {
                 launch
             )
         }
-        if (downloadOffer) {
+        if (isDownloadOfferError) {
             builder.addAction(
                 android.R.drawable.ic_menu_save,
                 context.getString(R.string.error_action_download_pack),
+                launch
+            )
+        }
+        if (isSetAsideError) {
+            builder.addAction(
+                android.R.drawable.ic_menu_manage,
+                context.getString(R.string.error_action_open_models),
                 launch
             )
         }
@@ -323,6 +339,63 @@ class ResultNotificationFactory(private val context: Context) {
     }
 
     /**
+     * TASK-1409 B2-fix (rule 3): the TinyASR-attributed interruption
+     * (the cold-start sweep closed the run with the crash's own cause).
+     * The same two-remedy shape as [suspensionNotification] with the
+     * crash's own title and the Models deep link as the second action
+     * (the pack card with the retry affordance lives there).
+     */
+    fun tinyasrCrashNotification(
+        text: String,
+        rerunTaskId: String,
+        filePath: String?,
+        prompt: String?,
+        sourcePackage: String?,
+        senderName: String? = null,
+        retryFileAlive: Boolean = true,
+    ): Notification {
+        val rerunIntent = Intent(context, NotificationActionReceiver::class.java).apply {
+            action = NotificationActionReceiver.ACTION_RERUN_SUSPENDED
+            putExtra(TaskerRequestReceiver.EXTRA_FILE_PATH, filePath)
+            putExtra(TaskerRequestReceiver.EXTRA_PROMPT, prompt ?: "")
+            sourcePackage?.let { putExtra(NotificationActionReceiver.EXTRA_SOURCE_PACKAGE, it) }
+            senderName?.let { putExtra(InferenceService.EXTRA_SENDER_NAME, it) }
+            putExtra(NotificationActionReceiver.EXTRA_TASK_ID, rerunTaskId)
+        }
+        // /simplify round: the crash family needs its OWN request code
+        // (sharing RC_SUSPENSION_RERUN with FLAG_UPDATE_CURRENT let a live
+        // suspension notification and a crash notification clobber each
+        // other's rerun extras when one sweep posts both).
+        val rerun = PendingIntent.getBroadcast(
+            context, RC_TINYASR_CRASH_RERUN, rerunIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        return NotificationCompat.Builder(context, AppNotificationChannel.TRANSCRIPTION_RESULT.id)
+            .setContentTitle(context.getString(R.string.tinyasr_crash_notification_title))
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setSmallIcon(android.R.drawable.ic_dialog_alert)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setContentIntent(modelsTabPendingIntent())
+            .setAutoCancel(true)
+            .apply {
+                if (retryFileAlive) {
+                    addAction(
+                        android.R.drawable.ic_media_play,
+                        context.getString(R.string.retranscribe),
+                        rerun
+                    )
+                }
+            }
+            .addAction(
+                android.R.drawable.ic_menu_manage,
+                context.getString(R.string.error_action_open_models),
+                modelsTabPendingIntent()
+            )
+            .build()
+    }
+
+    /**
      * TASK-1037 (GH #190) phase 3: the parked session's notice, "Paused at X
      * of Y". One session paused renders the position with a Resume action;
      * several paused render the count (the table itself decides; see
@@ -443,6 +516,7 @@ class ResultNotificationFactory(private val context: Context) {
         copiedToClipboard: Boolean,
         streamedWithoutVad: Boolean,
         switchedToSibling: Boolean = false,
+        engineFallback: Boolean = false,
         refinedFrom: String?,
         notRefined: Boolean,
         repetitionSuspected: Boolean,
@@ -485,6 +559,7 @@ class ResultNotificationFactory(private val context: Context) {
             copiedToClipboard = copiedToClipboard,
             streamedWithoutVad = streamedWithoutVad,
             switchedToSibling = switchedToSibling,
+            engineFallback = engineFallback,
             refinedFrom = refinedFrom,
             notRefined = notRefined,
             repetitionSuspected = repetitionSuspected,
@@ -763,6 +838,9 @@ class ResultNotificationFactory(private val context: Context) {
         // as streamedWithoutVad; the string is the History card's own line.
         if (spec.switchedToSibling) {
             subTextParts.add(context.getString(R.string.history_variant_switched))
+        }
+        if (spec.engineFallback) {
+            subTextParts.add(context.getString(R.string.history_engine_fallback_note))
         }
         when {
             spec.notRefined -> subTextParts.add(context.getString(R.string.transcription_not_refined))
@@ -1048,6 +1126,8 @@ class ResultNotificationFactory(private val context: Context) {
         private const val RC_SUSPENSION_BATTERY = 4
         /** TASK-1037: the paused notification's Resume action request code. */
         private const val RC_SESSION_RESUME = 5
+        /** TASK-1409 B2-fix: the crash-notification family's own rerun slot. */
+        private const val RC_TINYASR_CRASH_RERUN = 6
 
         /** Preview truncation for the non-pageable oversized path, unchanged from the previous implementations. */
         const val CHAR_PREVIEW_LIMIT = 100

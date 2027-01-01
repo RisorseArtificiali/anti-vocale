@@ -18,6 +18,7 @@ import com.antivocale.app.data.PreferencesManager
 import com.antivocale.app.data.ShareShortcutManager
 import com.antivocale.app.data.TranscriptionCalibrator
 import com.antivocale.app.data.local.LogDao
+import com.antivocale.app.data.local.readEngineFallbackStamp
 import com.antivocale.app.data.local.readSiblingStamp
 import com.antivocale.app.receiver.TaskerRequestReceiver
 import com.antivocale.app.ui.ReadingMode
@@ -1939,6 +1940,9 @@ class InferenceService : Service(), TranscriptionListener {
                     // stamp the History card renders from, so the surfaces cannot
                     // diverge (the loaders wrote it during the load).
                     switchedToSibling = logDao.readSiblingStamp(taskId),
+                    // TASK-1409 B2-fix (rule 2): the fallback note rides the
+                    // same persisted row fact the History card renders.
+                    engineFallback = logDao.readEngineFallbackStamp(taskId),
                     refinedFrom = refinedFrom,
                     notRefined = refinementOutcome == DualRefinementPolicy.NOT_REFINED,
                     repetitionSuspected = repetitionSuspected,
@@ -1962,6 +1966,7 @@ class InferenceService : Service(), TranscriptionListener {
         isDecodeError: Boolean,
         noSpeech: Boolean,
         isDownloadOfferError: Boolean,
+        isSetAsideError: Boolean,
     ) {
         sendErrorReply(taskId, errorCode, errorMessage)
         forgetRequester(taskId)
@@ -1980,7 +1985,11 @@ class InferenceService : Service(), TranscriptionListener {
             errorMessage,
             isMemoryFailure = isMemoryFailure,
             noSpeech = noSpeech,
-            isDownloadOfferError = isDownloadOfferError)
+            isDownloadOfferError = isDownloadOfferError,
+            // TASK-1409 B2-fix (rule 2): the honest set-aside error opens
+            // the Models screen with the open-models action label, never
+            // the download-one label an installed pack forbids.
+            isSetAsideError = isSetAsideError)
     }
 
     // ---- Broadcast Replies ----
@@ -2256,10 +2265,13 @@ class InferenceService : Service(), TranscriptionListener {
         Log.i(TAG, "Updated notification with queue hint: $queuedCount queued")
     }
 
-    private fun showErrorNotification(errorMessage: String, isMemoryFailure: Boolean, noSpeech: Boolean, isDownloadOfferError: Boolean = false) {
+    private fun showErrorNotification(errorMessage: String, isMemoryFailure: Boolean, noSpeech: Boolean, isDownloadOfferError: Boolean = false, isSetAsideError: Boolean = false) {
         // TASK-625: composition lives in ResultNotificationFactory (both error
         // surfaces and the TEST_SPI simulate op share this one builder).
-        val notification = resultNotificationFactory.errorNotification(errorMessage, isMemoryFailure, noSpeech, isDownloadOfferError)
+        val notification = resultNotificationFactory.errorNotification(
+            errorMessage, isMemoryFailure, noSpeech,
+            isDownloadOfferError = isDownloadOfferError,
+            isSetAsideError = isSetAsideError)
 
         val id = ResultNotificationFactory.nextNotificationId()
         notificationManager.notify(id, notification)

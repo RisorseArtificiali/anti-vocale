@@ -252,7 +252,7 @@
     <string name="error_model_corrupt_healed">كانت بعض ملفات النموذج تالفة، لذا أزالها التطبيق. افتح تبويب النماذج ونزّل النموذج مرة أخرى.</string>
     <string name="error_model_corrupt_sibling">كانت بعض ملفات النموذج تالفة، لذا أزال التطبيق هذا الإصدار وانتقل إلى النسخة الموجودة بالفعل على الجهاز. لا حاجة إلى التنزيل من جديد.</string>
     <string name="history_variant_switched">تم التبديل إلى النسخة الموجودة بالفعل على الجهاز (النسخة المختارة كانت تالفة)</string>
-    <string name="history_engine_fallback_note">تمت التحويل بنموذج آخر: TinyASR لم يكن متاحاً</string>
+    <string name="history_engine_fallback_note">تم التحويل إلى نموذج آخر: لم يكن TinyASR متاحاً</string>
     <string name="error_model_missing_healed">كانت بعض ملفات النموذج مفقودة، لذا أزالها التطبيق. افتح تبويب النماذج ونزّل النموذج مرة أخرى.</string>
     <string name="error_model_missing_sibling">كانت بعض ملفات النموذج مفقودة، لذا أزال التطبيق هذا الإصدار وانتقل إلى النسخة الموجودة بالفعل على الجهاز. لا حاجة إلى التنزيل من جديد.</string>
     <string name="error_native">حدث خطأ داخلي أثناء النسخ. إذا استمر الخطأ، جرّب نموذجًا مختلفًا.</string>
@@ -1460,4 +1460,11 @@
     <string name="retired_model_confirm_title">تحرير المساحة؟</string>
     <string name="retired_model_confirm_text">حذف ملفات Gemma 3n القديمة (%1$s)؟ سيؤدي ذلك إلى تحرير %2$s.</string>
     <string name="retired_model_delete">حذف</string>
+    <string name="tinyasr_pack_set_aside">أُغلق TinyASR بشكل غير متوقع على هذه الحزمة من النماذج. الحزمة مثبّتة لكنها مُوقفة؛ افتح تبويب النماذج لإعادة المحاولة أو اختيار نموذج آخر.</string>
+    <string name="native_crash_tinyasr_warning">أُغلق التطبيق بشكل غير متوقع أثناء التفريغ عبر TinyASR. وُضعت الحزمة جانبًا احتياطًا؛ افتح تبويب النماذج لإعادة المحاولة أو اختيار نموذج آخر.</string>
+    <string name="models_pack_set_aside">موقوف بعد إغلاق غير متوقع</string>
+    <string name="models_pack_retry">أعد المحاولة بهذه الحزمة</string>
+    <string name="error_action_open_models">افتح النماذج</string>
+    <string name="tinyasr_crash_interrupted_cause">توقّف: أُغلق TinyASR بشكل غير متوقع على حزمة نماذج هذه الملاحظة. الحزمة موقوفة؛ افتح تبويب النماذج لإعادة المحاولة أو اختيار نموذج آخر.</string>
+    <string name="tinyasr_crash_notification_title">أُغلق TinyASR بشكل غير متوقع</string>
 </resources>

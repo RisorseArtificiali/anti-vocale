@@ -1552,4 +1552,11 @@
     <string name="retired_model_confirm_title">Liberare spazio?</string>
     <string name="retired_model_confirm_text">Eliminare i file Gemma 3n ritirati (%1$s)? Questo libera %2$s.</string>
     <string name="retired_model_delete">Elimina</string>
+    <string name="tinyasr_pack_set_aside">TinyASR si è chiuso in modo inatteso su questo pacchetto di modelli. Il pacchetto è installato ma messo da parte; apri la scheda Modelli per riprovarci o scegliere un altro modello.</string>
+    <string name="native_crash_tinyasr_warning">L\'app si è chiusa in modo inatteso mentre TinyASR trascriveva. Il pacchetto è stato messo da parte per sicurezza; apri la scheda Modelli per riprovarci o scegliere un altro modello.</string>
+    <string name="models_pack_set_aside">Messo da parte dopo una chiusura inattesa</string>
+    <string name="models_pack_retry">Riprova con questo pacchetto</string>
+    <string name="error_action_open_models">Apri Modelli</string>
+    <string name="tinyasr_crash_interrupted_cause">Interrotto: TinyASR si è chiuso in modo inatteso sul pacchetto di modelli di questa nota. Il pacchetto è messo da parte; apri la scheda Modelli per riprovarci o scegliere un altro modello.</string>
+    <string name="tinyasr_crash_notification_title">TinyASR si è chiuso in modo inatteso</string>
 </resources>

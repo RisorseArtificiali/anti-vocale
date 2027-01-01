@@ -633,6 +633,12 @@ class ModelViewModel @Inject constructor(
         val variantToDelete: String? = null,
         val variantsNeedingExtraction: Set<String> = emptySet(),
         val orphanedVariants: Set<String> = emptySet(),
+        /** TASK-1409 B2-fix (rule 3): the variants the TinyASR set-aside
+         *  store currently refuses (variant NAME keys). The card shows
+         *  the set-aside banner and the retry affordance from this, and
+         *  a retry tap (the Use path through the activator owner) clears
+         *  it on the sweep the refresh runs. */
+        val setAsideVariants: Set<String> = emptySet(),
         /** TASK-933: the variants a bundle restore is landing right now.
          *  The exclusivity slot the download start checks in the SAME
          *  atomic domain as isDownloading, so a restore claim and a
@@ -1599,12 +1605,27 @@ class ModelViewModel @Inject constructor(
                 if (File(manager.getModelStorageDir(context), variant.dirName).exists()) orphaned.add(vName)
             }
         }
+        // TASK-1409 B2-fix (rule 3): the set-aside variants, computed in
+        // the SAME sweep the presence join runs (a lifted pack loses its
+        // banner on the next refresh, never through a ViewModel-lived
+        // memory).
+        val setAsideVariants = if (entryId == BuiltInBackendIds.TINYASR) {
+            entry.variants.filter { v ->
+                val dir = File(manager.getModelStorageDir(context), v.dirName)
+                dir.isDirectory &&
+                    com.antivocale.app.transcription.TinyAsrPackQuarantine
+                        .isQuarantined(context, dir.absolutePath)
+            }.map { it.name }.toSet()
+        } else {
+            emptySet()
+        }
         updateEntry(entryId, sweepEpoch) {
             it.copy(
                 downloadedVariants = downloadedVariants,
                 modelPath = activePath,
                 variantsNeedingExtraction = needsExtraction,
                 orphanedVariants = orphaned,
+                setAsideVariants = setAsideVariants,
                 linkedVariantBackendIds = linkedVariantBackendIds,
             )
         }

@@ -1922,6 +1922,9 @@ private fun CatalogModelSection(
                         downloadState = variantState?.downloadState ?: DownloadState.Idle,
                         errorMessage = variantState?.errorMessage,
                         partialDownload = variantState?.partialDownload,
+                        // TASK-1409 B2-fix (rule 3): the set-aside slot,
+                        // computed by the same sweep that computed presence.
+                        setAside = state.setAsideVariants.contains(variant.variantName),
                         buttonState = when {
                             variantState?.isDownloading == true -> DownloadButtonState.Downloading
                             // TASK-1226 slice 3: the offer state (Use +
@@ -2028,6 +2031,12 @@ private fun CatalogModelSection(
                     onClearPartialClick = { viewModel.clearPartialDownload(entry.id, variant.variantName) },
                     onExtraActionClick = { viewModel.clearOrphanedFiles(entry.id, variant.variantName) },
                     onUseClick = { guardedModelSwitch { viewModel.useModel(entry.id, variant.variantName) } },
+                    // TASK-1409 B2-fix (rule 3): the retry IS the Use tap
+                    // (the activator owner's explicit-choice lift); the
+                    // banner state comes from the sweep-computed slot.
+                    onRetrySetAsideClick = if (entry.id == BuiltInBackendIds.TINYASR) {
+                        { guardedModelSwitch { viewModel.useModel(entry.id, variant.variantName) } }
+                    } else null,
                     onDeleteClick = { viewModel.showDeleteDialog(entry.id, variant.variantName) },
                     // TASK-853: the benchmark infra builds a SHERPA config;
                     // whistle would unload the warm engine and then fail the

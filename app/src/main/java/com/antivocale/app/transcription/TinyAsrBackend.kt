@@ -8,6 +8,7 @@ import com.antivocale.app.data.download.CatalogGunzip
 import com.antivocale.app.data.download.CatalogModelValidator
 import com.antivocale.app.di.ApplicationScope
 import com.antivocale.app.util.NativeKeepAlive
+import com.antivocale.app.service.RunHeartbeat
 import com.antivocale.app.util.onFailureRethrowingCancel
 import java.io.File
 import java.util.concurrent.atomic.AtomicLong
@@ -86,6 +87,47 @@ class TinyAsrBackend @Inject internal constructor(
     private val transcribeMutex = Mutex()
 
     /**
+     * TASK-1409 B2-fix (rule 1): THE owner of the decode marker. The
+     * engine is Rust with panic=abort: a defect inside ANY TinyASR native
+     * call kills the PROCESS, so the only honest crash-attribution
+     * evidence is a persistent marker written immediately BEFORE the
+     * call and cleared immediately AFTER its return, around EVERY native
+     * call group: the load bracket (pack load, lid load, threads, the
+     * language-agreement gate), the tinylid detection bracket, and the
+     * decode bracket (begin through the finally's close). One wrapper,
+     * not a scatter: an abort INSIDE a call leaves the marker naming
+     * {engine, pack} the call was executing (the cold-start set-aside
+     * arm's input); a death BETWEEN calls or on ANOTHER engine finds the
+     * marker cleared, so a sherpa speaker pass or a Gemma load running
+     * after this backend's last call is never misattributed, and a
+     * second note on a hot engine re-stamps through the same wrapper.
+     * [packDir] null (never loaded) stamps nothing.
+     *
+     * Write cost: ONE stamp and ONE clear per call group, never per
+     * audio piece. A whole-file decode is one bracket regardless of how
+     * many [PUSH_SAMPLES] pieces the push loop feeds (the bracket
+     * covers begin through finish), so a 2-hour note pays the same two
+     * commit() writes as a 10-second one; a load pays two more. The
+     * commit() (not apply()) is the B2 rule: panic=abort runs no
+     * cleanup, so a queued write would be lost by exactly the crash the
+     * stamp exists to evidence.
+     *
+     * Below API 30 the marker alone cannot separate an abort from a
+     * user swipe (ApplicationExitInfo needs R): there the cold-start
+     * arm demands TWO consecutive deaths with the marker naming the
+     * SAME pack ([com.antivocale.app.transcription.TinyAsrPackQuarantine.noteMarkerDeathAtColdStart]).
+     */
+    private suspend fun <T> withNativeMarker(packDirAtCall: String?, block: suspend () -> T): T {
+        if (packDirAtCall == null) return block()
+        RunHeartbeat.stampDecodeIdentity(appContext, BuiltInBackendIds.TINYASR, packDirAtCall)
+        try {
+            return block()
+        } finally {
+            RunHeartbeat.clearDecodeIdentity(appContext)
+        }
+    }
+
+    /**
      * ONE monitor for the instance lifetime (never nulled): workInFlight
      * stays truthful through the drain window, so isBusy cannot answer
      * false while a native decode is still in flight.
@@ -149,6 +191,14 @@ class TinyAsrBackend @Inject internal constructor(
             keepAlive.withWork {
                 val epochAtLoad = loadEpoch.incrementAndGet()
                 try {
+                    // Code-review round: the marker brackets serialize on
+                    // the decode mutex (the lid/decode brackets already
+                    // hold it), so a concurrent load can never stamp its
+                    // pack and clear the marker while another coroutine's
+                    // decode is still inside its bracket (the wipe left a
+                    // real in-call abort unattributed).
+                    transcribeMutex.withLock {
+                    withNativeMarker(dir) {
                     withContext(Dispatchers.IO) {
                         if (!engine.load(cfg.asrPath, cfg.vadPath)) {
                             throw TranscriptionException.ModelLoadError(
@@ -171,6 +221,8 @@ class TinyAsrBackend @Inject internal constructor(
                         // pass a pin the other refuses. Fail the load
                         // loudly instead (review nit: one-time assert).
                         gateLanguageAgreement(dir)
+                    }
+                    }
                     }
                 } catch (t: Throwable) {
                     requestGuardedResetAtDrain(epochAtLoad)
@@ -212,7 +264,9 @@ class TinyAsrBackend @Inject internal constructor(
                         return@withWork Result.failure(TranscriptionException.NotInitialized())
                     }
                     val identity = languageIdentity
-                    val decision = withContext(Dispatchers.IO) { chooseLanguage(samples, identity) }
+                    val decision = withContext(Dispatchers.IO) {
+                        withNativeMarker(packDir) { chooseLanguage(samples, identity) }
+                    }
                     when (decision) {
                         is TinyAsrLanguageChoice.Decision.NotAvailable ->
                             Result.failure(decision.toTypedException())
@@ -269,7 +323,9 @@ class TinyAsrBackend @Inject internal constructor(
                 // The file's decision stands: no per-call policy, no tinylid.
                 language = decidedLanguage
             } else {
-                val decision = withContext(Dispatchers.IO) { chooseLanguage(samples, identity) }
+                val decision = withContext(Dispatchers.IO) {
+                    withNativeMarker(packDir) { chooseLanguage(samples, identity) }
+                }
                 language = when (decision) {
                     is TinyAsrLanguageChoice.Decision.NotAvailable ->
                         return@withWork Result.failure(decision.toTypedException())
@@ -415,7 +471,7 @@ class TinyAsrBackend @Inject internal constructor(
             // unreadable dir is a transient IO failure, never corruption,
             // so it never routes into a heal that deletes files.
             return Result.failure(
-                if (verdict.unreadable.isNotEmpty()) TranscriptionException.ModelLoadError(
+                if (verdict.unreadable.isNotEmpty()) TranscriptionException.UnreadableModelLoad(
                     "pack dir unreadable: " +
                         verdict.unreadable.joinToString { it.reason })
                 else TranscriptionException.CorruptModelFiles(
@@ -484,7 +540,8 @@ class TinyAsrBackend @Inject internal constructor(
     private suspend fun decode(
         samples: FloatArray,
         language: String,
-    ): Result<DecodeOutcome> = try {
+    ): Result<DecodeOutcome> = withNativeMarker(packDir) {
+        try {
         withContext(Dispatchers.IO) {
             val fileLanguage = engine.beginTranscription(language, BEAM)
                 ?: return@withContext Result.failure<DecodeOutcome>(
@@ -509,9 +566,10 @@ class TinyAsrBackend @Inject internal constructor(
                         "TinyASR finish failed: " + engine.lastError()))
             Result.success(DecodeOutcome(words, fileLanguage))
         }
-    } finally {
-        withContext(Dispatchers.IO + NonCancellable) {
-            engine.closeTranscription()
+        } finally {
+            withContext(Dispatchers.IO + NonCancellable) {
+                engine.closeTranscription()
+            }
         }
     }
 

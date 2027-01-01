@@ -45,6 +45,43 @@ class TinyAsrPackQuarantineTest {
             TinyAsrPackQuarantine.isQuarantined(context, packDir))
     }
 
+    // TASK-1409 B2-fix (rule 1, below API 30): ApplicationExitInfo needs
+    // R, so the marker alone cannot separate an abort from a swipe; TWO
+    // consecutive deaths naming the SAME pack are the requirement.
+
+    @Test
+    fun `one marker death does not quarantine, two consecutive do`() {
+        assertFalse("first death: one swipe is still possible",
+            TinyAsrPackQuarantine.noteMarkerDeathAtColdStart(context, packDir))
+        assertFalse(TinyAsrPackQuarantine.isQuarantined(context, packDir))
+        assertTrue("second consecutive death: the pack is the suspect",
+            TinyAsrPackQuarantine.noteMarkerDeathAtColdStart(context, packDir))
+        assertTrue("quarantined on the second death",
+            TinyAsrPackQuarantine.isQuarantined(context, packDir))
+    }
+
+    @Test
+    fun `a different pack or an evidence-free start resets the streak`() {
+        TinyAsrPackQuarantine.noteMarkerDeathAtColdStart(context, packDir)
+        // A cold start whose evidence names another pack: the streak restarts.
+        assertFalse(TinyAsrPackQuarantine.noteMarkerDeathAtColdStart(context,
+            File(context.filesDir, "tinyasr/tinyasr-en").absolutePath))
+        assertFalse(TinyAsrPackQuarantine.isQuarantined(context, packDir))
+        // And an explicit reset (no tinyasr marker at all) clears it too.
+        TinyAsrPackQuarantine.clearMarkerStreak(context)
+        assertFalse(TinyAsrPackQuarantine.noteMarkerDeathAtColdStart(context, packDir) ||
+            TinyAsrPackQuarantine.isQuarantined(context, packDir))
+    }
+
+    @Test
+    fun `quarantine never duplicates the same key`() {
+        TinyAsrPackQuarantine.quarantine(context, packDir)
+        TinyAsrPackQuarantine.quarantine(context, packDir)
+        val keys = TinyAsrPackQuarantine.read(context).filter { it.contains(packDir) }
+        assertEquals("one key per pack, the B2 store is insertion-ordered",
+            1, keys.size)
+    }
+
     @Test
     fun `a different version code is not set aside`() {
         TinyAsrPackQuarantine.quarantine(context, packDir)
@@ -75,14 +112,15 @@ class TinyAsrPackQuarantineTest {
 
     @Test
     fun `the store keeps at most the newest four keys`() {
-        val other = File(context.filesDir, "tinyasr/tinyasr-zh").absolutePath
-        repeat(5) { TinyAsrPackQuarantine.quarantine(context, packDir) }
-        repeat(5) { TinyAsrPackQuarantine.quarantine(context, other) }
-        // Alternating writes: the last four keys survive, the first two of
-        // the first pack's run fall off.
+        // TASK-1409 B2-fix (rule 3): distinct dirs bound the store; the
+        // old shape (repeated quarantines of the SAME dir appending
+        // copies) was the duplication the dedupe removes. Five distinct
+        // packs, newest wins.
+        val dirs = (1..5).map { File(context.filesDir, "tinyasr/tinyasr-zh$it").absolutePath }
+        dirs.forEach { TinyAsrPackQuarantine.quarantine(context, it) }
         val kept = TinyAsrPackQuarantine.read(context)
         assertEquals(TinyAsrPackQuarantine.MAX_ENTRIES, kept.size)
-        assertTrue("the newest write survives", kept.last().startsWith(other))
+        assertTrue("the newest write survives", kept.last().startsWith(dirs.last()))
     }
 
     @Test

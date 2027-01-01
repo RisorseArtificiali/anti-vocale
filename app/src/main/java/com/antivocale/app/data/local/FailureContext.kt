@@ -37,6 +37,10 @@ data class FailureContext(
     val metadataSeconds: Double? = null,
     /** Audio decoded before the failure in seconds. */
     val decodedSeconds: Double? = null,
+    /** TASK-1409 B2-fix (rule 3): the TinyASR pack dir the crash was
+     *  attributed to (the set-aside store's input). Null on every other
+     *  close. */
+    val setAsidePack: String? = null,
     /** TASK-684: lower bound on how long the OEM freezer had suspended the
      *  run before the process died; null on old rows and every
      *  non-suspension failure. */

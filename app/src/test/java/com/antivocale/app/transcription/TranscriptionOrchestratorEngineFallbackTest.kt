@@ -250,22 +250,49 @@ class TranscriptionOrchestratorEngineFallbackTest : TranscriptionOrchestratorTes
         }
     }
 
+    // TASK-1409 B2-fix (rule 2): the OLD verdict here ("a set-aside
+    // covering pack answers the download offer") consecrated the defect:
+    // an INSTALLED pack is never "not installed", and the note died with
+    // a download command instead of the fallback or the honest error.
+
     @Test
-    fun `a set-aside covering pack answers the download offer, never a reload`() = runTest {
+    fun `a set-aside covering pack with a covering fallback serves the note there`() = runTest {
+        val frDeDir = stageTinyasrPack(filesDir, "fr-de")
+        TinyAsrPackQuarantine.quarantine(context, frDeDir.absolutePath)
+        stageFallbackEngine()
+        every { preferencesManager.transcriptionLanguage } returns flowOf("de")
+
+        val s = scope()
+        try {
+            val result = s.runAudio("pin-aside")
+            assertTrue("the note must deliver on the fallback (got ${result.exceptionOrNull()})",
+                result.isSuccess)
+            assertEquals("tinyasr never reloaded; the fallback did (ids=$loadedBackendIds)",
+                listOf("sherpa-onnx"), loadedBackendIds)
+            coVerify { logDao.setEngineFallbackFrom("pin-aside", "tinyasr") }
+        } finally {
+            s.cancel()
+        }
+    }
+
+    @Test
+    fun `a set-aside covering pack with no covering fallback answers the honest error`() = runTest {
         val frDeDir = stageTinyasrPack(filesDir, "fr-de")
         TinyAsrPackQuarantine.quarantine(context, frDeDir.absolutePath)
         every { preferencesManager.transcriptionLanguage } returns flowOf("de")
 
         val s = scope()
         try {
-            val result = s.runAudio("pin-aside")
+            val result = s.runAudio("pin-aside-none")
             val error = result.exceptionOrNull()
-            // de is covered ONLY by the set-aside pack: the resolution falls
-            // to the Offer (a re-download is one of the two lift commands),
-            // and the engine is never asked to load the pack.
-            assertTrue("the typed download offer, got $error",
-                error is TranscriptionException.LanguagePackNotInstalled)
-            assertEquals("fr-de", (error as TranscriptionException.LanguagePackNotInstalled).variantName)
+            // de is covered ONLY by the set-aside pack and no installed
+            // engine covers it: the typed honest verdict, never the
+            // download offer for an installed pack.
+            assertTrue("the honest set-aside error, got $error",
+                error is TranscriptionException.TinyAsrCrashUnrecoverable)
+            assertEquals(frDeDir.absolutePath,
+                (error as TranscriptionException.TinyAsrCrashUnrecoverable).packDir)
+            assertEquals("de", error.language)
             assertTrue("no load may reach the engine (ids=$loadedBackendIds)",
                 loadedBackendIds.isEmpty())
         } finally {
@@ -353,10 +380,14 @@ class TranscriptionOrchestratorEngineFallbackTest : TranscriptionOrchestratorTes
                 queuePosition = 1, queueTotal = 1,
                 context = context, cacheDir = temporaryFolder.root,
                 listener = listener, coroutineScope = s)
-            assertTrue("the no-model class must surface (got ${result.exceptionOrNull()})",
-                result.exceptionOrNull() is TranscriptionException.NotInitialized)
-            assertEquals("the parked session is closed",
-                null, sessionDao.getSession("resume-none"))
+            // TASK-1409 B2-fix (rule 3): the session stays RESTORABLE
+            // (no close, no delete) and the row carries the typed honest
+            // error, not the old wired English close-as-partial.
+            val error = result.exceptionOrNull()
+            assertTrue("the honest set-aside error, got $error",
+                error is TranscriptionException.TinyAsrCrashUnrecoverable)
+            assertEquals("the parked session stays restorable",
+                "resume-none", sessionDao.getSession("resume-none")?.taskId)
         } finally {
             s.cancel()
         }

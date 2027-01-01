@@ -1387,4 +1387,11 @@
     <string name="retired_model_confirm_title">Vapautetaanko tilaa?</string>
     <string name="retired_model_confirm_text">Poistetaanko käytöstä poistetut Gemma 3n -tiedostot (%1$s)? Tämä vapauttaa %2$s.</string>
     <string name="retired_model_delete">Poista</string>
+    <string name="tinyasr_pack_set_aside">TinyASR sulkeutui odottamatta tämän mallipaketin kohdalla. Paketti on asennettu mutta sivuutettu; avaa Mallit-välilehti yrittääksesi uudelleen tai valitaksesi toisen mallin.</string>
+    <string name="native_crash_tinyasr_warning">Sovellus sulkeutui odottamatta TinyASR-transkription aikana. Paketti sivuutettiin varmuuden vuoksi; avaa Mallit-välilehti yrittääksesi uudelleen tai valitaksesi toisen mallin.</string>
+    <string name="models_pack_set_aside">Sivuutettu odottamattoman sulkemisen jälkeen</string>
+    <string name="models_pack_retry">Yritä uudelleen tällä paketilla</string>
+    <string name="error_action_open_models">Avaa mallit</string>
+    <string name="tinyasr_crash_interrupted_cause">Keskeytynyt: TinyASR sulkeutui odottamatta tämän muistiinpanon mallipaketin kohdalla. Paketti on sivuutettu; avaa Mallit-välilehti yrittääksesi uudelleen tai valitaksesi toisen mallin.</string>
+    <string name="tinyasr_crash_notification_title">TinyASR sulkeutui odottamatta</string>
 </resources>

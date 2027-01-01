@@ -1546,4 +1546,11 @@
     <string name="retired_model_confirm_title">Alan boşaltılsın mı?</string>
     <string name="retired_model_confirm_text">Kullanımdan kaldırılmış Gemma 3n dosyaları (%1$s) silinsin mi? Bu, %2$s alan boşaltır.</string>
     <string name="retired_model_delete">Sil</string>
+    <string name="tinyasr_pack_set_aside">TinyASR bu model pakinde beklenmedik şekilde kapandı. Paket yüklü ama bir kenara bırakıldı; yeniden denemek veya başka bir model seçmek için Modeller sekmesini açın.</string>
+    <string name="native_crash_tinyasr_warning">TinyASR transkripsiyon yaparken uygulama beklenmedik şekilde kapandı. Güvenlik için paket bir kenara bırakıldı; yeniden denemek veya başka bir model seçmek için Modeller sekmesini açın.</string>
+    <string name="models_pack_set_aside">Beklenmedik kapanma sonrası bir kenara bırakıldı</string>
+    <string name="models_pack_retry">Bu paketle yeniden dene</string>
+    <string name="error_action_open_models">Modelleri aç</string>
+    <string name="tinyasr_crash_interrupted_cause">Kesildi: TinyASR bu notun model paketinde beklenmedik şekilde kapandı. Paket bir kenara bırakıldı; yeniden denemek veya başka bir model seçmek için Modeller sekmesini açın.</string>
+    <string name="tinyasr_crash_notification_title">TinyASR beklenmedik şekilde kapandı</string>
 </resources>

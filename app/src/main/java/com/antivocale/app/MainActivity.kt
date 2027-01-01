@@ -39,6 +39,7 @@ import com.antivocale.app.ui.theme.ThemeMode
 import com.antivocale.app.ui.theme.ThemeType
 import com.antivocale.app.ui.viewmodel.LogsViewModel
 import com.antivocale.app.util.DeviceCompatibility
+import com.antivocale.app.transcription.TinyAsrPackQuarantine
 import com.antivocale.app.util.NativeCrashDetector
 import dagger.hilt.android.AndroidEntryPoint
 import androidx.lifecycle.lifecycleScope
@@ -145,9 +146,27 @@ class MainActivity : AppCompatActivity() {
                     Log.w("MainActivity", "Native crash with NNAPI active, resetting to CPU")
                     kotlinx.coroutines.runBlocking { preferencesManager.saveInferenceProvider(InferenceProvider.CPU) }
                 }
+                // TASK-1409 B2-fix (rule 3): a crash the set-aside store
+                // ATTRIBUTES to a TinyASR pack says the truth: the pack
+                // was NOT corrupt, TinyASR closed unexpectedly on it and
+                // the pack is set aside (the Models card carries the
+                // retry). The generic corrupt/re-download advice would
+                // send the user to re-download an intact pack.
+                // Code-review round: the TinyASR message is gated on the
+                // set-aside belonging to THIS crash (the sweep's write and
+                // the death record within a short window), so an old
+                // set-aside cannot re-theme a later unrelated crash (the
+                // NNAPI class right above).
+                val setAsideAt = TinyAsrPackQuarantine.lastSetAsideAt(this)
+                val attributedToTinyAsr = setAsideAt != null &&
+                    kotlin.math.abs(setAsideAt - crash.timestamp) < 60_000L
                 AlertDialog.Builder(this)
                     .setTitle(R.string.native_crash_title)
-                    .setMessage(R.string.native_crash_model_warning)
+                    .setMessage(if (attributedToTinyAsr) {
+                        R.string.native_crash_tinyasr_warning
+                    } else {
+                        R.string.native_crash_model_warning
+                    })
                     .setPositiveButton(R.string.native_crash_go_to_model) { _, _ ->
                         _navigateToModelTab.value = true
                     }

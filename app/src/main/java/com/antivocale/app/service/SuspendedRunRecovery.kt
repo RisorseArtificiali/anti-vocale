@@ -188,16 +188,49 @@ object SuspendedRunRecovery {
         // simulated marker (docs/testing-spi.md) rides the same arm: a
         // real native crash cannot be scripted for the emulator proof.
         val simSetAsideDir = TinyAsrPackQuarantine.consumeSimulatedNativeCrash(context)
-        val crashedPackDir = heartbeat
+        // The heartbeat's TinyASR marker, derived ONCE: the R+ arm needs it
+        // with a native-crash exit record, the below-R arm without one.
+        val tinyasrMarkerDir = heartbeat
             ?.takeIf {
                 it.decodeBackendId == BuiltInBackendIds.TINYASR &&
                     !it.decodePackDir.isNullOrBlank()
             }
             ?.decodePackDir
+        val crashedPackDir = tinyasrMarkerDir
             ?.takeIf { exit?.reason == ApplicationExitInfo.REASON_CRASH_NATIVE }
-        val setAsideDir = simSetAsideDir ?: crashedPackDir
+        // TASK-1409 B2-fix (rule 1): below API 30 there is no
+        // ApplicationExitInfo, so the marker alone cannot separate an
+        // abort from a swipe; TWO consecutive deaths naming the SAME pack
+        // are the requirement there (the streak store decides). Any
+        // evidence naming no TinyASR pack wipes the pending streak: a
+        // half-pair can never complete on its own.
+        val markerDir = tinyasrMarkerDir
+        val belowRStreakDir = when {
+            exit != null -> null.also { TinyAsrPackQuarantine.clearMarkerStreak(context) }
+            markerDir != null ->
+                if (TinyAsrPackQuarantine.noteMarkerDeathAtColdStart(context, markerDir)) markerDir
+                else null
+            else -> null.also { TinyAsrPackQuarantine.clearMarkerStreak(context) }
+        }
+        val setAsideDir = simSetAsideDir ?: crashedPackDir ?: belowRStreakDir
         if (setAsideDir != null) {
             TinyAsrPackQuarantine.quarantine(context, setAsideDir)
+        }
+        // TASK-1409 B2-fix (rule 3): the attributed run's OWN row closes
+        // with the specific cause (the generic "Interrupted by app
+        // restart" says nothing), and its notification carries the re-run
+        // action. Short notes (almost every WhatsApp voice note) have no
+        // session to park, so they would otherwise land in the generic
+        // batch with the corrupt-file dialog as their only explanation.
+        // Rows whose sessions were parked above keep the paused surface
+        // (the Resume path answers through the fallback owner).
+        val attributedRow = setAsideDir?.let { dir ->
+            // The classifier's own predicate shape (the PROCESSING row the
+            // heartbeat names); the typed close is terminal-only, so the
+            // generic sweep's WHERE clause cannot re-touch it.
+            rows.firstOrNull {
+                it.status == "PROCESSING" && it.taskId == heartbeat?.taskId
+            }?.let { it to dir }
         }
         // The classifier names the run the heartbeat belongs to: the single
         // PROCESSING row whose task id matches. Queued rows never ticked and
@@ -358,6 +391,34 @@ object SuspendedRunRecovery {
         // This DB reason stays English (locale-independent persistence); the
         // notification localizes its own copy (interrupted_runs_oom_text),
         // which repeats the OOM advice in wording, not byte-for-byte.
+        // The attributed row first, with its cause and retry action; the
+        // generic sweep's WHERE clause then closes the rest (its batch
+        // excludes a row this arm already closed, markTinyAsrCrash being
+        // terminal-only by definition).
+        attributedRow?.let { (row, dir) ->
+            val message = context.getString(R.string.tinyasr_crash_interrupted_cause)
+            runCatching {
+                logDao.markSuspendedBySystem(
+                    taskId = row.taskId,
+                    errorMessage = message,
+                    failureContext = FailureContextJson.toJson(
+                        FailureContext(errorClass = SUSPENDED_ERROR_CLASS, setAsidePack = dir)),
+                )
+            }.onFailure { Log.w(TAG, "Failed to mark tinyasr-crash row ${row.taskId}", it) }
+            Log.i(TAG, "Run ${row.taskId} closed with the TinyASR cause (set-aside pack $dir)")
+            val fileAlive = row.filePath?.let { java.io.File(it).exists() } == true
+            post(context, NOTIFICATION_ID) {
+                ResultNotificationFactory(context).tinyasrCrashNotification(
+                    text = message,
+                    rerunTaskId = row.taskId,
+                    filePath = row.filePath,
+                    prompt = row.prompt,
+                    sourcePackage = row.sourcePackageName,
+                    senderName = row.senderName,
+                    retryFileAlive = fileAlive,
+                )
+            }
+        }
         val reason = if (wasOOMCrash) {
             "Interrupted by app restart: out of memory. Try a shorter file, a smaller model, or close other apps."
         } else {

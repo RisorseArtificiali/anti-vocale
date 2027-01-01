@@ -1294,6 +1294,13 @@ retired_model_free,Free up space,plain,
 retired_model_confirm_title,Free up space?,plain,
 retired_model_confirm_text,Delete the retired Gemma 3n files (%1$s)? This frees %2$s.,formatted,"keep verbatim: ['%1$s', '%2$s']"
 retired_model_delete,Delete,plain,
+tinyasr_pack_set_aside,TinyASR closed unexpectedly on this model pack. The pack is installed but set aside; open the Models tab to retry it or pick another model.,plain,
+native_crash_tinyasr_warning,The app closed unexpectedly while TinyASR was transcribing. The pack has been set aside for safety; open the Models tab to retry it or pick another model.,plain,
+models_pack_set_aside,Set aside after an unexpected close,plain,
+models_pack_retry,Retry with this pack,plain,
+error_action_open_models,Open Models,plain,
+tinyasr_crash_interrupted_cause,Interrupted: TinyASR closed unexpectedly on this note\'s model pack. The pack is set aside; open the Models tab to retry it or pick another model.,plain,
+tinyasr_crash_notification_title,TinyASR closed unexpectedly,plain,
 logs_entries_deleted [one],%d entry deleted,plural,supply only the quantities the locale table lists
 logs_entries_deleted [other],%d entries deleted,plural,supply only the quantities the locale table lists
 settings_search_matches [one],%1$d match,plural,supply only the quantities the locale table lists

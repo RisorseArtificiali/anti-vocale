@@ -122,6 +122,17 @@ interface LogDao {
     suspend fun findTaskIdByContentHashAndModel(contentHash: String, modelName: String): String?
 
     /**
+     * TASK-1409 B2-fix (rule 2): the fallback row's own duplicate leg.
+     * A fallback delivery stamps the FALLBACK engine's model name, so the
+     * guard's keyed lookup (hash + the CONFIGURED model's name) misses it
+     * and re-sharing the same note reports no duplicate. This query finds
+     * any delivered row the same content produced through the fallback
+     * owner, whatever engine actually decoded it.
+     */
+    @Query("SELECT taskId, modelName FROM logs WHERE contentHash = :contentHash AND engineFallbackFrom IS NOT NULL AND status = 'SUCCESS' ORDER BY timestamp DESC LIMIT 1")
+    suspend fun findFallbackRowByContentHash(contentHash: String): FallbackRowByHash?
+
+    /**
      * TASK-842: the automatic voice-note leg. A completed row with the same
      * stable voicenote taskId means this exact note already transcribed
      * (PTT names are unique per note): the silent dedup skips it.
@@ -379,6 +390,17 @@ interface LogDao {
     @Query("SELECT switchedToSibling FROM logs WHERE taskId = :taskId ORDER BY id LIMIT 1")
     suspend fun switchedToSiblingByTaskId(taskId: String): Boolean?
 
+    /**
+     * TASK-1409 B2-fix (rule 2, /simplify round): the fallback-stamp twin
+     * of [switchedToSiblingByTaskId] (single column, both result surfaces
+     * read it through [readEngineFallbackStamp]).
+     */
+    @Query("SELECT engineFallbackFrom FROM logs WHERE taskId = :taskId ORDER BY id LIMIT 1")
+    suspend fun engineFallbackFromByTaskId(taskId: String): String?
+
+    /** The fallback-row projection the duplicate guard's leg reads (TASK-390: no full-row SELECT on a hot path). */
+    data class FallbackRowByHash(val taskId: String, val modelName: String?)
+
     /** TASK-1207: the refresh probe's two columns, no payload. */
     data class RefreshProbe(val status: String, val resultLength: Long)
 
@@ -527,6 +549,7 @@ interface LogDao {
     @Query("UPDATE logs SET status = 'ERROR', errorMessage = :errorMessage, failureContext = :failureContext " +
         "WHERE taskId = :taskId AND status IN ('QUEUED', 'PROCESSING', 'PENDING')")
     suspend fun markSuspendedBySystem(taskId: String, errorMessage: String, failureContext: String?)
+
 
     /**
      * TASK-390: column-scoped interim write. The previous read-modify-write
@@ -754,3 +777,11 @@ interface LogDao {
  */
 suspend fun LogDao.readSiblingStamp(taskId: String): Boolean =
     runCatching { switchedToSiblingByTaskId(taskId) == true }.getOrDefault(false)
+
+/**
+ * TASK-1409 B2-fix (rule 2, /simplify round): the fallback-stamp twin of
+ * [readSiblingStamp]: one column, fail-open. Both result-notification
+ * surfaces read this instead of materializing the row.
+ */
+suspend fun LogDao.readEngineFallbackStamp(taskId: String): Boolean =
+    runCatching { engineFallbackFromByTaskId(taskId) != null }.getOrDefault(false)

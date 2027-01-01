@@ -582,8 +582,38 @@ sealed class TranscriptionException(message: String, cause: Throwable? = null) :
      * working engine; deliberately NOT a [CorruptModelFiles] subtype, or
      * the dir-heal would delete a healthy pack.
      */
-    class PackQuarantined(val packDir: String) :
-        ModelLoadError("TinyASR pack set aside after an unexpected close: $packDir")
+    class PackQuarantined(
+        val packDir: String,
+        /** TASK-1409 B2-fix (rule 2): the language the request pinned or
+         *  tinylid heard, when one was decided; the fallback owner's
+         *  coverage input. Null on every non-language path. */
+        val language: String? = null,
+    ) : ModelLoadError("TinyASR pack set aside after an unexpected close: $packDir")
+
+    /**
+     * TASK-1409 B2-fix (/simplify round): the UNREADABLE load verdict
+     * (the shared readability semantics: a dir the engine could not read
+     * RIGHT NOW), carried typed instead of prose so the fallback owner's
+     * transient arm matches the producer, not a message substring. A
+     * transient failure deletes nothing and never answers a fallback.
+     */
+    class UnreadableModelLoad(detail: String) : ModelLoadError(detail)
+
+    /**
+     * TASK-1409 B2-fix (rule 2): the ONE honest outcome for "TinyASR
+     * cannot serve this note" when NO installed engine covers the note's
+     * language and the covering pack is set aside after the engine closed
+     * the app. It says the truth (TinyASR closed unexpectedly on THIS
+     * pack; it is installed, not missing; no other installed model covers
+     * the language), never "download the pack" for an installed pack.
+     * The error notification's action opens the Models tab; the retry
+     * affordance itself lives on the pack card there.
+     */
+    class TinyAsrCrashUnrecoverable(val packDir: String, val language: String?) :
+        TranscriptionException(
+            "TinyASR closed unexpectedly on this pack and no other installed model " +
+                "covers ${language ?: "this note's language"} (the pack is installed " +
+                "but set aside): $packDir")
 
     /**
      * TASK-1409: the decode succeeded but produced no words. For this

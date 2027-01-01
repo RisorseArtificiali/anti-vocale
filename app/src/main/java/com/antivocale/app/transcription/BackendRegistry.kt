@@ -445,6 +445,26 @@ class BackendRegistry @Inject constructor(
         backendId?.let { id -> backends.firstOrNull { it.backendId == id } }
 
     /**
+     * TASK-1409 B2-fix (rule 2): the DECLARED language coverage of one
+     * backend id, the ONE coverage source the fallback owner reads. A
+     * built-in answers its catalog entry's languages; an external import
+     * answers the record's declared list; an unknown id answers an EMPTY
+     * set (unknown coverage never claims a language). The fallback walk
+     * filters candidates through this, so a fallback engine that cannot
+     * serve the note's language is never chosen (the wrong-language
+     * SUCCESS the rule bans).
+     */
+    fun languagesFor(backendId: String): Set<String> {
+        if (backendId.startsWith("external:")) {
+            val record = recordsProvider.records.value
+                .firstOrNull { it.backendId == backendId }
+            return record?.languages?.toSet().orEmpty()
+        }
+        return com.antivocale.app.data.catalog.BundledCatalog
+            .byId(backendId)?.languages?.toSet().orEmpty()
+    }
+
+    /**
      * Returns the descriptor for a share-target [alias], or null if unknown
      * (including null/blank). Blank is "no alias given", never a lookup key:
      * TASK-681 made a static backend (the OmniVoice service) carry the blank

@@ -1551,4 +1551,11 @@
     <string name="retired_model_confirm_title">آزادسازی فضا؟</string>
     <string name="retired_model_confirm_text">فایل‌های قدیمی Gemma 3n (%1$s) حذف شود؟ با این کار %2$s فضا آزاد می‌شود.</string>
     <string name="retired_model_delete">حذف</string>
+    <string name="tinyasr_pack_set_aside">TinyASR روی این بستهٔ مدل به‌طور غیرمنتظره بسته شد. بسته نصب شده اما کنار گذاشته شده است؛ برای تلاش دوباره یا انتخاب مدل دیگر برگهٔ مدل‌ها را باز کنید.</string>
+    <string name="native_crash_tinyasr_warning">برنامه در حین تبدیل گفتار با TinyASR به‌طور غیرمنتظره بسته شد. برای ایمنی بسته کنار گذاشته شد؛ برای تلاش دوباره یا انتخاب مدل دیگر برگهٔ مدل‌ها را باز کنید.</string>
+    <string name="models_pack_set_aside">پس از بسته شدن غیرمنتظره کنار گذاشته شد</string>
+    <string name="models_pack_retry">با این بسته دوباره تلاش کنید</string>
+    <string name="error_action_open_models">باز کردن مدل‌ها</string>
+    <string name="tinyasr_crash_interrupted_cause">قطع شد: TinyASR روی بستهٔ مدل این یادداشت به‌طور غیرمنتظره بسته شد. بسته کنار گذاشته شده است؛ برای تلاش دوباره یا انتخاب مدل دیگر برگهٔ مدل‌ها را باز کنید.</string>
+    <string name="tinyasr_crash_notification_title">TinyASR به‌طور غیرمنتظره بسته شد</string>
 </resources>

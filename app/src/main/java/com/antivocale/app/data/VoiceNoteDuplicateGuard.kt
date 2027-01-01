@@ -70,8 +70,21 @@ class VoiceNoteDuplicateGuard @Inject constructor(
         backendOverride: String? = null,
     ): DuplicateHit? {
         val modelName = orchestrator.displayNameForRequest(context, backendOverride)
-        return logDao.findTaskIdByContentHashAndModel(contentHash, modelName)
-            ?.let { DuplicateHit(existingTaskId = it, modelName = modelName, contentHash = contentHash) }
+        logDao.findTaskIdByContentHashAndModel(contentHash, modelName)
+            ?.let { return DuplicateHit(existingTaskId = it, modelName = modelName, contentHash = contentHash) }
+        // TASK-1409 B2-fix (rule 2): the fallback leg. The note may have
+        // been delivered under ANOTHER engine's name (the fallback owner's
+        // rerun); the row still identifies it through its fallback stamp.
+        // Deliberately note-level (hash-keyed): the interactive dialog's
+        // Reprocess arm remains the re-transcribe-under-another-model
+        // path, so recognizing the row never silently drops the request.
+        logDao.findFallbackRowByContentHash(contentHash)?.let { row ->
+            return DuplicateHit(
+                existingTaskId = row.taskId,
+                modelName = row.modelName ?: modelName,
+                contentHash = contentHash)
+        }
+        return null
     }
 
     /**

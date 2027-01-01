@@ -1583,4 +1583,11 @@
     <string name="retired_model_confirm_title">Освободить место?</string>
     <string name="retired_model_confirm_text">Удалить снятые с поддержки файлы Gemma 3n (%1$s)? Будет освобождено %2$s.</string>
     <string name="retired_model_delete">Удалить</string>
+    <string name="tinyasr_pack_set_aside">TinyASR неожиданно закрылся на этом пакете моделей. Пакет установлен, но отложен; откройте вкладку «Модели», чтобы повторить попытку или выбрать другую модель.</string>
+    <string name="native_crash_tinyasr_warning">Приложение неожиданно закрылось во время транскрипции TinyASR. Пакет отложен для безопасности; откройте вкладку «Модели», чтобы повторить попытку или выбрать другую модель.</string>
+    <string name="models_pack_set_aside">Отложен после неожиданного закрытия</string>
+    <string name="models_pack_retry">Повторить с этим пакетом</string>
+    <string name="error_action_open_models">Открыть «Модели»</string>
+    <string name="tinyasr_crash_interrupted_cause">Прервано: TinyASR неожиданно закрылся на пакете моделей этой заметки. Пакет отложен; откройте вкладку «Модели», чтобы повторить попытку или выбрать другую модель.</string>
+    <string name="tinyasr_crash_notification_title">TinyASR неожиданно закрылся</string>
 </resources>

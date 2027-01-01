@@ -1,6 +1,7 @@
 package com.antivocale.app.service
 
 import com.antivocale.app.data.local.LogDao
+import com.antivocale.app.data.local.readEngineFallbackStamp
 import com.antivocale.app.data.local.readSiblingStamp
 import android.app.NotificationManager
 import android.content.Context
@@ -158,6 +159,10 @@ class TranscriptionNotificationListener(
                     // TASK-1339 AC#3c: the worker twin reads the same persisted
                     // stamp the service route reads (the shared fail-open read).
                     switchedToSibling = logDao.readSiblingStamp(taskId),
+                    // TASK-1409 B2-fix (rule 2, /simplify round): the same
+                    // single-column read the service's surface uses, so both
+                    // result-notification surfaces carry the fallback note.
+                    engineFallback = logDao.readEngineFallbackStamp(taskId),
                     refinedFrom = refinementOutcome?.takeIf { it != DualRefinementPolicy.NOT_REFINED },
                     notRefined = refinementOutcome == DualRefinementPolicy.NOT_REFINED,
                     repetitionSuspected = repetitionSuspected,
@@ -178,10 +183,12 @@ class TranscriptionNotificationListener(
         isDecodeError: Boolean,
         noSpeech: Boolean,
         isDownloadOfferError: Boolean,
+        isSetAsideError: Boolean,
     ) {
         if (!isShareRequest) return
         if (isNoModelError) showNoModelNotification()
-        else showErrorNotification(errorMessage, isMemoryFailure, noSpeech, isDownloadOfferError)
+        else showErrorNotification(errorMessage, isMemoryFailure, noSpeech, isDownloadOfferError,
+            isSetAsideError = isSetAsideError)
     }
 
     // ---- Auto-save to folder (issue #14) ----
@@ -228,10 +235,13 @@ class TranscriptionNotificationListener(
 
     // ---- Notifications (ported from InferenceService) ----
 
-    private fun showErrorNotification(errorMessage: String, isMemoryFailure: Boolean, noSpeech: Boolean, isDownloadOfferError: Boolean = false) {
+    private fun showErrorNotification(errorMessage: String, isMemoryFailure: Boolean, noSpeech: Boolean, isDownloadOfferError: Boolean = false, isSetAsideError: Boolean = false) {
         // TASK-625: composition lives in ResultNotificationFactory (both error
         // surfaces and the TEST_SPI simulate op share this one builder).
-        val notification = resultNotificationFactory.errorNotification(errorMessage, isMemoryFailure, noSpeech, isDownloadOfferError)
+        val notification = resultNotificationFactory.errorNotification(
+            errorMessage, isMemoryFailure, noSpeech,
+            isDownloadOfferError = isDownloadOfferError,
+            isSetAsideError = isSetAsideError)
         val id = ResultNotificationFactory.nextNotificationId()
         notificationManager.notify(id, notification)
         Log.i(TAG, "Worker showed error notification: $errorMessage (memoryAction=$isMemoryFailure, id=$id)")

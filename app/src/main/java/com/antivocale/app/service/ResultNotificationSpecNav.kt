@@ -38,6 +38,9 @@ object ResultNotificationSpecNav {
     private const val EXTRA_SAVED_FOLDER = "saved_folder"
     private const val EXTRA_SAVED_FILE = "saved_file"
     private const val EXTRA_FROM_VOICE_NOTE = "from_voice_note"
+    /** TASK-1409 B2-fix (rule 2): the fallback provenance rides the nav
+     *  round trip like its sibling mark. */
+    private const val EXTRA_ENGINE_FALLBACK = "engine_fallback"
 
     /**
      * Writes every round-tripping field of [spec] into [intent].
@@ -63,6 +66,7 @@ object ResultNotificationSpecNav {
             putExtra(EXTRA_COPIED_TO_CLIPBOARD, spec.copiedToClipboard)
             putExtra(EXTRA_STREAMED_WITHOUT_VAD, spec.streamedWithoutVad)
             putExtra(EXTRA_SWITCHED_TO_SIBLING, spec.switchedToSibling)
+            putExtra(EXTRA_ENGINE_FALLBACK, spec.engineFallback)
             spec.refinedFrom?.let { putExtra(EXTRA_REFINED_FROM, it) }
             putExtra(EXTRA_NOT_REFINED, spec.notRefined)
             spec.taskId?.let { putExtra(NotificationActionReceiver.EXTRA_TASK_ID, it) }
@@ -104,6 +108,7 @@ object ResultNotificationSpecNav {
             copiedToClipboard = intent.getBooleanExtra(EXTRA_COPIED_TO_CLIPBOARD, false),
             streamedWithoutVad = intent.getBooleanExtra(EXTRA_STREAMED_WITHOUT_VAD, false),
             switchedToSibling = intent.getBooleanExtra(EXTRA_SWITCHED_TO_SIBLING, false),
+            engineFallback = intent.getBooleanExtra(EXTRA_ENGINE_FALLBACK, false),
             refinedFrom = intent.getStringExtra(EXTRA_REFINED_FROM),
             notRefined = intent.getBooleanExtra(EXTRA_NOT_REFINED, false),
             pageIndex = intent.getIntExtra(EXTRA_PAGE_INDEX, 0),

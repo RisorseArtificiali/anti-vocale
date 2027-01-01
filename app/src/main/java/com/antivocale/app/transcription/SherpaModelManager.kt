@@ -159,6 +159,13 @@ class SherpaModelManager private constructor(val entryId: String) {
                 if (!storage.isDirectory) return@runCatching emptySet<String>()
                 entry.variants
                     .filter { manager.isValidModelDir(java.io.File(storage, it.dirName)) }
+                    // TASK-1409 B2-fix (rule 3): a set-aside pack is not
+                    // coverage the picker or the tinylid candidate union
+                    // may count: the engine closed the app on it, so
+                    // counting its languages would route notes onto a
+                    // pack the loader refuses.
+                    .filter { !com.antivocale.app.transcription.TinyAsrPackQuarantine
+                        .isQuarantined(context, java.io.File(storage, it.dirName).absolutePath) }
                     .flatMap { entry.languagesFor(it) }
                     .toSet()
             }.getOrDefault(emptySet())
@@ -181,13 +188,37 @@ class SherpaModelManager private constructor(val entryId: String) {
         internal suspend fun tinyasrCoverage(context: android.content.Context): Set<String> {
             val entry = com.antivocale.app.data.catalog.BundledCatalog
                 .byId(BuiltInBackendIds.TINYASR) ?: return emptySet()
-            return tinyasrInstalledLanguages(context)
+            // TASK-1409 B2-fix (rule 3): the catalog fallback answers ONLY
+            // the nothing-installed shape. When packs ARE on disk but every
+            // one is set aside, the coverage stays empty (no catalog
+            // fallback): the fast arm must not pick tinyasr for a language
+            // the loader will refuse.
+            val installed = tinyasrInstalledLanguages(context)
+            if (installed.isEmpty() && tinyasrHasAnyPackOnDisk(context)) return emptySet()
+            return installed
                 .map { com.antivocale.app.util.LanguageTags.comparisonBase(it) }
                 .toSet()
                 .ifEmpty {
                     TranscriptionLanguagePolicy.offeredLanguages(modelPath = null, entry = entry)
                 }
         }
+
+        /**
+         * TASK-1409 B2-fix (rule 3): whether ANY tinyasr variant dir is
+         * structurally valid on disk, set aside or not (the coverage
+         * derivation's disk probe: "no packs installed" takes the catalog
+         * fallback, "installed but all set aside" answers truly empty).
+         */
+        internal fun tinyasrHasAnyPackOnDisk(context: android.content.Context): Boolean =
+            runCatching {
+                val entry = com.antivocale.app.data.catalog.BundledCatalog
+                    .byId(BuiltInBackendIds.TINYASR) ?: return false
+                val manager = of(BuiltInBackendIds.TINYASR)
+                val storage = manager.getModelStorageDir(context)
+                storage.isDirectory && entry.variants.any {
+                    manager.isValidModelDir(java.io.File(storage, it.dirName))
+                }
+            }.getOrDefault(false)
 
         /**
          * TASK-1409 A2 (review): the TinyASR fast-arm rule. The 37MB pack

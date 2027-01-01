@@ -42,6 +42,51 @@ class TinyAsrBackendTest {
     private lateinit var engine: FakeEngine
     private lateinit var backend: TinyAsrBackend
 
+    /** TASK-1409 B2-fix (rule 1): the harness Context the decode-marker
+     * assertions read through [RunHeartbeat]; [CountingPrefs] answers its
+     * getSharedPreferences so the marker's writes are observable and
+     * countable in the JVM suite. */
+    private lateinit var markerContext: android.content.Context
+    private lateinit var heartbeatPrefs: CountingPrefs
+
+    private class CountingPrefs : android.content.SharedPreferences {
+        val values = mutableMapOf<String, Any?>()
+        var writeCount = 0
+        private inner class Editor : android.content.SharedPreferences.Editor {
+            val pending = mutableMapOf<String, Any?>()
+            val removed = mutableSetOf<String>()
+            override fun putString(key: String?, value: String?) = apply { key?.let { pending[it] = value } }
+            override fun putStringSet(key: String?, values: MutableSet<String>?) = apply { key?.let { pending[it] = values } }
+            override fun putInt(key: String, value: Int) = apply { pending[key] = value }
+            override fun putLong(key: String, value: Long) = apply { pending[key] = value }
+            override fun putFloat(key: String, value: Float) = apply { pending[key] = value }
+            override fun putBoolean(key: String, value: Boolean) = apply { pending[key] = value }
+            override fun remove(key: String) = apply { removed += key }
+            override fun clear() = apply { pending.clear(); removed += "\u0000all" }
+            override fun commit(): Boolean { writeCount++; flush(); return true }
+            override fun apply() { writeCount++; flush() }
+            private fun flush() {
+                if ("\u0000all" in removed) values.clear()
+                removed.forEach { values.remove(it) }
+                values.putAll(pending)
+            }
+        }
+        override fun getAll(): MutableMap<String, *> = values.toMutableMap()
+        override fun getString(key: String, defValue: String?): String? = values[key] as? String ?: defValue
+        override fun getStringSet(key: String, defValue: MutableSet<String>?): MutableSet<String>? =
+            @Suppress("UNCHECKED_CAST") (values[key] as? MutableSet<String>) ?: defValue
+        override fun getInt(key: String, defValue: Int): Int = values[key] as? Int ?: defValue
+        override fun getLong(key: String, defValue: Long): Long = values[key] as? Long ?: defValue
+        override fun getFloat(key: String, defValue: Float): Float = values[key] as? Float ?: defValue
+        override fun getBoolean(key: String, defValue: Boolean): Boolean = values[key] as? Boolean ?: defValue
+        override fun contains(key: String): Boolean = values.containsKey(key)
+        override fun edit(): android.content.SharedPreferences.Editor = Editor()
+        override fun registerOnSharedPreferenceChangeListener(
+            l: android.content.SharedPreferences.OnSharedPreferenceChangeListener) {}
+        override fun unregisterOnSharedPreferenceChangeListener(
+            l: android.content.SharedPreferences.OnSharedPreferenceChangeListener) {}
+    }
+
     /** Load-ready pack dir: a dir name matching NO catalog variant (the
      * sherpa test convention: the gate hashes nothing, structural only). */
     private fun packDir(): File {
@@ -66,12 +111,96 @@ class TinyAsrBackendTest {
     fun setUp() {
         seedCatalogForTest()
         engine = FakeEngine()
-        backend = TinyAsrBackend(CoroutineScope(Dispatchers.Default), mockStrContext(tmp.newFolder()), engine)
+        heartbeatPrefs = CountingPrefs()
+        markerContext = mockStrContext(tmp.newFolder())
+        io.mockk.every { markerContext.getSharedPreferences(any<String>(), any<Int>()) } answers { heartbeatPrefs }
+        backend = TinyAsrBackend(CoroutineScope(Dispatchers.Default), markerContext, engine)
     }
 
     private suspend fun initialized(language: String = ""): TinyAsrBackend {
         backend.initialize(mockStrContext(tmp.newFolder()), config(packDir(), language)).getOrThrow()
         return backend
+    }
+
+    // TASK-1409 B2-fix (rule 1): the decode marker is a NATIVE-CALL-SCOPED
+    // section owned by the backend's wrapper, never a task-wide stamp.
+    // Every assertion here reads the real RunHeartbeat store through the
+    // harness Context.
+
+    private fun markerKeys(): Pair<String?, String?> =
+        (heartbeatPrefs.values["decode_backend"] as? String) to
+            (heartbeatPrefs.values["decode_pack"] as? String)
+
+    private fun markerCleared(): Boolean = markerKeys().second == null
+
+    @Test
+    fun `the load bracket stamps the pack and clears after the return`() = runBlocking {
+        val dir = packDir()
+        // The probe runs INSIDE the native load call (the JVM shape of
+        // "died mid-load"): the marker must already name the pack.
+        engine.loadProbe = {
+            val (backend, pack) = markerKeys()
+            backend == "tinyasr" && pack == dir.absolutePath
+        }
+        backend.initialize(markerContext, config(dir)) // the load bracket
+        assertTrue("the probe inside the native load saw the marker", engine.loadProbeResult == true)
+        assertEquals("load bracket wrote stamp+clear only", 2, heartbeatPrefs.writeCount)
+        assertTrue("marker cleared after the load returned", markerCleared())
+    }
+
+    @Test
+    fun `the decode bracket stamps during the native calls and clears after the return`() = runBlocking {
+        val dir = packDir()
+        heartbeatPrefs.writeCount = 0
+        backend.initialize(markerContext, config(dir))
+        heartbeatPrefs.writeCount = 0
+        engine.parkInPush = CompletableDeferred()
+        val job = launch { backend.transcribeAudio(FloatArray(16000 * 45), 16000, "") }
+        withTimeout(10_000) { engine.enteredPush.await() }
+        // INSIDE the native decode: the marker names THIS pack.
+        val (backendId, pack) = markerKeys()
+        assertEquals("tinyasr", backendId)
+        assertEquals("marker names the decoding pack", dir.absolutePath, pack)
+        engine.parkInPush?.complete(Unit)
+        engine.parkInPush = null
+        job.join()
+        assertTrue("marker cleared after the decode returned", markerCleared())
+    }
+
+    @Test
+    fun `a multi-piece decode writes the marker per call group, never per piece`() = runBlocking {
+        // The tinylid detection bracket (2 writes) plus the decode
+        // bracket (2 writes); the decode's push loop feeds pieces
+        // INSIDE one bracket, so the count must not grow with length.
+        heartbeatPrefs.writeCount = 0
+        initialized()
+        heartbeatPrefs.writeCount = 0
+        // 75 s: three 30 s pieces through [decode]'s push loop.
+        backend.transcribeAudio(FloatArray(16000 * 75), 16000, "").getOrThrow()
+        assertEquals(
+            "detection bracket + decode bracket, never one write per push",
+            4, heartbeatPrefs.writeCount)
+        heartbeatPrefs.writeCount = 0
+        // 20 s: ONE piece. Same bracket count, or the marker is per-piece.
+        backend.transcribeAudio(FloatArray(16000 * 20), 16000, "").getOrThrow()
+        assertEquals("piece count must not change the write count", 4, heartbeatPrefs.writeCount)
+    }
+
+    @Test
+    fun `an abort inside the decode finds the marker already naming the pack`() = runBlocking {
+        // The panic=abort contract: NOTHING of the Kotlin caller runs
+        // after the abort, so the only provable property is that the
+        // marker is ALREADY in place when the native call executes.
+        // The fake engine reads the store from inside pushChunk, the
+        // closest JVM shape to "the process died mid-call".
+        val dir = packDir()
+        backend.initialize(markerContext, config(dir))
+        engine.abortProbe = {
+            val (backendId, pack) = markerKeys()
+            backendId == "tinyasr" && pack == dir.absolutePath
+        }
+        backend.transcribeAudio(FloatArray(16000 * 45), 16000, "")
+        assertTrue("the probe inside the native call saw the marker", engine.abortProbeResult == true)
     }
 
     @Test
@@ -313,11 +442,22 @@ class TinyAsrBackendTest {
         /** TASK-1409 B1-fix: the next load refuses (the half-failed switch). */
         var failLoad = false
         var words: List<TinyAsrEngine.Word> = listOf(TinyAsrEngine.Word("hello", 0.0, 0.5))
+        /** TASK-1409 B2-fix (rule 1): run INSIDE pushChunk (the closest
+         * JVM shape to a panic=abort mid-call); the answer rides
+         * [abortProbeResult] out, because a real abort runs no caller
+         * code after it. */
+        var abortProbe: (() -> Boolean)? = null
+        var abortProbeResult: Boolean? = null
+        /** The same probe for the load bracket's native call. */
+        var loadProbe: (() -> Boolean)? = null
+        var loadProbeResult: Boolean? = null
 
         override val available: Boolean = true
 
         override fun load(asrPath: String, vadPath: String): Boolean {
-            calls += "load"; return !failLoad
+            calls += "load"
+            loadProbeResult = loadProbe?.invoke()
+            return !failLoad
         }
 
         override fun languages(): List<String> = languages
@@ -329,6 +469,7 @@ class TinyAsrBackendTest {
         override fun pushChunk(pcm: FloatArray): List<TinyAsrEngine.Word>? {
             calls += "push"
             enteredPush.complete(Unit)
+            abortProbeResult = abortProbe?.invoke()
             // Bounded park: a cancelled caller cannot interrupt a blocked
             // native call, so the fake releases on its own and the decode
             // reaches its cancellation check (mirrors a real piece's

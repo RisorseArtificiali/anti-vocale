@@ -1376,4 +1376,11 @@
     <string name="retired_model_confirm_title">空き容量を増やしますか？</string>
     <string name="retired_model_confirm_text">提供終了した Gemma 3n のファイル（%1$s）を削除しますか？ %2$s が解放されます。</string>
     <string name="retired_model_delete">削除</string>
+    <string name="tinyasr_pack_set_aside">TinyASR がこのモデルパックで予期せず終了しました。パックはインストール済みですが保留中です。モデルタブを開いて再試行するか、別のモデルを選んでください。</string>
+    <string name="native_crash_tinyasr_warning">TinyASR の文字起こし中にアプリが予期せず終了しました。安全のためパックを保留しました。モデルタブを開いて再試行するか、別のモデルを選んでください。</string>
+    <string name="models_pack_set_aside">予期しない終了のため保留中</string>
+    <string name="models_pack_retry">このパックで再試行</string>
+    <string name="error_action_open_models">モデルを開く</string>
+    <string name="tinyasr_crash_interrupted_cause">中断されました：このノートのモデルパックで TinyASR が予期せず終了しました。パックは保留中です。モデルタブを開いて再試行するか、別のモデルを選んでください。</string>
+    <string name="tinyasr_crash_notification_title">TinyASR が予期せず終了しました</string>
 </resources>

@@ -1562,4 +1562,11 @@
     <string name="retired_model_confirm_title">לפנות מקום?</string>
     <string name="retired_model_confirm_text">למחוק את קובצי Gemma 3n שהוצאו משימוש (%1$s)? פעולה זו מפנה %2$s.</string>
     <string name="retired_model_delete">מחק</string>
+    <string name="tinyasr_pack_set_aside">TinyASR נסגר באופן בלתי צפוי על חבילת המודלים הזו. החבילה מותקנת אולם הושהתה; פתחו את לשונית המודלים כדי לנסות שוב או לבחור מודל אחר.</string>
+    <string name="native_crash_tinyasr_warning">האפליקציה נסגרה באופן בלתי צפוי בזמן תמלול TinyASR. החבילה הושהתה מטעמי זהירות; פתחו את לשונית המודלים כדי לנסות שוב או לבחור מודל אחר.</string>
+    <string name="models_pack_set_aside">הושהה לאחר סגירה בלתי צפויה</string>
+    <string name="models_pack_retry">נסה שוב עם החבילה הזו</string>
+    <string name="error_action_open_models">פתח את המודלים</string>
+    <string name="tinyasr_crash_interrupted_cause">הופסק: TinyASR נסגר באופן בלתי צפוי על חבילת המודלים של הפתק הזה. החבילה הושהתה; פתחו את לשונית המודלים כדי לנסות שוב או לבחור מודל אחר.</string>
+    <string name="tinyasr_crash_notification_title">TinyASR נסגר באופן בלתי צפוי</string>
 </resources>

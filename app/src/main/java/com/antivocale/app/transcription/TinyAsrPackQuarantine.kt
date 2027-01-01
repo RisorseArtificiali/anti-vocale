@@ -37,6 +37,11 @@ object TinyAsrPackQuarantine {
     private const val PREFS_NAME = "tinyasr_pack_quarantine"
     private const val KEY_PACKS = "packs"
     private const val KEY_SIMULATED_CRASH = "simulated_crash_pack"
+    /** TASK-1409 B2-fix (rule 1): the below-API-30 marker-death streak (see [noteMarkerDeathAtColdStart]). */
+    private const val KEY_MARKER_STREAK_DIR = "marker_streak_dir"
+    /** TASK-1409 B2-fix (code review): when the newest set-aside landed (the dialog's attribution gate). */
+    private const val KEY_SET_ASIDE_AT = "set_aside_at"
+    private const val KEY_MARKER_STREAK = "marker_streak"
 
     /**
      * The store keeps at most this many keys (newest kept): the set-aside
@@ -57,10 +62,18 @@ object TinyAsrPackQuarantine {
                 // them on the write so the store does not outlive its
                 // facts.
                 .filter { it.substringAfterLast('|') == versionCode.toString() }
+                // TASK-1409 B2-fix (rule 3): a repeated quarantine for the
+                // SAME key (a second crash on the already set-aside pack
+                // before its lift) must not duplicate the entry; the store
+                // stays a set keyed by the dir.
+                .filterNot { it == fresh }
                 .plus(fresh)
                 .takeLast(MAX_ENTRIES)
             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                .edit().putString(KEY_PACKS, kept.joinToString("\n")).commit()
+                .edit()
+                .putString(KEY_PACKS, kept.joinToString("\n"))
+                .putLong(KEY_SET_ASIDE_AT, System.currentTimeMillis())
+                .commit()
             Log.w(TAG, "Pack set aside after the engine closed the app: $packDir")
         }.onFailure { Log.w(TAG, "Failed to write the pack set-aside", it) }
     }
@@ -105,12 +118,91 @@ object TinyAsrPackQuarantine {
         if (entryId == BuiltInBackendIds.TINYASR) lift(context, packDir)
     }
 
+    /**
+     * TASK-1409 B2-fix (rule 3): the MOST RECENTLY set-aside pack dir, for
+     * the startup dialog's honest cause ("TinyASR closed unexpectedly on
+     * this pack") and the Models card's set-aside state. Null when nothing
+     * is set aside for this app version. Inspection only; the lift still
+     * goes through the explicit-choice owner.
+     */
+    fun lastSetAsideDir(context: Context): String? =
+        read(context).lastOrNull()?.substringBefore('|')?.takeIf { it.isNotBlank() }
+
+    /**
+     * TASK-1409 B2-fix (code-review round): WHEN the newest set-aside was
+     * written, or null when the store is empty. The startup dialog gates
+     * its TinyASR-specific message on this being AT the crash it is
+     * reporting (see [setAsideTimestampMatches]): an old set-aside from an
+     * earlier incident must not re-theme a later, unrelated native crash
+     * (the NNAPI class).
+     */
+    fun lastSetAsideAt(context: Context): Long? =
+        runCatching {
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getLong(KEY_SET_ASIDE_AT, 0L).takeIf { it > 0L }
+        }.getOrNull()
+
     /** Test/inspection seam: the keys in insertion order. */
     internal fun read(context: Context): List<String> =
         runCatching {
             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .getString(KEY_PACKS, null).orEmpty().split('\n').filter { it.isNotBlank() }
         }.getOrDefault(emptyList())
+
+    /**
+     * TASK-1409 B2-fix (rule 1): the below-API-30 attribution rule.
+     * ApplicationExitInfo (the native-crash exit reason the set-aside arm
+     * requires) needs Android R, so on API 26..29 the decode marker alone
+     * cannot separate a panic=abort from a user swiping the app away
+     * mid-decode. THERE the requirement is TWO CONSECUTIVE deaths with the
+     * marker naming the SAME pack: this store records the streak (pack dir
+     * plus a counter), and the second consecutive cold start carrying the
+     * same marker quarantines that pack. Any death naming a DIFFERENT pack
+     * restarts the count (a real crash pair is pack-stable; a swipe pair
+     * lands wherever the user was), and [clearMarkerStreak] resets it when
+     * the evidence names no pack at all. True when this call was the
+     * second death and the pack is now set aside.
+     */
+    fun noteMarkerDeathAtColdStart(context: Context, packDir: String): Boolean = runCatching {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val dir = File(packDir).absolutePath
+        val next = if (prefs.getString(KEY_MARKER_STREAK_DIR, null) == dir) {
+            prefs.getInt(KEY_MARKER_STREAK, 0) + 1
+        } else {
+            1
+        }
+        if (next >= 2) {
+            prefs.edit()
+                .remove(KEY_MARKER_STREAK_DIR).remove(KEY_MARKER_STREAK)
+                .commit()
+            quarantine(context, packDir)
+            true
+        } else {
+            prefs.edit()
+                .putString(KEY_MARKER_STREAK_DIR, dir)
+                .putInt(KEY_MARKER_STREAK, next)
+                .commit()
+            false
+        }
+    }.getOrDefault(false)
+
+    /**
+     * TASK-1409 B2-fix (rule 1): the streak is a PENDING attribution, not
+     * a fact: a cold start whose heartbeat evidence names no TinyASR pack
+     * (a normal run end, a non-tinyasr death) wipes it, so an old half of
+     * a pair can never complete a quarantine on its own.
+     */
+    fun clearMarkerStreak(context: Context) {
+        runCatching {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            // Read-first no-op guard: the sweep calls this on every cold
+            // start, and the steady state never wrote the streak keys.
+            if (!prefs.contains(KEY_MARKER_STREAK_DIR) && !prefs.contains(KEY_MARKER_STREAK)) return
+            prefs.edit()
+                .remove(KEY_MARKER_STREAK_DIR).remove(KEY_MARKER_STREAK)
+                .commit()
+        }
+    }
 
     /**
      * TASK-1409 B2: the debug SPI's simulated native-crash marker
