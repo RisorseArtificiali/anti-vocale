@@ -124,8 +124,11 @@ class OpenTranscribeProviderService : Service() {
 
         override fun getCapabilities(): TranscriberCapabilities {
             // Synchronous read on the binder thread; every flow involved is
-            // cache-seeded, so this touches no disk. Any surprise degrades
-            // instead of throwing across the binder.
+            // cache-seeded. The one disk arm is the TinyASR
+            // installed-languages walk in readCapabilities: stats-only
+            // probes, measured under a millisecond on the host JVM in every
+            // install shape (TASK-1415; the phone itself was not measured).
+            // Any surprise degrades instead of throwing across the binder.
             return runCatching {
                 runBlocking { readCapabilities() }
             }.getOrDefault(degradedCapabilities())

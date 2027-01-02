@@ -504,9 +504,12 @@ class TinyAsrBackend @Inject internal constructor(
     /**
      * The measured language policy, on the IO dispatcher (two tinylid runs
      * in auto). TASK-1409 B1-fix (review rule 3): the second run's
-     * candidates are the languages of EVERY INSTALLED pack (a disk walk of
-     * the installed-union helper, ~1-5 ms warm, beside tinylid's own ~40 ms
-     * per run), so below the confidence threshold a language another
+     * candidates are the languages of EVERY INSTALLED pack (a stats-only
+     * disk walk of the installed-union helper, measured on the host JVM at
+     * a 133-148 us median with three packs and 621-645 us with all 38
+     * variants installed, TASK-1415 two-run medians; not measured on the
+     * phone; beside tinylid's own ~40 ms per run), so below the confidence
+     * threshold a language another
      * installed pack covers becomes the switchable refusal instead of a
      * wrong-language decode inside the loaded pack. runCatching keeps the
      * decision total on an unreadable filesDir (the empty union degrades
