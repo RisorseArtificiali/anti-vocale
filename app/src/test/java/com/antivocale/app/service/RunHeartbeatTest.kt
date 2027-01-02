@@ -1,10 +1,12 @@
 package com.antivocale.app.service
 
 import android.content.Context
+import com.antivocale.app.testing.StartupSweepBarrierRule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -21,6 +23,10 @@ import org.robolectric.annotation.Config
 class RunHeartbeatTest {
 
     private val context: Context = RuntimeEnvironment.getApplication()
+
+    /** TASK-1419: this class arms the decode marker directly; see the rule. */
+    @get:Rule
+    val startupSweepBarrier = StartupSweepBarrierRule()
 
     @Test
     fun `read is null before any run touches it`() {

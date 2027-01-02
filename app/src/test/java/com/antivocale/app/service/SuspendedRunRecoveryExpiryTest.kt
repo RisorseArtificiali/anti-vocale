@@ -11,6 +11,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -28,6 +29,10 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [31])
 class SuspendedRunRecoveryExpiryTest {
+
+    /** TASK-1419: this class drives the sweep itself; see the rule. */
+    @get:Rule
+    val startupSweepBarrier = com.antivocale.app.testing.StartupSweepBarrierRule()
 
     private lateinit var db: AppDatabase
     private lateinit var sessionDao: com.antivocale.app.data.local.SessionDao

@@ -9,6 +9,8 @@ import com.antivocale.app.data.local.AppDatabase
 import com.antivocale.app.data.local.LogDao
 import com.antivocale.app.data.local.LogEntity
 import com.antivocale.app.data.local.FailureContextJson
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -17,6 +19,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -38,6 +41,10 @@ class SuspendedRunRecoveryTest {
     private lateinit var db: AppDatabase
     private lateinit var dao: LogDao
     private lateinit var sessionDao: com.antivocale.app.data.local.SessionDao
+
+    /** TASK-1419: this class arms the decode marker and drives the sweep itself; see the rule. */
+    @get:Rule
+    val startupSweepBarrier = com.antivocale.app.testing.StartupSweepBarrierRule()
 
     @Before
     fun setUp() {
@@ -412,5 +419,41 @@ class SuspendedRunRecoveryTest {
         // No run in flight: the read answers null and carries nothing.
         assertNull(snap?.decodeBackendId)
         assertNull(snap?.decodePackDir)
+    }
+
+    @Test
+    fun `a marker armed while the sweep runs survives its terminal clear`() = runBlocking {
+        // TASK-1419: the startup sweep's terminal clear must consume only
+        // the evidence the sweep READ. The race is made deterministic here:
+        // the sweep parks inside its first DAO read (AFTER its marker read,
+        // BEFORE its terminal clear), a native section arms a fresh marker
+        // in that window, and the sweep must leave it armed. The blind
+        // clear this test replaced erased the fresh marker exactly where
+        // the app-under-test's own onCreate sweep erased test stamps in
+        // the full battery (RunHeartbeatTest's decode-marker test and this
+        // class's SIGABRT arm, observed twice each).
+        val sweepReachedDao = CompletableDeferred<Unit>()
+        val releaseSweep = CompletableDeferred<Unit>()
+        val parkingDao = object : LogDao by dao {
+            override suspend fun getNonTerminal(): List<LogEntity> {
+                sweepReachedDao.complete(Unit)
+                releaseSweep.await()
+                return dao.getNonTerminal()
+            }
+        }
+        val sweep = launch {
+            SuspendedRunRecovery.closeInterruptedRuns(
+                context, parkingDao, sessionDao, wasOOMCrash = false)
+        }
+        sweepReachedDao.await()
+        // The sweep has already read the decode marker (absent). A native
+        // section arming NOW is fresh evidence the sweep never saw.
+        RunHeartbeat.stampDecodeIdentity(context, "tinyasr", "/fresh/pack")
+        releaseSweep.complete(Unit)
+        sweep.join()
+
+        val marker = RunHeartbeat.readDecodeIdentity(context)
+        assertEquals("the fresh marker survives the sweep's terminal clear",
+            "/fresh/pack", marker?.decodePackDir)
     }
 }

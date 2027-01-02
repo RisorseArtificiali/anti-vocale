@@ -502,8 +502,12 @@ object SuspendedRunRecovery {
         // process's last native call; left in place it would re-theme the
         // NEXT cold start's attribution (and the startup dialog) with a
         // crash this sweep already consumed. Clear runs before this
-        // process's own first transcription stamps a fresh one.
-        RunHeartbeat.clearDecodeIdentity(context)
+        // process's own first transcription stamps a fresh one. TASK-1419:
+        // the clear is EVIDENCE-MATCHED (it consumes only the marker this
+        // sweep read at its start), so a marker armed by a native section
+        // that started while the sweep's long suspend chain ran is left
+        // armed for the next cold start instead of being silently eaten.
+        RunHeartbeat.clearDecodeIdentityIfStill(context, markerIdentity)
     }
 
     /**

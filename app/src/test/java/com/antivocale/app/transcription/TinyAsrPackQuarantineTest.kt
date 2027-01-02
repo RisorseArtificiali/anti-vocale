@@ -6,6 +6,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -20,6 +21,10 @@ import java.io.File
 class TinyAsrPackQuarantineTest {
 
     private lateinit var context: Context
+
+    /** TASK-1419: this class builds on a sweep-consumed store; see the rule. */
+    @get:Rule
+    val startupSweepBarrier = com.antivocale.app.testing.StartupSweepBarrierRule()
 
     @Before
     fun setUp() {

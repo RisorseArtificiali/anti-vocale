@@ -158,6 +158,45 @@ object RunHeartbeat {
         }.onFailure { Log.w(TAG, "Failed to clear run heartbeat", it) }
     }
 
+    /**
+     * TASK-1419: the sweep's terminal clear consumes only the evidence IT
+     * read. [clearDecodeIdentity] is deliberately blind because every
+     * backend bracket runs under the decode mutex, so a bracket's finally
+     * can only clear the marker that same bracket stamped; the cold-start
+     * sweep is the ONE clear-site outside that mutex, and its clear sits
+     * at the far end of a long suspend chain (the whole row sweep). A
+     * blind remove there can erase a marker armed by a native section
+     * that started while the sweep ran, stranding the crash the fresh
+     * marker exists to evidence. In production the startup gate makes
+     * that interleaving unreachable (no decode before the sweep's job
+     * completes); this guard makes the invariant local to the clear
+     * instead of resting on the gate alone. The comparison is the decode
+     * identity PAIR only: the liveness fields legitimately change under
+     * a marker that still describes the same native section, and the
+     * match is by pair VALUE (a same-pack re-arm during the sweep is
+     * indistinguishable from the evidence the sweep read; unreachable
+     * under the gate, accepted as the residual limit).
+     */
+    fun clearDecodeIdentityIfStill(context: Context, expected: Snapshot?) {
+        runCatching {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val currentBackend = prefs.getString(KEY_DECODE_BACKEND, null)
+            val currentPack = prefs.getString(KEY_DECODE_PACK, null)
+            if (currentBackend == null && currentPack == null) return
+            if (currentBackend != expected?.decodeBackendId ||
+                currentPack != expected?.decodePackDir
+            ) {
+                Log.i(TAG, "Decode marker changed since it was read " +
+                    "(${expected?.decodeBackendId}/${expected?.decodePackDir} -> " +
+                    "$currentBackend/$currentPack); leaving the newer marker armed")
+                return
+            }
+            // The pair still matches the sweep's evidence: the blind clear
+            // owns the remove itself (one copy of the keypair edit).
+            clearDecodeIdentity(context)
+        }.onFailure { Log.w(TAG, "Failed to clear the decode identity", it) }
+    }
+
     /** The live-run evidence for the cold-start classifier; null when no run was in flight. */
     fun read(context: Context): Snapshot? = try {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
