@@ -813,6 +813,42 @@ fun showsIdentifySpeakersAction(log: LogEntry, speakerAnnotated: String?): Boole
         !ProcessingContextConverter.isSubtitleSourced(log.processingContext)
 
 /**
+ * TASK-809 (GH #146) + TASK-1417 #1: the one-line language advisory's
+ * whole decision, pure and unit-tested like [showsIdentifySpeakersAction].
+ * Fires ONLY on the auto-detect path (the chip convention: null OR the
+ * PREF_AUTO sentinel the orchestrator persists), never on subtitle-sourced
+ * rows (no model ran), and only when the transcript reads CLEARLY in a
+ * language the device does not use: the guess must differ from EVERY
+ * locale the phone lists and be honestly distinguishable from the device
+ * language (the heuristic's canDistinguish: same-script or
+ * unrepresentable device languages stay silent). The model's own detected
+ * language does NOT veto: the latch case agrees with its own output by
+ * construction, and the chip is facts-only for conditioning-less models.
+ * TASK-1417 #1: the advisory ALSO requires the user's CURRENT pin to be
+ * an auto sentinel. Since TASK-1409 B1-fix4 a row records "auto" both
+ * when the user had no pin AND when the row's model could not apply the
+ * one they had, so the row alone cannot tell the two apart; telling a
+ * user who already pinned in Settings (a forced-language import, a
+ * detection-only backend) to "pick the language in Settings" states a
+ * cure they already applied.
+ */
+fun showsLanguageAdvisory(
+    log: LogEntry,
+    userLanguagePin: String,
+    deviceLanguages: List<String>,
+): Boolean {
+    if (log.type != LogEntry.Type.AUDIO) return false
+    if (log.status != LogEntry.Status.SUCCESS) return false
+    if (ProcessingContextConverter.isSubtitleSourced(log.processingContext)) return false
+    if (log.languagePin != null && log.languagePin != TranscriptionLanguagePolicy.PREF_AUTO) return false
+    if (!TranscriptionLanguagePolicy.isAutoDetect(userLanguagePin)) return false
+    val guessed = TranscriptLanguageHeuristic.detect(log.result) ?: return false
+    if (guessed in deviceLanguages) return false
+    val deviceLang = deviceLanguages.firstOrNull() ?: return false
+    return TranscriptLanguageHeuristic.canDistinguish(guessed, deviceLang)
+}
+
+/**
  * Builds the list of swipe actions for a log entry.
  * Copy appears whenever a transcript exists, final or interim (TASK-711,
  * GH #123); Share only on completed results. Delete always appears.
@@ -1020,6 +1056,10 @@ fun HistoryTab(
     // and tore down three collectors per recycled row, and one emission
     // recomposed every visible row at once). Passed down as parameters.
     val showLanguageChip by viewModel.languageChipEnabled.collectAsState()
+    // TASK-1417 #1: the user's CURRENT decode-language pin rides the same
+    // hoisting rule (the advisory's suppression reads it; one tab-wide
+    // collector, never one per recycled row).
+    val userLanguagePin by viewModel.userLanguagePin.collectAsState()
     // TASK-1037 phase 4: the pausable stint id rides the same hoisting
     // rule (one tab-wide collector; the serial queue means at most one
     // pausable row at a time).
@@ -1454,6 +1494,7 @@ fun HistoryTab(
                         advancedShareFormats = advancedShare,
                         entityChipsEnabled = entityChipsEnabled,
                         showLanguageChip = showLanguageChip,
+                        userLanguagePin = userLanguagePin,
                         reRunLanguages = reRunLanguages,
                         showTechnicalDetails = showTechnicalDetails,
                         wordTapSeek = wordTapSeekEnabled,
@@ -1859,6 +1900,11 @@ fun LogEntryItem(
     onOpenLanguageSetting: (() -> Unit)? = null,
     /** TASK-546: render the language chip (the Settings flag's value). */
     showLanguageChip: Boolean = false,
+    /** TASK-1417 #1: the user's CURRENT decode-language preference (the
+     *  advisory's already-pinned suppression reads it). No default, like
+     *  reRunLanguages below: a call site that forgets the pass-through must
+     *  be a compile error, not a silently re-armed advisory. */
+    userLanguagePin: String,
     /** TASK-546 AC3: the languages the active backend offers for the chip's
      *  per-request re-run; empty keeps the chip dialog facts-only. No default,
      *  like the callback below: a call site that forgets the pass-through
@@ -2558,55 +2604,37 @@ fun LogEntryItem(
                                         TestTags.historyIdentifySpeakers(log.taskId)),
                                 )
                             }
-                            // TASK-809 (GH #146): the one-line language
-                            // advisory. Fires ONLY on the auto-detect path
-                            // (the chip convention: null OR the PREF_AUTO
-                            // sentinel the orchestrator persists), never on
-                            // subtitle-sourced rows (no model ran; the arm
-                            // above already labels them), and only when the
-                            // transcript reads CLEARLY in a language the
-                            // device does not use: the guess must differ
-                            // from EVERY locale the phone lists (the
-                            // multilingual-locale finding) and be honestly
-                            // distinguishable from the device language (the
-                            // heuristic's canDistinguish: same-script or
-                            // unrepresentable device languages stay silent).
-                            // The model's own detected language does NOT
-                            // veto: the latch case agrees with its own
-                            // output by construction, and the chip is
-                            // facts-only for conditioning-less models.
-                            if (log.type == LogEntry.Type.AUDIO &&
-                                (log.languagePin == null ||
-                                    log.languagePin == TranscriptionLanguagePolicy.PREF_AUTO) &&
-                                log.status == LogEntry.Status.SUCCESS &&
-                                !ProcessingContextConverter.isSubtitleSourced(log.processingContext)
+                            // TASK-809 (GH #146) + TASK-1417 #1: the one-line
+                            // language advisory, whole decision in
+                            // [showsLanguageAdvisory] (pure, tested there).
+                            val deviceLanguages = remember {
+                                LocaleManager.phoneLocalesList(context)
+                                    .mapNotNull { it.language.takeIf { l -> l.isNotBlank() } }
+                            }
+                            val deviceLang = deviceLanguages.firstOrNull()
+                            // Every row field the decision reads is a key:
+                            // the terminal write flips status, languagePin
+                            // and processingContext on the SAME id, and a
+                            // final result identical to the last interim
+                            // text would otherwise keep a stale verdict
+                            // cached from the PROCESSING composition.
+                            val showAdvisory = remember(
+                                log.id, log.type, log.status, log.processingContext,
+                                log.languagePin, log.result, deviceLanguages, userLanguagePin,
                             ) {
-                                val deviceLanguages = remember {
-                                    LocaleManager.phoneLocalesList(context)
-                                        .mapNotNull { it.language.takeIf { l -> l.isNotBlank() } }
-                                }
-                                val deviceLang = deviceLanguages.firstOrNull()
-                                val mismatch = remember(log.id, log.result, deviceLanguages) {
-                                    val guessed = TranscriptLanguageHeuristic.detect(log.result)
-                                    guessed != null &&
-                                        deviceLanguages.isNotEmpty() &&
-                                        guessed !in deviceLanguages &&
-                                        deviceLang?.let {
-                                            TranscriptLanguageHeuristic.canDistinguish(guessed, it)
-                                        } == true
-                                }
-                                if (mismatch) {
-                                    // The endonym, like the chip right above
-                                    // (LanguageNames is the one owner of
-                                    // code-to-name resolution).
-                                    Text(
-                                        text = stringResource(
-                                            R.string.result_language_advisory,
-                                            LanguageNames.nativeLanguageName(deviceLang!!)),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
+                                showsLanguageAdvisory(log, userLanguagePin, deviceLanguages)
+                            }
+                            if (deviceLang != null && showAdvisory) {
+                                // The endonym, like the chip right above
+                                // (LanguageNames is the one owner of
+                                // code-to-name resolution).
+                                Text(
+                                    text = stringResource(
+                                        R.string.result_language_advisory,
+                                        LanguageNames.nativeLanguageName(deviceLang)),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             }
                         }
 
@@ -3151,6 +3179,11 @@ private fun LogEntryWithSwipe(
     /** TASK-1125 tranche 6: the entity-chips master switch, tab-hoisted. */
     entityChipsEnabled: Boolean = PreferencesManager.DEFAULT_ENTITY_CHIPS_ENABLED,
     showLanguageChip: Boolean = PreferencesManager.DEFAULT_LANGUAGE_CHIP_ENABLED,
+    /** TASK-1417 #1: the user's CURRENT decode-language preference, hoisted
+     *  to the tab like the flags above (one collector, not one per row). No
+     *  default, like the item's own param below: a call site that forgets
+     *  the pass-through re-arms the advisory for pinned users silently. */
+    userLanguagePin: String,
     reRunLanguages: Set<String> = emptySet(),
     showTechnicalDetails: Boolean = PreferencesManager.DEFAULT_SHOW_TECHNICAL_DETAILS,
     /** TASK-939: the word-tap seek read-along gate; default OFF. */
@@ -3296,6 +3329,7 @@ private fun LogEntryWithSwipe(
                 onNavigateToSettings = onNavigateToSettings,
                 onOpenLanguageSetting = onOpenLanguageSetting,
                 showLanguageChip = showLanguageChip,
+                userLanguagePin = userLanguagePin,
                 reRunLanguages = reRunLanguages,
                 onReRunWithLanguage = { code -> viewModel.reTranscribeWithLanguage(log, code, context) },
                 onReRunWithSpeakerCount = { k -> viewModel.reTranscribeWithSpeakerCount(log, k, context) },
@@ -3379,6 +3413,7 @@ private fun LogEntryWithSwipe(
                 onNavigateToSettings = onNavigateToSettings,
                 onOpenLanguageSetting = onOpenLanguageSetting,
                 showLanguageChip = showLanguageChip,
+                userLanguagePin = userLanguagePin,
                 reRunLanguages = reRunLanguages,
                 onReRunWithLanguage = { code -> viewModel.reTranscribeWithLanguage(log, code, context) },
                 onReRunWithSpeakerCount = { k -> viewModel.reTranscribeWithSpeakerCount(log, k, context) },

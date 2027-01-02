@@ -1241,6 +1241,14 @@ class LogsViewModel @Inject constructor(
     val languageChipEnabled: StateFlow<Boolean> = preferencesManager.languageChipEnabled
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), PreferencesManager.DEFAULT_LANGUAGE_CHIP_ENABLED)
 
+    /** TASK-1417 #1: the user's CURRENT decode-language preference, read by
+     *  the History language advisory ([showsLanguageAdvisory]): an advisory
+     *  that tells the user to pick a language in Settings must not fire
+     *  when a pin is already set there (the row's own "auto" only says
+     *  THIS run's model could not apply one, TASK-1409 B1-fix4). */
+    val userLanguagePin: StateFlow<String> = preferencesManager.transcriptionLanguage
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), PreferencesManager.DEFAULT_TRANSCRIPTION_LANGUAGE)
+
     /** TASK-1125 tranche 6: the entity-chips master switch; OFF means the
      *  History tab never enters the extraction branch at all. */
     val entityChipsEnabled: StateFlow<Boolean> = preferencesManager.entityChipsEnabled
