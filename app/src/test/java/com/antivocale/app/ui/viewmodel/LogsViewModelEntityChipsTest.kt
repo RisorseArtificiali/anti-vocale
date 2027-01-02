@@ -20,6 +20,7 @@ import org.junit.Test
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import java.util.TimeZone
 
 /**
  * TASK-1125 tranche 6: the ViewModel extraction lane ([LogsViewModel
@@ -40,12 +41,22 @@ class LogsViewModelEntityChipsTest : ViewModelTeardownTest() {
 
     private val rome = ZoneId.of("Europe/Rome")
 
+    /** The runner's zone, captured at instance construction (JUnit4 builds
+     *  a fresh suite per test) and restored after every test. The
+     *  extraction lane resolves calendar words in the DEVICE zone by
+     *  design (a zone change re-resolves every day, so it rides the cache
+     *  key), and a CI runner sits in UTC: the suite must state which
+     *  device it emulates instead of presuming the host's zone (TASK-1427,
+     *  the 2027-01-02 CI red). */
+    private val savedTimeZone: TimeZone = TimeZone.getDefault()
+
     /** 2026-12-30 10:00 +01:00, the corpus's reference moment. */
     private fun referenceMs(): Long =
         ZonedDateTime.of(2026, 12, 30, 10, 0, 0, 0, rome).toInstant().toEpochMilli()
 
     @Before
     fun setup() {
+        TimeZone.setDefault(TimeZone.getTimeZone(rome.id))
         Dispatchers.setMain(testDispatcher)
         val logDao = mockk<com.antivocale.app.data.local.LogDao>(relaxed = true)
         every { logDao.getAll() } returns MutableStateFlow(emptyList())
@@ -61,6 +72,10 @@ class LogsViewModelEntityChipsTest : ViewModelTeardownTest() {
                 transcriptTextStore = partsStore,
             )
         )
+    }
+
+    override fun afterTeardown() {
+        TimeZone.setDefault(savedTimeZone)
     }
 
     private fun entry(text: String, taskId: String = "t1") = LogEntry(

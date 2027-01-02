@@ -42,9 +42,12 @@ class TestSpiAddressProbeTest {
     private val fake = FakePreferencesManager()
     private val outcomes = mutableListOf<String>()
 
-    /** The fake model: a scripted response, a call counter, an optional gate. */
+    /** The fake model: a scripted response, a call counter, an optional gate.
+     *  The counters are volatile: IO-dispatched coroutines write them while
+     *  the test thread polls and asserts them ([awaitProbeLoaded] would spin
+     *  on a stale 0 without the happens-before edge). */
     private var modelResponse: Result<String> = Result.success("")
-    private var modelCalls = 0
+    @Volatile private var modelCalls = 0
     private var modelGate: CountDownLatch? = null
     private val model = AddressModel { _ ->
         modelCalls++
@@ -58,7 +61,7 @@ class TestSpiAddressProbeTest {
 
     /** The fake loader: scripted result, a call counter. */
     private var loadResult: Result<AddressModel> = Result.success(model)
-    private var loadCalls = 0
+    @Volatile private var loadCalls = 0
 
     private fun ops(scope: CoroutineScope? = CoroutineScope(Dispatchers.IO)): TestSpiOps =
         TestSpiOps(
@@ -110,6 +113,24 @@ class TestSpiAddressProbeTest {
             Thread.sleep(20)
         }
         throw AssertionError("address_probe_state never left the running frame")
+    }
+
+    /** Bounded wait for the dispatched run to reach the model load. The
+     *  dispatch ack fires before the IO body starts (the slot is taken
+     *  synchronously, the LOAD happens inside the launched coroutine), and
+     *  the body's scheduling delay is unbounded relative to the test's own
+     *  quick handle calls, so a load-count read straight after the ack is a
+     *  race (TASK-1427, the 2027-01-02 CI red). Same bounded idiom as
+     *  [awaitProbeDone]: a regressed build fails after a stall, never
+     *  hangs. */
+    private fun awaitProbeLoaded() {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20)
+        while (loadCalls < 1) {
+            if (System.nanoTime() >= deadline) {
+                throw AssertionError("address_probe never reached the model load")
+            }
+            Thread.sleep(20)
+        }
     }
 
     private fun dispatch(text: String, entry: String? = null, locales: String? = null,
@@ -275,7 +296,15 @@ class TestSpiAddressProbeTest {
                     entry = referenceMillis.toString())
             })
         assertTrue(ack.getBoolean("dispatched"))
-        // While the model holds the gate the slot reads running...
+        // The refusal itself is race-free (the slot and the running frame
+        // are set synchronously at dispatch), but the load count is not:
+        // the loader runs inside the dispatched IO body, which the runner
+        // may not have scheduled yet when the ack returns (TASK-1427, the
+        // 2027-01-02 CI red). Waiting settles the count the assertion
+        // reads, and the closed gate keeps the run from completing before
+        // the assertions below.
+        awaitProbeLoaded()
+        // The slot reads running until the run completes...
         assertEquals(true, JSONObject(
             runBlocking { probeOps.handle(TestSpiOps.OP_ADDRESS_PROBE_STATE) })
             .getBoolean("running"))
