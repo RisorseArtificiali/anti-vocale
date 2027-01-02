@@ -3535,13 +3535,16 @@ class TranscriptionOrchestrator @Inject constructor(
 
     /**
      * TASK-1409 B1: the ONE pack resolution for a CONCRETE TinyASR
-     * language, across every installed pack. The declared rule: among the
-     * INSTALLED variants covering the language, the FIRST in catalog order
-     * wins (en sits in several packs, fa in two; catalog order keeps the
-     * default pack preferred). A language covered only by a NON-installed
-     * catalog pack answers the download offer; one no pack covers answers
-     * the plain refusal with the installed union. Null for a blank language
-     * (auto: the per-file decision owns the pack) or a missing entry.
+     * language, across every installed pack. The declared rule (TASK-1422):
+     * among the INSTALLED variants covering the language, the pack the user
+     * SELECTED (the saved path) wins when it is valid and not set aside;
+     * otherwise the FIRST in catalog order answers (en sits in several
+     * packs, fa in two; a selection that is not installed or does not cover
+     * the language changes nothing). A language covered only by a
+     * NON-installed catalog pack answers the download offer; one no pack
+     * covers answers the plain refusal with the installed union. Null for a
+     * blank language (auto: the per-file decision owns the pack) or a
+     * missing entry.
      */
     internal sealed interface TinyAsrPackResolution {
         /** The installed pack DIR to load (hashes verified at the load). */
@@ -3581,12 +3584,19 @@ class TranscriptionOrchestrator @Inject constructor(
 
     /**
      * Covering-first and lazy: only the COVERING variants' dirs are
-     * probed (usually one to five of the 38), and the first VALID one in
-     * catalog order answers [TinyAsrPackResolution.Resolved] without
-     * walking the rest. The installed-union walk (every dir) runs only
-     * when NO catalog pack covers the language, for the [Refused] payload.
+     * probed (usually one to five of the 38), and the first VALID one
+     * answers [TinyAsrPackResolution.Resolved] without walking the rest.
+     * TASK-1422: the user's SELECTED pack (the saved path's variant) is
+     * answered FIRST among the valid covering candidates, so an explicit
+     * choice routes the request instead of losing to catalog order
+     * (measured on English: 7.7 WER on en-ru-uk against 10.8 on
+     * en-es-it-pt); a selection that is not one of those candidates (not
+     * installed, not covering this language) or is set aside changes
+     * nothing and the catalog-order walk decides. The installed-union walk
+     * (every dir) runs only when NO catalog pack covers the language, for
+     * the [TinyAsrPackResolution.Refused] payload.
      */
-    private fun tinyasrResolvePack(
+    private suspend fun tinyasrResolvePack(
         context: Context,
         language: String,
     ): TinyAsrPackResolution? {
@@ -3605,6 +3615,17 @@ class TranscriptionOrchestrator @Inject constructor(
         val validDirs = covering.mapNotNull { variant ->
             File(storage, variant.dirName).takeIf { manager.isValidModelDir(it) }
         }
+        // TASK-1422: the selection first. The saved path names a variant
+        // through the ONE strict dirName recognizer, and only a candidate
+        // of THIS resolution counts: a selected pack that is not installed,
+        // not valid, or does not cover the language stays out, and a
+        // set-aside one is skipped exactly like the catalog walk below
+        // skips it.
+        val selectedPackDir = modelPathForBackend(BuiltInBackendIds.TINYASR)
+            .let { saved -> entry.recognizedVariantForSavedPath(saved) }
+            ?.let { selected -> validDirs.firstOrNull { it.name == selected.dirName } }
+            ?.takeIf { !TinyAsrPackQuarantine.isQuarantined(context, it.absolutePath) }
+        selectedPackDir?.let { return TinyAsrPackResolution.Resolved(it.absolutePath) }
         validDirs.firstOrNull {
             !TinyAsrPackQuarantine.isQuarantined(context, it.absolutePath)
         }?.let { return TinyAsrPackResolution.Resolved(it.absolutePath) }
@@ -3825,7 +3846,8 @@ class TranscriptionOrchestrator @Inject constructor(
             return BackendConfig.TinyAsrConfig.forPackDir(dir, perDir, threads, language)
         }
         // TASK-1409 B1: a CONCRETE language picks its covering installed
-        // pack (catalog order, first wins), replacing the saved-path
+        // pack (the user's selected pack first when it covers the language,
+        // catalog order after; TASK-1422), replacing the saved-path
         // resolution for that request; auto keeps the saved-path behavior
         // (the per-file decision owns the pack). A caller-handed dir skips
         // the resolution (one evaluation per request, the A2 contract);

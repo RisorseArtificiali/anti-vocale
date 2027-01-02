@@ -1,7 +1,6 @@
 package com.antivocale.app.transcription
 
 import android.content.Context
-import android.content.SharedPreferences
 import com.antivocale.app.R
 import com.antivocale.app.data.catalog.BundledCatalog
 import com.antivocale.app.data.local.TranscriptionSessionEntity
@@ -46,57 +45,12 @@ class TranscriptionOrchestratorEngineFallbackTest : TranscriptionOrchestratorTes
     private val sessionDao = RecordingSessionDao()
     private val gate: RecordingGate = RecordingGate()
 
-    /** The in-memory SharedPreferences layer the quarantine store rides. */
-    private class MapBackedSharedPreferences : SharedPreferences {
-        val values = mutableMapOf<String, Any?>()
-        private val listeners = mutableListOf<SharedPreferences.OnSharedPreferenceChangeListener>()
-
-        private inner class Editor : SharedPreferences.Editor {
-            val pending = mutableMapOf<String, Any?>()
-            val removed = mutableSetOf<String>()
-            var clearAll = false
-            override fun putString(key: String?, value: String?) = apply { key?.let { pending[it] = value } }
-            override fun putStringSet(key: String?, values: MutableSet<String>?) = apply { key?.let { pending[it] = values } }
-            override fun putInt(key: String, value: Int) = apply { pending[key] = value }
-            override fun putLong(key: String, value: Long) = apply { pending[key] = value }
-            override fun putFloat(key: String, value: Float) = apply { pending[key] = value }
-            override fun putBoolean(key: String, value: Boolean) = apply { pending[key] = value }
-            override fun remove(key: String) = apply { removed += key }
-            override fun clear() = apply { clearAll = true }
-            override fun commit(): Boolean { flush(); return true }
-            override fun apply() { flush() }
-            private fun flush() {
-                if (clearAll) values.clear()
-                values -= removed
-                values.putAll(pending)
-            }
-        }
-
-        override fun getAll(): MutableMap<String, *> = values.toMutableMap()
-        override fun getString(key: String, defValue: String?): String? = values[key] as? String ?: defValue
-        override fun getStringSet(key: String, defValue: MutableSet<String>?): MutableSet<String>? =
-            @Suppress("UNCHECKED_CAST") (values[key] as? MutableSet<String>) ?: defValue
-        override fun getInt(key: String, defValue: Int): Int = values[key] as? Int ?: defValue
-        override fun getLong(key: String, defValue: Long): Long = values[key] as? Long ?: defValue
-        override fun getFloat(key: String, defValue: Float): Float = values[key] as? Float ?: defValue
-        override fun getBoolean(key: String, defValue: Boolean): Boolean = values[key] as? Boolean ?: defValue
-        override fun contains(key: String): Boolean = values.containsKey(key)
-        override fun edit(): SharedPreferences.Editor = Editor()
-        override fun registerOnSharedPreferenceChangeListener(
-            listener: SharedPreferences.OnSharedPreferenceChangeListener) { listeners += listener }
-        override fun unregisterOnSharedPreferenceChangeListener(
-            listener: SharedPreferences.OnSharedPreferenceChangeListener) { listeners -= listener }
-    }
-
     @Before
     override fun baseSetUp() {
         super.baseSetUp()
         filesDir = temporaryFolder.newFolder("files")
-        val prefsStore = mutableMapOf<String, MapBackedSharedPreferences>()
         context = com.antivocale.app.testing.mockStrContext(filesDir)
-        every { context.getSharedPreferences(any<String>(), any<Int>()) } answers {
-            prefsStore.computeIfAbsent(firstArg()) { MapBackedSharedPreferences() }
-        }
+        stubContextPrefs(context)
         every { preferencesManager.transcriptionBackend } returns flowOf("tinyasr")
         every { preferencesManager.threadCount } returns flowOf(4)
         every { preferencesManager.keepAliveTimeout } returns flowOf(5)

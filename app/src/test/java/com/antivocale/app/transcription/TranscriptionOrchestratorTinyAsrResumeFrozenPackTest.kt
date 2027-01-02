@@ -112,6 +112,67 @@ class TranscriptionOrchestratorTinyAsrResumeFrozenPackTest : TranscriptionOrches
     }
 
     /**
+     * TASK-1422: the one production shape where a mid-note heard-language
+     * switch meets a saved pack that COVERS the heard language: a resumed
+     * stint runs its FROZEN pack (here fr-de, which covers no en) while the
+     * global saved slot names the user's selected en-ru-uk (another note's
+     * decision moved it, or the user re-picked it between park and resume).
+     * The switch among the installed covering packs must honor the
+     * selection, and the session re-freezes onto the pack that decodes.
+     */
+    @Test
+    fun `a mid-stint switch prefers the selected pack among the covering ones`() = runTest {
+        stageTinyasrPack(filesDir, "en-es-it-pt")
+        val ruDir = stageTinyasrPack(filesDir, "en-ru-uk")
+        val frDeDir = stageTinyasrPack(filesDir, "fr-de")
+        coEvery { logDao.getByTaskId("frozen-en") } returns
+            com.antivocale.app.data.local.LogEntity(
+                id = "1", timestamp = 0L, taskId = "frozen-en",
+                type = "AUDIO", status = "PAUSED", prompt = "")
+        sessionDao.upsertSession(TranscriptionSessionEntity(
+            taskId = "frozen-en",
+            filePath = sessionFile.absolutePath,
+            fileSizeBytes = sessionFile.length(), fileMtimeMs = sessionFile.lastModified(),
+            backendId = "tinyasr", modelPath = frDeDir.absolutePath,
+            source = "share", state = TranscriptionSessionEntity.STATE_PAUSED_USER,
+            createdAtMs = 1L, updatedAtMs = 1L,
+        ))
+        // The user's selection: en-ru-uk, installed and covering the heard en.
+        val savedPath = stubTinyAsrSavedPathStore()
+        savedPath.value = ruDir.absolutePath
+        // The stint hears en below threshold on the frozen fr-de pack: the
+        // switchable refusal, then the re-decide accepts en.
+        gate.decideAnswers = ArrayDeque(listOf(
+            Result.failure(TranscriptionException.LanguageNotAvailable(
+                "en", listOf("de", "fr"), belowThresholdVerdict = true)),
+            Result.success("en"),
+        ))
+
+        loadedDirs.clear()
+        val resumeScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            orchestrator.processRequest(
+                taskId = "frozen-en", requestType = "audio",
+                filePath = sessionFile.absolutePath,
+                overrides = RequestOverrides(
+                    source = "share", sourcePackage = "org.telegram.messenger",
+                    backendOverride = "tinyasr",
+                    tinyasrPackDir = frDeDir.absolutePath),
+                queuePosition = 1, queueTotal = 1,
+                context = context, cacheDir = temporaryFolder.root,
+                listener = listener, coroutineScope = resumeScope)
+        } finally {
+            resumeScope.cancel()
+        }
+        assertEquals("the stint ran its frozen pack, then the switch honored the selection (dirs=$loadedDirs)",
+            listOf("tinyasr-fr-de", "tinyasr-en-ru-uk"), loadedDirs)
+        // The session row's re-freeze is the session suite's pinned rule
+        // (a completing stint deletes its row, so it is unobservable here).
+        assertEquals("the global saved slot keeps the user's selection",
+            ruDir.absolutePath, savedPath.value)
+    }
+
+    /**
      * TASK-1409 B1-fix4 (review rule 5): the mid-stint NotInitialized heal
      * reloads the pack the SESSION runs on NOW. A below-threshold hearing
      * switches the stint onto another pack mid-run; the heal after the

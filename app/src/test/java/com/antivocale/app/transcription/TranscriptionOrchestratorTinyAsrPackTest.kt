@@ -24,12 +24,13 @@ import java.io.File
 /**
  * TASK-1409 B1: pack selection with more than one TinyASR pack installed,
  * and the typed download offer for a language only a NON-installed pack
- * covers. The declared rule (task notes): among the INSTALLED variants
- * covering the language, the FIRST in catalog order wins (en sits in
- * several packs, fa in two; catalog order keeps the default pack
- * preferred). A concrete pin drives the load-time resolution; auto
- * resolves per file through the gate, and a switch between files rides
- * the existing load path (hashes verified, one load per switch).
+ * covers. The declared rule (TASK-1422): among the INSTALLED variants
+ * covering the language, the pack the user SELECTED (the saved path) wins
+ * when it is valid and not set aside; otherwise the FIRST in catalog
+ * order answers (en sits in several packs, fa in two). A concrete pin
+ * drives the load-time resolution; auto resolves per file through the
+ * gate, and a switch between files rides the existing load path (hashes
+ * verified, one load per switch).
  */
 class TranscriptionOrchestratorTinyAsrPackTest : TranscriptionOrchestratorTestBase() {
 
@@ -68,6 +69,9 @@ class TranscriptionOrchestratorTinyAsrPackTest : TranscriptionOrchestratorTestBa
         super.baseSetUp()
         filesDir = temporaryFolder.newFolder("files")
         context = mockStrContext(filesDir)
+        // The quarantine store rides real prefs writes (TASK-1422's
+        // set-aside pin): the relaxed context mock would swallow them.
+        stubContextPrefs(context)
         every { preferencesManager.transcriptionBackend } returns flowOf("tinyasr")
         every { preferencesManager.threadCount } returns flowOf(4)
         every { preferencesManager.keepAliveTimeout } returns flowOf(5)
@@ -151,6 +155,102 @@ class TranscriptionOrchestratorTinyAsrPackTest : TranscriptionOrchestratorTestBa
             assertTrue("run failed dirs=$loadedDirs err=${result.exceptionOrNull()}", result.isSuccess)
             assertEquals("the covering installed pack loaded (dirs=$loadedDirs)",
                 "tinyasr-fr-de", loadedDirs.lastOrNull())
+        } finally {
+            s.cancel()
+        }
+    }
+
+    // ---- TASK-1422: the user's selected pack wins among the covering ones ----
+
+    @Test
+    fun `pin - the selected pack wins over catalog order when both cover the language`() = runTest {
+        // The saved slot is the user's explicit pack choice. Measured reason
+        // (TASK-1410, 20 English FLEURS clips in the app): en-ru-uk 7.7 WER
+        // against en-es-it-pt 10.8, so routing the pin to catalog order
+        // ignores a choice that changes the result.
+        installPack("en-es-it-pt")
+        installPack("en-ru-uk")
+        val ruDir = File(filesDir, "tinyasr/tinyasr-en-ru-uk").absolutePath
+        tinyasrSavedPath.value = ruDir
+        every { preferencesManager.transcriptionLanguage } returns flowOf("en")
+
+        val s = scope()
+        try {
+            val result = s.runAudio()
+            assertTrue("run failed dirs=$loadedDirs err=${result.exceptionOrNull()}",
+                result.isSuccess)
+            assertEquals("the user's selected pack loaded, alone (dirs=$loadedDirs)",
+                listOf("tinyasr-en-ru-uk"), loadedDirs)
+            assertEquals("the selected pack stays the saved slot",
+                ruDir, tinyasrSavedPath.value)
+        } finally {
+            s.cancel()
+        }
+    }
+
+    @Test
+    fun `pin - a set-aside selected pack falls back to catalog order`() = runTest {
+        installPack("en-es-it-pt")
+        val ruDir = File(filesDir, "tinyasr/tinyasr-en-ru-uk")
+        installPack("en-ru-uk")
+        TinyAsrPackQuarantine.quarantine(context, ruDir.absolutePath)
+        tinyasrSavedPath.value = ruDir.absolutePath
+        every { preferencesManager.transcriptionLanguage } returns flowOf("en")
+
+        val s = scope()
+        try {
+            val result = s.runAudio()
+            assertTrue("run failed dirs=$loadedDirs err=${result.exceptionOrNull()}",
+                result.isSuccess)
+            assertEquals("a set-aside pack is never chosen, catalog order answers (dirs=$loadedDirs)",
+                listOf("tinyasr-en-es-it-pt"), loadedDirs)
+        } finally {
+            s.cancel()
+        }
+    }
+
+    @Test
+    fun `pin - a selected pack that does not cover the language is ignored`() = runTest {
+        installPack("en-es-it-pt")
+        installPack("el")
+        tinyasrSavedPath.value = File(filesDir, "tinyasr/tinyasr-el").absolutePath
+        every { preferencesManager.transcriptionLanguage } returns flowOf("it")
+
+        val s = scope()
+        try {
+            val result = s.runAudio()
+            assertTrue("run failed dirs=$loadedDirs err=${result.exceptionOrNull()}",
+                result.isSuccess)
+            assertEquals("the non-covering selection is ignored, catalog order answers (dirs=$loadedDirs)",
+                listOf("tinyasr-en-es-it-pt"), loadedDirs)
+            // The pin pins the CURRENT slot-follows-use rule (TASK-1409
+            // B1-fix2 rule 3): the covering pack persists over the healthy
+            // selection once its load succeeds. TASK-1425 owns the decision
+            // on whether that rewrite should stop; this assert is its probe.
+            assertEquals("the covering pack took the saved slot (TASK-1425's subject)",
+                File(filesDir, "tinyasr/tinyasr-en-es-it-pt").absolutePath,
+                tinyasrSavedPath.value)
+        } finally {
+            s.cancel()
+        }
+    }
+
+    @Test
+    fun `pin - a selected pack that is not installed is ignored`() = runTest {
+        installPack("en-es-it-pt")
+        // The saved slot names en-ru-uk, which COVERS en but has no files
+        // on disk: only the installed-ness arm can reject it here (the
+        // not-covering test owns the coverage arm).
+        tinyasrSavedPath.value = File(filesDir, "tinyasr/tinyasr-en-ru-uk").absolutePath
+        every { preferencesManager.transcriptionLanguage } returns flowOf("en")
+
+        val s = scope()
+        try {
+            val result = s.runAudio()
+            assertTrue("run failed dirs=$loadedDirs err=${result.exceptionOrNull()}",
+                result.isSuccess)
+            assertEquals("the not-installed selection is ignored, catalog order answers (dirs=$loadedDirs)",
+                listOf("tinyasr-en-es-it-pt"), loadedDirs)
         } finally {
             s.cancel()
         }
