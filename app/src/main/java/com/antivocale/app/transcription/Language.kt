@@ -41,15 +41,32 @@ object Language {
      * Road test 2026-10-08 (maintainer direction): the languages a repo-URL
      * import supports, derived from the model/repo NAME when nothing else
      * declares them. Whole-token matches only, against the filter's code
-     * set and each code's English display name: "paraformer-zh" -> zh,
-     * "moonshine-base-uk" -> uk, "whisper-small-english" -> en. Substrings
-     * never match ("decoder" is not de); unknown names yield an empty list
-     * and the card honestly shows no languages.
+     * set, the derivation-only codes below, and each code's English display
+     * name: "paraformer-zh" -> zh, "moonshine-base-uk" -> uk,
+     * "whisper-small-english" -> en. Substrings never match ("decoder" is
+     * not de); unknown names yield an empty list and the card honestly
+     * shows no languages.
      */
     private val filterCodes: Set<String> by lazy { FILTER_ENTRIES.toSet() }
 
+    /**
+     * TASK-1417 #3: codes the name derivation recognizes that the filter
+     * dropdown deliberately does NOT offer. The dropdown's coverage pin
+     * (LanguageFilterTest) unions the bundled families' sets only, and yue
+     * is in none of them (the external-import [SENSE_VOICE] table and the
+     * tinyasr pack that lists yue both sit outside that union), but
+     * sherpa's SenseVoice accepts the code and the usual sherpa repo name
+     * carries it (sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17):
+     * without this set a repo-name import of that model derives
+     * [zh, en, ja, ko] and a yue pin falls to detection instead of matching
+     * the record. Like filter codes, these derive through both the code
+     * token and the English display name ([codeByEnglishName] reads them
+     * too).
+     */
+    private val derivationOnlyCodes: Set<String> = setOf("yue")
+
     private val codeByEnglishName: Map<String, String> by lazy {
-        FILTER_ENTRIES.associateBy {
+        (FILTER_ENTRIES + derivationOnlyCodes).associateBy {
             java.util.Locale.forLanguageTag(it).getDisplayLanguage(java.util.Locale.ENGLISH).lowercase()
         }
     }
@@ -67,7 +84,8 @@ object Language {
         val found = LinkedHashSet<String>()
         for (token in tokens) {
             when {
-                token in filterCodes && token !in wordlikeCodes -> found.add(token)
+                (token in filterCodes || token in derivationOnlyCodes) &&
+                    token !in wordlikeCodes -> found.add(token)
                 codeByEnglishName.containsKey(token) -> found.add(codeByEnglishName.getValue(token))
             }
         }

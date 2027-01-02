@@ -80,4 +80,21 @@ class LanguageNameDerivationTest {
         assertEquals(listOf("no"),
             Language.deriveLanguageHintsFromName("asr-norwegian-vosk"))
     }
+
+    @Test
+    fun `the usual sherpa sense-voice repo name derives yue too`() {
+        // TASK-1417 #3: SenseVoice accepts yue (Language.SENSE_VOICE) and
+        // the usual sherpa repo name carries the code; the filter dropdown
+        // deliberately does not offer it, so the derivation vocabulary must
+        // know it on its own, or a repo-name import derives [zh, en, ja, ko]
+        // and a yue pin falls to detection instead of matching the record.
+        assertEquals(listOf("zh", "en", "ja", "ko", "yue"),
+            Language.deriveLanguageHintsFromName("sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17"))
+    }
+
+    @Test
+    fun `yue also derives through its english display name`() {
+        assertEquals(listOf("yue"),
+            Language.deriveLanguageHintsFromName("sense-voice-cantonese"))
+    }
 }
