@@ -60,7 +60,6 @@ class TranscriptionOrchestratorEngineFallbackTest : TranscriptionOrchestratorTes
         every { preferencesManager.defaultPrompt } returns flowOf("")
         every { preferencesManager.progressiveTranscription } returns flowOf(true)
         every { preferencesManager.transcriptionLanguage } returns flowOf("auto")
-        orchestrator.emptyChunkRecoveryEnabled = false
         val backend = stubStreamingBackend("tinyasr", "TinyASR")
         every { backend.fileLanguageGate } returns gate
         gate.decideAnswer = Result.success("en")

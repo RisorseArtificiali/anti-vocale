@@ -2100,8 +2100,15 @@ class TranscriptionOrchestrator @Inject constructor(
                 raw is TranscriptionException.PackQuarantined -> {
                     val quarantined = raw as TranscriptionException.PackQuarantined
                     val languageHint = quarantined.language ?: languageOverride
-                    Log.w(TAG, "TinyASR load refused a set-aside pack and no " +
-                        "installed fallback covers $languageHint", raw)
+                    // TASK-1420: with the seam OFF the candidate walk was
+                    // never consulted, so the no-fallback claim would be a
+                    // guess about installed engines; only the ON arm ran it.
+                    Log.w(TAG, if (engineFallbackEnabled) {
+                        "TinyASR load refused a set-aside pack and no " +
+                            "installed fallback covers $languageHint"
+                    } else {
+                        "TinyASR load refused a set-aside pack and the engine fallback is off"
+                    }, raw)
                     mapTinyAsrSetAsideVerdict(raw, languageHint)
                 }
                 raw is TranscriptionException.UnreadableModelLoad ||
@@ -2111,7 +2118,11 @@ class TranscriptionOrchestrator @Inject constructor(
                     isDownloadOfferError(raw) -> raw
                 raw is TranscriptionException.ModelLoadError ||
                     raw is TranscriptionException.NotInitialized -> {
-                    Log.w(TAG, "TinyASR load failed and no fallback engine is installed", raw)
+                    Log.w(TAG, if (engineFallbackEnabled) {
+                        "TinyASR load failed and no fallback engine is installed"
+                    } else {
+                        "TinyASR load failed and the engine fallback is off"
+                    }, raw)
                     TranscriptionException.NotInitialized()
                 }
                 else -> raw
