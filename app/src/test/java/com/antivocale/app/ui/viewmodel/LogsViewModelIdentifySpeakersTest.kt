@@ -9,6 +9,7 @@ import com.antivocale.app.receiver.TaskerRequestReceiver
 import com.antivocale.app.service.InferenceEnqueue
 import com.antivocale.app.service.InferenceService
 import com.antivocale.app.transcription.TranscriptionBackendManager
+import com.antivocale.app.transcription.TranscriptionLanguagePolicy
 import com.antivocale.app.transcription.staticRegistry
 import io.mockk.CapturingSlot
 import io.mockk.coEvery
@@ -30,6 +31,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -40,7 +42,9 @@ import org.robolectric.annotation.Config
 /**
  * TASK-1060.6: the History row's identify-speakers action is the ordinary
  * retranscribe enqueue with the speaker pass FORCED on for that one
- * request and the row's own language pin as the transient override. The
+ * request and the row's stored pin as the transient override when it is
+ * CONCRETE (TASK-1417 #2: an auto sentinel replays with NO override, so
+ * the user's current pin answers on the active engine). The
  * pins: the intent carries EXTRA_SPEAKER_LABELS=true + the pin + the
  * retranscribe source; a count-hint re-run leaves the new extra absent;
  * the missing-file probe refuses before any enqueue (the same toast path
@@ -135,6 +139,53 @@ class LogsViewModelIdentifySpeakersTest : ViewModelTeardownTest() {
             audioFile.absolutePath,
             service.getStringExtra(TaskerRequestReceiver.EXTRA_FILE_PATH))
         assertEquals(InferenceService::class.java.name, service.component?.className)
+    }
+
+    @Test
+    fun `a stored auto pin replays with no language override so the current pin decides`() = runBlocking {
+        val slot = slot<Intent>()
+        every { InferenceEnqueue.start(any(), capture(slot)) } returns
+            InferenceEnqueue.Outcome.Started
+
+        // TASK-1417 #2: since TASK-1409 B1-fix4 the row's "auto" means
+        // either "no pin" or "the row's model could not apply one", and the
+        // stored value cannot tell the two apart. Replaying it as an
+        // EXPLICIT auto forced detection over a different active engine
+        // even when the user's current pin would apply; an auto row must
+        // replay with NO override, so the live preference answers.
+        viewModel.identifySpeakers(row(languagePin = TranscriptionLanguagePolicy.PREF_AUTO), context)
+
+        val service = capturedIntent(slot)
+        assertTrue(service.getBooleanExtra(InferenceService.EXTRA_SPEAKER_LABELS, false))
+        assertNull(service.getStringExtra(InferenceService.EXTRA_LANGUAGE_OVERRIDE))
+    }
+
+    @Test
+    fun `a stored system pin replays with no language override too`() = runBlocking {
+        val slot = slot<Intent>()
+        every { InferenceEnqueue.start(any(), capture(slot)) } returns
+            InferenceEnqueue.Outcome.Started
+
+        // The guard must ride the policy's own sentinel set, not a
+        // re-spelled "auto" literal: a stored "system" (a hand-edited or
+        // very old backup import; the codec stores the string verbatim)
+        // is an auto sentinel too.
+        viewModel.identifySpeakers(row(languagePin = TranscriptionLanguagePolicy.PREF_SYSTEM), context)
+
+        val service = capturedIntent(slot)
+        assertNull(service.getStringExtra(InferenceService.EXTRA_LANGUAGE_OVERRIDE))
+    }
+
+    @Test
+    fun `a legacy null pin replays with no language override either`() = runBlocking {
+        val slot = slot<Intent>()
+        every { InferenceEnqueue.start(any(), capture(slot)) } returns
+            InferenceEnqueue.Outcome.Started
+
+        viewModel.identifySpeakers(row(languagePin = null), context)
+
+        val service = capturedIntent(slot)
+        assertNull(service.getStringExtra(InferenceService.EXTRA_LANGUAGE_OVERRIDE))
     }
 
     @Test

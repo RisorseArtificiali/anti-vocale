@@ -1643,8 +1643,29 @@ class LogsViewModel @Inject constructor(
      * ordinary retranscribe enqueue with the speaker pass FORCED on for
      * that one request (the row this action targets is usually one whose
      * global speakerLabelsEnabled toggle is off) and the row's own language
-     * pin as the transient override, so the re-run reproduces the original
-     * run's conditioning.
+     * pin as the transient override when the row recorded a CONCRETE pin,
+     * so the re-run reproduces that conditioning.
+     *
+     * TASK-1417 #2: a CONCRETE pin replays as the override. On the
+     * external and bundled-catalog arms the row carries it only when the
+     * fold APPLIED the user's pin (TASK-1409 B1-fix4), a fact about the
+     * audio; the TinyASR and unresolvable-id arms keep the raw resolved
+     * pin with no applied claim, and rows written before TASK-1230 can
+     * carry a pin no decode conditioned on; replaying those stays safe
+     * (the load path coerces a pin the destination refuses onto
+     * detection). An auto sentinel is NOT replayable: the stored
+     * "auto" means either "the user had no pin" or "the row's model could
+     * not apply the one they had", and the row cannot tell the two apart.
+     * The decoding backend IS recoverable on modern rows
+     * (processingContext.backendId), but its CAPABILITY cannot split the
+     * pair: a capable model whose declared languages refused the pin is
+     * the not-applicable case, so the missing fact is the user's pin AT
+     * RUN TIME, which nothing stores. Replaying the sentinel as an
+     * EXPLICIT auto forced detection on a different active engine even
+     * when the user's current pin would apply. An auto row replays with
+     * NO override, so the live preference answers on whatever engine is
+     * active; when the preference is still auto the replay is exactly
+     * the original conditioning.
      *
      * Design trade (the task-shaped decision): the orchestrator exposes no
      * re-diarize-only entry point, and a no-ASR arm would be new engine
@@ -1672,7 +1693,8 @@ class LogsViewModel @Inject constructor(
                 originalEntry,
                 null,
                 context,
-                languageOverride = originalEntry.languagePin,
+                languageOverride = originalEntry.languagePin
+                    ?.takeIf { !TranscriptionLanguagePolicy.isAutoDetect(it) },
                 speakerLabelsOverride = true)
         }
     }
